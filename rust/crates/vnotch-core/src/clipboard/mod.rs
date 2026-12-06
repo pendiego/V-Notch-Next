@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod blob;
 pub mod classifier;
+pub mod exclusions;
 pub mod index;
 pub mod jwt;
 pub mod model;

@@ -1,743 +1,308 @@
-//! App notification filtering, text normalization, and 64-entry FNV-1a deduplication ring.
+//! Filter and text formatting of Windows toast notifications (C# `AppNotificationService` native
+//! `vn_notify_evaluate_and_format_v2`).
+//!
+//! A toast is dropped when it came from V-Notch itself, is older than [`STALE_MS`], repeats an ID or the
+//! content of a toast seen within [`DUPLICATE_CONTENT_MS`], or has no text. The remaining toast gets a
+//! display app name and tidy title and body.
 
-use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::path::Path;
 
-/// Inline capacity of the deduplication ring (`64` slots, zero heap allocations).
-pub const SEEN_RING_CAPACITY: usize = 64;
+/// Toasts older than this are stale and dropped.
+pub const STALE_MS: i64 = 30_000;
+/// The same content within this window counts as a duplicate.
+pub const DUPLICATE_CONTENT_MS: i64 = 8_000;
+/// Toasts remembered for the duplicate checks.
+pub const SEEN_CAP: usize = 64;
 
-/// Content deduplication time window in milliseconds (`8 s`).
-pub const DUPLICATE_CONTENT_WINDOW_MS: i64 = 8_000;
-
-/// Maximum notification age accepted from Windows `UserNotificationListener` (`30 s`).
-pub const MAX_NOTIFICATION_AGE_MS: i64 = 30_000;
-
-const MAX_APP_CHARS_U16: usize = 48;
-const MAX_TITLE_CHARS_U16: usize = 120;
-const MAX_BODY_CHARS_U16: usize = 220;
-
-const fn is_unicode_ws(ch: char) -> bool {
-    matches!(
-        ch,
-        '\t'..='\r'
-            | ' '
-            | '\u{0085}'
-            | '\u{00A0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200A}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202F}'
-            | '\u{205F}'
-            | '\u{3000}'
-    )
-}
-
-fn trim_unicode_ws(s: &str) -> &str {
-    s.trim_matches(is_unicode_ws)
-}
-
-fn contains_ascii_icase(haystack: &str, needle_lower: &str) -> bool {
-    if haystack.is_ascii() && needle_lower.is_ascii() {
-        let h = haystack.as_bytes();
-        let n = needle_lower.as_bytes();
-        return h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
-    }
-    haystack.to_lowercase().contains(needle_lower)
-}
-
-fn eq_icase(a: &str, b: &str) -> bool {
-    if a.is_ascii() && b.is_ascii() {
-        return a.eq_ignore_ascii_case(b);
-    }
-    a.chars()
-        .flat_map(char::to_lowercase)
-        .eq(b.chars().flat_map(char::to_lowercase))
-}
-
-fn strip_prefix_icase<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    if text.is_ascii() && prefix.is_ascii() {
-        if text.len() > prefix.len() && text[..prefix.len()].eq_ignore_ascii_case(prefix) {
-            return Some(&text[prefix.len()..]);
-        }
-        return None;
-    }
-    let mut t_chars = text.char_indices();
-    let mut p_iter = prefix.chars().flat_map(char::to_lowercase);
-    let mut match_end = 0usize;
-    while let Some(pc) = p_iter.next() {
-        let (idx, tc) = t_chars.next()?;
-        let mut tc_lower = tc.to_lowercase();
-        if tc_lower.next() != Some(pc) {
-            return None;
-        }
-        for extra in tc_lower {
-            if p_iter.next() != Some(extra) {
-                return None;
-            }
-        }
-        match_end = idx + tc.len_utf8();
-    }
-    (match_end < text.len()).then_some(&text[match_end..])
-}
-
-/// Computes the 64-bit FNV-1a UTF-16LE invariant-lowercase content hash over `(app, title, body)`.
-#[must_use]
-fn mix_hash_text(mut hash: u64, text: &str) -> u64 {
-    const PRIME: u64 = 1_099_511_628_211;
-    const PRIME_SQ: u64 = PRIME.wrapping_mul(PRIME);
-    if text.is_ascii() {
-        for &b in text.as_bytes() {
-            hash ^= u64::from(b.to_ascii_lowercase());
-            hash = hash.wrapping_mul(PRIME_SQ);
-        }
-    } else {
-        for ch in text.chars() {
-            for lower in ch.to_lowercase() {
-                let mut buf = [0u16; 2];
-                for unit in lower.encode_utf16(&mut buf).iter().copied() {
-                    hash ^= u64::from(unit & 0xFF);
-                    hash = hash.wrapping_mul(PRIME);
-                    hash ^= u64::from((unit >> 8) & 0xFF);
-                    hash = hash.wrapping_mul(PRIME);
-                }
-            }
-        }
-    }
-    (hash ^ 0xFF).wrapping_mul(PRIME)
-}
-
-/// Computes the 64-bit FNV-1a case-folded UTF-16LE content hash over `(app, title, body)`.
-#[must_use]
-pub fn compute_notification_content_hash(app: &str, title: &str, body: &str) -> u64 {
-    const OFFSET_BASIS: u64 = 14_695_981_039_346_656_037;
-    let h = mix_hash_text(OFFSET_BASIS, app);
-    let h = mix_hash_text(h, title);
-    mix_hash_text(h, body)
-}
-
-#[inline]
-const fn is_ascii_ws_byte(b: u8) -> bool {
-    matches!(b, b'\t'..=b'\r' | b' ')
-}
-
-fn is_clean_single_line_ascii(bytes: &[u8]) -> bool {
-    if bytes.is_empty() || is_ascii_ws_byte(bytes[0]) || is_ascii_ws_byte(bytes[bytes.len() - 1]) {
-        return false;
-    }
-    let mut prev_space = false;
-    for &b in bytes {
-        if b > b' ' {
-            prev_space = false;
-        } else if b == b' ' {
-            if prev_space {
-                return false;
-            }
-            prev_space = true;
-        } else if is_ascii_ws_byte(b) {
-            return false;
-        } else {
-            prev_space = false;
-        }
-    }
-    true
-}
-
-fn collapse_ascii_single_line_into(input: &str, cap: usize, out: &mut String) {
-    let bytes = input.as_bytes();
-    if bytes.len() <= cap && is_clean_single_line_ascii(bytes) {
-        out.push_str(input);
-        return;
-    }
-    let mut buf = [0u8; MAX_BODY_CHARS_U16];
-    let mut len = 0usize;
-    let mut pending_space = false;
-    for &b in bytes {
-        if is_ascii_ws_byte(b) {
-            if len > 0 {
-                pending_space = true;
-            }
-            continue;
-        }
-        if pending_space {
-            if len + 1 >= cap {
-                break;
-            }
-            buf[len] = b' ';
-            len += 1;
-            pending_space = false;
-        }
-        if len >= cap {
-            break;
-        }
-        buf[len] = b;
-        len += 1;
-    }
-    if let Ok(s) = std::str::from_utf8(&buf[..len]) {
-        out.push_str(s);
-    }
-}
-
-/// Collapses runs of whitespace/newlines into single ASCII spaces, writing into `out`.
-pub fn collapse_single_line_into(input: &str, max_u16_units: usize, out: &mut String) {
-    out.clear();
-    if input.is_ascii() && max_u16_units <= MAX_BODY_CHARS_U16 {
-        collapse_ascii_single_line_into(input, max_u16_units, out);
-        return;
-    }
-    let mut u16_len = 0usize;
-    let mut pending_space = false;
-    for ch in input.chars() {
-        if is_unicode_ws(ch) {
-            if u16_len > 0 {
-                pending_space = true;
-            }
-            continue;
-        }
-        if pending_space {
-            if u16_len + 1 >= max_u16_units {
-                break;
-            }
-            out.push(' ');
-            u16_len += 1;
-            pending_space = false;
-        }
-        let clen = ch.len_utf16();
-        if u16_len + clen > max_u16_units {
-            break;
-        }
-        out.push(ch);
-        u16_len += clen;
-    }
-}
-
-/// Collapses runs of whitespace/newlines into single ASCII spaces bounded to `max_u16_units`.
-#[must_use]
-pub fn collapse_single_line(input: &str, max_u16_units: usize) -> String {
-    let mut out = String::with_capacity(input.len().min(max_u16_units));
-    collapse_single_line_into(input, max_u16_units, &mut out);
-    out
-}
-
-#[derive(Default)]
-struct BodyNormState {
-    u16_len: usize,
-    pending_space: bool,
-    pending_newline: bool,
-    newline_count: u32,
-}
-
-impl BodyNormState {
-    fn flush_sep(&mut self, out: &mut String, max_u16: usize) -> bool {
-        if self.pending_newline {
-            if self.u16_len + 1 >= max_u16 {
-                return false;
-            }
-            if self.newline_count < 1 {
-                out.push('\n');
-                self.newline_count += 1;
-            } else {
-                out.push(' ');
-            }
-            self.u16_len += 1;
-            self.pending_newline = false;
-            self.pending_space = false;
-        } else if self.pending_space {
-            if self.u16_len + 1 >= max_u16 {
-                return false;
-            }
-            out.push(' ');
-            self.u16_len += 1;
-            self.pending_space = false;
-        }
-        true
-    }
-}
-
-struct AsciiBodyBuf {
-    buf: [u8; MAX_BODY_CHARS_U16],
-    len: usize,
-    pending_space: bool,
-    pending_nl: bool,
-    has_nl: bool,
-}
-
-impl AsciiBodyBuf {
-    const fn new() -> Self {
-        Self {
-            buf: [0u8; MAX_BODY_CHARS_U16],
-            len: 0,
-            pending_space: false,
-            pending_nl: false,
-            has_nl: false,
-        }
-    }
-    #[inline]
-    fn push_byte(&mut self, b: u8, cap: usize) -> bool {
-        if self.pending_nl || self.pending_space {
-            if self.len + 1 >= cap {
-                return false;
-            }
-            self.buf[self.len] = if self.pending_nl && !self.has_nl {
-                self.has_nl = true;
-                b'\n'
-            } else {
-                b' '
-            };
-            self.len += 1;
-            self.pending_nl = false;
-            self.pending_space = false;
-        }
-        if self.len >= cap {
-            return false;
-        }
-        self.buf[self.len] = b;
-        self.len += 1;
-        true
-    }
-}
-
-fn normalize_ascii_body_into(bytes: &[u8], cap: usize, out: &mut String) {
-    let mut st = AsciiBodyBuf::new();
-    let mut i = 0usize;
-    while let Some(&b) = bytes.get(i) {
-        if b > b' ' {
-            if !st.push_byte(b, cap) {
-                break;
-            }
-        } else if matches!(b, b'\r' | b'\n') {
-            if st.len > 0 {
-                st.pending_nl = true;
-                st.pending_space = false;
-            }
-            if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
-                i += 1;
-            }
-        } else if is_ascii_ws_byte(b) {
-            if st.len > 0 && !st.pending_nl {
-                st.pending_space = true;
-            }
-        } else if !st.push_byte(b, cap) {
-            break;
-        }
-        i += 1;
-    }
-    if let Ok(s) = std::str::from_utf8(&st.buf[..st.len]) {
-        out.push_str(s);
-    }
-}
-
-/// Normalizes notification body text into `out`, keeping at most one `'\n'`.
-pub fn normalize_body_text_into(input: &str, max_u16_units: usize, out: &mut String) {
-    out.clear();
-    if input.is_ascii() && max_u16_units <= MAX_BODY_CHARS_U16 {
-        normalize_ascii_body_into(input.as_bytes(), max_u16_units, out);
-        return;
-    }
-    let mut st = BodyNormState::default();
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\r' || ch == '\n' {
-            if ch == '\r' && chars.peek() == Some(&'\n') {
-                let _ = chars.next();
-            }
-            if st.u16_len > 0 {
-                st.pending_newline = true;
-                st.pending_space = false;
-            }
-            continue;
-        }
-        if is_unicode_ws(ch) {
-            if st.u16_len > 0 && !st.pending_newline {
-                st.pending_space = true;
-            }
-            continue;
-        }
-        if !st.flush_sep(out, max_u16_units) {
-            break;
-        }
-        let clen = ch.len_utf16();
-        if st.u16_len + clen > max_u16_units {
-            break;
-        }
-        out.push(ch);
-        st.u16_len += clen;
-    }
-}
-
-/// Normalizes notification body text, keeping at most one `'\n'` and collapsing extra runs to spaces.
-#[must_use]
-pub fn normalize_body_text(input: &str, max_u16_units: usize) -> String {
-    let mut out = String::with_capacity(input.len().min(max_u16_units));
-    normalize_body_text_into(input, max_u16_units, &mut out);
-    out
-}
-
-/// Extracts a human-friendly application display name from a Windows AUMID or executable path.
-#[must_use]
-pub fn extract_friendly_app_name_from_aumid(app_id: &str) -> String {
-    let mut trimmed = trim_unicode_ws(app_id);
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    if let Some(bang_pos) = trimmed.find('!')
-        && bang_pos > 0
-    {
-        trimmed = &trimmed[..bang_pos];
-    }
-    if let Some(underscore_pos) = trimmed.rfind('_')
-        && underscore_pos > 0
-    {
-        let tail_u16: usize = trimmed[underscore_pos..].chars().map(char::len_utf16).sum();
-        if tail_u16 >= 10 {
-            trimmed = &trimmed[..underscore_pos];
-        }
-    }
-    if let Some(slash_pos) = trimmed.rfind(['\\', '/'])
-        && slash_pos + 1 < trimmed.len()
-    {
-        trimmed = &trimmed[slash_pos + 1..];
-    }
-    if trimmed.len() > 4 && trimmed.as_bytes()[trimmed.len() - 4..].eq_ignore_ascii_case(b".exe") {
-        trimmed = &trimmed[..trimmed.len() - 4];
-    }
-    if let Some(dot_pos) = trimmed.rfind('.')
-        && dot_pos + 1 < trimmed.len()
-    {
-        trimmed = &trimmed[dot_pos + 1..];
-    }
-    collapse_single_line(trimmed, MAX_APP_CHARS_U16)
-}
-
-/// Returns `true` for V-Notch's own notifications so they never trigger recursive banners.
-#[must_use]
-pub fn is_self_notification(app_id: &str, app_name: &str) -> bool {
-    let may_match_id = memchr::memchr2(b'v', b'V', app_id.as_bytes()).is_some()
-        && (contains_ascii_icase(app_id, "v-notch") || contains_ascii_icase(app_id, "vnotch"));
-    may_match_id || eq_icase(app_name, "v-notch") || eq_icase(app_name, "vnotch")
-}
-
-/// Input payload for [`SeenNotificationRing::evaluate_and_format`].
-#[derive(Debug, Clone, Copy)]
-pub struct NotificationEvalInput<'a> {
-    /// Windows toast notification ID (`0` if synthetic).
-    pub notification_id: u32,
-    /// Notification creation timestamp in Unix milliseconds.
+/// A toast as the OS reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RawToast {
+    /// `UserNotification.Id`.
+    pub id: u32,
+    /// Creation time in Unix milliseconds.
     pub creation_unix_ms: i64,
-    /// Current wall-clock timestamp in Unix milliseconds.
-    pub now_unix_ms: i64,
-    /// AppUserModelID or executable path.
-    pub app_id: &'a str,
-    /// Display name reported by WinRT `AppDisplayInfo`.
-    pub app_name: &'a str,
-    /// Notification title text.
-    pub title: &'a str,
-    /// Notification body text.
-    pub body: &'a str,
-}
-
-/// Result of filtering, normalizing, and deduplicating a notification.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NotificationEvalResult {
-    /// Whether the notification passed age, self-filter, and deduplication checks.
-    pub accepted: bool,
-    /// 64-bit FNV-1a content hash (`0` when rejected before hashing).
-    pub content_hash: u64,
-    /// Normalized display app name (`""` when rejected).
-    pub normalized_app: String,
-    /// Normalized notification title (`""` when rejected).
-    pub normalized_title: String,
-    /// Normalized notification body (`""` when rejected).
-    pub normalized_body: String,
-}
-
-/// Inline 64-slot `SoA` ring buffer deduplicating toast notifications by ID and 8-second content hash.
-#[derive(Debug, Clone)]
-pub struct SeenNotificationRing {
-    ids: [u32; SEEN_RING_CAPACITY],
-    hashes: [u64; SEEN_RING_CAPACITY],
-    timestamps_ms: [i64; SEEN_RING_CAPACITY],
-    count: usize,
-    write_index: usize,
-    seeded_watermark_ms: i64,
-}
-
-impl Default for SeenNotificationRing {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Reusable scratch buffers for zero-allocation [`SeenNotificationRing::evaluate_and_format_into`].
-#[derive(Debug, Clone, Default)]
-pub struct NotificationEvalScratch {
-    /// Normalized display app name.
-    pub app: String,
-    /// Normalized notification title.
+    /// Application user model ID or executable path; may be empty.
+    pub app_id: String,
+    /// Application display name; may be empty.
+    pub app_name: String,
+    /// First text line of the toast.
     pub title: String,
-    /// Normalized notification body.
+    /// Remaining text lines, joined with `\n`.
     pub body: String,
 }
 
-impl SeenNotificationRing {
-    /// Creates an empty 64-slot deduplication ring.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            ids: [0; SEEN_RING_CAPACITY],
-            hashes: [0; SEEN_RING_CAPACITY],
-            timestamps_ms: [0; SEEN_RING_CAPACITY],
-            count: 0,
-            write_index: 0,
-            seeded_watermark_ms: 0,
-        }
-    }
+/// A toast that passed the filter, ready to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accepted {
+    /// Display name of the sending app.
+    pub app_name: String,
+    /// Title line.
+    pub title: String,
+    /// Body text; empty when there is nothing beyond the title.
+    pub body: String,
+}
 
-    /// Clears all ring entries and seeded timestamps.
+#[derive(Debug, Clone)]
+struct Seen {
+    id: u32,
+    /// Lower-cased `app / title / body`; `None` for toasts that were already on screen at start.
+    content: Option<String>,
+    at_unix_ms: i64,
+}
+
+/// The toast filter with its memory of recent toasts.
+#[derive(Debug, Clone, Default)]
+pub struct ToastFilter {
+    seen: VecDeque<Seen>,
+}
+
+impl ToastFilter {
+    /// Forgets every toast seen so far.
     pub fn reset(&mut self) {
-        self.ids = [0; SEEN_RING_CAPACITY];
-        self.hashes = [0; SEEN_RING_CAPACITY];
-        self.timestamps_ms = [0; SEEN_RING_CAPACITY];
-        self.count = 0;
-        self.write_index = 0;
-        self.seeded_watermark_ms = 0;
+        self.seen.clear();
     }
 
-    /// Seeds an existing OS notification ID so startup does not replay old toasts.
-    pub fn seed_existing_id(&mut self, notification_id: u32, creation_unix_ms: i64) {
-        if creation_unix_ms > self.seeded_watermark_ms {
-            self.seeded_watermark_ms = creation_unix_ms;
-        }
-        if notification_id == 0 || self.ids[..self.count].contains(&notification_id) {
-            return;
-        }
-        self.record(notification_id, 0, creation_unix_ms);
+    /// Whether the toast with `id` was already seen; [`Self::evaluate`] skips such a toast, so the caller may too.
+    #[must_use]
+    pub fn has_seen(&self, id: u32) -> bool {
+        self.seen.iter().any(|s| s.id == id)
     }
 
-    /// Evaluates, normalizes into reusable `out`, and deduplicates `input`.
-    ///
-    /// Returns `Some(content_hash)` when accepted, or `None` when filtered/deduplicated.
-    pub fn evaluate_and_format_into(
-        &mut self,
-        input: NotificationEvalInput<'_>,
-        out: &mut NotificationEvalScratch,
-    ) -> Option<u64> {
-        if is_self_notification(input.app_id, input.app_name) || is_stale_notification(&input) {
-            out.app.clear();
-            out.title.clear();
-            out.body.clear();
+    /// Remembers a toast that existed before monitoring began, so it is never shown.
+    pub fn seed(&mut self, id: u32, creation_unix_ms: i64) {
+        self.remember(Seen {
+            id,
+            content: None,
+            at_unix_ms: creation_unix_ms,
+        });
+    }
+
+    /// Runs `toast` through the filter at `now_unix_ms`. Returns the formatted toast when it should show.
+    pub fn evaluate(&mut self, toast: &RawToast, now_unix_ms: i64) -> Option<Accepted> {
+        if is_self(toast) || now_unix_ms - toast.creation_unix_ms > STALE_MS {
             return None;
         }
-        normalize_fields_into(input, out);
-        if out.title.is_empty() && out.body.is_empty() {
+        if self.seen.iter().any(|s| s.id == toast.id) {
             return None;
         }
-        let content_hash = compute_notification_content_hash(&out.app, &out.title, &out.body);
-        let effective_time = if input.now_unix_ms > 0 {
-            input.now_unix_ms
-        } else {
-            input.creation_unix_ms
-        };
-        if self.is_duplicate(input.notification_id, content_hash, effective_time) {
+        let accepted = format_toast(toast)?;
+        let content = content_key(&accepted);
+        let duplicate = self.seen.iter().any(|s| {
+            s.content.as_deref() == Some(content.as_str())
+                && now_unix_ms - s.at_unix_ms <= DUPLICATE_CONTENT_MS
+        });
+        if duplicate {
             return None;
         }
-        self.record(input.notification_id, content_hash, effective_time);
-        Some(content_hash)
+        self.remember(Seen {
+            id: toast.id,
+            content: Some(content),
+            at_unix_ms: now_unix_ms,
+        });
+        Some(accepted)
     }
 
-    /// Evaluates, normalizes, and deduplicates `input`, recording accepted items in the ring.
-    pub fn evaluate_and_format(
-        &mut self,
-        input: NotificationEvalInput<'_>,
-    ) -> NotificationEvalResult {
-        let mut scratch = NotificationEvalScratch::default();
-        let Some(content_hash) = self.evaluate_and_format_into(input, &mut scratch) else {
-            return NotificationEvalResult::default();
-        };
-        NotificationEvalResult {
-            accepted: true,
-            content_hash,
-            normalized_app: scratch.app,
-            normalized_title: scratch.title,
-            normalized_body: scratch.body,
+    fn remember(&mut self, seen: Seen) {
+        if self.seen.len() >= SEEN_CAP {
+            self.seen.pop_front();
         }
-    }
-
-    fn record(&mut self, notification_id: u32, content_hash: u64, effective_time: i64) {
-        self.ids[self.write_index] = notification_id;
-        self.hashes[self.write_index] = content_hash;
-        self.timestamps_ms[self.write_index] = effective_time;
-        self.write_index = (self.write_index + 1) % SEEN_RING_CAPACITY;
-        if self.count < SEEN_RING_CAPACITY {
-            self.count += 1;
-        }
-    }
-
-    fn is_duplicate(&self, notification_id: u32, content_hash: u64, effective_time: i64) -> bool {
-        let len = self.count;
-        if notification_id != 0 && self.ids[..len].contains(&notification_id) {
-            return true;
-        }
-        if !self.hashes[..len].contains(&content_hash) {
-            return false;
-        }
-        for (idx, &h) in self.hashes[..len].iter().enumerate() {
-            if h == content_hash
-                && effective_time >= self.timestamps_ms[idx]
-                && (effective_time - self.timestamps_ms[idx]) <= DUPLICATE_CONTENT_WINDOW_MS
-            {
-                return true;
-            }
-        }
-        false
+        self.seen.push_back(seen);
     }
 }
 
-const fn is_stale_notification(input: &NotificationEvalInput<'_>) -> bool {
-    input.creation_unix_ms > 0
-        && input.now_unix_ms > input.creation_unix_ms
-        && (input.now_unix_ms - input.creation_unix_ms) > MAX_NOTIFICATION_AGE_MS
+/// Toasts from V-Notch itself. Its IDs and names contain `vnotch` once hyphens and dots are removed.
+fn is_self(toast: &RawToast) -> bool {
+    [&toast.app_id, &toast.app_name].iter().any(|text| {
+        text.to_lowercase()
+            .chars()
+            .filter(|c| !matches!(c, '-' | '.' | '_' | ' '))
+            .collect::<String>()
+            .contains("vnotch")
+    })
 }
 
-fn strip_app_title_prefix(norm_app: &str, norm_title: &mut String, norm_body: &str) {
-    if norm_app.is_empty() || norm_title.is_empty() {
+fn content_key(accepted: &Accepted) -> String {
+    format!(
+        "{}\n{}\n{}",
+        accepted.app_name.to_lowercase(),
+        accepted.title.to_lowercase(),
+        accepted.body.to_lowercase()
+    )
+}
+
+fn format_toast(toast: &RawToast) -> Option<Accepted> {
+    let app_name = display_app_name(&toast.app_name, &toast.app_id);
+    let mut title = collapse_ws(&toast.title);
+    let mut lines = body_lines(&toast.body);
+    strip_app_prefix(&mut title, &app_name);
+    if !lines.is_empty() && title.eq_ignore_ascii_case(&app_name) {
+        title = lines.remove(0);
+    }
+    if title.is_empty() && !lines.is_empty() {
+        title = lines.remove(0);
+    }
+    if title.is_empty() {
+        return None;
+    }
+    let mut body = join_body(&lines);
+    if body.eq_ignore_ascii_case(&title) {
+        body.clear();
+    }
+    Some(Accepted {
+        app_name,
+        title,
+        body,
+    })
+}
+
+/// Collapses runs of whitespace (including line breaks) to single spaces and trims the ends.
+fn collapse_ws(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The non-empty, collapsed lines of a toast body.
+fn body_lines(body: &str) -> Vec<String> {
+    body.lines()
+        .map(collapse_ws)
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// One line stays as is; more lines keep the first on its own line and join the rest with spaces.
+fn join_body(lines: &[String]) -> String {
+    match lines {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, rest @ ..] => format!("{first}\n{}", rest.join(" ")),
+    }
+}
+
+/// The app name shown: the sender's own name when given, else derived from its app ID.
+fn display_app_name(name: &str, app_id: &str) -> String {
+    let name = collapse_ws(name);
+    if name.is_empty() {
+        derive_app_name(app_id)
+    } else {
+        name
+    }
+}
+
+/// A file stem for an executable path; for a package user model ID, its last dotted segment after the
+/// publisher suffix (`Microsoft.WindowsTerminal_8wekyb3d8bbwe!App` gives `WindowsTerminal`).
+fn derive_app_name(app_id: &str) -> String {
+    if app_id.contains('\\') || app_id.contains('/') {
+        return Path::new(app_id)
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    }
+    let package = app_id.split('!').next().unwrap_or_default();
+    let family = package.split('_').next().unwrap_or_default();
+    family
+        .rsplit('.')
+        .find(|segment| !segment.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Removes an app-name prefix such as `windowsterminal — ` from a title, keeping what follows the dash.
+fn strip_app_prefix(title: &mut String, app_name: &str) {
+    if app_name.is_empty() || !title.is_char_boundary(app_name.len()) {
         return;
     }
-    if eq_icase(norm_title, norm_app) {
-        if !norm_body.is_empty() {
-            norm_title.clear();
-        }
-    } else if let Some(rem_raw) = strip_prefix_icase(norm_title, norm_app) {
-        let rem = trim_unicode_ws(rem_raw);
-        if let Some(first) = rem.chars().next()
-            && matches!(first, ':' | '-' | '|' | '\u{2013}' | '\u{2014}')
-        {
-            let after = trim_unicode_ws(&rem[first.len_utf8()..]);
-            if !after.is_empty() {
-                let start = norm_title.len() - after.len();
-                let keep_len = after.len();
-                norm_title.drain(..start);
-                norm_title.truncate(keep_len);
-            }
-        }
+    if !title[..app_name.len()].eq_ignore_ascii_case(app_name) {
+        return;
     }
-}
-
-fn normalize_fields_into(input: NotificationEvalInput<'_>, out: &mut NotificationEvalScratch) {
-    collapse_single_line_into(input.app_name, MAX_APP_CHARS_U16, &mut out.app);
-    if out.app.is_empty() {
-        out.app = extract_friendly_app_name_from_aumid(input.app_id);
-    }
-    collapse_single_line_into(input.title, MAX_TITLE_CHARS_U16, &mut out.title);
-    normalize_body_text_into(input.body, MAX_BODY_CHARS_U16, &mut out.body);
-
-    strip_app_title_prefix(&out.app, &mut out.title, &out.body);
-
-    if out.title.is_empty() && !out.body.is_empty() {
-        if let Some(nl) = out.body.find('\n') {
-            out.title.push_str(&out.body[..nl]);
-            out.body.drain(..=nl);
-        } else {
-            std::mem::swap(&mut out.title, &mut out.body);
-            out.body.clear();
-        }
-    }
-
-    if !out.body.is_empty() && (eq_icase(&out.body, &out.title) || eq_icase(&out.body, &out.app)) {
-        out.body.clear();
+    let rest = title[app_name.len()..].trim_start();
+    let Some(rest) = rest
+        .strip_prefix('\u{2014}')
+        .or_else(|| rest.strip_prefix('\u{2013}'))
+    else {
+        return;
+    };
+    let rest = rest.trim();
+    if !rest.is_empty() {
+        *title = rest.to_owned();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use proptest::prelude::*;
-
     use super::*;
 
-    fn miri_safe_proptest_config() -> ProptestConfig {
-        #[cfg(miri)]
-        {
-            ProptestConfig {
-                cases: 8,
-                failure_persistence: None,
-                ..ProptestConfig::default()
-            }
+    fn toast(id: u32, app_id: &str, title: &str, body: &str) -> RawToast {
+        RawToast {
+            id,
+            creation_unix_ms: NOW,
+            app_id: app_id.to_owned(),
+            app_name: String::new(),
+            title: title.to_owned(),
+            body: body.to_owned(),
         }
-        #[cfg(not(miri))]
-        {
-            ProptestConfig::default()
-        }
+    }
+
+    const NOW: i64 = 1_700_000_000_000;
+
+    #[test]
+    fn aumid_is_derived_and_text_is_tidied() {
+        let mut filter = ToastFilter::default();
+        let t = toast(
+            1,
+            "com.squirrel.Discord.Discord",
+            "  Alex   Message  ",
+            "Hey   there\r\n\r\nAre you free tonight?  ",
+        );
+        let out = filter.evaluate(&t, NOW).expect("accepted");
+        assert_eq!(out.app_name, "Discord");
+        assert_eq!(out.title, "Alex Message");
+        assert_eq!(out.body, "Hey there\nAre you free tonight?");
     }
 
     #[test]
-    fn dedup_ring_evicts_after_64_items() {
-        let mut ring = SeenNotificationRing::new();
-        let now = 1_700_000_000_000i64;
-        ring.seed_existing_id(777, now - 100);
-        let dup = ring.evaluate_and_format(NotificationEvalInput {
-            notification_id: 777,
-            creation_unix_ms: now,
-            now_unix_ms: now,
-            app_id: "a",
-            app_name: "Mail",
-            title: "T",
-            body: "B",
-        });
-        assert!(!dup.accepted);
-
-        for i in 1000..1064u32 {
-            let res = ring.evaluate_and_format(NotificationEvalInput {
-                notification_id: i,
-                creation_unix_ms: now + i64::from(i),
-                now_unix_ms: now + i64::from(i),
-                app_id: "a",
-                app_name: "App",
-                title: &format!("T{i}"),
-                body: &format!("B{i}"),
-            });
-            assert!(res.accepted);
-        }
-
-        let evicted = ring.evaluate_and_format(NotificationEvalInput {
-            notification_id: 777,
-            creation_unix_ms: now + 2000,
-            now_unix_ms: now + 2000,
-            app_id: "a",
-            app_name: "Mail",
-            title: "Fresh",
-            body: "",
-        });
-        assert!(evicted.accepted);
+    fn duplicate_id_and_content_are_rejected() {
+        let mut filter = ToastFilter::default();
+        let first = toast(101, "com.squirrel.Discord.Discord", "Alex", "Hi");
+        assert!(filter.evaluate(&first, NOW).is_some());
+        assert!(filter.evaluate(&first, NOW + 100).is_none());
+        let same_content = toast(102, "com.squirrel.Discord.Discord", "Alex", "Hi");
+        assert!(filter.evaluate(&same_content, NOW + 1_500).is_none());
+        assert!(
+            filter
+                .evaluate(&same_content, NOW + DUPLICATE_CONTENT_MS + 1)
+                .is_some()
+        );
     }
 
     #[test]
-    fn vertical_tab_collapses_identically_in_ascii_and_unicode_paths() {
-        assert_eq!(collapse_single_line("a\x0Bb", 64), "a b");
-        assert_eq!(collapse_single_line("a\x0Bb\u{00A0}c", 64), "a b c");
-        assert_eq!(normalize_body_text("a\x0Bb\nc", 64), "a b\nc");
-        assert_eq!(normalize_body_text("a\x0Bb\nc\u{00A0}", 64), "a b\nc");
+    fn self_stale_and_empty_toasts_are_rejected() {
+        let mut filter = ToastFilter::default();
+        assert!(
+            filter
+                .evaluate(&toast(1, "com.v-notch.desktop", "Hi", "x"), NOW)
+                .is_none()
+        );
+        let mut stale = toast(2, "app.test", "Old", "Msg");
+        stale.creation_unix_ms = NOW - STALE_MS - 1;
+        assert!(filter.evaluate(&stale, NOW).is_none());
+        assert!(
+            filter
+                .evaluate(&toast(3, "app.test", "  \t  ", "\r\n"), NOW)
+                .is_none()
+        );
     }
 
     #[test]
-    fn extract_friendly_app_name_handles_multibyte_utf8_near_exe_suffix_boundary() {
-        assert_eq!(extract_friendly_app_name_from_aumid("a😀"), "a😀");
-        assert_eq!(extract_friendly_app_name_from_aumid("😀.exe"), "😀");
-        assert_eq!(extract_friendly_app_name_from_aumid(r"C:\Apps\a😀"), "a😀");
-    }
-
-    proptest! {
-        #![proptest_config(miri_safe_proptest_config())]
-
-        #[test]
-        fn normalized_texts_never_exceed_u16_bounds(s in "\\PC*") {
-            let line = collapse_single_line(&s, MAX_TITLE_CHARS_U16);
-            let u16_count: usize = line.chars().map(char::len_utf16).sum();
-            prop_assert!(u16_count <= MAX_TITLE_CHARS_U16);
-
-            let body = normalize_body_text(&s, MAX_BODY_CHARS_U16);
-            let body_u16: usize = body.chars().map(char::len_utf16).sum();
-            prop_assert!(body_u16 <= MAX_BODY_CHARS_U16);
-            prop_assert!(body.matches('\n').count() <= 1);
-        }
+    fn app_prefix_is_stripped_and_app_title_moves_to_the_body() {
+        let mut filter = ToastFilter::default();
+        let prefixed = toast(
+            4,
+            "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "windowsterminal \u{2014} Build succeeded",
+            "0 errors",
+        );
+        let out = filter.evaluate(&prefixed, NOW).expect("accepted");
+        assert_eq!(out.app_name, "WindowsTerminal");
+        assert_eq!(out.title, "Build succeeded");
+        assert_eq!(out.body, "0 errors");
     }
 }

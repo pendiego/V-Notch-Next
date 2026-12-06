@@ -48,6 +48,9 @@ pub enum AiUsageState {
     Waiting = 7,
     /// Transiently unavailable.
     Unavailable = 8,
+    /// A bridge sample arrived but carries no quota fields: Claude Code sends them only after its first response
+    /// and only for plans that report them.
+    NoQuota = 9,
 }
 
 /// Single quota window reading for Codex or Claude.
@@ -528,7 +531,12 @@ pub fn parse_claude_sample_json(
     if observed_sec > now_unix_sec.saturating_add(60) {
         return Ok(AiAccountUsage::with_state("Claude", AiUsageState::Waiting));
     }
-    Ok(parse_claude_usage(&root, observed_sec))
+    let mut usage = parse_claude_usage(&root, observed_sec);
+    // The reference reads an empty sample as "waiting"; a sample that did arrive is not "no sample yet".
+    if usage.state == AiUsageState::Waiting {
+        usage.state = AiUsageState::NoQuota;
+    }
+    Ok(usage)
 }
 
 /// Outcome of inspecting a single Codex stdio JSON-RPC response line.
@@ -592,6 +600,26 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn claude_sample_without_quota_fields_is_not_waiting() {
+        let now = 1_800_000_000;
+        let no_quota = br#"{"observed_at":"2027-01-15T08:00:00+00:00","rate_limits":{}}"#;
+        let usage = parse_claude_sample_json(no_quota, now).unwrap();
+        assert_eq!(usage.state, AiUsageState::NoQuota);
+        assert_eq!(usage.windows, []);
+        let with_quota = br#"{"observed_at":"2027-01-15T08:00:00+00:00","rate_limits":{"five_hour":{"used_percentage":20,"resets_at":1800003600}}}"#;
+        assert_eq!(
+            parse_claude_sample_json(with_quota, now).unwrap().state,
+            AiUsageState::Ready
+        );
+        // No usable observation time is still "no sample yet".
+        let no_time = br#"{"rate_limits":{}}"#;
+        assert_eq!(
+            parse_claude_sample_json(no_time, now).unwrap().state,
+            AiUsageState::Waiting
+        );
+    }
 
     fn miri_safe_proptest_config() -> ProptestConfig {
         #[cfg(miri)]

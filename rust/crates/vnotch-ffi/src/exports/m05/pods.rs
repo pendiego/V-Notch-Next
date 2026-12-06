@@ -123,22 +123,6 @@ pub struct VnBtNotifyCommandRequest {
 
 const _: () = assert!(size_of::<VnBtNotifyCommandRequest>() == 24);
 
-/// Request for `vn_notify_activate_app` (`sizeof == 24`).
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct VnNotifyActivateRequest {
-    /// UTF-8 AUMID or executable path.
-    pub app_id_utf8: *const u8,
-    /// UTF-8 application display name.
-    pub app_name_utf8: *const u8,
-    /// Byte length of `app_id_utf8`.
-    pub id_len: u32,
-    /// Byte length of `app_name_utf8`.
-    pub name_len: u32,
-}
-
-const _: () = assert!(size_of::<VnNotifyActivateRequest>() == 24);
-
 /// Calendar strip geometry POD returned by `vn_calendar_get_geometry_v2` (`sizeof == 24`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]

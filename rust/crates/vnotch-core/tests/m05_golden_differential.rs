@@ -9,10 +9,6 @@ use vnotch_core::ai_usage::{
     AiUsageState, WindowVisualInput, build_claude_bridge_command_utf8, compute_window_visual,
     parse_claude_usage, parse_codex_usage, unix_sec_to_utc_ticks,
 };
-use vnotch_core::notify::{
-    BannerMetricsInput, BgraImageView, NotificationEvalInput, SeenNotificationRing,
-    compute_banner_metrics, compute_icon_crop_bounds, extract_initials,
-};
 use vnotch_core::power::{
     BatterySnapshot, BluetoothBatteryDevice, CountdownEngine, NtBatteryStateInput,
     SYSTEM_BATTERY_DEVICE_ID, SystemPowerStatusInput, TICKS_PER_SECOND, WeatherAction,
@@ -344,110 +340,6 @@ fn privacy_and_recorders_golden_differential() -> TestResult {
     let expected_sorted = parse_usize_list(jarr(merge_obj, "expectedSortedIndices")?)?;
     assert_eq!(merge_active_apps(&sorted, true), expected_sorted);
     Ok(())
-}
-
-fn check_notify_filter(root: &Value) -> TestResult {
-    let mut ring = SeenNotificationRing::new();
-    let now_ms = 1_700_000_000_000i64;
-    for item in jarr(root, "filterAndFormatCases")? {
-        let res = ring.evaluate_and_format(NotificationEvalInput {
-            notification_id: ju32(item, "id")?,
-            creation_unix_ms: now_ms + ji64(item, "creationOffsetMs")?,
-            now_unix_ms: now_ms,
-            app_id: jstr(item, "appId")?,
-            app_name: jstr(item, "appName")?,
-            title: jstr(item, "title")?,
-            body: jstr(item, "body")?,
-        });
-        assert_eq!(res.accepted, jbool(item, "expectedAccepted")?);
-        assert_eq!(res.normalized_app, jstr(item, "expectedApp")?);
-        assert_eq!(res.normalized_title, jstr(item, "expectedTitle")?);
-        assert_eq!(res.normalized_body, jstr(item, "expectedBody")?);
-    }
-    Ok(())
-}
-
-fn check_notify_banner_metrics(root: &Value) -> TestResult {
-    for item in jarr(root, "bannerMetricsCases")? {
-        let title = jstr(item, "title")?;
-        let body = jstr(item, "body")?;
-        let metrics = compute_banner_metrics(BannerMetricsInput {
-            collapsed_width: jf64(item, "collapsedWidth")?,
-            collapsed_height: jf64(item, "collapsedHeight")?,
-            expanded_width: jf64(item, "expandedWidth")?,
-            corner_radius_collapsed: jf64(item, "cornerRadiusCollapsed")?,
-            corner_radius_expanded: jf64(item, "cornerRadiusExpanded")?,
-            is_dynamic_island: jbool(item, "isDynamicIsland")?,
-            reduce_motion: jbool(item, "reduceMotion")?,
-            configured_duration_ms: ji32(item, "configuredDurationMs")?,
-            title_len: i32::try_from(title.encode_utf16().count())?,
-            body_len: i32::try_from(body.encode_utf16().count())?,
-            has_newline_in_body: body.contains('\n'),
-        });
-        assert!((metrics.target_width - jf64(item, "expectedWidth")?).abs() < 1e-4);
-        assert!((metrics.target_height - jf64(item, "expectedHeight")?).abs() < 1e-4);
-        assert!((metrics.target_corner_radius - jf64(item, "expectedCornerRadius")?).abs() < 1e-4);
-        assert_eq!(metrics.morph_duration_ms, ji32(item, "expectedMorphMs")?);
-        assert_eq!(metrics.content_fade_ms, ji32(item, "expectedFadeMs")?);
-        assert_eq!(
-            metrics.dismiss_duration_ms,
-            ji32(item, "expectedDismissMs")?
-        );
-        assert_eq!(u8::from(metrics.has_body), ju8(item, "expectedHasBody")?);
-        assert_eq!(
-            u8::from(metrics.is_multiline_body),
-            ju8(item, "expectedIsMultiline")?
-        );
-    }
-    Ok(())
-}
-
-fn check_notify_crop(root: &Value) -> TestResult {
-    for item in jarr(root, "iconCropBoundsCases")? {
-        let w = ji32(item, "width")?;
-        let h = ji32(item, "height")?;
-        let mut bgra = vec![0u8; usize::try_from(w * h * 4)?];
-        for pt in jarr(item, "opaquePoints")? {
-            let x = i32::try_from(pt[0].as_i64().ok_or("x")?)?;
-            let y = i32::try_from(pt[1].as_i64().ok_or("y")?)?;
-            let idx = usize::try_from((y * w + x) * 4)?;
-            bgra[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
-        }
-        let res = compute_icon_crop_bounds(
-            BgraImageView {
-                data: &bgra,
-                width: w,
-                height: h,
-                stride: w * 4,
-            },
-            8,
-        )?;
-        assert_eq!(res.has_opaque, jbool(item, "expectedHasOpaque")?);
-        assert_eq!(res.should_crop, jbool(item, "expectedShouldCrop")?);
-        let exp: Vec<i32> = jarr(item, "expectedRect")?
-            .iter()
-            .map(|e| Ok(i32::try_from(e.as_i64().ok_or("rect")?)?))
-            .collect::<TestResult<Vec<i32>>>()?;
-        assert_eq!(
-            [res.rect.x, res.rect.y, res.rect.width, res.rect.height],
-            exp.as_slice()
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn app_notifications_golden_differential() -> TestResult {
-    let root = load_golden("app-notifications.json")?;
-    check_notify_filter(&root)?;
-    check_notify_banner_metrics(&root)?;
-    for item in jarr(&root, "extractInitialsCases")? {
-        assert_eq!(
-            extract_initials(jstr(item, "title")?, jstr(item, "appName")?),
-            jstr(item, "expected")?
-        );
-    }
-    check_notify_crop(&root)
 }
 
 fn assert_windows_match(

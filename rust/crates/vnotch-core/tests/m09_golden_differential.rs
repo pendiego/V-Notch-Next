@@ -3,16 +3,14 @@
 
 use serde_json::Value;
 use vnotch_core::spotlight::{
-    AiProvider, AiUsageSnapshot, AppSearchIndex, LayoutMargins, LocaleNumberFormat,
-    PresentationFlags, PresentationInput, SpotlightResultKind, SpotlightSearchItem,
-    SseDecodedEvent, SseStreamDecoder, VisibilityFlags, WSearchSqlRequest, build_wsearch_query_sql,
-    calculate_entrance_size, compute_preference_score, extract_fallback_len, extract_response_text,
-    format_model_name, has_valid_folder_syntax, is_explicit_path, is_file_name_query,
+    AppSearchIndex, LayoutMargins, LocaleNumberFormat, PresentationFlags, PresentationInput,
+    SpotlightResultKind, SpotlightSearchItem, VisibilityFlags, WSearchSqlRequest,
+    build_wsearch_query_sql, calculate_entrance_size, compute_preference_score,
+    extract_fallback_len, has_valid_folder_syntax, is_explicit_path, is_file_name_query,
     is_known_system_target, is_path_under_folder, normalize_wsearch_result_path,
-    parse_sse_data_line, requires_system_confirmation, resolve_measure_width, resolve_presentation,
-    resolve_provider_error, resolve_stream_error, sanitize_wsearch_query,
-    score_item_with_presentation, should_include, should_search, try_evaluate_calculator,
-    try_evaluate_canonical,
+    requires_system_confirmation, resolve_measure_width, resolve_presentation,
+    sanitize_wsearch_query, score_item_with_presentation, should_include, should_search,
+    try_evaluate_calculator, try_evaluate_canonical,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -312,92 +310,6 @@ fn golden_windows_search_cases_match_baseline() -> TestResult {
             fetch: 10,
         });
         assert!(err.is_err(), "expected err for {}", jstr(c, "name")?);
-    }
-    Ok(())
-}
-
-#[test]
-fn golden_ai_cases_match_baseline() -> TestResult {
-    let doc = load_golden("ai-sse-and-response-cases.json")?;
-    verify_ai_sse_cases(&doc)?;
-    verify_ai_response_and_errors(&doc)
-}
-
-fn verify_ai_sse_cases(doc: &Value) -> TestResult {
-    for c in jarr(doc, "sseDataLineCases")? {
-        let line = jstr(c, "line")?;
-        let parsed = parse_sse_data_line(line);
-        assert_eq!(parsed.is_data, jbool(c, "isData")?);
-        assert_eq!(parsed.is_done, jbool(c, "isDone")?);
-        if parsed.is_data {
-            let slice = &line[parsed.payload_offset..parsed.payload_offset + parsed.payload_len];
-            assert_eq!(slice, jstr(c, "payload")?);
-        }
-    }
-    for c in jarr(doc, "sseStreams")? {
-        verify_single_sse_stream(c)?;
-    }
-    Ok(())
-}
-
-fn verify_single_sse_stream(c: &Value) -> TestResult {
-    let provider = AiProvider::parse(jstr(c, "provider")?)
-        .ok_or_else(|| format!("unknown provider '{}'", jstr(c, "provider").unwrap_or("")))?;
-    let mut decoder = SseStreamDecoder::new(provider, AiUsageSnapshot::default());
-    let mut events = Vec::new();
-    decoder.feed_bytes(jstr(c, "rawSse")?.as_bytes(), &mut events)?;
-    decoder.finish(&mut events)?;
-    let deltas: Vec<&str> = events
-        .iter()
-        .filter_map(|e| {
-            if let SseDecodedEvent::Delta(d) = e {
-                Some(d.as_str())
-            } else {
-                None
-            }
-        })
-        .collect();
-    let expected: Vec<&str> = jarr(c, "expectedDeltas")?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert_eq!(deltas, expected, "{}", jstr(c, "name")?);
-    let last_tokens = events.iter().rev().find_map(|e| {
-        if let SseDecodedEvent::Usage(u) = e {
-            u.tokens
-        } else {
-            None
-        }
-    });
-    assert_eq!(last_tokens, c["expectedTokens"].as_i64());
-    Ok(())
-}
-
-fn verify_ai_response_and_errors(doc: &Value) -> TestResult {
-    for c in jarr(doc, "responseExtractorCases")? {
-        let provider = AiProvider::from_kind_i32(ji32(c, "providerKind")?);
-        let actual = extract_response_text(jstr(c, "json")?, provider);
-        if jbool(c, "expectedOk")? {
-            assert_eq!(actual.as_deref(), Some(jstr(c, "expectedText")?));
-        } else {
-            assert!(actual.is_none());
-        }
-    }
-    for c in jarr(doc, "modelNameCases")? {
-        assert_eq!(
-            format_model_name(jstr(c, "model")?, jstr(c, "provider")?),
-            jstr(c, "expected")?
-        );
-    }
-    for c in jarr(doc, "providerErrorCases")? {
-        let (key, diag) = resolve_provider_error(ji32(c, "code")?, jbool(c, "streaming")?);
-        assert_eq!(key, jstr(c, "expectedKey")?);
-        assert_eq!(diag, jstr(c, "expectedDiag")?);
-    }
-    for c in jarr(doc, "streamErrorCases")? {
-        let (key, diag) = resolve_stream_error(jstr(c, "label")?, ji32(c, "code")?);
-        assert_eq!(key, jstr(c, "expectedKey")?);
-        assert_eq!(diag, jstr(c, "expectedDiag")?);
     }
     Ok(())
 }

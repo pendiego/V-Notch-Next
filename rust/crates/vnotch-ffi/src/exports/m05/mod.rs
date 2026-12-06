@@ -4,7 +4,6 @@ pub mod ai_usage_abi;
 pub mod countdown_abi;
 #[path = "pods.rs"]
 mod m05_pods;
-pub mod notify_abi;
 pub mod power_abi;
 pub mod privacy_abi;
 pub mod weather_abi;
@@ -17,11 +16,9 @@ pub use m05_pods::{
     VnAiCardSummaryPod, VnAiCardSummaryRequest, VnAiWindowEntryPod, VnAiWindowVisualPod,
     VnAiWindowVisualRequest, VnBatterySnapshotPod, VnBtBatteryQueryRequest,
     VnBtNotifyCommandRequest, VnCalendarGeometryPod, VnCalendarScrollRequest,
-    VnCalendarScrollResultPod, VnCountdownSnapshotPod, VnNotifyActivateRequest,
-    VnNtBatteryStatePod, VnSystemPowerStatusPod, VnWeatherModuleDecisionPod,
-    VnWeatherModuleRequest,
+    VnCalendarScrollResultPod, VnCountdownSnapshotPod, VnNtBatteryStatePod, VnSystemPowerStatusPod,
+    VnWeatherModuleDecisionPod, VnWeatherModuleRequest,
 };
-pub use notify_abi::*;
 pub use power_abi::*;
 pub use privacy_abi::*;
 pub use weather_abi::*;
@@ -85,8 +82,6 @@ mod tests {
         assert_eq!(align_of::<VnBtBatteryQueryRequest>(), 8);
         assert_eq!(size_of::<VnBtNotifyCommandRequest>(), 24);
         assert_eq!(align_of::<VnBtNotifyCommandRequest>(), 8);
-        assert_eq!(size_of::<VnNotifyActivateRequest>(), 24);
-        assert_eq!(align_of::<VnNotifyActivateRequest>(), 8);
         assert_eq!(size_of::<VnCalendarGeometryPod>(), 24);
         assert_eq!(align_of::<VnCalendarGeometryPod>(), 8);
         assert_eq!(size_of::<VnCalendarScrollRequest>(), 16);
@@ -101,8 +96,6 @@ mod tests {
         assert_eq!(vn_power_bt_destroy(0), VN_ERR_INVALID_ARG);
         assert_eq!(vn_privacy_create(0, 1000, null_mut()), VN_ERR_INVALID_ARG);
         assert_eq!(vn_privacy_destroy(-1), VN_ERR_INVALID_ARG);
-        assert_eq!(vn_notify_create(0, 1, null_mut()), VN_ERR_INVALID_ARG);
-        assert_eq!(vn_notify_destroy(999_999), VN_ERR_INVALID_ARG);
         assert_eq!(vn_ai_usage_create(0, null_mut()), VN_ERR_INVALID_ARG);
         assert_eq!(vn_ai_usage_destroy(0), VN_ERR_INVALID_ARG);
         assert_eq!(vn_weather_create(0, null_mut()), VN_ERR_INVALID_ARG);
@@ -186,22 +179,6 @@ mod tests {
             VN_OK
         );
         assert_ne!(scroll_out.new_idx, 5);
-    }
-
-    #[test]
-    fn abi22_banner_metrics_roundtrip() {
-        let metrics_req = br#"{"collapsedWidth":230.0,"collapsedHeight":34.0,"expandedWidth":580.0,"cornerRadiusCollapsed":8.0,"cornerRadiusExpanded":20.0,"isDynamicIsland":true,"reduceMotion":false,"configuredDurationMs":5000,"titleLen":5,"bodyLen":12,"hasNewlineInBody":false}"#;
-        let mut owned = VnOwnedBytes::empty();
-        assert_eq!(
-            vn_notify_compute_banner_metrics(
-                metrics_req.as_ptr(),
-                u32::try_from(metrics_req.len()).unwrap_or(0),
-                &raw mut owned,
-            ),
-            VN_OK
-        );
-        assert!(!owned.ptr.is_null() && owned.len > 0);
-        assert_eq!(vn_free_bytes(owned.ptr, owned.len), VN_OK);
     }
 
     #[test]
@@ -347,8 +324,8 @@ mod tests {
     #[test]
     fn rapid_create_schedule_restart_destroy_500x_zero_hangs() {
         use crate::sys::m05::{
-            AiUsageMonitorHost, CountdownHost, NotificationMonitorHost, PowerBtMonitorHost,
-            PrivacyMonitorHost, WeatherEngineHost,
+            AiUsageMonitorHost, CountdownHost, PowerBtMonitorHost, PrivacyMonitorHost,
+            WeatherEngineHost,
         };
 
         for _ in 0..500 {
@@ -359,10 +336,6 @@ mod tests {
             let privacy = PrivacyMonitorHost::new();
             privacy.try_schedule_restart();
             drop(privacy);
-
-            let notify = NotificationMonitorHost::new();
-            notify.try_schedule_restart();
-            drop(notify);
 
             let ai_usage = AiUsageMonitorHost::new();
             ai_usage.try_schedule_restart();
@@ -458,19 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn abi22_notify_and_ai_trailing_out_validation() {
-        let mut notify_h = 0i64;
-        assert_eq!(vn_notify_create(0, 0, &raw mut notify_h), VN_OK);
-        let act_req = VnNotifyActivateRequest {
-            app_id_utf8: b"app".as_ptr(),
-            app_name_utf8: b"App".as_ptr(),
-            id_len: 3,
-            name_len: 3,
-        };
-        let rc = vn_notify_activate_app(notify_h, &raw const act_req, null_mut());
-        assert_eq!(rc, VN_ERR_INVALID_ARG);
-        assert_eq!(vn_notify_destroy(notify_h), VN_OK);
-
+    fn abi22_ai_trailing_out_validation() {
         let mut ai_h = 0i64;
         assert_eq!(vn_ai_usage_create(0, &raw mut ai_h), VN_OK);
         let bad = std::ptr::without_provenance_mut::<VnOwnedBytes>(9);
@@ -713,24 +674,11 @@ mod tests {
     }
 
     #[test]
-    fn winrt_toast_text_joining_and_countdown_ops_are_miri_safe() {
+    fn countdown_ops_and_retry_after_are_miri_safe() {
         use crate::sys::m05::{
-            COUNTDOWN_OP_SNAPSHOT, COUNTDOWN_OP_TICK, join_toast_text_elements,
-            parse_retry_after_header_ms, winrt_datetime_to_unix_ms,
+            COUNTDOWN_OP_SNAPSHOT, COUNTDOWN_OP_TICK, parse_retry_after_header_ms,
         };
 
-        assert_eq!(
-            join_toast_text_elements(&[]),
-            (String::new(), String::new())
-        );
-        assert_eq!(
-            join_toast_text_elements(&["Title", "B1", "B2"]),
-            ("Title".into(), "B1\nB2".into())
-        );
-        assert_eq!(
-            winrt_datetime_to_unix_ms(116_444_736_000_000_000 + 25_000_000),
-            2_500
-        );
         assert_eq!((COUNTDOWN_OP_TICK, COUNTDOWN_OP_SNAPSHOT), (0, 7));
 
         assert_eq!(parse_retry_after_header_ms("42", 1_000), Some(42_000));
@@ -803,8 +751,7 @@ mod tests {
     #[cfg(not(miri))]
     #[test]
     fn abi_hosts_autostart_and_destroy_cleanly() {
-        let (mut n, mut a, mut w, mut c) = (0i64, 0i64, 0i64, 0i64);
-        assert_eq!(vn_notify_create(9_303, 1, &raw mut n), VN_OK);
+        let (mut a, mut w, mut c) = (0i64, 0i64, 0i64);
         assert_eq!(vn_ai_usage_create(9_303, &raw mut a), VN_OK);
         let ai_cfg = br#"{"enableCodex":false,"enableClaude":true}"#;
         let ai_len = u32::try_from(ai_cfg.len()).unwrap_or(0);
@@ -821,12 +768,11 @@ mod tests {
         assert_eq!(vn_countdown_command(c, 1, 0, &raw mut snap), VN_OK);
         assert_eq!(
             (
-                vn_notify_destroy(n),
                 vn_ai_usage_destroy(a),
                 vn_weather_destroy(w),
                 vn_countdown_destroy(c)
             ),
-            (VN_OK, VN_OK, VN_OK, VN_OK)
+            (VN_OK, VN_OK, VN_OK)
         );
     }
 

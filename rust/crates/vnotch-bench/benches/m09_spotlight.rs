@@ -10,21 +10,18 @@ use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use serde_json::Value;
 use vnotch_core::spotlight::{
-    AiProvider, AiUsageSnapshot, AppSearchIndex, CachedDirectoryEntry, DirChangeProbe,
-    DirectoryCache, EVERYTHING_ITEM_BYTES, EVERYTHING_LIST_HEADER_BYTES,
-    EVERYTHING_LIST_NUM_ITEMS_OFFSET, LocaleNumberFormat, ScanDirContext, SpotlightAiMessage,
-    SpotlightResultKind, SpotlightSearchItem, SseStreamDecoder, WSearchSqlRequest,
+    AppSearchIndex, CachedDirectoryEntry, DirChangeProbe, DirectoryCache, EVERYTHING_ITEM_BYTES,
+    EVERYTHING_LIST_HEADER_BYTES, EVERYTHING_LIST_NUM_ITEMS_OFFSET, LocaleNumberFormat,
+    ScanDirContext, SpotlightResultKind, SpotlightSearchItem, WSearchSqlRequest,
     build_wsearch_query_sql, merge_provider_batches, normalize_wsearch_result_path,
-    parse_everything_reply_bytes, prune_chat_request_context, sanitize_wsearch_query,
-    scan_cached_entries, sha256_upper_hex, try_evaluate_calculator,
+    parse_everything_reply_bytes, sanitize_wsearch_query, scan_cached_entries,
+    try_evaluate_calculator,
 };
 
 const CALC_GOLDEN: &str =
     include_str!("../../../../Tests/golden/m09-spotlight/calculator-cases.json");
 const WSEARCH_GOLDEN: &str =
     include_str!("../../../../Tests/golden/m09-spotlight/windows-search-cases.json");
-const AI_GOLDEN: &str =
-    include_str!("../../../../Tests/golden/m09-spotlight/ai-sse-and-response-cases.json");
 
 struct NoopProbe;
 
@@ -286,68 +283,6 @@ fn bench_local_walk_cached_4k_entries(group: &mut BenchmarkGroup<'_, WallTime>) 
     });
 }
 
-fn build_sse_chunk_fixture() -> (Vec<String>, usize) {
-    let val: Value = serde_json::from_str(AI_GOLDEN).unwrap_or(Value::Null);
-    let sample = val
-        .get("sseStreams")
-        .and_then(Value::as_array)
-        .and_then(|arr| arr.first())
-        .and_then(|s| s.get("rawSse"))
-        .and_then(Value::as_str)
-        .unwrap_or("data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n")
-        .to_owned();
-    let unit = "data: {\"choices\":[{\"delta\":{\"content\":\"token \"}}]}\n\n".to_owned();
-    let mut chunks = Vec::with_capacity(1000);
-    chunks.push(sample);
-    for _ in 1..999 {
-        chunks.push(unit.clone());
-    }
-    chunks.push("data: [DONE]\n\n".to_owned());
-    let total_bytes: usize = chunks.iter().map(String::len).sum();
-    (chunks, total_bytes)
-}
-
-fn bench_ai_sse_stream_decode_1k_chunks(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let (chunks, total_bytes) = build_sse_chunk_fixture();
-    group.throughput(Throughput::Bytes(u64::try_from(total_bytes).unwrap_or(0)));
-    group.bench_function("ai_sse_stream_decode_1k_chunks", |b| {
-        b.iter(|| {
-            let mut dec = SseStreamDecoder::new(AiProvider::OpenAi, AiUsageSnapshot::default());
-            let mut events = Vec::with_capacity(8);
-            for chunk in &chunks {
-                let _ = dec.feed_bytes(chunk.as_bytes(), &mut events);
-                events.clear();
-            }
-            black_box(dec.completed)
-        });
-    });
-}
-
-fn build_chat_chunk_fixture() -> (Vec<u8>, Vec<SpotlightAiMessage>) {
-    let messages: Vec<SpotlightAiMessage> = (0..32)
-        .map(|i| {
-            let role = if i % 2 == 0 { "user" } else { "assistant" };
-            SpotlightAiMessage::new(role, format!("Message {i}: {}", "x".repeat(1980)))
-        })
-        .collect();
-    let json_bytes = serde_json::to_vec(&messages).unwrap_or_default();
-    (json_bytes, messages)
-}
-
-fn bench_chat_chunk_hash_and_prune_64k(group: &mut BenchmarkGroup<'_, WallTime>) {
-    let (json_bytes, messages) = build_chat_chunk_fixture();
-    group.throughput(Throughput::Bytes(
-        u64::try_from(json_bytes.len()).unwrap_or(0),
-    ));
-    group.bench_function("chat_chunk_hash_and_prune_64k", |b| {
-        b.iter(|| {
-            let hash = sha256_upper_hex(black_box(&json_bytes));
-            let pruned = prune_chat_request_context(black_box(&messages));
-            black_box((hash.len(), pruned.len()))
-        });
-    });
-}
-
 pub fn m09_spotlight_benches(c: &mut Criterion) {
     let mut group = c.benchmark_group("m09_spotlight");
     bench_rank_apps_500_top10(&mut group);
@@ -356,8 +291,6 @@ pub fn m09_spotlight_benches(c: &mut Criterion) {
     bench_everything_parse_reply_512(&mut group);
     bench_wsearch_build_sql_and_uri_norm_1k(&mut group);
     bench_local_walk_cached_4k_entries(&mut group);
-    bench_ai_sse_stream_decode_1k_chunks(&mut group);
-    bench_chat_chunk_hash_and_prune_64k(&mut group);
     group.finish();
 }
 

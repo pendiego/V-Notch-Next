@@ -33,15 +33,7 @@ pub const MAX_IMPORT_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 /// Standard `.vns` backup file name used by `PerformancePresetSession`.
 pub const PRESET_BACKUP_FILE_NAME: &str = "performance-user-backup.vns";
 const SAVE_MUTEX_TIMEOUT_MS: u32 = 5000;
-const PROTECTED_KEY_PLUS_PAX: [&str; 7] = [
-    "YouTubeApiKey",
-    "SpotlightOpenAIApiKey",
-    "SpotlightGeminiApiKey",
-    "SpotlightClaudeApiKey",
-    "SpotlightDeepSeekApiKey",
-    "SpotifySpDc",
-    "PaxSenixApiKey",
-];
+const PROTECTED_KEY_PLUS_PAX: [&str; 3] = ["YouTubeApiKey", "SpotifySpDc", "PaxSenixApiKey"];
 
 static MONOTONIC_NONCE: AtomicU64 = AtomicU64::new(1);
 
@@ -140,7 +132,9 @@ pub fn validate_settings_path(path: &str) -> Result<(), VnCoreError> {
 /// Converts a `NotchSettings` snapshot into the compact [`PerfPresetState`] projection.
 #[must_use]
 pub fn to_perf_preset_state(settings: &NotchSettings) -> PerfPresetState {
-    let is_liquid_glass = settings.notch_style.eq_ignore_ascii_case("liquid-glass");
+    let is_liquid_glass = ["liquidglass", "liquid-glass"]
+        .iter()
+        .any(|id| settings.notch_style.eq_ignore_ascii_case(id));
     let is_high = normalize_process_priority(&settings.process_priority) == PRIORITY_HIGH;
     PerfPresetState {
         auto_animation_fps: settings.auto_animation_fps,
@@ -201,15 +195,7 @@ pub fn export_settings_to_string(
     let mut settings_val = serde_json::to_value(&clone)
         .map_err(|e| VnCoreError::Failure(format!("export serialize failed: {e}")))?;
     if let Some(obj) = settings_val.as_object_mut() {
-        for key in [
-            "SpotlightOpenAIApiKey",
-            "CodexUsageExecutable",
-            "SpotlightGeminiApiKey",
-            "SpotlightClaudeApiKey",
-            "SpotlightDeepSeekApiKey",
-            "YouTubeApiKey",
-            "SpotifySpDc",
-        ] {
+        for key in ["CodexUsageExecutable", "YouTubeApiKey", "SpotifySpDc"] {
             obj.remove(key);
         }
     }
@@ -285,10 +271,6 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
     let Some(c) = current else {
         target.enable_ai_usage_monitoring = false;
         target.codex_usage_executable = String::new();
-        target.spotlight_open_ai_api_key = Some(String::new());
-        target.spotlight_gemini_api_key = Some(String::new());
-        target.spotlight_claude_api_key = Some(String::new());
-        target.spotlight_deep_seek_api_key = Some(String::new());
         target.you_tube_api_key = Some(String::new());
         target.spotify_sp_dc = Some(String::new());
         return;
@@ -297,18 +279,6 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
     target
         .codex_usage_executable
         .clone_from(&c.codex_usage_executable);
-    target
-        .spotlight_open_ai_api_key
-        .clone_from(&c.spotlight_open_ai_api_key);
-    target
-        .spotlight_gemini_api_key
-        .clone_from(&c.spotlight_gemini_api_key);
-    target
-        .spotlight_claude_api_key
-        .clone_from(&c.spotlight_claude_api_key);
-    target
-        .spotlight_deep_seek_api_key
-        .clone_from(&c.spotlight_deep_seek_api_key);
     target.you_tube_api_key.clone_from(&c.you_tube_api_key);
     target.spotify_sp_dc.clone_from(&c.spotify_sp_dc);
 }
@@ -321,18 +291,6 @@ pub fn merge_live_secrets_into_backup(
     loaded_from_disk_envelope: bool,
 ) -> NotchSettings {
     let mut target = backup.clone_clean();
-    target
-        .spotlight_open_ai_api_key
-        .clone_from(&current.spotlight_open_ai_api_key);
-    target
-        .spotlight_gemini_api_key
-        .clone_from(&current.spotlight_gemini_api_key);
-    target
-        .spotlight_claude_api_key
-        .clone_from(&current.spotlight_claude_api_key);
-    target
-        .spotlight_deep_seek_api_key
-        .clone_from(&current.spotlight_deep_seek_api_key);
     target
         .you_tube_api_key
         .clone_from(&current.you_tube_api_key);
@@ -409,13 +367,6 @@ impl SettingsEditSession {
     /// Updates `baseline.invisible_mode` and returns the baseline snapshot.
     pub fn commit_invisible_mode(&mut self, enabled: bool) -> NotchSettings {
         self.baseline.invisible_mode = enabled;
-        self.baseline.clone_clean()
-    }
-
-    /// Marks `has_seen_cpp26_notice = true` on both `baseline` and `applied`.
-    pub fn commit_cpp26_notice_seen(&mut self) -> NotchSettings {
-        self.baseline.has_seen_cpp26_notice = true;
-        self.applied.has_seen_cpp26_notice = true;
         self.baseline.clone_clean()
     }
 
@@ -1627,7 +1578,6 @@ mod tests {
             assert_eq!(session.baseline().width, 230 + i);
         }
         assert!(session.commit_invisible_mode(true).invisible_mode);
-        assert!(session.commit_cpp26_notice_seen().has_seen_cpp26_notice);
     }
 
     #[test]

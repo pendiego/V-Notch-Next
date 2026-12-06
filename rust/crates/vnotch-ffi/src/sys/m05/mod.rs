@@ -10,7 +10,6 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use tokio::runtime::{Builder as TokioBuilder, Runtime};
 use vnotch_core::VnCoreError;
-use vnotch_core::notify::NotificationEvalResult;
 use vnotch_core::power::{
     BatterySnapshot, BluetoothBatteryDevice, CountdownTickPod, WeatherForecast,
 };
@@ -24,14 +23,13 @@ use crate::events::{EventQueue, WM_VNOTCH_WAKE};
 
 pub mod ai_usage;
 pub mod countdown;
-pub mod notifications;
+pub mod notify;
 pub mod power;
 pub mod privacy;
 pub mod weather;
 
 pub use ai_usage::*;
 pub use countdown::*;
-pub use notifications::*;
 pub use power::*;
 pub use privacy::*;
 pub use weather::*;
@@ -68,8 +66,6 @@ pub enum M05Event {
     },
     /// Privacy capability or screen-recorder state transition.
     PrivacyChanged(PrivacyStateSnapshot),
-    /// Newly accepted and normalized OS toast notification.
-    AppNotificationReceived(NotificationEvalResult),
     /// Updated AI usage (`Codex` / `Claude`) and threshold alerts.
     AiUsageUpdated(AiUsageCombinedSnapshot),
     /// Updated Open-Meteo weather forecast (or cleared when disabled).

@@ -3,6 +3,8 @@ too-many-arguments-threshold = 4
 cognitive-complexity-threshold = 15
 max-fn-params-bools = 1
 allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
 doc-valid-idents = [
     "DirectML", "Direct3D", "D3D11", "D3D9Ex", "DXGI", "WASAPI", "SMTC",
     "WGC", "WinRT", "Win32", "UIAutomation", "ONNX", "YOLOX", "CTranslate2",

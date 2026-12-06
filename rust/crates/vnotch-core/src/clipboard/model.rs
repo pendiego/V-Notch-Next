@@ -7,6 +7,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::VnCoreError;
 
+/// Allowed range of the unpinned history count limit (`ClipboardMaxEntries`).
+pub const MAX_ENTRIES_RANGE: (i32, i32) = (10, 10_000);
+/// Allowed range of the unpinned history size limit in MiB (`ClipboardMaxSizeMb`).
+pub const MAX_SIZE_MB_RANGE: (i32, i32) = (64, 16_384);
+/// Allowed range of the retention window in days (`ClipboardRetentionDays`).
+pub const RETENTION_DAYS_RANGE: (i32, i32) = (1, 3650);
 /// Default maximum unpinned entries retained in history.
 pub const DEFAULT_MAX_UNPINNED_ENTRIES: i32 = 500;
 /// Default maximum unpinned bytes retained in history (2 GiB).
@@ -727,6 +733,22 @@ impl Default for ClipboardPolicy {
     }
 }
 
+impl ClipboardPolicy {
+    /// This policy with the history quota from the settings applied, each value clamped to its range.
+    #[must_use]
+    pub fn with_quota(self, max_entries: i32, max_size_mb: i32, retention_days: i32) -> Self {
+        let (min_entries, max_entries_cap) = MAX_ENTRIES_RANGE;
+        let (min_mb, max_mb) = MAX_SIZE_MB_RANGE;
+        let (min_days, max_days) = RETENTION_DAYS_RANGE;
+        Self {
+            max_unpinned_entries: max_entries.clamp(min_entries, max_entries_cap),
+            max_unpinned_bytes: i64::from(max_size_mb.clamp(min_mb, max_mb)) * 1024 * 1024,
+            retention_days: retention_days.clamp(min_days, max_days),
+            ..self
+        }
+    }
+}
+
 /// Truncates `text` so its UTF-16 code-unit length does not exceed `limit`, without splitting chars.
 #[must_use]
 pub fn prefix_utf16_chars(text: &str, limit: usize) -> &str {
@@ -797,5 +819,28 @@ mod tests {
         assert!(json.contains("\"CopiedUtc\":\"2026-06-01T12:00:00Z\""));
         let decoded: ClipboardEntry = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, entry);
+    }
+
+    #[test]
+    fn with_quota_applies_settings_and_clamps_to_range() {
+        let base = ClipboardPolicy::default();
+        let q = base.with_quota(500, 2048, 30);
+        assert_eq!(q.max_unpinned_entries, 500);
+        assert_eq!(q.max_unpinned_bytes, 2 * 1024 * 1024 * 1024);
+        assert_eq!(q.retention_days, 30);
+        assert_eq!(
+            q.max_import_items, base.max_import_items,
+            "other knobs are kept"
+        );
+
+        let low = base.with_quota(-3, 1, 0);
+        assert_eq!(low.max_unpinned_entries, 10);
+        assert_eq!(low.max_unpinned_bytes, 64 * 1024 * 1024);
+        assert_eq!(low.retention_days, 1);
+
+        let high = base.with_quota(1_000_000, 1_000_000, 100_000);
+        assert_eq!(high.max_unpinned_entries, 10_000);
+        assert_eq!(high.max_unpinned_bytes, 16_384 * 1024 * 1024);
+        assert_eq!(high.retention_days, 3650);
     }
 }

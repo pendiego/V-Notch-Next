@@ -38,6 +38,12 @@ pub enum NotchView {
     Camera = 5,
     /// AI usage tracker view.
     AiUsage = 6,
+    /// System controls view: Wi-Fi, Bluetooth, theme, brightness, system stats and power actions.
+    Controls = 7,
+    /// Notes view: folders, notes and reminders.
+    Notes = 8,
+    /// Battery Hub view: this PC's battery and the connected Bluetooth device batteries.
+    Battery = 9,
 }
 
 impl NotchView {
@@ -52,6 +58,9 @@ impl NotchView {
             4 => Some(Self::AudioMixer),
             5 => Some(Self::Camera),
             6 => Some(Self::AiUsage),
+            7 => Some(Self::Controls),
+            8 => Some(Self::Notes),
+            9 => Some(Self::Battery),
             _ => None,
         }
     }

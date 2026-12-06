@@ -25,55 +25,6 @@ fn miri_safe_abi_null_and_misaligned_rejections() {
     let inv = VnStatus::InvalidArg as i32;
     assert_eq!(vn_spotlight_event_session_create(0, null_mut()), inv);
     assert_eq!(vn_spotlight_engine_create(0, null(), 0, null_mut()), inv);
-    assert_eq!(vn_spotlight_ai_create(0, null_mut()), inv);
-    assert_eq!(vn_chat_repo_create(0, null(), null_mut()), inv);
-    assert_eq!(vn_spotlight_ai_prune_context(null(), 5, null_mut()), inv);
-    let mut out = VnOwnedBytes::empty();
-    let bad_utf8 = [0xFFu8, 0xFEu8];
-    assert_eq!(
-        vn_spotlight_ai_prune_context(bad_utf8.as_ptr(), 2, &raw mut out),
-        inv
-    );
-    let fmt = VnSpotlightModelFormatReq {
-        model_utf8: null(),
-        model_len: 3,
-        _pad0: 0,
-        provider_utf8: null(),
-        provider_len: 0,
-        _pad1: 0,
-    };
-    assert_eq!(
-        vn_spotlight_ai_format_model_name(&raw const fmt, &raw mut out),
-        inv
-    );
-}
-
-#[test]
-fn miri_safe_ai_prune_and_format_exports() {
-    let msgs = r#"[{"Role":"user","Content":"hello"},{"Role":"assistant","Content":"world"}]"#;
-    let mut out = VnOwnedBytes::empty();
-    assert_eq!(
-        vn_spotlight_ai_prune_context(msgs.as_ptr(), u32_len(msgs.len()), &raw mut out),
-        0
-    );
-    let pruned = take_owned_string(out);
-    assert!(pruned.contains("hello") && pruned.contains("world"));
-
-    let (model, prov) = (b"gpt-4o", b"OpenAI");
-    let req = VnSpotlightModelFormatReq {
-        model_utf8: model.as_ptr(),
-        model_len: u32_len(model.len()),
-        _pad0: 0,
-        provider_utf8: prov.as_ptr(),
-        provider_len: u32_len(prov.len()),
-        _pad1: 0,
-    };
-    let mut name_out = VnOwnedBytes::empty();
-    assert_eq!(
-        vn_spotlight_ai_format_model_name(&raw const req, &raw mut name_out),
-        0
-    );
-    assert_eq!(take_owned_string(name_out), "GPT-4o");
 }
 
 #[cfg_attr(miri, ignore)]
@@ -367,135 +318,9 @@ fn everything_ipc_mock_hwnd_message_nonce_and_timeout() {
     );
 }
 
-#[cfg(not(miri))]
-fn spawn_sse_503_server() -> (
-    std::net::SocketAddr,
-    std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    std::thread::JoinHandle<()>,
-) {
-    use std::io::{Read as _, Write as _};
-    use std::net::TcpListener;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let hits = Arc::new(AtomicUsize::new(0));
-    let hits_srv = Arc::clone(&hits);
-    let srv = std::thread::spawn(move || {
-        for _ in 0..2 {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 2048];
-            let _ = stream.read(&mut buf);
-            let resp = if hits_srv.fetch_add(1, Ordering::SeqCst) == 0 {
-                "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nContent-Length: 0\r\n\r\n"
-            } else {
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n"
-            };
-            let _ = stream.write_all(resp.as_bytes());
-        }
-    });
-    (addr, hits, srv)
-}
-
-#[cfg(not(miri))]
-#[test]
-fn ai_sse_503_retry_and_stream_cancel() {
-    use std::sync::atomic::Ordering;
-
-    let (addr, hits, srv) = spawn_sse_503_server();
-    let (mut session, mut ai, mut req_id) = (0i64, 0i64, 0u64);
-    assert_eq!(vn_spotlight_event_session_create(0, &raw mut session), 0);
-    assert_eq!(vn_spotlight_ai_create(session, &raw mut ai), 0);
-
-    let req_json = format!(
-        r#"{{"provider":"OpenAI","apiKey":"sk-test-valid-key-1234","model":"gpt-4o","messages":[{{"Role":"user","Content":"hi"}}],"endpointOverride":"http://{addr}/v1/chat/completions"}}"#
-    );
-    assert_eq!(
-        vn_spotlight_ai_start_stream(
-            ai,
-            req_json.as_ptr(),
-            u32_len(req_json.len()),
-            &raw mut req_id
-        ),
-        0
-    );
-
-    let mut combined = String::new();
-    for _ in 0..40 {
-        std::thread::sleep(std::time::Duration::from_millis(80));
-        let mut out = VnOwnedBytes::empty();
-        assert_eq!(
-            vn_spotlight_event_session_poll(session, 64, &raw mut out),
-            0
-        );
-        combined.push_str(&take_owned_string(out));
-        if combined.contains("aiStreamCompleted") {
-            break;
-        }
-    }
-    assert!(combined.contains("\"delta\":\"OK\""), "events: {combined}");
-    assert_eq!(hits.load(Ordering::SeqCst), 2);
-    srv.join().unwrap();
-    assert_eq!(vn_spotlight_ai_destroy(ai), 0);
-    assert_eq!(vn_spotlight_event_session_destroy(session), 0);
-}
-
 #[cfg_attr(miri, ignore)]
 #[test]
-fn chat_repo_actor_dpapi_crud_and_recovery() {
-    let dir = std::env::temp_dir().join(format!("vn_m09_chat_ffi_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let dir_str = dir.to_string_lossy().into_owned();
-    let req = VnChatRepoCreateReq {
-        store_dir_utf8: dir_str.as_ptr(),
-        dir_len: u32_len(dir_str.len()),
-        _pad0: 0,
-        legacy_path_utf8: null(),
-        legacy_len: 0,
-        _pad1: 0,
-    };
-    let mut repo = 0i64;
-    assert_eq!(vn_chat_repo_create(0, &raw const req, &raw mut repo), 0);
-    verify_chat_crud_cycle(repo);
-    assert_eq!(vn_chat_repo_destroy(repo), 0);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn verify_chat_crud_cycle(repo: i64) {
-    let id = "0123456789abcdef0123456789abcdef";
-    let chat = format!(
-        r#"{{"Id":"{id}","Provider":"OpenAI","Model":"gpt-4o","Draft":"","UpdatedUtcTicks":42,"Messages":[{{"Role":"user","Content":"ping"}}],"MessageOffset":0,"TotalMessages":1}}"#
-    );
-    let mut queued = 0u8;
-    assert_eq!(
-        vn_chat_repo_save(repo, chat.as_ptr(), u32_len(chat.len()), &raw mut queued),
-        0
-    );
-    assert_eq!(queued, 1);
-    assert_eq!(vn_chat_repo_flush(repo), 0);
-
-    let (mut page_bytes, mut chat_bytes) = (VnOwnedBytes::empty(), VnOwnedBytes::empty());
-    assert_eq!(vn_chat_repo_list(repo, 0, 10, &raw mut page_bytes), 0);
-    assert!(page_bytes.len > 0 && vn_free_bytes(page_bytes.ptr, page_bytes.len) == 0);
-    let load_req = VnChatRepoLoadReq {
-        chat_id_utf8: id.as_ptr(),
-        id_len: u32_len(id.len()),
-        before: 10,
-        count: 10,
-        _pad: 0,
-    };
-    assert_eq!(
-        vn_chat_repo_load(repo, &raw const load_req, &raw mut chat_bytes),
-        0
-    );
-    assert!(chat_bytes.len > 0 && vn_free_bytes(chat_bytes.ptr, chat_bytes.len) == 0);
-    assert_eq!(vn_chat_repo_delete(repo, id.as_ptr(), u32_len(id.len())), 0);
-}
-
-#[cfg_attr(miri, ignore)]
-#[test]
-fn round1_os_fixes_backup_legacy_migration_launcher_and_start_menu() {
+fn round1_os_fixes_backup_launcher_and_start_menu() {
     use crate::sys::m03::Win32FileReplacer;
     use crate::sys::m09::shell_launcher::execute_target;
     use vnotch_core::seam::FileReplacer as _;
@@ -520,48 +345,12 @@ fn round1_os_fixes_backup_legacy_migration_launcher_and_start_menu() {
         .unwrap();
     assert_eq!(std::fs::read(&bak).unwrap(), b"old-manifest");
 
-    verify_legacy_migration_and_abort(&root);
     assert!(execute_target(r"\\server\share\evil.exe", false).is_err());
     assert!(execute_target("https://example.com", false).is_err());
     assert!(execute_target("ms-msdt:/id", false).is_err());
 
     verify_start_menu_normalization_and_precancel(&root);
     let _ = std::fs::remove_dir_all(&root);
-}
-
-fn verify_legacy_migration_and_abort(root: &std::path::Path) {
-    use crate::sys::m03::Win32SecretProtector;
-    use crate::sys::m09::chat_repo::ChatRepoActor;
-    use vnotch_core::settings::protect_string;
-
-    let q = std::sync::Arc::new(crate::events::EventQueue::new(64, 0, 0));
-    let (bad_legacy, bad_store) = (root.join("bad-legacy.enc"), root.join("bad-store"));
-    std::fs::write(&bad_legacy, b"not-encrypted-corrupt").unwrap();
-    assert!(
-        ChatRepoActor::open(
-            &q,
-            &bad_store.to_string_lossy(),
-            Some(&bad_legacy.to_string_lossy())
-        )
-        .is_err()
-    );
-    assert!(!bad_store.join("ready").exists());
-
-    let chat_id = "0123456789abcdef0123456789abcdef";
-    let legacy_json = format!(
-        r#"[{{"Id":"{chat_id}","Provider":"OpenAI","Model":"gpt-4o","Draft":"","UpdatedUtc":"2026-11-28T08:30:00Z","Messages":[{{"Role":"user","Content":"legacy-hi"}}]}}]"#
-    );
-    let (good_legacy, good_store) = (root.join("good-legacy.enc"), root.join("good-store"));
-    let sealed = protect_string(&legacy_json, &Win32SecretProtector).unwrap();
-    std::fs::write(&good_legacy, sealed).unwrap();
-    let actor = ChatRepoActor::open(
-        &q,
-        &good_store.to_string_lossy(),
-        Some(&good_legacy.to_string_lossy()),
-    )
-    .unwrap();
-    assert_ne!(actor.load_postcard(chat_id, 10, 10).unwrap().len(), 0);
-    assert!(good_store.join("ready").exists());
 }
 
 fn verify_start_menu_normalization_and_precancel(root: &std::path::Path) {
@@ -596,76 +385,6 @@ fn verify_start_menu_normalization_and_precancel(root: &std::path::Path) {
         budget_ms: 500,
     });
     assert!(outcome.items.is_empty() && !outcome.partial);
-}
-
-#[cfg(not(miri))]
-fn spawn_empty_sse_server() -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
-    use std::io::{Read as _, Write as _};
-    use std::net::TcpListener;
-
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let srv = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = [0u8; 2048];
-        let _ = stream.read(&mut buf);
-        let _ = stream.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 0\r\n\r\n",
-        );
-    });
-    (addr, srv)
-}
-
-#[cfg(not(miri))]
-#[test]
-fn ai_client_rejects_ssrf_and_emits_empty_error_on_empty_stream() {
-    let (mut session, mut ai, mut req1, mut out_id) = (0i64, 0i64, 0u64, 0u64);
-    assert_eq!(vn_spotlight_event_session_create(0, &raw mut session), 0);
-    assert_eq!(vn_spotlight_ai_create(session, &raw mut ai), 0);
-    let ssrf = r#"{"provider":"OpenAI","apiKey":"sk-test-valid-key-1234","model":"gpt-4o","messages":[{"Role":"user","Content":"hi"}],"endpointOverride":"http://169.254.169.254/latest/meta-data"}"#;
-    assert_ne!(
-        vn_spotlight_ai_start_stream(ai, ssrf.as_ptr(), u32_len(ssrf.len()), &raw mut out_id),
-        0
-    );
-
-    let (addr, srv) = spawn_empty_sse_server();
-    let empty_req = format!(
-        r#"{{"provider":"OpenAI","apiKey":"sk-test-valid-key-1234","model":"gpt-4o","messages":[{{"Role":"user","Content":"hi"}}],"endpointOverride":"http://{addr}/v1/chat/completions"}}"#
-    );
-    let rc = vn_spotlight_ai_start_stream(
-        ai,
-        empty_req.as_ptr(),
-        u32_len(empty_req.len()),
-        &raw mut req1,
-    );
-    assert_eq!(rc, 0);
-    let events = poll_events_until(session, "spotlight.ai.emptyError");
-    assert!(
-        events.contains("spotlight.ai.emptyError"),
-        "events: {events}"
-    );
-    assert!(!events.contains("aiStreamCompleted"), "events: {events}");
-    srv.join().unwrap();
-    assert_eq!(vn_spotlight_ai_destroy(ai), 0);
-    assert_eq!(vn_spotlight_event_session_destroy(session), 0);
-}
-
-#[cfg(not(miri))]
-fn poll_events_until(session: i64, needle: &str) -> String {
-    let mut events = String::new();
-    for _ in 0..30 {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        let mut out = VnOwnedBytes::empty();
-        assert_eq!(
-            vn_spotlight_event_session_poll(session, 64, &raw mut out),
-            0
-        );
-        events.push_str(&take_owned_string(out));
-        if events.contains(needle) {
-            break;
-        }
-    }
-    events
 }
 
 #[test]

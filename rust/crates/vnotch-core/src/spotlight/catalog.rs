@@ -161,7 +161,8 @@ const fn action_immediate(
     }
 }
 
-/// Complete built-in Spotlight system catalog (40 entries matching `SpotlightSystemCatalog.cs`).
+/// Built-in Spotlight system catalog: the 40 entries matching `SpotlightSystemCatalog.cs`, then the V-Notch actions
+/// (sleep, Recycle Bin, Screenshots folder, settings, quit, hide over full-screen).
 pub const SYSTEM_CATALOG_ENTRIES: &[SystemCatalogEntry] = &[
     tool(
         "registry",
@@ -355,6 +356,42 @@ pub const SYSTEM_CATALOG_ENTRIES: &[SystemCatalogEntry] = &[
         "\u{E777}",
         "Restart with advanced boot options;advanced startup;khoi dong nang cao",
     ),
+    action_confirmed(
+        "sleep",
+        "vnotch-action:sleep",
+        "\u{E708}",
+        "Sleep;sleep;suspend;ngu;che do ngu",
+    ),
+    action_confirmed(
+        "emptyRecycleBin",
+        "vnotch-action:emptyRecycleBin",
+        "\u{E74D}",
+        "Empty Recycle Bin;empty recycle bin;clear trash;don thung rac",
+    ),
+    action_immediate(
+        "screenshots",
+        "vnotch-action:screenshots",
+        "\u{E722}",
+        "Screenshots folder;screenshots;screenshot;anh chup man hinh;thu muc anh",
+    ),
+    action_immediate(
+        "openSettings",
+        "vnotch-action:openSettings",
+        "\u{E713}",
+        "V-Notch settings;settings;cai dat v-notch;cai dat",
+    ),
+    action_immediate(
+        "quit",
+        "vnotch-action:quit",
+        "\u{E7E8}",
+        "Quit V-Notch;quit;exit;thoat;dong v-notch",
+    ),
+    action_immediate(
+        "hideFullscreen",
+        "vnotch-action:toggleHideFullscreen",
+        "\u{E740}",
+        "Hide over full-screen programs: on / off;full screen;fullscreen;toan man;an khi toan man hinh",
+    ),
 ];
 
 /// Launchable system executable extensions (`SystemFileSearchProvider.cpp`).
@@ -418,6 +455,27 @@ pub fn is_known_system_target(kind: SpotlightResultKind, target: &str) -> bool {
 #[must_use]
 pub fn requires_system_confirmation(kind: SpotlightResultKind, target: &str) -> bool {
     find_system_entry_by_target(target).is_some_and(|e| e.kind == kind && e.confirm)
+}
+
+/// Ranks the built-in catalog entries against `query`, best first, leaving out those that match nothing.
+///
+/// `title` gives each entry's localized title. The keywords, which start with the English title, always count too.
+/// Ties keep catalog order.
+#[must_use]
+pub fn rank_system_entries(
+    query: &str,
+    title: impl Fn(&SystemCatalogEntry) -> String,
+) -> Vec<(&'static SystemCatalogEntry, f64)> {
+    let norm_query = normalize(query, None);
+    let mut hits: Vec<_> = SYSTEM_CATALOG_ENTRIES
+        .iter()
+        .filter_map(|entry| {
+            let score = score_system_command_entry(entry.keywords, &title(entry), "", &norm_query);
+            (score > 0.0).then_some((entry, score))
+        })
+        .collect();
+    hits.sort_by(|a, b| b.1.total_cmp(&a.1));
+    hits
 }
 
 /// Scores one normalized term against `norm_query` (`SystemCommandProvider.cpp`).
@@ -525,7 +583,7 @@ mod tests {
 
     #[test]
     fn system_catalog_and_scoring_match_baseline() {
-        assert_eq!(SYSTEM_CATALOG_ENTRIES.len(), 40);
+        assert_eq!(SYSTEM_CATALOG_ENTRIES.len(), 46);
         assert_eq!(extract_fallback_len("Display;screen;brightness"), 7);
         assert_eq!(extract_fallback_len("Bluetooth"), 9);
         assert!(is_known_system_target(
@@ -547,5 +605,47 @@ mod tests {
             "toolone",
         );
         assert!((score - 1200.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn ranks_builtin_actions_by_localized_title_and_keywords() {
+        let english = |e: &SystemCatalogEntry| e.fallback_title().to_owned();
+        let lock = rank_system_entries("lock", english);
+        assert_eq!(lock.first().map(|(e, _)| e.key), Some("lock"));
+        assert_eq!(rank_system_entries("   ", english).len(), 0);
+        let sleep = rank_system_entries("sleep", english);
+        assert!(sleep.iter().any(|(e, _)| e.key == "sleep"));
+        // A localized title alone must find its entry.
+        let vi = rank_system_entries("khoa", |e| {
+            if e.key == "lock" {
+                "Khoa may".to_owned()
+            } else {
+                String::new()
+            }
+        });
+        assert_eq!(vi.first().map(|(e, _)| e.key), Some("lock"));
+    }
+
+    #[test]
+    fn new_destructive_actions_confirm_and_plain_ones_do_not() {
+        let kind = SpotlightResultKind::SystemAction;
+        assert!(requires_system_confirmation(kind, "vnotch-action:sleep"));
+        assert!(requires_system_confirmation(
+            kind,
+            "vnotch-action:emptyRecycleBin"
+        ));
+        assert!(!requires_system_confirmation(kind, "vnotch-action:quit"));
+        assert!(!requires_system_confirmation(
+            kind,
+            "vnotch-action:openSettings"
+        ));
+        assert!(!requires_system_confirmation(
+            kind,
+            "vnotch-action:toggleHideFullscreen"
+        ));
+        assert!(!requires_system_confirmation(
+            kind,
+            "vnotch-action:screenshots"
+        ));
     }
 }

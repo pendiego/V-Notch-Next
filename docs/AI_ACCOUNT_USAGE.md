@@ -1,10 +1,10 @@
-# AI Subcriptions
+# AI Subscriptions
 
 V-Notch can show the remaining allowance and reset times of your Codex and Claude
 Code subscriptions in the expanded notch. This feature only monitors limits. It
 does not send prompts, create AI sessions, or add another chat interface.
 
-Open **Settings → AI Subcriptions** and enable **Track my subscriptions**.
+Open **Settings → AI Subscriptions** and enable **Track my subscriptions**.
 Monitoring is off by default. The section has three tabs:
 
 - **Overview** shows current account limits and the refresh action.

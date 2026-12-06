@@ -9,8 +9,7 @@ const CMD_PREFIX: &str =
 const B64_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Embedded `claude-statusline.ps1` script deployed by the Claude usage bridge.
-pub const CLAUDE_STATUSLINE_PS1: &str =
-    include_str!("../../../../../Services/AiUsage/claude-statusline.ps1");
+pub const CLAUDE_STATUSLINE_PS1: &str = include_str!("claude-statusline.ps1");
 
 /// Outcome of `ClaudeUsageBridge::install`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,8 +19,11 @@ pub enum ClaudeBridgeSetup {
     Installed,
     /// Bridge command was already installed (script refreshed).
     AlreadyInstalled,
-    /// A custom user `statusLine` already exists (left untouched; script refreshed).
+    /// A custom user `statusLine` exists and cannot be chained (left untouched; script refreshed).
     ExistingStatusLine,
+    /// The bridge took over `statusLine` and runs the user's previous status line command after recording
+    /// the quota, so the user's status line keeps working.
+    Chained,
 }
 
 /// Current setup state reported by `ClaudeUsageBridge::inspect`.
@@ -417,6 +419,88 @@ pub fn patch_claude_settings_install(
     Ok((ClaudeBridgeSetup::Installed, Some(json)))
 }
 
+/// The user's `statusLine` object when it is a plain command the bridge can run after itself: a `command` string
+/// that is not blank and is not the bridge command, with `type` absent or `"command"`.
+fn chainable_status_line<'a>(
+    settings: &'a serde_json::Map<String, serde_json::Value>,
+    expected_command: &str,
+) -> Option<&'a serde_json::Map<String, serde_json::Value>> {
+    let line = settings.get("statusLine")?.as_object()?;
+    let command = line.get("command")?.as_str()?;
+    let plain = line
+        .get("type")
+        .is_none_or(|t| t.as_str() == Some("command"));
+    (plain && !command.trim().is_empty() && command != expected_command).then_some(line)
+}
+
+/// Replaces the user's command `statusLine` with the bridge command so both run.
+///
+/// Returns `(updated_settings_json, previous_status_line_json)`; the caller stores the second value so the bridge
+/// can run it after recording the quota and so [`restore_chained_status_line`] can put it back. `None` when the
+/// `statusLine` is missing, already the bridge, or not a plain command.
+///
+/// # Errors
+/// Returns `VnCoreError::Failure` if `original` is invalid JSON.
+pub fn chain_existing_status_line(
+    original: &str,
+    expected_command: &str,
+) -> Result<Option<(String, String)>, VnCoreError> {
+    let mut settings = parse_settings_object(Some(original))?;
+    let Some(previous) = chainable_status_line(&settings, expected_command).cloned() else {
+        return Ok(None);
+    };
+    let mut line = serde_json::Map::new();
+    line.insert(
+        "type".to_owned(),
+        serde_json::Value::String("command".to_owned()),
+    );
+    line.insert(
+        "command".to_owned(),
+        serde_json::Value::String(expected_command.to_owned()),
+    );
+    settings.insert("statusLine".to_owned(), serde_json::Value::Object(line));
+    let failed = || VnCoreError::Failure("Failed to serialize Claude settings.".to_owned());
+    let mut json =
+        serde_json::to_string_pretty(&serde_json::Value::Object(settings)).map_err(|_| failed())?;
+    json.push('\n');
+    let previous =
+        serde_json::to_string(&serde_json::Value::Object(previous)).map_err(|_| failed())?;
+    Ok(Some((json, previous)))
+}
+
+/// Puts the `statusLine` saved by [`chain_existing_status_line`] back when the current one is the bridge command.
+///
+/// `None` when the current `statusLine` is not the bridge command or `previous_status_line` is not a JSON object.
+///
+/// # Errors
+/// Returns `VnCoreError::Failure` if `original` is invalid JSON.
+pub fn restore_chained_status_line(
+    original: &str,
+    expected_command: &str,
+    previous_status_line: &str,
+) -> Result<Option<String>, VnCoreError> {
+    let mut settings = parse_settings_object(Some(original))?;
+    let is_bridge = settings
+        .get("statusLine")
+        .and_then(serde_json::Value::as_object)
+        .and_then(|obj| obj.get("command"))
+        .and_then(serde_json::Value::as_str)
+        == Some(expected_command);
+    let Ok(previous @ serde_json::Value::Object(_)) =
+        serde_json::from_str::<serde_json::Value>(previous_status_line)
+    else {
+        return Ok(None);
+    };
+    if !is_bridge {
+        return Ok(None);
+    }
+    settings.insert("statusLine".to_owned(), previous);
+    let mut json = serde_json::to_string_pretty(&serde_json::Value::Object(settings))
+        .map_err(|_| VnCoreError::Failure("Failed to serialize Claude settings.".to_owned()))?;
+    json.push('\n');
+    Ok(Some(json))
+}
+
 /// Removes the V-Notch `statusLine` entry from `settings.json` if it matches `expected_command`.
 ///
 /// # Errors
@@ -480,6 +564,51 @@ mod tests {
 
         let removed = patch_claude_settings_remove(&json, &cmd).unwrap();
         assert!(removed.is_some());
+    }
+
+    #[test]
+    fn chaining_keeps_the_users_status_line_and_restores_it() {
+        let bridge = "bridge-cmd";
+        let original = r#"{ "model": "opus", "statusLine": { "type": "command", "command": "my-line --x", "padding": 1 } }"#;
+        let (patched, previous) = chain_existing_status_line(original, bridge)
+            .unwrap()
+            .unwrap();
+        let status = inspect_claude_settings_json(Some(&patched), bridge);
+        assert!(status.matches_bridge_command);
+        let kept: serde_json::Value = serde_json::from_str(&previous).unwrap();
+        assert_eq!(kept["command"], "my-line --x");
+        assert_eq!(kept["padding"], 1);
+        let restored = restore_chained_status_line(&patched, bridge, &previous)
+            .unwrap()
+            .unwrap();
+        let restored: serde_json::Value = serde_json::from_str(&restored).unwrap();
+        assert_eq!(restored["statusLine"]["command"], "my-line --x");
+        assert_eq!(restored["model"], "opus");
+        // Nothing to restore once the user changed the line again.
+        assert!(
+            restore_chained_status_line(original, bridge, &previous)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn chaining_skips_lines_it_cannot_run() {
+        let bridge = "bridge-cmd";
+        for original in [
+            "{}",
+            r#"{ "statusLine": { "type": "command", "command": "bridge-cmd" } }"#,
+            r#"{ "statusLine": { "type": "text", "command": "x" } }"#,
+            r#"{ "statusLine": { "type": "command", "command": "  " } }"#,
+            r#"{ "statusLine": "just a string" }"#,
+        ] {
+            assert!(
+                chain_existing_status_line(original, bridge)
+                    .unwrap()
+                    .is_none(),
+                "{original}"
+            );
+        }
     }
 
     #[test]

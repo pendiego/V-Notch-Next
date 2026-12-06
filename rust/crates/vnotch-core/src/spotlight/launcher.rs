@@ -22,6 +22,18 @@ pub enum SystemActionKind {
     Hibernate = 6,
     /// Restart into advanced boot options (`shutdown.exe /r /o /t 0`).
     AdvancedRestart = 7,
+    /// Put the computer to sleep (`rundll32 powrprof.dll,SetSuspendState`).
+    Sleep = 8,
+    /// Empty the Recycle Bin without its own prompt (`SHEmptyRecycleBinW`).
+    EmptyRecycleBin = 9,
+    /// Open the Pictures\V-Notch folder, falling back to Pictures (`shell:My Pictures`).
+    Screenshots = 10,
+    /// Open the V-Notch settings window. Handled by the app, not by the native launcher.
+    OpenSettings = 11,
+    /// Quit V-Notch. Handled by the app, not by the native launcher.
+    Quit = 12,
+    /// Toggle "Hide over full-screen programs". Handled by the app, not by the native launcher.
+    ToggleHideFullscreen = 13,
 }
 
 /// Shell target resolution mode (`AppSearchProvider.cpp`).
@@ -49,6 +61,12 @@ pub fn classify_system_action(target: &str) -> (SystemActionKind, i32) {
         "vnotch-action:signOut" => (SystemActionKind::SignOut, 3000),
         "vnotch-action:hibernate" => (SystemActionKind::Hibernate, 250),
         "vnotch-action:advancedRestart" => (SystemActionKind::AdvancedRestart, 3000),
+        "vnotch-action:sleep" => (SystemActionKind::Sleep, 3000),
+        "vnotch-action:emptyRecycleBin" => (SystemActionKind::EmptyRecycleBin, 3000),
+        "vnotch-action:screenshots" => (SystemActionKind::Screenshots, 250),
+        "vnotch-action:openSettings" => (SystemActionKind::OpenSettings, 250),
+        "vnotch-action:quit" => (SystemActionKind::Quit, 250),
+        "vnotch-action:toggleHideFullscreen" => (SystemActionKind::ToggleHideFullscreen, 250),
         _ => (SystemActionKind::Unknown, 3000),
     }
 }
@@ -138,6 +156,26 @@ mod tests {
         assert_eq!(
             classify_shell_target("missing", "Vendor.App!Id", ShellTargetFlags::default()),
             ShellTargetMode::PrefixAppsFolderWithAppId
+        );
+    }
+
+    #[test]
+    fn classifies_new_actions_and_falls_back_to_unknown() {
+        assert_eq!(
+            classify_system_action("vnotch-action:sleep").0,
+            SystemActionKind::Sleep
+        );
+        assert_eq!(
+            classify_system_action("vnotch-action:emptyRecycleBin").0,
+            SystemActionKind::EmptyRecycleBin
+        );
+        assert_eq!(
+            classify_system_action("vnotch-action:toggleHideFullscreen").0,
+            SystemActionKind::ToggleHideFullscreen
+        );
+        assert_eq!(
+            classify_system_action("vnotch-action:webSearch").0,
+            SystemActionKind::Unknown
         );
     }
 }

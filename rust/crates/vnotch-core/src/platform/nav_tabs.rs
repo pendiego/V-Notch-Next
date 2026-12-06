@@ -3,10 +3,10 @@
 use crate::error::VnCoreError;
 use crate::platform::geometry::round_to_i32_ties_even;
 
-/// Default comma-separated navigation tab order.
+/// Default comma-separated navigation tab order (the C# order, which the golden fixtures pin).
 pub const DEFAULT_NAV_TABS: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage";
 
-/// Canonical supported navigation tab keys in default order.
+/// Canonical supported navigation tab keys in default order (the C# set).
 pub const SUPPORTED_NAV_TAB_KEYS: [&str; 6] = [
     "Media",
     "Secondary",
@@ -14,6 +14,19 @@ pub const SUPPORTED_NAV_TAB_KEYS: [&str; 6] = [
     "AudioMixer",
     "Camera",
     "AiUsage",
+];
+
+/// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes and Battery tabs, last.
+pub const NAV_TAB_KEYS: [&str; 9] = [
+    "Media",
+    "Secondary",
+    "Timer",
+    "AudioMixer",
+    "Camera",
+    "AiUsage",
+    "Controls",
+    "Notes",
+    "Battery",
 ];
 
 const HYSTERESIS_BAND_FACTOR: f64 = 0.55;

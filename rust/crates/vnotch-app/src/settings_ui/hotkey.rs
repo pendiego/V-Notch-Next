@@ -1,0 +1,186 @@
+//! Shortcut capture for the clipboard tray hotkey box: virtual-key codes to the WPF `Key` names the
+//! C# `ClipboardHotkeyController.TryParse` reads (`Ctrl+Alt+V`, `Ctrl+Shift+D1`, `Win+F5`).
+
+/// Modifier keys held during a capture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag per physical modifier key, as Win32 reports them"
+)]
+pub struct Mods {
+    /// Ctrl.
+    pub ctrl: bool,
+    /// Alt.
+    pub alt: bool,
+    /// Shift.
+    pub shift: bool,
+    /// Either Windows key.
+    pub win: bool,
+}
+
+/// What a key press in the shortcut box means.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Capture {
+    /// A modifier alone; keep waiting.
+    Pending,
+    /// Backspace or Delete without modifiers: clear the shortcut.
+    Clear,
+    /// A complete shortcut in C# gesture form.
+    Shortcut(String),
+    /// A key without Ctrl, Alt or Win (C# `clipboard.invalidHotkey`).
+    Invalid,
+}
+
+const VK_BACK: u32 = 0x08;
+const VK_DELETE: u32 = 0x2E;
+
+/// WPF `Key` name of virtual key `vk`, or `None` for modifiers and keys a shortcut cannot use.
+#[must_use]
+pub fn key_name(vk: u32) -> Option<String> {
+    let name = match vk {
+        0x41..=0x5A => char::from_u32(vk).map(String::from)?,
+        0x30..=0x39 => format!("D{}", vk - 0x30),
+        0x60..=0x69 => format!("NumPad{}", vk - 0x60),
+        0x70..=0x87 => format!("F{}", vk - 0x6F),
+        _ => named_key(vk)?.to_owned(),
+    };
+    Some(name)
+}
+
+fn named_key(vk: u32) -> Option<&'static str> {
+    Some(match vk {
+        0x08 => "Back",
+        0x09 => "Tab",
+        0x0D => "Return",
+        0x13 => "Pause",
+        0x14 => "Capital",
+        0x1B => "Escape",
+        0x20 => "Space",
+        0x21 => "PageUp",
+        0x22 => "Next",
+        0x23 => "End",
+        0x24 => "Home",
+        0x25 => "Left",
+        0x26 => "Up",
+        0x27 => "Right",
+        0x28 => "Down",
+        0x2C => "PrintScreen",
+        0x2D => "Insert",
+        0x2E => "Delete",
+        _ => return symbol_key(vk),
+    })
+}
+
+/// Operator and punctuation keys of [`named_key`].
+fn symbol_key(vk: u32) -> Option<&'static str> {
+    Some(match vk {
+        0x6A => "Multiply",
+        0x6B => "Add",
+        0x6D => "Subtract",
+        0x6E => "Decimal",
+        0x6F => "Divide",
+        0xBA => "OemSemicolon",
+        0xBB => "OemPlus",
+        0xBC => "OemComma",
+        0xBD => "OemMinus",
+        0xBE => "OemPeriod",
+        0xBF => "OemQuestion",
+        0xC0 => "OemTilde",
+        0xDB => "OemOpenBrackets",
+        0xDC => "OemPipe",
+        0xDD => "OemCloseBrackets",
+        0xDE => "OemQuotes",
+        _ => return None,
+    })
+}
+
+/// Interprets a key press `vk` with `mods` held while the shortcut box has focus.
+#[must_use]
+pub fn capture(vk: u32, mods: Mods) -> Capture {
+    let has_command = mods.ctrl || mods.alt || mods.win;
+    if !has_command && !mods.shift && (vk == VK_BACK || vk == VK_DELETE) {
+        return Capture::Clear;
+    }
+    let Some(key) = key_name(vk) else {
+        return Capture::Pending;
+    };
+    if !has_command {
+        return Capture::Invalid;
+    }
+    let mut parts: Vec<&str> = Vec::with_capacity(5);
+    if mods.ctrl {
+        parts.push("Ctrl");
+    }
+    if mods.alt {
+        parts.push("Alt");
+    }
+    if mods.shift {
+        parts.push("Shift");
+    }
+    if mods.win {
+        parts.push("Win");
+    }
+    parts.push(&key);
+    Capture::Shortcut(parts.join("+"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL_ALT: Mods = Mods {
+        ctrl: true,
+        alt: true,
+        shift: false,
+        win: false,
+    };
+
+    #[test]
+    fn letters_digits_and_function_keys_use_wpf_names() {
+        assert_eq!(key_name(0x56).as_deref(), Some("V"));
+        assert_eq!(key_name(0x31).as_deref(), Some("D1"));
+        assert_eq!(key_name(0x74).as_deref(), Some("F5"));
+        assert_eq!(key_name(0x63).as_deref(), Some("NumPad3"));
+        assert_eq!(key_name(0xBC).as_deref(), Some("OemComma"));
+        assert_eq!(key_name(0x10), None);
+    }
+
+    #[test]
+    fn shortcut_orders_modifiers_like_the_csharp_hint() {
+        assert_eq!(
+            capture(0x56, CTRL_ALT),
+            Capture::Shortcut("Ctrl+Alt+V".to_owned())
+        );
+        let all = Mods {
+            ctrl: true,
+            alt: true,
+            shift: true,
+            win: true,
+        };
+        assert_eq!(
+            capture(0x20, all),
+            Capture::Shortcut("Ctrl+Alt+Shift+Win+Space".to_owned())
+        );
+    }
+
+    #[test]
+    fn bare_keys_are_invalid_and_modifiers_alone_wait() {
+        assert_eq!(capture(0x56, Mods::default()), Capture::Invalid);
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        assert_eq!(capture(0x56, shift), Capture::Invalid);
+        assert_eq!(capture(0x11, CTRL_ALT), Capture::Pending);
+    }
+
+    #[test]
+    fn backspace_alone_clears() {
+        assert_eq!(capture(0x08, Mods::default()), Capture::Clear);
+        assert_eq!(capture(0x2E, Mods::default()), Capture::Clear);
+        assert_eq!(
+            capture(0x2E, CTRL_ALT),
+            Capture::Shortcut("Ctrl+Alt+Delete".to_owned())
+        );
+    }
+}

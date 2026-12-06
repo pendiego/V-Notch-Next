@@ -27,12 +27,14 @@ use super::http_shared::{
     MAX_TEXT_RESPONSE_BYTES, MediaEvent, decode_base64, http_client, next_job_id,
     read_limited_bytes, resolve_media_queue, runtime,
 };
+use super::spotify_canvas::SpotifyCanvasHost;
 use crate::events::EventQueue;
 
 const PROVIDER_COOLDOWN: Duration = Duration::from_secs(120);
 const TIMEOUT_AMLL_KUGOU_LRCMUX: Duration = Duration::from_millis(2000);
 const TIMEOUT_NETEASE_QQ: Duration = Duration::from_millis(2200);
 const TIMEOUT_LRCLIB_YT: Duration = Duration::from_millis(2500);
+const TIMEOUT_SPOTIFY_ID: Duration = Duration::from_millis(4000);
 
 /// Request JSON accepted by `vn_lyrics_fetch_async`.
 #[derive(Debug, Clone, Deserialize)]
@@ -108,6 +110,8 @@ pub struct LyricsSessionHost {
     cooldowns: Mutex<HashMap<u8, Instant>>,
     subtitle_cfg: Mutex<SubtitleConfigJson>,
     queue: Arc<EventQueue<MediaEvent>>,
+    /// Finds the Spotify track id the AMLL database is keyed by.
+    spotify_ids: Arc<SpotifyCanvasHost>,
 }
 
 impl LyricsSessionHost {
@@ -123,6 +127,7 @@ impl LyricsSessionHost {
             cooldowns: Mutex::new(HashMap::new()),
             subtitle_cfg: Mutex::new(SubtitleConfigJson::default()),
             queue: resolve_media_queue(session_handle),
+            spotify_ids: Arc::new(SpotifyCanvasHost::new(session_handle, "")),
         }
     }
 
@@ -251,11 +256,15 @@ impl LyricsSessionHost {
         );
         let mut fallback: Option<LyricsCacheEntry> = None;
         let mut final_hit: Option<LyricsCacheEntry> = None;
+        let mut spotify_id = key.spotify_track_id.clone();
         for provider_idx in order {
             if self.is_in_cooldown(provider_idx) {
                 continue;
             }
-            match try_fetch_from_provider(provider_idx, &req, &key.spotify_track_id).await {
+            if provider_idx == LyricsProvider::AmllTtmlDb as u8 && spotify_id.is_empty() {
+                spotify_id = self.find_spotify_id(&req).await;
+            }
+            match try_fetch_from_provider(provider_idx, &req, &spotify_id).await {
                 ProviderOutcome::Hit(entry) if !entry.lyrics.lines.is_empty() => {
                     let has_words = entry.lyrics.lines.iter().any(|l| l.word_count > 0);
                     if !req.find_word_timing || has_words {
@@ -275,6 +284,20 @@ impl LyricsSessionHost {
             self.cache.lock().insert(key.clone(), hit.clone());
         }
         self.notify_lyrics_waiters(&key, resolved.as_ref());
+    }
+
+    /// The Spotify id of the track asked for, empty when the lookup fails or times out.
+    async fn find_spotify_id(&self, req: &LyricsFetchRequestJson) -> String {
+        let lookup = self.spotify_ids.anonymous_track_id(
+            &req.title,
+            &req.artist,
+            req.duration_seconds.saturating_mul(1000),
+        );
+        tokio::time::timeout(TIMEOUT_SPOTIFY_ID, lookup)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
     fn notify_lyrics_waiters(&self, key: &LyricsCacheKey, resolved: Option<&LyricsCacheEntry>) {

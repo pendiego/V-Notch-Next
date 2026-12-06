@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vnotch_core::translation::currency::RateWindowInput;
 use vnotch_core::translation::{
-    BUILTIN_GGUF_CATALOG, MAX_RUNTIME_NUPKG_BYTES, PromptKind, VULKAN_ASSETS,
-    VULKAN_NUPKG_PREFIXES, convert_amount, extract_nupkg_assets, is_allowed_model_download_uri,
+    MAX_RUNTIME_NUPKG_BYTES, PromptKind, VULKAN_ASSETS, VULKAN_NUPKG_PREFIXES,
+    builtin_model_profile, convert_amount, extract_nupkg_assets, is_allowed_model_download_uri,
     is_allowed_runtime_download_uri, is_split_gguf_file_name, is_supported_currency,
     is_valid_custom_model_id, try_parse_selected_price, validate_gguf_header, validate_rate_window,
 };
@@ -518,15 +518,7 @@ fn verify_file_sha256_exact(
     Ok(())
 }
 
-/// Validates and imports a user-provided custom GGUF file on disk.
-///
-/// # Errors
-/// Returns `ModelInvalid` if GGUF verification fails, `InvalidArg` on non-`.gguf` or split GGUF names, or `Failure` on copy errors.
-pub fn import_custom_gguf(
-    source_path: &Path,
-    models_root: &Path,
-    prompt_kind: PromptKind,
-) -> Result<CustomModelProfile, VnCoreError> {
+fn ensure_single_gguf(source_path: &Path) -> Result<(), VnCoreError> {
     let is_gguf = source_path
         .extension()
         .and_then(|s| s.to_str())
@@ -540,6 +532,19 @@ pub fn import_custom_gguf(
             "custom model must be a single .gguf file",
         ));
     }
+    Ok(())
+}
+
+/// Validates and imports a user-provided custom GGUF file on disk.
+///
+/// # Errors
+/// Returns `ModelInvalid` if GGUF verification fails, `InvalidArg` on non-`.gguf` or split GGUF names, or `Failure` on copy errors.
+pub fn import_custom_gguf(
+    source_path: &Path,
+    models_root: &Path,
+    prompt_kind: PromptKind,
+) -> Result<CustomModelProfile, VnCoreError> {
+    ensure_single_gguf(source_path)?;
     let (sha256, size_bytes) = hash_and_verify_gguf(source_path, None)?;
     let model_id = format!("custom-{}", &sha256[..32]);
     if !is_valid_custom_model_id(&model_id) {
@@ -554,6 +559,14 @@ pub fn import_custom_gguf(
         fs::copy(source_path, &dest)
             .map_err(|e| VnCoreError::Failure(format!("copy GGUF failed: {e}")))?;
     }
+    let manifest = CustomManifest {
+        name: custom_display_name(source_path),
+        size: size_bytes,
+        hash: sha256.clone(),
+        prompt_kind: prompt_kind_index(prompt_kind),
+        model_path: None,
+    };
+    write_custom_manifest(&target_dir, &manifest)?;
     Ok(CustomModelProfile {
         model_id,
         prompt_kind: prompt_kind_label(prompt_kind).to_owned(),
@@ -561,6 +574,122 @@ pub fn import_custom_gguf(
         sha256,
         size_bytes,
     })
+}
+
+/// Manifest an imported model keeps beside its weights, in the layout the C# app writes
+/// (`custom.json`, `PascalCase` keys, `PromptKind` as its enum index).
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct CustomManifest {
+    name: String,
+    size: u64,
+    hash: String,
+    prompt_kind: u8,
+    #[serde(default)]
+    model_path: Option<String>,
+}
+
+/// An imported model found on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomModelEntry {
+    /// Model id and folder name (`custom-<hash prefix>`).
+    pub id: String,
+    /// Name shown in the model list (the source file name without extension).
+    pub name: String,
+    /// Byte length of the GGUF file.
+    pub size_bytes: u64,
+    /// Prompt format family the model was imported with.
+    pub prompt_kind: PromptKind,
+}
+
+const CUSTOM_MANIFEST: &str = "custom.json";
+const CUSTOM_MANIFEST_MAX_BYTES: u64 = 8192;
+const CUSTOM_MIN_GGUF_BYTES: u64 = 24;
+const CUSTOM_MAX_NAME_CHARS: usize = 128;
+
+const fn prompt_kind_index(kind: PromptKind) -> u8 {
+    match kind {
+        PromptKind::General => 0,
+        PromptKind::TranslateGemma => 1,
+        PromptKind::Hunyuan => 2,
+    }
+}
+
+const fn prompt_kind_from_index(index: u8) -> Option<PromptKind> {
+    match index {
+        0 => Some(PromptKind::General),
+        1 => Some(PromptKind::TranslateGemma),
+        2 => Some(PromptKind::Hunyuan),
+        _ => None,
+    }
+}
+
+fn custom_display_name(source: &Path) -> String {
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    stem.chars().take(CUSTOM_MAX_NAME_CHARS).collect()
+}
+
+fn write_custom_manifest(dir: &Path, manifest: &CustomManifest) -> Result<(), VnCoreError> {
+    let io = |what: &str, e: std::io::Error| VnCoreError::Failure(format!("{what} failed: {e}"));
+    let json = serde_json::to_string(manifest)
+        .map_err(|e| VnCoreError::Failure(format!("manifest encode failed: {e}")))?;
+    fs::write(dir.join("verified.txt"), &manifest.hash).map_err(|e| io("write marker", e))?;
+    let part = dir.join("custom.json.part");
+    fs::write(&part, json).map_err(|e| io("write manifest", e))?;
+    fs::rename(&part, dir.join(CUSTOM_MANIFEST)).map_err(|e| io("commit manifest", e))
+}
+
+fn read_custom_manifest(models_root: &Path, id: &str) -> Option<(CustomManifest, PromptKind)> {
+    if !is_valid_custom_model_id(id) {
+        return None;
+    }
+    let path = models_root.join(id).join(CUSTOM_MANIFEST);
+    if fs::metadata(&path).ok()?.len() > CUSTOM_MANIFEST_MAX_BYTES {
+        return None;
+    }
+    let manifest: CustomManifest = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let kind = prompt_kind_from_index(manifest.prompt_kind)?;
+    let name_ok =
+        !manifest.name.trim().is_empty() && manifest.name.chars().count() <= CUSTOM_MAX_NAME_CHARS;
+    let valid = name_ok
+        && manifest.size > CUSTOM_MIN_GGUF_BYTES
+        && vnotch_core::translation::is_valid_sha256_hex(&manifest.hash);
+    valid.then_some((manifest, kind))
+}
+
+/// The imported models under `models_root`, by id. Folders without a valid manifest are skipped.
+#[must_use]
+pub fn list_custom_models(models_root: &Path) -> Vec<CustomModelEntry> {
+    let Ok(dir) = fs::read_dir(models_root) else {
+        return Vec::new();
+    };
+    let mut out: Vec<CustomModelEntry> = dir
+        .filter_map(|entry| {
+            let id = entry.ok()?.file_name().into_string().ok()?;
+            let (manifest, prompt_kind) = read_custom_manifest(models_root, &id)?;
+            Some(CustomModelEntry {
+                id,
+                name: manifest.name,
+                size_bytes: manifest.size,
+                prompt_kind,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// The prompt format `model_id` runs with: the catalog's for a built-in model, the import's for a
+/// custom one, and the general format otherwise.
+#[must_use]
+pub fn model_prompt_kind(models_root: &Path, model_id: &str) -> PromptKind {
+    builtin_model_profile(model_id)
+        .map(|p| p.prompt_kind)
+        .or_else(|| read_custom_manifest(models_root, model_id).map(|(_, kind)| kind))
+        .unwrap_or(PromptKind::General)
 }
 
 const fn prompt_kind_label(kind: PromptKind) -> &'static str {
@@ -748,9 +877,7 @@ fn plan_builtin_assets(
     models_root: &Path,
     model_id: &str,
 ) -> Result<(&'static str, Vec<BuiltinAssetPlan>), VnCoreError> {
-    let profile = BUILTIN_GGUF_CATALOG
-        .iter()
-        .find(|p| p.id == model_id)
+    let profile = builtin_model_profile(model_id)
         .ok_or(VnCoreError::InvalidArg("unknown built-in model_id"))?;
     if profile.assets.is_empty() {
         return Err(VnCoreError::InvalidArg("model has no downloadable asset"));

@@ -1,0 +1,403 @@
+//! Update checks, changelog pages and verified installer downloads, driven through the core
+//! `UpdaterHost`. One process-wide service: windows read [`UpdateState`] snapshots and the notch
+//! timer keeps the event queue drained.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+
+use vnotch_core::updater::{
+    ChangelogMergeRequest, ChangelogSnapshot, ReleaseInfo, UpdateSecurityPolicy,
+};
+use vnotch_rust::sys::m03::updater::{
+    DownloadVerifyRequest, UpdateCheckRequest, UpdaterEvent, UpdaterHost, UpdaterHostConfig,
+    build_changelog_page_url,
+};
+
+use crate::{i18n, log, settings};
+
+/// The running application version, the same one the feed comparisons use.
+pub const CURRENT_VERSION: &str = env!("VNOTCH_APP_VERSION");
+const PUBLIC_KEY_PEM: &str = include_str!("../../../../Security/update-public-key.pem");
+const CACHE_FILE_NAME: &str = "update-cache.json";
+const EVENT_BATCH: usize = 64;
+/// The feed and signing key still belong to the upstream project, so installing from it would replace
+/// this fork with upstream's build; keep off until the fork publishes its own signed releases.
+const ENABLED: bool = false;
+
+/// Outcome of the latest update check.
+#[derive(Debug, Clone, Default)]
+pub enum CheckState {
+    /// No check has run yet.
+    #[default]
+    Idle,
+    /// A check is in flight.
+    Checking,
+    /// The newest published release is the running version.
+    Current,
+    /// A newer, manifest-verified release exists.
+    Available(ReleaseInfo),
+    /// The check failed with this message.
+    Failed(String),
+}
+
+/// State of the installer download for the release on offer.
+#[derive(Debug, Clone, Default)]
+pub enum DownloadState {
+    /// Nothing downloaded or running.
+    #[default]
+    Idle,
+    /// Download in progress.
+    Running {
+        /// Bytes received so far.
+        downloaded: u64,
+        /// Total size when the server reports it.
+        total: Option<u64>,
+    },
+    /// The installer is downloaded and its signature and hash verified.
+    Ready(PathBuf),
+    /// The download or verification failed.
+    Failed(String),
+}
+
+/// Snapshot of everything the update windows show.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateState {
+    /// Latest check result.
+    pub check: CheckState,
+    /// Latest installer download.
+    pub download: DownloadState,
+    /// Changelog pages merged so far.
+    pub changelog: Option<ChangelogSnapshot>,
+    /// Message of the last failed changelog page.
+    pub changelog_error: Option<String>,
+    /// Whether a changelog page is being fetched.
+    pub changelog_loading: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Job {
+    Check,
+    Changelog { page: u32 },
+    Download,
+}
+
+/// A finished feed request (update check or changelog page).
+struct FeedReply {
+    has_more: bool,
+    releases: Vec<ReleaseInfo>,
+    cancelled: bool,
+    failure: Option<String>,
+}
+
+/// A finished installer download.
+struct DownloadReply {
+    verified: bool,
+    path: Option<String>,
+    cancelled: bool,
+    failure: Option<String>,
+}
+
+/// Owns the core updater and the job bookkeeping that maps its events back to requests.
+pub struct UpdateService {
+    host: UpdaterHost,
+    jobs: Mutex<HashMap<u64, Job>>,
+    state: Mutex<UpdateState>,
+}
+
+static SERVICE: OnceLock<UpdateService> = OnceLock::new();
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `%LOCALAPPDATA%\V-Notch\update-cache.json`, the feed cache shared with the core.
+fn cache_path() -> Option<String> {
+    settings::local_dir().map(|dir| dir.join(CACHE_FILE_NAME).to_string_lossy().into_owned())
+}
+
+fn failure_text(error_code: Option<&'static str>, error: Option<String>) -> Option<String> {
+    error.or_else(|| error_code.map(str::to_owned))
+}
+
+/// Creates the process-wide update service on first use and returns it.
+///
+/// # Errors
+/// Returns a message when the core updater cannot start its runtime.
+pub fn init() -> Result<&'static UpdateService, String> {
+    if !ENABLED {
+        return Err("updates are disabled: this fork has no release feed of its own".to_owned());
+    }
+    if let Some(service) = SERVICE.get() {
+        return Ok(service);
+    }
+    let host = UpdaterHost::with_config(UpdaterHostConfig {
+        target_hwnd: 0,
+        current_version: CURRENT_VERSION.to_owned(),
+        feed_url: None,
+        cache_path: cache_path(),
+        public_key_pem: Some(PUBLIC_KEY_PEM.to_owned()),
+    })
+    .map_err(|e| format!("updater init failed: {e}"))?;
+    let service = UpdateService {
+        host,
+        jobs: Mutex::new(HashMap::new()),
+        state: Mutex::new(UpdateState::default()),
+    };
+    Ok(SERVICE.get_or_init(|| service))
+}
+
+/// The update service, once [`init`] has succeeded.
+#[must_use]
+pub fn service() -> Option<&'static UpdateService> {
+    SERVICE.get()
+}
+
+/// Starts the installer accepted for an update: `<installer> --update`, which replaces the
+/// installed files the same way the legacy shell did. The caller then closes the app.
+///
+/// # Errors
+/// Returns a message when the installer cannot be started.
+pub fn launch_installer(installer: &Path) -> Result<(), String> {
+    let dir = installer.parent().unwrap_or_else(|| Path::new("."));
+    Command::new(installer)
+        .arg("--update")
+        .current_dir(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not start installer: {e}"))
+}
+
+impl UpdateService {
+    /// A copy of the current state for display.
+    #[must_use]
+    pub fn snapshot(&self) -> UpdateState {
+        locked(&self.state).clone()
+    }
+
+    /// The check and download states alone, for the settings rows that paint on every frame.
+    #[must_use]
+    pub fn status(&self) -> (CheckState, DownloadState) {
+        let state = locked(&self.state);
+        (state.check.clone(), state.download.clone())
+    }
+
+    /// Starts a feed check; the result lands in [`UpdateState::check`] after [`Self::pump`].
+    pub fn check(&self, include_prereleases: bool) {
+        locked(&self.state).check = CheckState::Checking;
+        log::info("UPDATE", "check started");
+        let job = self.host.start_check_async(UpdateCheckRequest {
+            current_version: CURRENT_VERSION.to_owned(),
+            include_prereleases,
+            cached_etag: None,
+            feed_url: None,
+            force_refresh: true,
+            use_feed_cache: false,
+        });
+        locked(&self.jobs).insert(job, Job::Check);
+    }
+
+    /// Fetches one page of published releases for the changelog window.
+    pub fn load_changelog_page(&self, page: u32) {
+        locked(&self.state).changelog_loading = true;
+        let job = self
+            .host
+            .start_changelog_page_async(page, build_changelog_page_url(page));
+        locked(&self.jobs).insert(job, Job::Changelog { page });
+    }
+
+    /// Starts downloading `release`'s installer into `directory`, verifying its signed manifest.
+    ///
+    /// # Errors
+    /// Returns a message when the installer name is not a plain file name or the directory cannot
+    /// be created.
+    pub fn start_download(&self, release: &ReleaseInfo, directory: &Path) -> Result<(), String> {
+        let name = Path::new(&release.installer_name)
+            .file_name()
+            .filter(|n| n.to_string_lossy() == release.installer_name)
+            .ok_or_else(|| "installer name is not a plain file name".to_owned())?;
+        std::fs::create_dir_all(directory).map_err(|e| format!("create download dir: {e}"))?;
+        let destination = directory.join(name);
+        let job = self
+            .host
+            .start_download_and_verify_async(DownloadVerifyRequest {
+                download_url: release.download_url.clone(),
+                manifest_url: release.manifest_url.clone(),
+                manifest_signature_url: release.manifest_signature_url.clone(),
+                public_key_pem: PUBLIC_KEY_PEM.to_owned(),
+                expected_version: release.version.clone(),
+                expected_installer: release.installer_name.clone(),
+                current_version: CURRENT_VERSION.to_owned(),
+                destination_path: destination.to_string_lossy().into_owned(),
+                security_policy: UpdateSecurityPolicy::default(),
+                expected_sha256: None,
+            });
+        locked(&self.state).download = DownloadState::Running {
+            downloaded: 0,
+            total: None,
+        };
+        locked(&self.jobs).insert(job, Job::Download);
+        log::info("UPDATE", &format!("download started {}", release.version));
+        Ok(())
+    }
+
+    /// Applies every queued updater event to the state. Call from a timer on the UI thread.
+    pub fn pump(&self) {
+        for event in self.host.drain_events(EVENT_BATCH) {
+            self.apply(event);
+        }
+    }
+
+    fn apply(&self, event: UpdaterEvent) {
+        match event {
+            UpdaterEvent::DownloadProgress {
+                job_id,
+                downloaded_bytes,
+                total_bytes,
+            } => self.on_progress(job_id, downloaded_bytes, total_bytes),
+            UpdaterEvent::CheckCompleted { .. } => self.apply_feed(event),
+            UpdaterEvent::DownloadFinished { .. } => self.apply_download_finished(event),
+        }
+    }
+
+    fn apply_feed(&self, event: UpdaterEvent) {
+        if let UpdaterEvent::CheckCompleted {
+            job_id,
+            has_more,
+            releases,
+            cancelled,
+            error_code,
+            error,
+            ..
+        } = event
+        {
+            let failure = failure_text(error_code, error);
+            self.on_feed(
+                job_id,
+                FeedReply {
+                    has_more,
+                    releases,
+                    cancelled,
+                    failure,
+                },
+            );
+        }
+    }
+
+    fn apply_download_finished(&self, event: UpdaterEvent) {
+        if let UpdaterEvent::DownloadFinished {
+            job_id,
+            verified,
+            path,
+            cancelled,
+            error_code,
+            error,
+        } = event
+        {
+            let failure = failure_text(error_code, error);
+            self.on_download(
+                job_id,
+                DownloadReply {
+                    verified,
+                    path,
+                    cancelled,
+                    failure,
+                },
+            );
+        }
+    }
+
+    fn take_job(&self, job_id: u64) -> Option<Job> {
+        locked(&self.jobs).remove(&job_id)
+    }
+
+    fn on_feed(&self, job_id: u64, reply: FeedReply) {
+        match self.take_job(job_id) {
+            Some(Job::Check) => self.apply_check(reply),
+            Some(Job::Changelog { page }) => self.apply_changelog(page, reply),
+            _ => {}
+        }
+    }
+
+    fn on_progress(&self, job_id: u64, downloaded: u64, total: Option<u64>) {
+        if matches!(locked(&self.jobs).get(&job_id), Some(Job::Download)) {
+            locked(&self.state).download = DownloadState::Running { downloaded, total };
+        }
+    }
+
+    fn on_download(&self, job_id: u64, reply: DownloadReply) {
+        if matches!(self.take_job(job_id), Some(Job::Download)) {
+            self.apply_download(reply);
+        }
+    }
+
+    fn apply_check(&self, reply: FeedReply) {
+        let next = if reply.cancelled {
+            CheckState::Idle
+        } else if let Some(message) = reply.failure {
+            CheckState::Failed(message)
+        } else {
+            reply
+                .releases
+                .into_iter()
+                .find(|r| r.is_newer_version)
+                .map_or(CheckState::Current, CheckState::Available)
+        };
+        log::info(
+            "UPDATE",
+            &format!("check result: {}", describe_check(&next)),
+        );
+        locked(&self.state).check = next;
+    }
+
+    fn apply_changelog(&self, page: u32, reply: FeedReply) {
+        let mut state = locked(&self.state);
+        state.changelog_loading = false;
+        if let Some(message) = reply.failure {
+            log::error(
+                "UPDATE",
+                &format!("changelog page {page} failed: {message}"),
+            );
+            state.changelog_error = Some(message);
+            return;
+        }
+        let snapshot = self.host.merge_changelog(&ChangelogMergeRequest {
+            releases: reply.releases,
+            has_more: reply.has_more,
+            page_number: page,
+            current_version: CURRENT_VERSION.to_owned(),
+            current_installed_text: i18n::tr("changelog.currentInstalled"),
+        });
+        state.changelog_error = None;
+        state.changelog = Some(snapshot);
+    }
+
+    fn apply_download(&self, reply: DownloadReply) {
+        let next = match (reply.verified, reply.path) {
+            (true, Some(path)) => {
+                log::info("UPDATE", "installer downloaded and verified");
+                DownloadState::Ready(PathBuf::from(path))
+            }
+            _ if reply.cancelled => DownloadState::Idle,
+            _ => {
+                let message = reply
+                    .failure
+                    .unwrap_or_else(|| "download failed".to_owned());
+                log::error("UPDATE", &format!("download failed: {message}"));
+                DownloadState::Failed(message)
+            }
+        };
+        locked(&self.state).download = next;
+    }
+}
+
+fn describe_check(state: &CheckState) -> String {
+    match state {
+        CheckState::Idle => "idle".to_owned(),
+        CheckState::Checking => "checking".to_owned(),
+        CheckState::Current => "up to date".to_owned(),
+        CheckState::Available(r) => format!("update {} available", r.version),
+        CheckState::Failed(e) => format!("failed: {e}"),
+    }
+}

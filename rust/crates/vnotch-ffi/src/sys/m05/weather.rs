@@ -89,6 +89,8 @@ struct WeatherInner {
     settings: Mutex<WeatherHostSettings>,
     cache: Mutex<WeatherForecastCache>,
     cooldowns: Mutex<WeatherCooldownTracker>,
+    /// When `ipwho.is` last resolved the cached IP location (unix ms); a seeded location keeps its original time.
+    ip_resolved_ms: Mutex<Option<i64>>,
     tracker: Mutex<WeatherStateTracker>,
     latest: Mutex<Option<WeatherForecast>>,
     events: Arc<EventQueue<M05Event>>,
@@ -138,6 +140,7 @@ impl WeatherEngineHost {
                 settings: Mutex::new(WeatherHostSettings::default()),
                 cache: Mutex::new(WeatherForecastCache::default()),
                 cooldowns: Mutex::new(WeatherCooldownTracker::default()),
+                ip_resolved_ms: Mutex::new(None),
                 tracker: Mutex::new(WeatherStateTracker::default()),
                 latest: Mutex::new(None),
                 events: acquire_m05_session_queue(session),
@@ -241,6 +244,46 @@ impl WeatherEngineHost {
     #[must_use]
     pub fn snapshot(&self) -> Option<WeatherForecast> {
         self.inner.latest.lock().clone()
+    }
+
+    /// The cached IP-resolved location and when `ipwho.is` resolved it (unix ms), while it is cached.
+    #[must_use]
+    pub fn ip_location(&self) -> Option<(ResolvedLocation, i64)> {
+        let location = self
+            .inner
+            .cache
+            .lock()
+            .get_ip_location(unix_now_ms())
+            .cloned()?;
+        let resolved_ms = (*self.inner.ip_resolved_ms.lock())?;
+        Some((location, resolved_ms))
+    }
+
+    /// Caches `location`, resolved by `ipwho.is` at `resolved_ms`, so the next fetch skips the lookup. The cache keeps
+    /// its 30 min life from now, but `resolved_ms` stays the original time so callers can age it out.
+    pub fn seed_ip_location(&self, location: ResolvedLocation, resolved_ms: i64) {
+        self.inner
+            .cache
+            .lock()
+            .set_ip_location(location, unix_now_ms());
+        *self.inner.ip_resolved_ms.lock() = Some(resolved_ms);
+    }
+
+    /// How long until the host will contact the network again: the longest cooldown left on the services a fetch
+    /// uses (an exponential backoff, or the server's `Retry-After`). `None` when no service is cooling down.
+    #[must_use]
+    pub fn retry_after(&self) -> Option<Duration> {
+        let now_ms = unix_now_ms();
+        let cooldowns = self.inner.cooldowns.lock();
+        [
+            IPWHOIS_HOST,
+            OPEN_METEO_GEOCODE_HOST,
+            OPEN_METEO_FORECAST_HOST,
+        ]
+        .into_iter()
+        .filter_map(|host| cooldowns.remaining_ms(host, now_ms))
+        .max()
+        .map(|ms| Duration::from_millis(ms.unsigned_abs()))
     }
 
     /// Refreshes weather via cache or bounded HTTPS lookup (`ipwho.is` + Open-Meteo, `8s` timeout, `512 KiB` cap).
@@ -379,6 +422,7 @@ impl WeatherInner {
                     let mut cache = self.cache.lock();
                     if let Some(ip_loc) = fresh_ip_loc {
                         cache.set_ip_location(ip_loc, now_ms);
+                        *self.ip_resolved_ms.lock() = Some(now_ms);
                     }
                     cache.insert_forecast(manual_city, info.clone(), now_ms);
                 }

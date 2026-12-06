@@ -1,0 +1,130 @@
+//! System notifications for the notch: the toast listener of `vnotch-ffi`, decoded for the banner card (C#
+//! `AppNotificationService` and its `Icons` partial).
+//!
+//! The listener starts once and polls only while the Show system notifications setting is on. [`take`] hands the
+//! banner the toasts accepted since the last tick, with their logos decoded and cropped.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+
+use vnotch_core::notify::{Pixels, crop_bounds};
+use vnotch_rust::sys::m05::notify::{MonitoredToast, NotificationMonitor, activate_app};
+
+use crate::app_icon::{self, RgbaIcon};
+use crate::banner::AppNotice;
+use crate::log;
+
+static MONITOR: OnceLock<NotificationMonitor> = OnceLock::new();
+static STATUS_LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// Starts the toast listener once; it polls while `enabled`.
+pub fn start(enabled: bool) {
+    MONITOR.get_or_init(|| NotificationMonitor::start(enabled));
+}
+
+/// Starts or pauses polling when the Show system notifications setting changes.
+pub fn set_enabled(enabled: bool) {
+    if let Some(monitor) = MONITOR.get() {
+        monitor.set_enabled(enabled);
+    }
+}
+
+/// The system notifications accepted since the last call, oldest first, followed by the recorder's notices. The
+/// listener's first failure is logged once.
+#[must_use]
+pub fn take() -> Vec<AppNotice> {
+    let mut notices = crate::recorder::take_notices();
+    let Some(monitor) = MONITOR.get() else {
+        return notices;
+    };
+    if !STATUS_LOGGED.load(Ordering::Relaxed)
+        && let Some(status) = monitor.status()
+    {
+        STATUS_LOGGED.store(true, Ordering::Relaxed);
+        log::error(
+            "NOTIFY",
+            &format!("system notifications unavailable: {status}"),
+        );
+    }
+    notices.extend(monitor.take_pending().into_iter().map(to_notice));
+    notices
+}
+
+/// Brings the app that sent a notification to the front, off the UI thread (C# `TryActivateApp`).
+pub fn activate(app_id: String) {
+    if app_id.is_empty() {
+        return;
+    }
+    thread::spawn(move || {
+        let _ = activate_app(&app_id);
+    });
+}
+
+fn to_notice(toast: MonitoredToast) -> AppNotice {
+    let logo = toast
+        .logo
+        .as_deref()
+        .and_then(decode_logo)
+        .or_else(|| exe_icon(&toast.app_id))
+        .map(Arc::new);
+    AppNotice {
+        app_id: toast.app_id,
+        app_name: toast.accepted.app_name,
+        title: toast.accepted.title,
+        body: toast.accepted.body,
+        logo,
+        action: None,
+    }
+}
+
+/// The shell icon of the executable behind `app_id` (C# `TryResolveAppIcon` fallback), when it is a path.
+fn exe_icon(app_id: &str) -> Option<RgbaIcon> {
+    if !app_id.contains(['\\', '/']) {
+        return None;
+    }
+    app_icon::extract(app_id).map(crop)
+}
+
+/// Decodes an encoded logo into premultiplied BGRA, cropped to its opaque pixels (C# `NormalizeAppIcon`).
+fn decode_logo(bytes: &[u8]) -> Option<RgbaIcon> {
+    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let mut bgra = Vec::with_capacity(rgba.as_raw().len());
+    for pixel in rgba.pixels() {
+        let [r, g, b, a] = pixel.0;
+        let premultiply =
+            |c: u8| u8::try_from((u16::from(c) * u16::from(a) + 127) / 255).unwrap_or(u8::MAX);
+        bgra.extend_from_slice(&[premultiply(b), premultiply(g), premultiply(r), a]);
+    }
+    Some(crop(RgbaIcon {
+        width,
+        height,
+        bgra,
+    }))
+}
+
+/// Trims `icon` to the bounds of its opaque pixels when those are smaller than the image.
+fn crop(icon: RgbaIcon) -> RgbaIcon {
+    let (width, height) = (icon.width as usize, icon.height as usize);
+    let bounds = crop_bounds(&Pixels {
+        bgra: &icon.bgra,
+        width,
+        height,
+        stride: width * 4,
+    });
+    let Some(bounds) = bounds.filter(|b| b.should_crop) else {
+        return icon;
+    };
+    let row = bounds.width * 4;
+    let mut bgra = Vec::with_capacity(row * bounds.height);
+    for y in bounds.y..bounds.y + bounds.height {
+        let start = y * width * 4 + bounds.x * 4;
+        bgra.extend_from_slice(&icon.bgra[start..start + row]);
+    }
+    RgbaIcon {
+        width: bounds.width as u32,
+        height: bounds.height as u32,
+        bgra,
+    }
+}

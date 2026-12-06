@@ -8,7 +8,6 @@ pub use v2_motion::*;
 use std::ptr::{self, NonNull};
 use std::slice;
 
-use parking_lot::Mutex;
 use vnotch_core::foundation::markdown::{
     MarkdownBoundarySummary, MarkdownOptions, MarkdownWordSlice, markdown_build_ir,
     markdown_close_stream_spans_utf16, markdown_plain_preview, markdown_reveal_prefix_utf16,
@@ -18,17 +17,11 @@ use vnotch_core::foundation::math::{bezier_samples, karaoke_progress};
 use vnotch_core::foundation::numberflow::{
     NumberFlowKind, NumberFlowPart, number_flow_destination, number_flow_split_into,
 };
-use vnotch_core::foundation::orb::{
-    ORB_DOT_CAPACITY, OrbDot, OrbFrameKind, OrbSequence, orb_agent_transition_ease, orb_write_frame,
-};
 use vnotch_core::foundation::visualizer::{
     VisualizerMorphInput, VisualizerStepInput, visualizer_compute_morph_quads, visualizer_step_bars,
 };
 
 use crate::abi::{VnOwnedBytes, VnStatus, ffi_guard};
-use crate::handles::HandleRegistry;
-
-static ORB_SEQUENCES: HandleRegistry<Mutex<OrbSequence>> = HandleRegistry::new();
 
 // ---------------------------------------------------------------------------
 // ABI 2.2 Naturally Aligned #[repr(C)] PODs & Request Structs
@@ -62,38 +55,6 @@ pub struct VnKaraokeProgressRequest {
     pub count: i32,
     /// Explicit alignment padding (`0`).
     pub pad0: i32,
-}
-
-/// Projected 2D orb dot POD (`size_of == 48`).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct VnOrbDotPod {
-    /// X coordinate in DIPs.
-    pub x: f64,
-    /// Y coordinate in DIPs.
-    pub y: f64,
-    /// Z depth coordinate.
-    pub z: f64,
-    /// Dot radius in DIPs.
-    pub radius: f64,
-    /// Ink darkness `[0.0, 1.0]`.
-    pub ink: f64,
-    /// Dot opacity `[0.0, 1.0]`.
-    pub alpha: f64,
-}
-
-/// Request POD for `vn_orb_write_frame` (`size_of == 24`).
-#[repr(C)]
-#[derive(Debug, Clone, Copy)]
-pub struct VnOrbFrameRequest {
-    /// Orb state (`0=Working..6=AgentSolving`).
-    pub state: u32,
-    /// Explicit alignment padding (`0`).
-    pub pad0: u32,
-    /// Canvas size in DIPs.
-    pub size: f64,
-    /// Elapsed animation time in seconds.
-    pub seconds: f64,
 }
 
 /// `NumberFlow` part token POD (`size_of == 16`).
@@ -320,8 +281,6 @@ pub struct VnVisualizerMorphRequest {
 
 const _: () = assert!(size_of::<VnBezierSamplesRequest>() == 24);
 const _: () = assert!(size_of::<VnKaraokeProgressRequest>() == 32);
-const _: () = assert!(size_of::<VnOrbDotPod>() == 48);
-const _: () = assert!(size_of::<VnOrbFrameRequest>() == 24);
 const _: () = assert!(size_of::<VnNumberFlowPartPod>() == 16);
 const _: () = assert!(size_of::<VnNumberFlowSplitRequest>() == 32);
 const _: () = assert!(size_of::<VnNumberFlowDestRequest>() == 24);
@@ -439,35 +398,8 @@ pub(super) fn write_utf8_exact(
     Ok(())
 }
 
-fn os_random_seed() -> Result<i32, VnStatus> {
-    #[cfg(miri)]
-    {
-        Ok(0x564E_0420)
-    }
-    #[cfg(not(miri))]
-    {
-        use windows_sys::Win32::Security::Cryptography::{
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
-        };
-        let mut buf = [0u8; 4];
-        // SAFETY: Passing `NULL` algorithm handle with `BCRYPT_USE_SYSTEM_PREFERRED_RNG` and a 4-byte stack buffer.
-        let status = unsafe {
-            BCryptGenRandom(
-                ptr::null_mut(),
-                buf.as_mut_ptr(),
-                4,
-                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-            )
-        };
-        if status != 0 {
-            return Err(VnStatus::Fail);
-        }
-        Ok(i32::from_le_bytes(buf))
-    }
-}
-
 // ---------------------------------------------------------------------------
-// ABI 2.2 Foundation Math, Orb, NumberFlow, Markdown, Catalog & Visualizer
+// ABI 2.2 Foundation Math, NumberFlow, Markdown, Catalog & Visualizer
 // ---------------------------------------------------------------------------
 
 /// Computes cubic-bezier easing LUT (`vn_foundation_bezier_samples`).
@@ -518,167 +450,6 @@ pub unsafe extern "system" fn vn_foundation_karaoke_progress(
         // SAFETY: Pointer checked non-null above for `r.count > 0`.
         let dst = unsafe { write_slice_mut(out_progress, r.count) }?;
         karaoke_progress(r.pos, starts, ends, dst).map_err(|e| VnStatus::from(&e))
-    })
-}
-
-/// Writes one Thinking/Agent orb dot frame (`vn_orb_write_frame`).
-///
-/// # Safety
-/// All non-null pointer arguments must be valid for reads/writes of the documented element counts.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn vn_orb_write_frame(
-    req: *const VnOrbFrameRequest,
-    out_dots: *mut VnOrbDotPod,
-    dot_cap: i32,
-    out_count: *mut i32,
-) -> i32 {
-    ffi_guard(|| {
-        if out_count.is_null() {
-            return Err(VnStatus::InvalidArg);
-        }
-        // SAFETY: `out_count` checked non-null above; zero stale output on error.
-        unsafe { ptr::write(out_count, 0) };
-        if dot_cap < 0 {
-            return Err(VnStatus::InvalidArg);
-        }
-        // SAFETY: `read_pod` checks `req` non-null.
-        let r = unsafe { read_pod(req) }?;
-        let kind = OrbFrameKind::try_from(r.state).map_err(|e| VnStatus::from(&e))?;
-        let mut scratch = [OrbDot::default(); ORB_DOT_CAPACITY];
-        let count = orb_write_frame(kind, r.size, r.seconds, &mut scratch)
-            .map_err(|e| VnStatus::from(&e))?;
-        let needed = i32::try_from(count).map_err(|_| VnStatus::LimitExceeded)?;
-        // SAFETY: `out_count` checked non-null above.
-        unsafe { ptr::write(out_count, needed) };
-        if dot_cap < needed {
-            return Err(VnStatus::BufferTooSmall);
-        }
-        // SAFETY: `dot_cap >= needed == count`; helper checks `out_dots` when non-empty.
-        unsafe { write_orb_dots_out(&scratch[..count], out_dots) }
-    })
-}
-
-unsafe fn write_orb_dots_out(src: &[OrbDot], out_dots: *mut VnOrbDotPod) -> Result<(), VnStatus> {
-    if src.is_empty() {
-        return Ok(());
-    }
-    if out_dots.is_null() {
-        return Err(VnStatus::InvalidArg);
-    }
-    // SAFETY: `out_dots` is non-null and caller provided `dot_cap >= src.len()` writable entries.
-    let dst = unsafe { slice::from_raw_parts_mut(out_dots, src.len()) };
-    for (slot, dot) in dst.iter_mut().zip(src) {
-        *slot = VnOrbDotPod {
-            x: dot.x,
-            y: dot.y,
-            z: dot.z,
-            radius: dot.radius,
-            ink: dot.ink,
-            alpha: dot.alpha,
-        };
-    }
-    Ok(())
-}
-
-/// Evaluates Agent orb morph transition easing (`vn_orb_agent_transition_ease`).
-///
-/// # Safety
-/// All non-null pointer arguments must be valid for reads/writes of the documented element counts.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn vn_orb_agent_transition_ease(
-    progress: f64,
-    out_eased: *mut f64,
-) -> i32 {
-    ffi_guard(|| {
-        if out_eased.is_null() {
-            return Err(VnStatus::InvalidArg);
-        }
-        // SAFETY: `out_eased` checked non-null above.
-        unsafe { ptr::write(out_eased, orb_agent_transition_ease(progress)) };
-        Ok(())
-    })
-}
-
-/// Creates a stateful shuffled-bag orb sequence handle (`vn_orb_sequence_create`).
-///
-/// # Safety
-/// All non-null pointer arguments must be valid for reads/writes of the documented element counts.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn vn_orb_sequence_create(
-    has_seed: u8,
-    seed: i32,
-    out_handle: *mut i64,
-) -> i32 {
-    ffi_guard(|| {
-        if out_handle.is_null() {
-            return Err(VnStatus::InvalidArg);
-        }
-        let seq = if has_seed != 0 {
-            OrbSequence::with_dotnet_seed(seed)
-        } else {
-            OrbSequence::with_dotnet_seed(os_random_seed()?)
-        };
-        let handle = ORB_SEQUENCES
-            .insert(Mutex::new(seq))
-            .map_err(|e| VnStatus::from(&e))?;
-        // SAFETY: `out_handle` checked non-null above.
-        unsafe { ptr::write(out_handle, handle) };
-        Ok(())
-    })
-}
-
-/// Clones an existing orb sequence handle (`vn_orb_sequence_clone`).
-///
-/// # Safety
-/// All non-null pointer arguments must be valid for reads/writes of the documented element counts.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn vn_orb_sequence_clone(handle: i64, out_handle: *mut i64) -> i32 {
-    ffi_guard(|| {
-        if out_handle.is_null() {
-            return Err(VnStatus::InvalidArg);
-        }
-        let Some(seq) = ORB_SEQUENCES.acquire(handle) else {
-            return Err(VnStatus::InvalidArg);
-        };
-        let cloned = seq.lock().clone();
-        let new_handle = ORB_SEQUENCES
-            .insert(Mutex::new(cloned))
-            .map_err(|e| VnStatus::from(&e))?;
-        // SAFETY: `out_handle` checked non-null above.
-        unsafe { ptr::write(out_handle, new_handle) };
-        Ok(())
-    })
-}
-
-/// Advances the orb sequence and returns the next state code (`vn_orb_sequence_next`).
-///
-/// # Safety
-/// All non-null pointer arguments must be valid for reads/writes of the documented element counts.
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn vn_orb_sequence_next(handle: i64, out_state: *mut u32) -> i32 {
-    ffi_guard(|| {
-        if out_state.is_null() {
-            return Err(VnStatus::InvalidArg);
-        }
-        let Some(seq) = ORB_SEQUENCES.acquire(handle) else {
-            return Err(VnStatus::InvalidArg);
-        };
-        let state = seq.lock().next_state() as u32;
-        // SAFETY: `out_state` checked non-null above.
-        unsafe { ptr::write(out_state, state) };
-        Ok(())
-    })
-}
-
-/// Destroys an orb sequence handle (`vn_orb_sequence_destroy`).
-#[unsafe(no_mangle)]
-pub extern "system" fn vn_orb_sequence_destroy(handle: i64) -> i32 {
-    ffi_guard(|| {
-        if ORB_SEQUENCES.remove(handle) {
-            Ok(())
-        } else {
-            Err(VnStatus::InvalidArg)
-        }
     })
 }
 
@@ -1220,8 +991,6 @@ pub unsafe extern "system" fn vn_visualizer_morph_quads_v2(
 
 #[cfg(test)]
 mod tests {
-    use vnotch_core::foundation::orb::ORB_DOT_CAPACITY;
-
     use super::*;
     use crate::abi::vn_free_bytes;
 
@@ -1583,35 +1352,7 @@ mod tests {
     }
 
     #[test]
-    fn orb_sequence_handle_lifecycle_and_golden_seed_420_match() {
-        let (mut h, mut clone_h) = (0i64, 0i64);
-        // SAFETY: Valid output handle pointers.
-        let create_rc = unsafe { vn_orb_sequence_create(1, 420, &raw mut h) };
-        assert_eq!(create_rc, VnStatus::Ok as i32);
-        // SAFETY: Valid live handle and output pointer.
-        let clone_rc = unsafe { vn_orb_sequence_clone(h, &raw mut clone_h) };
-        assert_eq!(clone_rc, VnStatus::Ok as i32);
-
-        let (mut actual, mut cloned_seq) = ([0u32; 12], [0u32; 12]);
-        for i in 0..12 {
-            // SAFETY: Valid output pointers.
-            let rc1 = unsafe { vn_orb_sequence_next(h, &raw mut actual[i]) };
-            // SAFETY: Valid output pointers.
-            let rc2 = unsafe { vn_orb_sequence_next(clone_h, &raw mut cloned_seq[i]) };
-            assert_eq!((rc1, rc2), (0, 0));
-        }
-        assert_eq!(actual, [3, 4, 5, 6, 3, 6, 4, 5, 3, 6, 5, 4]);
-        assert_eq!(actual, cloned_seq);
-        assert_eq!(vn_orb_sequence_destroy(h), 0);
-        assert_eq!(vn_orb_sequence_destroy(clone_h), 0);
-        let mut stale_state = 0u32;
-        // SAFETY: Valid output pointer; stale handle must return InvalidArg.
-        let stale_rc = unsafe { vn_orb_sequence_next(h, &raw mut stale_state) };
-        assert_eq!(stale_rc, VnStatus::InvalidArg as i32);
-    }
-
-    #[test]
-    fn abi_math_and_orb_and_numberflow_roundtrips() {
+    fn abi_math_and_numberflow_roundtrips() {
         let bez_req = VnBezierSamplesRequest {
             p1: 0.42,
             p2: 0.58,
@@ -1637,29 +1378,6 @@ mod tests {
         let rc_k = unsafe { vn_foundation_karaoke_progress(&raw const kp_req, kp_v2.as_mut_ptr()) };
         assert_eq!(rc_k, 0);
         assert!((kp_v2[0] - -2.0).abs() < 1e-12 && (kp_v2[1] - 0.5).abs() < 1e-12);
-    }
-
-    #[test]
-    fn abi_orb_frame_roundtrip() {
-        let orb_req = VnOrbFrameRequest {
-            state: 6,
-            pad0: 0,
-            size: 120.0,
-            seconds: 1.25,
-        };
-        let mut dots = [VnOrbDotPod::default(); ORB_DOT_CAPACITY];
-        let mut dot_count = 0i32;
-        // SAFETY: Valid POD request and `ORB_DOT_CAPACITY`-element dot buffer.
-        let orb_rc = unsafe {
-            vn_orb_write_frame(
-                &raw const orb_req,
-                dots.as_mut_ptr(),
-                i32::try_from(ORB_DOT_CAPACITY).unwrap(),
-                &raw mut dot_count,
-            )
-        };
-        assert_eq!(orb_rc, 0);
-        assert!(dot_count > 0 && dot_count <= i32::try_from(ORB_DOT_CAPACITY).unwrap());
     }
 
     #[test]
@@ -1716,45 +1434,6 @@ mod tests {
         };
         assert_eq!(v2_rc, 0);
         assert!(vis_out.corner_radius > 0.0);
-    }
-
-    #[test]
-    fn orb_write_frame_reports_needed_count_on_small_cap() {
-        let req = VnOrbFrameRequest {
-            state: 0,
-            pad0: 0,
-            size: 120.0,
-            seconds: 1.0,
-        };
-        let mut one_dot = [VnOrbDotPod::default(); 1];
-        let mut out_count = 999i32;
-        // SAFETY: Valid request pointer, 1-element output slice, and out_count pointer.
-        let rc = unsafe {
-            vn_orb_write_frame(&raw const req, one_dot.as_mut_ptr(), 1, &raw mut out_count)
-        };
-        assert_eq!((rc, out_count), (-2, 39));
-    }
-
-    #[test]
-    fn orb_write_frame_handles_huge_cap_without_oom() {
-        let req = VnOrbFrameRequest {
-            state: 1,
-            pad0: 0,
-            size: 120.0,
-            seconds: 1.0,
-        };
-        let mut full = [VnOrbDotPod::default(); ORB_DOT_CAPACITY];
-        let mut out_count = 0i32;
-        // SAFETY: Valid composing request (208 dots), bounded buffer, huge caller cap (never OOMs).
-        let rc = unsafe {
-            vn_orb_write_frame(
-                &raw const req,
-                full.as_mut_ptr(),
-                i32::MAX,
-                &raw mut out_count,
-            )
-        };
-        assert_eq!((rc, out_count), (0, 208));
     }
 
     #[test]

@@ -296,6 +296,42 @@ pub fn capture_volume_set(scalar: f32) -> Result<(), i32> {
     }
 }
 
+/// Reads the mute state of the default capture endpoint.
+///
+/// # Errors
+/// Returns `Err(hresult)` on `CoreAudio` failure.
+pub fn capture_mute_get() -> Result<bool, i32> {
+    let mut cache = CAPTURE_CACHE.lock();
+    let vol = ensure_capture_volume(&mut cache)?;
+    let _com = ComMtaGuard::enter();
+    // SAFETY: Valid COM `IAudioEndpointVolume::GetMute` call.
+    match unsafe { vol.GetMute() } {
+        Ok(muted) => Ok(muted.as_bool()),
+        Err(e) => {
+            cache.volume = None;
+            Err(e.code().0)
+        }
+    }
+}
+
+/// Mutes or unmutes the default capture endpoint.
+///
+/// # Errors
+/// Returns `Err(hresult)` on `CoreAudio` failure.
+pub fn capture_mute_set(muted: bool) -> Result<(), i32> {
+    let mut cache = CAPTURE_CACHE.lock();
+    let vol = ensure_capture_volume(&mut cache)?;
+    let _com = ComMtaGuard::enter();
+    // SAFETY: Valid COM `IAudioEndpointVolume::SetMute` call; a null event context is allowed.
+    match unsafe { vol.SetMute(muted, std::ptr::null()) } {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            cache.volume = None;
+            Err(e.code().0)
+        }
+    }
+}
+
 /// Clears the cached default capture `IAudioEndpointVolume` pointer.
 pub fn capture_volume_invalidate() {
     let mut cache = CAPTURE_CACHE.lock();

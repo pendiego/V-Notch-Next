@@ -21,9 +21,6 @@ use vnotch_core::foundation::math::{
     update_pulse_rgb, volume_fill_width, volume_hud_state,
 };
 use vnotch_core::foundation::numberflow::{number_flow_destination, number_flow_split};
-use vnotch_core::foundation::orb::{
-    ORB_DOT_CAPACITY, OrbDot, OrbFrameKind, OrbSequence, orb_write_frame,
-};
 
 fn load_golden(file_name: &str) -> std::io::Result<String> {
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -424,20 +421,8 @@ fn golden_numberflow_cases_match_100_percent() {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OrbAndCatalogGolden {
-    thinking_orb: Vec<ThinkingOrbCase>,
-    #[serde(rename = "agentOrbSequenceSeed420First12")]
-    agent_orb_sequence_seed_420_first_12: Vec<String>,
     catalog_select: Vec<CatalogSelectCase>,
     youtube_api_key: Vec<YouTubeApiKeyCase>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ThinkingOrbCase {
-    state: String,
-    size: f64,
-    seconds: f64,
-    expected_count: usize,
 }
 
 #[derive(Deserialize)]
@@ -460,53 +445,6 @@ struct CatalogSelectCase {
 struct YouTubeApiKeyCase {
     html: String,
     expected: Option<String>,
-}
-
-#[test]
-fn golden_orb_frames_match_100_percent() {
-    let raw = load_golden("orb-and-catalog-cases.json").unwrap();
-    let doc: OrbAndCatalogGolden = serde_json::from_str(&raw).unwrap();
-    let mut dots = [OrbDot::default(); ORB_DOT_CAPACITY];
-    for item in doc.thinking_orb {
-        let kind = match item.state.as_str() {
-            "Working" => OrbFrameKind::Working,
-            "Composing" => OrbFrameKind::Composing,
-            "Solving" => OrbFrameKind::ThinkingSolving,
-            "Searching" => OrbFrameKind::Searching,
-            "Shaping" => OrbFrameKind::Shaping,
-            _ => {
-                assert_eq!(item.state, "Listening");
-                OrbFrameKind::Listening
-            }
-        };
-        let count = orb_write_frame(kind, item.size, item.seconds, &mut dots).unwrap();
-        assert_eq!(count, item.expected_count);
-        for i in 0..count {
-            assert!(
-                dots[i].x.is_finite()
-                    && dots[i].y.is_finite()
-                    && dots[i].z.is_finite()
-                    && dots[i].radius >= 0.3
-            );
-            assert!(i == 0 || dots[i].z >= dots[i - 1].z);
-        }
-    }
-}
-
-#[test]
-fn golden_orb_sequence_matches_100_percent() {
-    let raw = load_golden("orb-and-catalog-cases.json").unwrap();
-    let doc: OrbAndCatalogGolden = serde_json::from_str(&raw).unwrap();
-    let mut seq = OrbSequence::with_dotnet_seed(420);
-    let actual_names: Vec<&str> = (0..doc.agent_orb_sequence_seed_420_first_12.len())
-        .map(|_| match seq.next_state() {
-            vnotch_core::foundation::orb::AgentOrbState::Searching => "Searching",
-            vnotch_core::foundation::orb::AgentOrbState::Shaping => "Shaping",
-            vnotch_core::foundation::orb::AgentOrbState::Listening => "Listening",
-            vnotch_core::foundation::orb::AgentOrbState::Solving => "Solving",
-        })
-        .collect();
-    assert_eq!(actual_names, doc.agent_orb_sequence_seed_420_first_12);
 }
 
 #[test]

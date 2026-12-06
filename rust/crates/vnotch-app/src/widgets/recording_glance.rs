@@ -1,0 +1,371 @@
+//! The collapsed pill's recording glances: a screen recording shows its elapsed time, the format, the region icon and a
+//! Stop button; a voice-to-text recording shows its level bars, the elapsed time, a cancel cross and a stop button.
+//! Positions are DIPs from the pill's top left, measured from Island's pills (`ref/live-pills.png`, 175% scale).
+
+use std::time::Duration;
+
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::core::Result;
+
+use super::battery_status::stroke_rounded_rect;
+use super::pill_layout::{INSET_DIP, PRIMARY_DIP, SECONDARY_DIP};
+use super::pill_width::PillContent;
+use super::shell::text;
+use crate::draw::{Anchor, Color, DrawCx, FitText, Weight};
+use crate::{debug_samples, recorder};
+
+/// Which recording glance the pill shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Glance {
+    /// A screen recording.
+    Screen,
+    /// A voice-to-text recording.
+    Voice,
+}
+
+const RED: Color = Color(255, 69, 58, 255);
+const DOT_RED: Color = Color(174, 47, 40, 255);
+const STOP_INK: Color = Color(255, 107, 97, 255);
+/// The Stop button's tint: the red at a fifth of its opacity.
+const STOP_FILL: Color = Color(255, 69, 58, 51);
+const GREY: Color = Color(97, 97, 97, 255);
+/// The voice cross's ink, as the reference's (lighter than the time's grey).
+const CROSS: Color = Color(150, 150, 150, 255);
+const ICON_GREY: Color = Color(158, 158, 158, 255);
+const DISC: Color = Color(31, 31, 31, 255);
+
+/// Elapsed times the samples show: a screen recording at 1:24, a voice recording at 0:07.
+const SAMPLE_SCREEN: Duration = Duration::from_secs(84);
+const SAMPLE_VOICE: Duration = Duration::from_secs(7);
+
+/// Vertical offset of the screen row below the pill's middle, and of the voice row.
+const SCREEN_ROW: f32 = 1.0;
+const VOICE_ROW: f32 = 2.4;
+const DOT_RADIUS: f32 = 5.7;
+const TIME_LEFT: f32 = 39.0;
+const FORMAT_RIGHT_INSET: f32 = 118.5;
+const ICON_RIGHT_INSET: f32 = 92.5;
+const ICON_SIZE: f32 = 13.1;
+/// The Stop capsule: 4.6 DIPs from the right edge, 64 x 27.4 DIPs.
+const STOP_RIGHT_INSET: f32 = 3.9;
+const STOP_WIDTH: f32 = 64.0;
+const STOP_HEIGHT: f32 = 27.4;
+const STOP_SQUARE_LEFT: f32 = 13.9;
+const STOP_LABEL_LEFT: f32 = 25.2;
+const SQUARE: f32 = 9.1;
+const SQUARE_RADIUS: f32 = 2.0;
+const STROKE: f32 = 1.14;
+const DASH: f32 = 2.4;
+const GAP: f32 = 1.6;
+
+/// Voice level bars: their centres from the left, and their heights.
+const BARS: [(f32, f32); 5] = [
+    (40.5, 10.3),
+    (47.4, 14.9),
+    (54.4, 18.3),
+    (61.3, 14.9),
+    (68.3, 10.3),
+];
+const BAR_WIDTH: f32 = 3.43;
+/// The red dot's soft glow: radius in DIPs and alpha of each ring, outermost first.
+const DOT_GLOW: [(f32, u8); 3] = [(8.6, 20), (7.6, 36), (6.6, 56)];
+const VOICE_TIME_LEFT: f32 = 78.4;
+const CROSS_RIGHT_INSET: f32 = 55.9;
+const CROSS_HALF: f32 = 4.5;
+const DISC_RIGHT_INSET: f32 = 19.9;
+const DISC_RADIUS: f32 = 13.7;
+/// The microphone: its centre column, the capsule's centreline, and the arc of its stand.
+const MIC_X: f32 = 21.7;
+const MIC_CAPSULE: (f32, f32, f32, f32) = (19.4, 12.6, 4.6, 8.5);
+const MIC_ARC_Y: f32 = 17.6;
+const MIC_ARC_R: f32 = 4.93;
+const MIC_STEM_END: f32 = 26.1;
+
+/// The glance the pill shows now: a sampled kind, else a running screen recording.
+#[must_use]
+pub fn active() -> Option<Glance> {
+    match debug_samples::pill_sample() {
+        Some(PillContent::Recording) => Some(Glance::Screen),
+        Some(PillContent::Voice) => Some(Glance::Voice),
+        Some(_) => None,
+        None => recorder::elapsed().map(|_| Glance::Screen),
+    }
+}
+
+/// Whether `(x, y)` in a pill of `size` (DIPs) is on the Stop button of a running screen recording.
+#[must_use]
+pub fn stop_hit(x: f32, y: f32, size: (f32, f32)) -> bool {
+    if active() != Some(Glance::Screen) {
+        return false;
+    }
+    let (left, top, width, height) = stop_box(size.0, size.1 / 2.0 + SCREEN_ROW);
+    x >= left && x <= left + width && y >= top && y <= top + height
+}
+
+/// Stops the screen recording when `(x, y)` is on its Stop button; returns whether it was.
+pub fn click_stop(x: f32, y: f32, size: (f32, f32)) -> bool {
+    let hit = stop_hit(x, y, size);
+    if hit {
+        recorder::stop();
+    }
+    hit
+}
+
+/// The Stop capsule's box (left, top, width, height) in a pill `width` DIPs wide, centred on `row`.
+fn stop_box(width: f32, row: f32) -> (f32, f32, f32, f32) {
+    (
+        width - STOP_RIGHT_INSET - STOP_WIDTH,
+        row - STOP_HEIGHT / 2.0,
+        STOP_WIDTH,
+        STOP_HEIGHT,
+    )
+}
+
+/// Draws the glance inside the collapsed notch `area` (window pixels) while a recording runs; returns whether it
+/// drew, so the clock and the weather leave the pill to it.
+///
+/// # Errors
+/// Returns the failing Direct2D or DirectWrite call.
+pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<bool> {
+    let Some(glance) = active() else {
+        return Ok(false);
+    };
+    let frame = Frame::new(cx, area);
+    match glance {
+        Glance::Screen => draw_screen(&frame, elapsed(glance))?,
+        Glance::Voice => draw_voice(&frame, elapsed(glance))?,
+    }
+    Ok(true)
+}
+
+fn elapsed(glance: Glance) -> Duration {
+    match glance {
+        Glance::Voice => SAMPLE_VOICE,
+        Glance::Screen if debug_samples::pill_sample().is_some() => SAMPLE_SCREEN,
+        Glance::Screen => recorder::elapsed().unwrap_or_default(),
+    }
+}
+
+/// A point in DIPs from the pill's top left.
+type Pt = (f32, f32);
+
+/// A run of text in the pill: its size, ink and anchor point in DIPs.
+#[derive(Clone, Copy)]
+struct Label<'a> {
+    text: &'a str,
+    size: f32,
+    color: Color,
+    at: Pt,
+    anchor: Anchor,
+}
+
+/// The pill's geometry mapped to window pixels.
+struct Frame<'c, 'a> {
+    cx: &'c DrawCx<'a>,
+    left: f32,
+    top: f32,
+    scale: f32,
+    width: f32,
+    mid: f32,
+}
+
+impl<'c, 'a> Frame<'c, 'a> {
+    fn new(cx: &'c DrawCx<'a>, area: D2D_RECT_F) -> Self {
+        let scale = cx.scale;
+        Self {
+            cx,
+            left: area.left,
+            top: area.top,
+            scale,
+            width: (area.right - area.left) / scale,
+            mid: (area.bottom - area.top) / (2.0 * scale),
+        }
+    }
+
+    fn at(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (self.left + x * self.scale, self.top + y * self.scale)
+    }
+
+    fn line(&self, (from, to): (Pt, Pt), (width, color): (f32, Color)) -> Result<()> {
+        let stroke = crate::draw::Stroke {
+            width: width * self.scale,
+            color,
+        };
+        self.cx.line(self.at(from), self.at(to), stroke)
+    }
+
+    /// A dashed line from `from` to `to`, in DIPs.
+    fn dash(&self, (from, to): (Pt, Pt), (width, color): (f32, Color)) -> Result<()> {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let len = dx.hypot(dy);
+        let point = |t: f32| (from.0 + dx / len * t, from.1 + dy / len * t);
+        let mut t = 0.0;
+        while t < len {
+            self.line((point(t), point((t + DASH).min(len))), (width, color))?;
+            t += DASH + GAP;
+        }
+        Ok(())
+    }
+
+    fn fill_rect(
+        &self,
+        (left, top, width, height): (f32, f32, f32, f32),
+        radius: f32,
+        color: Color,
+    ) -> Result<()> {
+        let (x, y) = self.at((left, top));
+        self.cx.rounded_rect(
+            (x, y, width * self.scale, height * self.scale),
+            radius * self.scale,
+            color,
+        )
+    }
+
+    fn disc(&self, center: (f32, f32), radius: f32, color: Color) -> Result<()> {
+        self.cx.circle(self.at(center), radius * self.scale, color)
+    }
+
+    fn square(&self, center: (f32, f32), color: Color) -> Result<()> {
+        let half = SQUARE / 2.0;
+        self.fill_rect(
+            (center.0 - half, center.1 - half, SQUARE, SQUARE),
+            SQUARE_RADIUS,
+            color,
+        )
+    }
+
+    fn label(&self, label: Label<'_>) -> Result<()> {
+        let block = FitText {
+            weight: Weight::PillText,
+            ..text(label.text, label.size, label.color, self.cx)
+        };
+        self.cx
+            .text_anchored(&block, self.at(label.at), label.anchor)
+    }
+}
+
+fn draw_screen(f: &Frame<'_, '_>, elapsed: Duration) -> Result<()> {
+    let row = f.mid + SCREEN_ROW;
+    let center = (INSET_DIP + DOT_RADIUS, row);
+    for (radius, alpha) in DOT_GLOW {
+        f.disc(center, radius, Color(174, 47, 40, alpha))?;
+    }
+    f.disc(center, DOT_RADIUS, DOT_RED)?;
+    f.label(Label {
+        text: &recorder::format_elapsed(elapsed),
+        size: PRIMARY_DIP,
+        color: Color::WHITE,
+        at: (TIME_LEFT, row),
+        anchor: Anchor::Left,
+    })?;
+    f.label(Label {
+        text: "MP4",
+        size: SECONDARY_DIP,
+        color: GREY,
+        at: (f.width - FORMAT_RIGHT_INSET, row),
+        anchor: Anchor::Right,
+    })?;
+    draw_region_icon(f, (f.width - ICON_RIGHT_INSET, row))?;
+    draw_stop(f, row)
+}
+
+/// The region-select icon: a dashed square with a pointer at its corner, centred on `center`.
+fn draw_region_icon(f: &Frame<'_, '_>, center: (f32, f32)) -> Result<()> {
+    let origin = (center.0 - ICON_SIZE / 2.0, center.1 - ICON_SIZE / 2.0);
+    let p = |x: f32, y: f32| (origin.0 + x, origin.1 + y);
+    let corners = [p(0.0, 0.0), p(12.0, 0.0), p(12.0, 11.6), p(0.0, 11.6)];
+    for side in 0..4 {
+        f.dash(
+            (corners[side], corners[(side + 1) % 4]),
+            (STROKE, ICON_GREY),
+        )?;
+    }
+    let pointer = [p(6.6, 5.3), p(12.8, 9.6), p(8.6, 11.7)];
+    for side in 0..3 {
+        f.line(
+            (pointer[side], pointer[(side + 1) % 3]),
+            (STROKE, ICON_GREY),
+        )?;
+    }
+    Ok(())
+}
+
+fn draw_stop(f: &Frame<'_, '_>, row: f32) -> Result<()> {
+    let (left, top, width, height) = stop_box(f.width, row);
+    f.fill_rect((left, top, width, height), height / 2.0, STOP_FILL)?;
+    f.square((left + STOP_SQUARE_LEFT, row), RED)?;
+    f.label(Label {
+        text: "Stop",
+        size: SECONDARY_DIP,
+        color: STOP_INK,
+        at: (left + STOP_LABEL_LEFT, row),
+        anchor: Anchor::Left,
+    })
+}
+
+fn draw_voice(f: &Frame<'_, '_>, elapsed: Duration) -> Result<()> {
+    let row = f.mid + VOICE_ROW;
+    draw_mic(f)?;
+    for (x, height) in BARS {
+        f.fill_rect(
+            (x - BAR_WIDTH / 2.0, row - height / 2.0, BAR_WIDTH, height),
+            BAR_WIDTH / 2.0,
+            RED,
+        )?;
+    }
+    f.label(Label {
+        text: &recorder::format_elapsed(elapsed),
+        size: PRIMARY_DIP,
+        color: Color::WHITE,
+        at: (VOICE_TIME_LEFT, row),
+        anchor: Anchor::Left,
+    })?;
+    draw_cross(f, (f.width - CROSS_RIGHT_INSET, row))?;
+    f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, DISC)?;
+    f.square((f.width - DISC_RIGHT_INSET, row), RED)
+}
+
+/// The microphone outline: a capsule, its stand arc and the stem.
+fn draw_mic(f: &Frame<'_, '_>) -> Result<()> {
+    let (left, top, width, height) = MIC_CAPSULE;
+    let (px_left, px_top) = f.at((left, top));
+    let stroke = (STROKE * f.scale, RED);
+    stroke_rounded_rect(
+        f.cx,
+        (px_left, px_top, width * f.scale, height * f.scale),
+        width * f.scale / 2.0,
+        stroke,
+    )?;
+    let arc = |i: u32| {
+        let angle = std::f32::consts::PI * i as f32 / 8.0;
+        (
+            MIC_X + MIC_ARC_R * angle.cos(),
+            MIC_ARC_Y + MIC_ARC_R * angle.sin(),
+        )
+    };
+    for i in 1..=8 {
+        f.line((arc(i - 1), arc(i)), (STROKE, RED))?;
+    }
+    f.line(
+        ((MIC_X, MIC_ARC_Y + MIC_ARC_R), (MIC_X, MIC_STEM_END)),
+        (STROKE, RED),
+    )
+}
+
+/// The cancel cross, centred on `center`.
+fn draw_cross(f: &Frame<'_, '_>, (x, y): (f32, f32)) -> Result<()> {
+    f.line(
+        (
+            (x - CROSS_HALF, y - CROSS_HALF),
+            (x + CROSS_HALF, y + CROSS_HALF),
+        ),
+        (STROKE, CROSS),
+    )?;
+    f.line(
+        (
+            (x + CROSS_HALF, y - CROSS_HALF),
+            (x - CROSS_HALF, y + CROSS_HALF),
+        ),
+        (STROKE, CROSS),
+    )
+}

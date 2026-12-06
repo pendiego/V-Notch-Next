@@ -4,11 +4,12 @@ members = [
     "crates/vnotch-core",
     "crates/vnotch-ffi",
     "crates/vnotch-uninstall",
+    "crates/vnotch-app",
     "crates/vnotch-bench",
 ]
 
 [workspace.package]
-version = "2.5.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -93,8 +94,6 @@ windows = { version = "0.62", features = [
     "Media_MediaProperties",
     "Security_Authorization_AppCapabilityAccess",
     "Storage_Streams",
-    "UI_Notifications",
-    "UI_Notifications_Management",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",

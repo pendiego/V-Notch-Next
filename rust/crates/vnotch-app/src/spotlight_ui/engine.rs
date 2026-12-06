@@ -1,0 +1,278 @@
+//! The search engine on its own thread. Queries, launches and "Search in browser" run there; results come back on the
+//! window's event queue and outcomes on its mailbox, both waking the window.
+//!
+//! [`Stale`] keeps only the newest result batch and [`Debounce`] waits for typing to pause; both are pure and tested.
+
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use serde_json::json;
+use vnotch_core::spotlight::SpotlightSearchItem;
+use vnotch_rust::events::EventQueue;
+use vnotch_rust::sys::m09::engine::SpotlightSearchEngine;
+use vnotch_rust::sys::m09::events::SpotlightEvent;
+use vnotch_rust::sys::m09::shell_launcher::open_web_url;
+
+use crate::log;
+use crate::settings::local_dir;
+use crate::window_kit::mailbox::Mailbox;
+
+/// Most results one query returns.
+const RESULT_LIMIT: i32 = 40;
+
+/// What a launch or a web search ended with, for the bar to show or act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The item opened or the page was handed to the browser.
+    Done,
+    /// It did not open; carries the label of what was attempted.
+    Failed(String),
+}
+
+/// A request for the engine thread.
+enum Job {
+    /// Search for this text.
+    Query(String),
+    /// Open or reveal an engine item; `query` is recorded as the launch's query.
+    Run {
+        item: SpotlightSearchItem,
+        reveal: bool,
+        query: String,
+        label: String,
+    },
+    /// Open this web address.
+    Open { url: String, label: String },
+}
+
+/// The handle the window uses to talk to the engine thread.
+pub struct Engine {
+    jobs: Sender<Job>,
+}
+
+impl Engine {
+    /// Starts the engine thread. Its results go to `queue` and its outcomes to `outcomes`.
+    ///
+    /// # Errors
+    /// Returns a message when the thread cannot be started.
+    pub fn start(
+        queue: Arc<EventQueue<SpotlightEvent>>,
+        outcomes: Mailbox<Outcome>,
+    ) -> Result<Self, String> {
+        let (jobs, inbox) = mpsc::channel();
+        thread::Builder::new()
+            .name("spotlight-engine".to_owned())
+            .spawn(move || serve(&inbox, queue, &outcomes))
+            .map_err(|e| format!("spotlight engine thread: {e}"))?;
+        Ok(Self { jobs })
+    }
+
+    /// Searches for `text`; the newest query wins.
+    pub fn query(&self, text: &str) {
+        self.send(Job::Query(text.to_owned()));
+    }
+
+    /// Opens or, with `reveal`, shows `item` in its folder.
+    pub fn run(&self, item: SpotlightSearchItem, reveal: bool, (query, label): (&str, &str)) {
+        self.send(Job::Run {
+            item,
+            reveal,
+            query: query.to_owned(),
+            label: label.to_owned(),
+        });
+    }
+
+    /// Opens the web address `url`.
+    pub fn open(&self, url: String, label: &str) {
+        self.send(Job::Open {
+            url,
+            label: label.to_owned(),
+        });
+    }
+
+    fn send(&self, job: Job) {
+        if self.jobs.send(job).is_err() {
+            log::error("SPOTLIGHT", "engine thread is not running");
+        }
+    }
+}
+
+fn serve(
+    inbox: &Receiver<Job>,
+    queue: Arc<EventQueue<SpotlightEvent>>,
+    outcomes: &Mailbox<Outcome>,
+) {
+    let engine = match SpotlightSearchEngine::new(queue, &config_json()) {
+        Ok(engine) => Arc::new(engine),
+        Err(e) => {
+            log::error("SPOTLIGHT", &format!("engine unavailable: {e}"));
+            return;
+        }
+    };
+    engine.warmup();
+    for job in inbox {
+        handle(&engine, job, outcomes);
+    }
+}
+
+fn handle(engine: &Arc<SpotlightSearchEngine>, job: Job, outcomes: &Mailbox<Outcome>) {
+    match job {
+        Job::Query(text) => {
+            if let Err(e) = engine.submit_query(&text, RESULT_LIMIT) {
+                log::error("SPOTLIGHT", &format!("query failed: {e}"));
+            }
+        }
+        Job::Run {
+            item,
+            reveal,
+            query,
+            label,
+        } => outcomes.post(launch(engine, &item, reveal, (&query, label))),
+        Job::Open { url, label } => outcomes.post(match open_web_url(&url) {
+            Ok(()) => Outcome::Done,
+            Err(e) => {
+                log::error("SPOTLIGHT", &format!("web search failed: {e}"));
+                Outcome::Failed(label)
+            }
+        }),
+    }
+}
+
+fn launch(
+    engine: &SpotlightSearchEngine,
+    item: &SpotlightSearchItem,
+    reveal: bool,
+    (query, label): (&str, String),
+) -> Outcome {
+    match engine.execute_target_path(&item.target, reveal) {
+        Ok(_) => {
+            if !reveal {
+                record(engine, item, query);
+            }
+            Outcome::Done
+        }
+        Err(e) => {
+            log::error("SPOTLIGHT", &format!("launch failed: {e}"));
+            Outcome::Failed(label)
+        }
+    }
+}
+
+/// Counts the launch for ranking and saves the usage file, so frequent items rank first next time.
+fn record(engine: &SpotlightSearchEngine, item: &SpotlightSearchItem, query: &str) {
+    let launch = json!({ "item": item, "query": query }).to_string();
+    if let Err(e) = engine.record_launch(&launch) {
+        log::error("SPOTLIGHT", &format!("usage not recorded: {e}"));
+    }
+    if let Err(e) = engine.usage_command(3, true) {
+        log::error("SPOTLIGHT", &format!("usage not saved: {e}"));
+    }
+}
+
+/// The engine's JSON configuration: the usage file under `%LOCALAPPDATA%\V-Notch`, and the default number format.
+fn config_json() -> String {
+    let mut config = json!({ "decimalSeparator": ".", "negativeSign": "-" });
+    if let Some(dir) = local_dir() {
+        config["usagePath"] = json!(dir.join("spotlight-usage.json").display().to_string());
+    }
+    config.to_string()
+}
+
+/// Latest-wins filter for result batches: a batch is kept only when its generation is not older than the newest one
+/// kept, so a slow search can never replace the results of a newer query.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Stale {
+    newest: u64,
+}
+
+impl Stale {
+    /// Whether a batch of `generation` is kept; keeping it makes it the newest.
+    pub fn accept(&mut self, generation: u64) -> bool {
+        if generation < self.newest {
+            return false;
+        }
+        self.newest = generation;
+        true
+    }
+}
+
+/// Trailing debounce on a millisecond clock: [`Debounce::poll`] reports once `quiet_ms` passed since the last
+/// [`Debounce::touch`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Debounce {
+    quiet_ms: f64,
+    last: Option<f64>,
+}
+
+impl Debounce {
+    /// A debounce that fires after `quiet_ms` without a new touch.
+    #[must_use]
+    pub const fn new(quiet_ms: f64) -> Self {
+        Self {
+            quiet_ms,
+            last: None,
+        }
+    }
+
+    /// Restarts the quiet period at `now_ms`.
+    pub fn touch(&mut self, now_ms: f64) {
+        self.last = Some(now_ms);
+    }
+
+    /// Drops a pending firing.
+    pub fn cancel(&mut self) {
+        self.last = None;
+    }
+
+    /// Returns `true` once, when the quiet period has passed; the firing is then consumed.
+    pub fn poll(&mut self, now_ms: f64) -> bool {
+        match self.last {
+            Some(last) if now_ms - last >= self.quiet_ms => {
+                self.last = None;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_batches_never_replace_a_newer_one() {
+        let mut stale = Stale::default();
+        assert!(stale.accept(1));
+        assert!(stale.accept(3));
+        assert!(!stale.accept(2), "an older batch arriving late is dropped");
+        assert!(stale.accept(3), "another batch of the newest query is kept");
+    }
+
+    #[test]
+    fn debounce_fires_once_after_the_quiet_period() {
+        let mut debounce = Debounce::new(60.0);
+        assert!(!debounce.poll(0.0));
+        debounce.touch(100.0);
+        assert!(!debounce.poll(150.0));
+        assert!(debounce.poll(160.0));
+        assert!(!debounce.poll(400.0), "a firing is consumed");
+    }
+
+    #[test]
+    fn typing_restarts_the_quiet_period() {
+        let mut debounce = Debounce::new(60.0);
+        debounce.touch(0.0);
+        debounce.touch(50.0);
+        assert!(!debounce.poll(80.0));
+        assert!(debounce.poll(110.0));
+    }
+
+    #[test]
+    fn cancelled_debounce_never_fires() {
+        let mut debounce = Debounce::new(60.0);
+        debounce.touch(0.0);
+        debounce.cancel();
+        assert!(!debounce.poll(1000.0));
+    }
+}

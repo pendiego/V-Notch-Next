@@ -371,8 +371,8 @@ impl AnomalyDetector {
                 severity: level,
                 category: "BOTTLENECK-CPU",
                 message: format!(
-                    "High CPU usage by V-Notch ({:.1}% across {} threads). Cause: Active liquid glass refraction, shader convolution, or rapid polling loops.",
-                    m.proc_cpu, m.thread_count
+                    "High CPU usage by {name} ({:.1}% across {} threads). Cause: Active liquid glass refraction, shader convolution, or rapid polling loops.",
+                    m.proc_cpu, m.thread_count, name = crate::branding::DISPLAY_NAME
                 ),
                 summary_key: "debug.health.cpu",
             });

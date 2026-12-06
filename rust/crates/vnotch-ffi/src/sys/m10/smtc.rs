@@ -130,6 +130,7 @@ mod winrt_impl {
         GlobalSystemMediaTransportControlsSessionManager as SmtcManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
     };
+    use windows::Storage::Streams::DataReader;
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
     use windows::core::Interface;
 
@@ -264,6 +265,36 @@ mod winrt_impl {
             .map_err(|e| VnCoreError::Failure(format!("SMTC transport failed: {e}")))?;
             op.await
                 .map_err(|e| VnCoreError::Failure(format!("SMTC transport await failed: {e}")))
+        }
+
+        /// Reads the album art bytes of the session whose key is `session_key` (`source|identity`).
+        ///
+        /// Returns `Ok(None)` when the session is gone or advertises no thumbnail.
+        ///
+        /// # Errors
+        /// Returns [`VnCoreError::Failure`] if the WinRT enumeration or the stream read fails.
+        pub async fn thumbnail_bytes(
+            &self,
+            session_key: &str,
+        ) -> Result<Option<Vec<u8>>, VnCoreError> {
+            let list = self
+                .manager
+                .GetSessions()
+                .map_err(|e| VnCoreError::Failure(format!("SMTC GetSessions failed: {e}")))?;
+            let count = list.Size().unwrap_or(0);
+            for idx in 0..count {
+                let Ok(session) = list.GetAt(idx) else {
+                    continue;
+                };
+                let Ok(app) = session.SourceAppUserModelId() else {
+                    continue;
+                };
+                let key = format!("{}|{:#x}", app.to_string_lossy(), session.as_raw() as usize);
+                if key == session_key {
+                    return read_thumbnail(&session).await;
+                }
+            }
+            Ok(None)
         }
 
         fn pick_session(&self, preferred_app_id: Option<&str>) -> Result<SmtcSession, VnCoreError> {
@@ -427,6 +458,42 @@ mod winrt_impl {
             props.AlbumTitle().map_or_default(|s| s.to_string_lossy()),
             props.Thumbnail().is_ok(),
         )
+    }
+
+    async fn read_thumbnail(session: &SmtcSession) -> Result<Option<Vec<u8>>, VnCoreError> {
+        let fail = |what: &str, e: windows::core::Error| {
+            VnCoreError::Failure(format!("SMTC thumbnail {what} failed: {e}"))
+        };
+        let props = session
+            .TryGetMediaPropertiesAsync()
+            .map_err(|e| fail("request", e))?
+            .await
+            .map_err(|e| fail("await", e))?;
+        let Ok(reference) = props.Thumbnail() else {
+            return Ok(None);
+        };
+        let stream = reference
+            .OpenReadAsync()
+            .map_err(|e| fail("open", e))?
+            .await
+            .map_err(|e| fail("open await", e))?;
+        let size = stream.Size().map_err(|e| fail("size", e))?;
+        let Ok(len) = u32::try_from(size) else {
+            return Ok(None);
+        };
+        if len == 0 {
+            return Ok(None);
+        }
+        let input = stream.GetInputStreamAt(0).map_err(|e| fail("input", e))?;
+        let reader = DataReader::CreateDataReader(&input).map_err(|e| fail("reader", e))?;
+        reader
+            .LoadAsync(len)
+            .map_err(|e| fail("load", e))?
+            .await
+            .map_err(|e| fail("load await", e))?;
+        let mut bytes = vec![0u8; len as usize];
+        reader.ReadBytes(&mut bytes).map_err(|e| fail("read", e))?;
+        Ok(Some(bytes))
     }
 }
 

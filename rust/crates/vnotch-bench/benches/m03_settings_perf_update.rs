@@ -45,7 +45,7 @@ fn bench_settings_value_equals_and_normalize(c: &mut Criterion) {
     a.extension_data
         .insert("FutureKey".to_owned(), Value::String("abc".to_owned()));
     let mut b = a.clone_clean();
-    b.debug_window_x = Some(f64::NAN);
+    b.opacity = f64::NAN;
     let mut c_eq = a.clone_clean();
     c_eq.liquid_glass.blur_amount = 24.000_01;
 

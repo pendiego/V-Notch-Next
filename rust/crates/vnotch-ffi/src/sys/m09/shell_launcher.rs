@@ -12,7 +12,7 @@ use vnotch_core::VnCoreError;
 use vnotch_core::spotlight::{
     ShellTargetFlags, SpotlightResultKind, SpotlightSearchItem, SystemActionKind,
     classify_system_action, is_apps_folder_target, is_known_system_target, is_target_string_safe,
-    is_unc_path, resolve_shell_target,
+    is_unc_path, is_web_url, resolve_shell_target,
 };
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -31,7 +31,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::UI::Shell::{
-    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW,
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHERB_NOCONFIRMATION,
+    SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW, ShellExecuteExW,
 };
 
 use crate::sys::m03::to_wide_null;
@@ -232,7 +233,32 @@ fn execute_non_reveal_target(target: &str) -> Result<SystemActionKind, VnCoreErr
         SystemActionKind::AdvancedRestart => {
             run_shutdown(&["/r", "/o", "/t", "0"]).map(|()| action)
         }
+        SystemActionKind::Sleep
+        | SystemActionKind::EmptyRecycleBin
+        | SystemActionKind::Screenshots
+        | SystemActionKind::OpenSettings
+        | SystemActionKind::Quit
+        | SystemActionKind::ToggleHideFullscreen => run_desktop_action(action),
     }
+}
+
+/// Runs the actions added with the Spotlight catalog: sleep, the Recycle Bin and the Screenshots folder. The
+/// app-level ones (settings, quit, hide over full-screen) are rejected here; the app runs them itself.
+fn run_desktop_action(action: SystemActionKind) -> Result<SystemActionKind, VnCoreError> {
+    let result = match action {
+        SystemActionKind::Sleep => {
+            run_system32("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"])
+        }
+        SystemActionKind::EmptyRecycleBin => empty_recycle_bin(),
+        SystemActionKind::Screenshots => shell_execute_open("shell:My Pictures\\V-Notch")
+            .or_else(|_| shell_execute_open("shell:My Pictures")),
+        _ => {
+            return Err(VnCoreError::InvalidArg(
+                "app-level action is not run by the native launcher",
+            ));
+        }
+    };
+    result.map(|()| action)
 }
 
 fn shell_execute_open(target: &str) -> Result<(), VnCoreError> {
@@ -265,15 +291,48 @@ fn shell_execute_open(target: &str) -> Result<(), VnCoreError> {
 }
 
 fn run_shutdown(args: &[&str]) -> Result<(), VnCoreError> {
+    run_system32("shutdown.exe", args)
+}
+
+/// Starts `exe` from `System32` with `args`, without a console window.
+fn run_system32(exe: &str, args: &[&str]) -> Result<(), VnCoreError> {
     let sys_dir = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned());
-    let exe = Path::new(&sys_dir).join("System32").join("shutdown.exe");
-    let mut child = Command::new(exe)
+    let path = Path::new(&sys_dir).join("System32").join(exe);
+    let mut child = Command::new(path)
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| VnCoreError::Failure(format!("shutdown.exe spawn failed: {e}")))?;
+        .map_err(|e| VnCoreError::Failure(format!("{exe} spawn failed: {e}")))?;
     let _ = child.try_wait();
     Ok(())
+}
+
+/// `E_UNEXPECTED`, which `SHEmptyRecycleBinW` returns when the bin is already empty.
+const E_UNEXPECTED: i32 = -2_147_418_113;
+
+/// Empties the Recycle Bin of every drive without its own confirmation or progress window. The caller asks first.
+fn empty_recycle_bin() -> Result<(), VnCoreError> {
+    let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+    // SAFETY: a null owner and a null root path (all drives) are both allowed; no buffers are passed.
+    let hr = unsafe { SHEmptyRecycleBinW(null_mut(), null(), flags) };
+    if hr < 0 && hr != E_UNEXPECTED {
+        return Err(VnCoreError::Failure(format!(
+            "SHEmptyRecycleBinW failed: {hr:#x}"
+        )));
+    }
+    Ok(())
+}
+
+/// Opens an `http`/`https` URL in the default browser (the "Search in browser" entry of Spotlight).
+///
+/// # Errors
+/// Returns [`VnCoreError::InvalidArg`] for any other scheme or an unsafe string, or [`VnCoreError::Failure`] when
+/// the shell refuses to open it.
+pub fn open_web_url(url: &str) -> Result<(), VnCoreError> {
+    if !is_web_url(url) || !is_target_string_safe(url) {
+        return Err(VnCoreError::InvalidArg("not an http(s) url"));
+    }
+    shell_execute_open(url)
 }
 
 /// Scans `start_menu_root` recursively for `.lnk` shortcuts, writing packed UTF-16 `title\0path\0` pairs.

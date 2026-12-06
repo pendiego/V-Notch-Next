@@ -1,0 +1,343 @@
+//! The global shortcuts of the notch window: the Clipboard shortcut from the settings (C#
+//! `ClipboardHotkeyController`, `MainWindow.Secondary.cs`), Ctrl+Alt+Shift+I for Invisible mode (C#
+//! `InvisibleHotkeyController`) and Ctrl+Alt+Shift+N for the Notes page. All are `RegisterHotKey` registrations on the
+//! notch window, released with it.
+
+use std::cell::RefCell;
+
+use vnotch_core::platform::{NotchView, is_os_reserved_hotkey, parse_hotkey_modifiers_utf16};
+use vnotch_core::settings::model::NotchSettings;
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
+};
+
+use super::{State, commands, set_expanded, set_keyboard};
+use crate::log;
+
+/// Hotkey id of the Clipboard shortcut (C# `ClipboardHotkeyController.HotkeyId`).
+const CLIPBOARD_ID: i32 = 0x564F;
+/// Hotkey id of the Invisible-mode shortcut (C# `InvisibleHotkeyController.HotkeyId`).
+const INVISIBLE_ID: i32 = 0x5650;
+/// Hotkey id of the plain-text paste shortcut (Ctrl+Alt+Shift+V by default).
+const PLAIN_PASTE_ID: i32 = 0x5651;
+/// Hotkey id of the screen-recording shortcut (Ctrl+Alt+Shift+R by default).
+const RECORDING_ID: i32 = 0x5652;
+/// Hotkey id of the Spotlight search bar shortcut (Alt+Space by default).
+const SPOTLIGHT_ID: i32 = 0x5670;
+/// The virtual key of `I`.
+const VK_I: u32 = 0x49;
+/// Hotkey id of the Notes shortcut (Ctrl+Alt+Shift+N).
+const NOTES_ID: i32 = 0x5653;
+/// The virtual key of `N`.
+const VK_N: u32 = 0x4E;
+
+/// The Clipboard shortcut text currently registered, so that a change re-registers it.
+#[derive(Default)]
+pub struct Hotkeys {
+    clipboard: RefCell<String>,
+    capture: crate::capture::hotkeys::Slots,
+    plain_paste: RefCell<String>,
+    spotlight: RefCell<String>,
+    recording: RefCell<String>,
+}
+
+/// Registers the Invisible-mode shortcut (Ctrl+Alt+Shift+I) on the notch window.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn register_invisible(hwnd: HWND) {
+    let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
+    // SAFETY: registers a hotkey on the live window; released in `release`.
+    if unsafe { RegisterHotKey(hwnd, INVISIBLE_ID, mods, VK_I) } == 0 {
+        log::error(
+            "HOTKEY",
+            "Ctrl+Alt+Shift+I is unavailable; open settings from the notch to change Invisible mode",
+        );
+    }
+}
+
+/// Re-registers the Clipboard shortcut when its text changed; an empty text leaves it unregistered.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn apply_clipboard(hwnd: HWND, st: &State, gesture: &str) {
+    // SAFETY: forwarded caller contract.
+    unsafe { apply_gesture(hwnd, CLIPBOARD_ID, &st.hotkeys.clipboard, gesture) };
+}
+
+/// Re-registers the plain-text paste shortcut when its text changed; an empty text leaves it unregistered.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn apply_plain_paste(hwnd: HWND, st: &State, gesture: &str) {
+    // SAFETY: forwarded caller contract.
+    unsafe { apply_gesture(hwnd, PLAIN_PASTE_ID, &st.hotkeys.plain_paste, gesture) };
+}
+
+/// Re-registers the screen-recording shortcut when its text changed; an empty text leaves it unregistered.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn apply_recording(hwnd: HWND, st: &State, gesture: &str) {
+    // SAFETY: forwarded caller contract.
+    unsafe { apply_gesture(hwnd, RECORDING_ID, &st.hotkeys.recording, gesture) };
+}
+
+/// Re-registers the Spotlight shortcut when its text changed; an empty text leaves it unregistered.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn apply_spotlight(hwnd: HWND, st: &State, gesture: &str) {
+    // SAFETY: forwarded caller contract.
+    unsafe { apply_gesture(hwnd, SPOTLIGHT_ID, &st.hotkeys.spotlight, gesture) };
+}
+
+/// Registers shortcut `id` for `gesture` unless `cache` already holds it; an empty gesture leaves it unregistered.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &str) {
+    if cache.borrow().as_str() == gesture {
+        return;
+    }
+    gesture.clone_into(&mut cache.borrow_mut());
+    // SAFETY: releases our own registration; a no-op when none exists.
+    unsafe { UnregisterHotKey(hwnd, id) };
+    if gesture.trim().is_empty() {
+        return;
+    }
+    let (mods, vk) = match parse(gesture) {
+        Ok(keys) => keys,
+        Err(reason) => {
+            log::error("HOTKEY", &format!("shortcut {reason}: {gesture}"));
+            return;
+        }
+    };
+    // SAFETY: registers a hotkey on the live window; released in `release`.
+    if unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk) } == 0 {
+        log::error(
+            "HOTKEY",
+            &format!("shortcut {gesture} is taken by another application"),
+        );
+    }
+}
+
+/// Re-registers the screen-capture shortcuts whose text changed; see [`crate::capture::hotkeys`].
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn apply_capture(hwnd: HWND, st: &State, cfg: &NotchSettings) {
+    // SAFETY: forwarded caller contract.
+    unsafe { crate::capture::hotkeys::apply(hwnd, &st.hotkeys.capture, cfg) };
+}
+
+/// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
+pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
+    let text: Vec<u16> = gesture.encode_utf16().collect();
+    let parsed = parse_hotkey_modifiers_utf16(&text);
+    if !parsed.valid {
+        return Err("is not a valid shortcut");
+    }
+    let key = &text[parsed.key_start..parsed.key_start + parsed.key_len];
+    let vk = vk_of(&String::from_utf16_lossy(key)).ok_or("names an unknown key")?;
+    if is_os_reserved_hotkey(parsed.modifiers, vk) {
+        return Err("is reserved by Windows");
+    }
+    Ok((parsed.modifiers, vk))
+}
+
+/// The virtual key of a WPF `Key` name as the settings write it (`V`, `D1`, `F5`, `Space`, `OemComma`).
+fn vk_of(token: &str) -> Option<u32> {
+    let lower = token.to_ascii_lowercase();
+    if let [c] = lower.as_bytes()
+        && c.is_ascii_alphabetic()
+    {
+        return Some(u32::from(c.to_ascii_uppercase()));
+    }
+    if let Some(n) = lower.strip_prefix('d').and_then(digit) {
+        return Some(0x30 + n);
+    }
+    if let Some(n) = lower.strip_prefix("numpad").and_then(digit) {
+        return Some(0x60 + n);
+    }
+    if let Some(n) = lower
+        .strip_prefix('f')
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| (1..=24).contains(n))
+    {
+        return Some(0x6F + n);
+    }
+    named_vk(&lower)
+}
+
+/// The digit a one-character string holds.
+fn digit(text: &str) -> Option<u32> {
+    match text.as_bytes() {
+        [b @ b'0'..=b'9'] => Some(u32::from(b - b'0')),
+        _ => None,
+    }
+}
+
+/// The virtual key of a named WPF `Key` (lower case).
+fn named_vk(name: &str) -> Option<u32> {
+    Some(match name {
+        "back" => 0x08,
+        "tab" => 0x09,
+        "return" | "enter" => 0x0D,
+        "pause" => 0x13,
+        "capital" => 0x14,
+        "escape" => 0x1B,
+        "space" => 0x20,
+        "pageup" => 0x21,
+        "next" => 0x22,
+        "end" => 0x23,
+        "home" => 0x24,
+        "left" => 0x25,
+        "up" => 0x26,
+        "right" => 0x27,
+        "down" => 0x28,
+        "printscreen" => 0x2C,
+        "insert" => 0x2D,
+        "delete" => 0x2E,
+        "multiply" => 0x6A,
+        "add" => 0x6B,
+        "subtract" => 0x6D,
+        "decimal" => 0x6E,
+        "divide" => 0x6F,
+        _ => return named_oem_vk(name),
+    })
+}
+
+/// The virtual key of a named OEM key (lower case).
+fn named_oem_vk(name: &str) -> Option<u32> {
+    Some(match name {
+        "oemsemicolon" => 0xBA,
+        "oemplus" => 0xBB,
+        "oemcomma" => 0xBC,
+        "oemminus" => 0xBD,
+        "oemperiod" => 0xBE,
+        "oemquestion" => 0xBF,
+        "oemtilde" => 0xC0,
+        "oemopenbrackets" => 0xDB,
+        "oempipe" => 0xDC,
+        "oemclosebrackets" => 0xDD,
+        "oemquotes" => 0xDE,
+        _ => return None,
+    })
+}
+
+/// Runs the shortcut `id` that fired (`WM_HOTKEY`).
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn on_hotkey(hwnd: HWND, id: usize) {
+    // SAFETY: forwarded caller contract.
+    let Some(st) = (unsafe { super::state_ref(hwnd) }) else {
+        return;
+    };
+    match i32::try_from(id).unwrap_or(0) {
+        CLIPBOARD_ID => {
+            // SAFETY: forwarded caller contract.
+            unsafe { toggle_clipboard(hwnd, st) };
+        }
+        INVISIBLE_ID => commands::toggle_invisible(),
+        PLAIN_PASTE_ID => crate::clipboard_feed::paste_plain_clipboard(),
+        RECORDING_ID => crate::recorder::toggle(&crate::settings_ui::live::current()),
+        NOTES_ID => {
+            // SAFETY: forwarded caller contract.
+            unsafe { toggle_notes(hwnd, st) };
+        }
+        SPOTLIGHT_ID => crate::spotlight_ui::toggle(),
+        other => crate::capture::hotkeys::on_hotkey(other),
+    }
+}
+
+/// The Clipboard shortcut: shows the notch if hidden, then opens the Clipboard page, or collapses the notch
+/// when that page is already open (C# `MainWindow.InitializeClipboardHistory` callback).
+///
+/// # Safety
+/// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+unsafe fn toggle_clipboard(hwnd: HWND, st: &State) {
+    let now = st.rt.borrow().now_ms();
+    if st.shell.greeting_active(now) || st.rt.borrow().animating() {
+        return;
+    }
+    if !st.visible.get() {
+        // SAFETY: forwarded caller contract.
+        unsafe { commands::toggle_visible(hwnd, st) };
+    }
+    if !st.shown.get() {
+        return;
+    }
+    let open = st.rt.borrow().is_expanded() && st.shell.view() == NotchView::Secondary;
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        if open {
+            set_expanded(hwnd, false);
+        } else {
+            set_expanded(hwnd, true);
+            st.shell.set_view(NotchView::Secondary);
+            set_keyboard(hwnd, true);
+        }
+    }
+}
+
+/// Releases both shortcuts (`WM_DESTROY`).
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn release(hwnd: HWND) {
+    // SAFETY: releases our own registrations; a no-op when none exists.
+    unsafe {
+        UnregisterHotKey(hwnd, CLIPBOARD_ID);
+        UnregisterHotKey(hwnd, PLAIN_PASTE_ID);
+        UnregisterHotKey(hwnd, RECORDING_ID);
+        UnregisterHotKey(hwnd, SPOTLIGHT_ID);
+        UnregisterHotKey(hwnd, INVISIBLE_ID);
+        crate::capture::hotkeys::release(hwnd);
+        UnregisterHotKey(hwnd, NOTES_ID);
+    }
+}
+
+/// Registers the Notes shortcut (Ctrl+Alt+Shift+N) on the notch window.
+///
+/// # Safety
+/// `hwnd` must be the live notch window, called on its UI thread.
+pub(super) unsafe fn register_notes(hwnd: HWND) {
+    let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
+    // SAFETY: registers a hotkey on the live window; released in `release`.
+    if unsafe { RegisterHotKey(hwnd, NOTES_ID, mods, VK_N) } == 0 {
+        log::error(
+            "HOTKEY",
+            "Ctrl+Alt+Shift+N is taken by another application; open Notes from the navigation bar",
+        );
+    }
+}
+
+/// The Notes shortcut: shows the notch if hidden, then opens the Notes page, or collapses the notch when that page is
+/// already open.
+///
+/// # Safety
+/// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+unsafe fn toggle_notes(hwnd: HWND, st: &State) {
+    let now = st.rt.borrow().now_ms();
+    if st.shell.greeting_active(now) || st.rt.borrow().animating() {
+        return;
+    }
+    if !st.visible.get() {
+        // SAFETY: forwarded caller contract.
+        unsafe { commands::toggle_visible(hwnd, st) };
+    }
+    if !st.shown.get() {
+        return;
+    }
+    let open = st.rt.borrow().is_expanded() && st.shell.view() == NotchView::Notes;
+    // SAFETY: forwarded caller contract.
+    unsafe {
+        set_expanded(hwnd, !open);
+        if !open {
+            st.shell.set_view(NotchView::Notes);
+        }
+    }
+}

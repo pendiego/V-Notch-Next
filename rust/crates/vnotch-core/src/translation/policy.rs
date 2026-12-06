@@ -62,6 +62,82 @@ pub struct BuiltinModelProfile {
     pub assets: &'static [ModelAsset],
 }
 
+/// Folder (and settings id) of the bundled SMaLL-100 CTranslate2 model under the models root.
+///
+/// The engine runs this model as `ct2-lite`, but its files live where the C# `TranslationModelStore`
+/// downloads them.
+pub const LITE_MODEL_DIR: &str = "small100-int8-v1";
+
+static SMALL100_ASSETS: [ModelAsset; 6] = [
+    ModelAsset {
+        name: "model.bin",
+        repo_path: "model.bin",
+        size_bytes: 338_727_246,
+        sha256_hex: "24e8b51720b7267cfd8faacedce50128bf11c4327f039632a494deb5e1c421f6",
+    },
+    ModelAsset {
+        name: "config.json",
+        repo_path: "config.json",
+        size_bytes: 233,
+        sha256_hex: "72901fbd8abd89fb5cf4a388f26fc681f5c4c58a1e1a88b30b879f107270e7ee",
+    },
+    ModelAsset {
+        name: "shared_vocabulary.json",
+        repo_path: "shared_vocabulary.json",
+        size_bytes: 2_924_622,
+        sha256_hex: "18916ac68f9ac8fbd5250ca603dcb3861aac8672924d93a8dadc82eb3147f941",
+    },
+    ModelAsset {
+        name: "sentencepiece.bpe.model",
+        repo_path: "sentencepiece.bpe.model",
+        size_bytes: 2_423_393,
+        sha256_hex: "d8f7c76ed2a5e0822be39f0a4f95a55eb19c78f4593ce609e2edbc2aea4d380a",
+    },
+    ModelAsset {
+        name: "LICENSE",
+        repo_path: "LICENSE",
+        size_bytes: 1078,
+        sha256_hex: "84a84b62f07e8905c054b5c2f319a5a806a3c7441b6186944d9c5ab433a934b1",
+    },
+    ModelAsset {
+        name: "NOTICE",
+        repo_path: "NOTICE",
+        size_bytes: 663,
+        sha256_hex: "6377aadb590c5e0f8c0bb32f92f8aa6ca4c8b86e7aced0a86bd85ed0fb8193c7",
+    },
+];
+
+/// The bundled SMaLL-100 INT8 model (`TranslationModelProfile.Small100`), run by the `ct2-lite` backend.
+pub static LITE_MODEL_PROFILE: BuiltinModelProfile = BuiltinModelProfile {
+    id: LITE_MODEL_DIR,
+    display_name: "SMaLL-100 INT8",
+    repo_id: "solavr/small100-ctranslate2-int8",
+    revision: "3c5af8e17d5c4f35bda849b7ffceaa1dfc62eb84",
+    prompt_kind: PromptKind::General,
+    minimum_ram_gib: 4,
+    gpu_gib: 0,
+    translation_rating: 2,
+    tier: "light",
+    license: "MIT",
+    assets: &SMALL100_ASSETS,
+};
+
+/// The downloadable profile with `id`: a catalogued GGUF model or the bundled lite model.
+#[must_use]
+pub fn builtin_model_profile(id: &str) -> Option<&'static BuiltinModelProfile> {
+    if id == LITE_MODEL_PROFILE.id {
+        return Some(&LITE_MODEL_PROFILE);
+    }
+    BUILTIN_GGUF_CATALOG.iter().find(|profile| profile.id == id)
+}
+
+static QWEN3_4B_INSTRUCT_ASSETS: [ModelAsset; 1] = [ModelAsset {
+    name: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    repo_path: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    size_bytes: 2_497_281_120,
+    sha256_hex: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+}];
+
 static TRANSLATEGEMMA_4B_ASSETS: [ModelAsset; 1] = [ModelAsset {
     name: "translategemma-4b-it-Q4_K_M.gguf",
     repo_path: "translategemma-4b-it-Q4_K_M.gguf",
@@ -133,7 +209,20 @@ static GEMMA4_31B_ASSETS: [ModelAsset; 1] = [ModelAsset {
 }];
 
 /// Built-in GGUF catalog matching `TranslationModelCatalog.All`.
-pub static BUILTIN_GGUF_CATALOG: [BuiltinModelProfile; 8] = [
+pub static BUILTIN_GGUF_CATALOG: [BuiltinModelProfile; 9] = [
+    BuiltinModelProfile {
+        id: "qwen3-4b-instruct-2507-q4km-v1",
+        display_name: "Qwen3 4B Instruct",
+        repo_id: "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+        revision: "a06e946bb6b655725eafa393f4a9745d460374c9",
+        prompt_kind: PromptKind::General,
+        minimum_ram_gib: 8,
+        gpu_gib: 4,
+        translation_rating: 3,
+        tier: "light",
+        license: "Apache 2.0",
+        assets: &QWEN3_4B_INSTRUCT_ASSETS,
+    },
     BuiltinModelProfile {
         id: "translategemma-4b",
         display_name: "TranslateGemma 4B",

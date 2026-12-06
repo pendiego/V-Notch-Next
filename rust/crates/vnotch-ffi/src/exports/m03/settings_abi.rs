@@ -594,11 +594,6 @@ fn dispatch_edit_extended(
             // SAFETY: `out` checked non-null.
             unsafe { write_owned_json(out, &updated) }
         }
-        11 => {
-            session.commit_cpp26_notice_seen();
-            // SAFETY: `out` checked non-null.
-            unsafe { write_owned_json(out, &session.applied()) }
-        }
         12 => {
             let cfg: LiquidGlassConfig =
                 serde_json::from_str(payload).map_err(|_| VnStatus::InvalidArg)?;

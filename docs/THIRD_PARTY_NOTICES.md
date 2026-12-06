@@ -68,6 +68,8 @@ The existing `licenses/LobeIcons-MIT.txt` covers these assets. Their source URLs
 retrieval dates and SHA-256 hashes are recorded in `Assets/Brands/sources.json`.
 OpenAI, Gemini and DeepSeek remain trademarks of their respective owners.
 
+The AI usage ring of Antigravity draws the outline of the official Antigravity logo from `https://antigravity.google/favicon.svg` (kept as `Assets/Brands/antigravity.svg`, hash in `sources.json`). Antigravity and its logo are trademarks of Google; no sponsorship or endorsement is implied.
+
 | Library | License | Source |
 | --- | --- | --- |
 | CommunityToolkit.Mvvm 8.4.0 | MIT | <https://github.com/CommunityToolkit/dotnet> |
@@ -272,3 +274,31 @@ SOFTWARE.
 ### Additional optional translation models
 
 The selectable catalog also includes TranslateGemma 4B/12B (Gemma terms), Hunyuan-MT 7B (Tencent Hunyuan terms), Qwen2.5 14B, Qwen3 14B, Qwen3.5 27B and Gemma 4 26B A4B/31B (Apache-2.0). Weights are not bundled. Community GGUF conversions are identified separately from the original publishers. Pinned revisions, asset sizes and SHA-256 values are in `Services/Translation/TranslationModelCatalog.cs`. The source button in Settings opens the selected repository and its license information before download.
+
+## Phosphor Icons
+
+The navigation and status icons of the notch (home, tray, clock, speaker, camera, sparkle, sliders, note, battery, push pin, gear) are from Phosphor Icons, https://phosphoricons.com, `phosphor-icons/core`.
+
+```text
+MIT License
+
+Copyright (c) 2023 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

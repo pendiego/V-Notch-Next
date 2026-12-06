@@ -10,14 +10,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use serde::{Deserialize, Serialize};
 use vnotch_core::translation::{
-    BUILTIN_GGUF_CATALOG, CacheEligibilityInput, CacheInsertValue, ContextShape, PromptBuildParams,
-    PromptKind, TranslationCacheKey, TranslationLruCache, TranslationOptions, VULKAN_ASSETS,
-    VULKAN_NUPKG_URL, build_meaning_instruction, build_specialist_prompt, build_summary_input_json,
-    build_summary_instruction, clean_text, describe_weekdays, detect_language, english_name,
-    english_statement_subject, escape_json_html, format_translation_preview, glossary_hint,
-    inspect_integrity, prepare_input, preserves_statement_and_subject, preserves_weekdays,
-    protect_literals, protect_weekdays, requires_new_context, should_cache_result,
-    source_structured_signature, summarize_with_loops, verify_structured_translation,
+    BUILTIN_GGUF_CATALOG, CacheEligibilityInput, CacheInsertValue, ContextShape, LITE_MODEL_DIR,
+    PromptBuildParams, PromptKind, TranslationCacheKey, TranslationLruCache, TranslationOptions,
+    VULKAN_ASSETS, VULKAN_NUPKG_URL, build_meaning_instruction, build_specialist_prompt,
+    build_summary_input_json, build_summary_instruction, clean_text, describe_weekdays,
+    detect_language, english_name, english_statement_subject, escape_json_html,
+    format_translation_preview, glossary_hint, inspect_integrity, prepare_input,
+    preserves_statement_and_subject, preserves_weekdays, protect_literals, protect_weekdays,
+    requires_new_context, should_cache_result, source_structured_signature, summarize_with_loops,
+    verify_structured_translation,
 };
 use vnotch_core::{TranslationError, VnCoreError};
 
@@ -29,7 +30,7 @@ use crate::ml::llama_qwen::{LlamaGenerateReq, LlamaGrammarKind, LlamaLoadConfig,
 use crate::sys::m11::runtime_dl::{
     BuiltinModelDownloadReq, CustomModelProfile, PriceConvertInput, build_m11_http_client,
     convert_selected_price_with_backoff, download_and_extract_runtime_async,
-    download_builtin_model_with_progress, import_custom_gguf,
+    download_builtin_model_with_progress, import_custom_gguf, model_prompt_kind,
 };
 
 const EVENT_QUEUE_CAP: usize = 256;
@@ -139,6 +140,12 @@ pub struct EngineConfigureDto {
     pub gpu_layers: Option<i32>,
     /// Whether natural phrasing humanizer is enabled.
     pub enable_humanizer: Option<bool>,
+    /// Result cache lifetime in minutes (`1..=240`).
+    pub cache_minutes: Option<i32>,
+    /// Result cache capacity (`0..=512`; `0` disables caching).
+    pub cache_entries: Option<i32>,
+    /// Request timeout in seconds (`15..=600`), enforced by the caller.
+    pub timeout_seconds: Option<i32>,
 }
 
 /// Translation request DTO accepted by `vn_translation_translate`.
@@ -567,7 +574,31 @@ impl TranslationEngine {
         if let Some(v) = dto.enable_humanizer {
             cfg.options.enable_humanizer = v;
         }
+        if let Some(v) = dto.timeout_seconds {
+            cfg.options.timeout_seconds = v.clamp(15, 600);
+        }
+        self.apply_cache_options(&mut cfg.options, &dto);
         Ok(())
+    }
+
+    /// Applies the cache lifetime and capacity; a change rebuilds the result cache empty.
+    fn apply_cache_options(&self, opts: &mut TranslationOptions, dto: &EngineConfigureDto) {
+        let minutes = dto
+            .cache_minutes
+            .map_or(opts.cache_minutes, |v| v.clamp(1, 240));
+        let entries = dto
+            .cache_entries
+            .map_or(opts.cache_entries, |v| v.clamp(0, 512));
+        if minutes != opts.cache_minutes || entries != opts.cache_entries {
+            opts.cache_minutes = minutes;
+            opts.cache_entries = entries;
+            *self
+                .shared
+                .cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                TranslationLruCache::new(entries, minutes);
+        }
     }
 
     /// Enqueues async model preparation (`vn_translation_prepare`).
@@ -1086,7 +1117,7 @@ impl MlWorkerState {
             .is_none_or(|(loaded_id, _)| loaded_id != model_id);
         if needs_reload {
             self.lite = None;
-            let root = cfg.models_root.join(model_id);
+            let root = cfg.models_root.join(LITE_MODEL_DIR);
             let root_str = root.to_string_lossy();
             let session = LiteSession::open(&root_str, cfg.options.threads)?;
             self.lite = Some((model_id.to_owned(), session));
@@ -1436,10 +1467,7 @@ impl MlWorkerState {
             .llama
             .as_ref()
             .is_some_and(|l| l.requested_gpu_layers > 0 && l.effective_gpu_layers == 0);
-        let prompt_kind = BUILTIN_GGUF_CATALOG
-            .iter()
-            .find(|p| p.id == model_id)
-            .map_or(PromptKind::General, |p| p.prompt_kind);
+        let prompt_kind = model_prompt_kind(&cfg.models_root, model_id);
         match self.run_llama_attempt(cfg, prompt_kind, args) {
             Ok(mut res) => {
                 res.used_cpu_fallback = load_fallback;
@@ -1497,6 +1525,7 @@ impl MlWorkerState {
     fn validate_summarize_request(
         req: &SummarizeRequestDto,
         model_id: &str,
+        prompt_kind: PromptKind,
     ) -> Result<(), VnCoreError> {
         if req.text.trim().is_empty() {
             return Err(VnCoreError::Failure(
@@ -1508,11 +1537,7 @@ impl MlWorkerState {
                 "translation.summaryIncompleteInput".to_owned(),
             ));
         }
-        let is_general = model_id != "ct2-lite"
-            && BUILTIN_GGUF_CATALOG
-                .iter()
-                .find(|p| p.id == model_id)
-                .is_none_or(|p| p.prompt_kind == PromptKind::General);
+        let is_general = model_id != "ct2-lite" && prompt_kind == PromptKind::General;
         if !is_general {
             return Err(VnCoreError::Failure(
                 "translation.summaryModelRequired".to_owned(),
@@ -1537,7 +1562,8 @@ impl MlWorkerState {
             .as_deref()
             .unwrap_or(&cfg.model_id)
             .to_owned();
-        Self::validate_summarize_request(&job.req, &model_id)?;
+        let prompt_kind = model_prompt_kind(&cfg.models_root, &model_id);
+        Self::validate_summarize_request(&job.req, &model_id, prompt_kind)?;
         let _ = self.ensure_llama(&cfg, &model_id, &job.cancel)?;
         match self.run_summarize_attempt(&cfg, job) {
             Ok(sum) => Ok(sum),

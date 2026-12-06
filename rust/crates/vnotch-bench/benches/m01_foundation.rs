@@ -18,7 +18,6 @@ use vnotch_core::foundation::math::{
     ProgressSpringState, bezier_samples, karaoke_progress, progress_spring_step,
 };
 use vnotch_core::foundation::numberflow::{NumberFlowPart, number_flow_split};
-use vnotch_core::foundation::orb::{ORB_DOT_CAPACITY, OrbDot, OrbFrameKind, orb_write_frame};
 use vnotch_core::foundation::particles::{
     DustParticle, DustRngState, DustStepInput, dust_particles_init, dust_particles_step,
 };
@@ -138,9 +137,8 @@ fn bench_dust_180(group: &mut criterion::BenchmarkGroup<'_, criterion::measureme
     });
 }
 
-fn bench_orb_and_numberflow(c: &mut Criterion) {
-    let mut group = configured_group(c, "m01_orb_numberflow");
-    bench_orb_frames(&mut group);
+fn bench_numberflow(c: &mut Criterion) {
+    let mut group = configured_group(c, "m01_numberflow");
     let mut parts: Vec<NumberFlowPart> = Vec::with_capacity(64);
     group.bench_function("number_flow_split_64", |b| {
         b.iter(|| {
@@ -154,32 +152,6 @@ fn bench_orb_and_numberflow(c: &mut Criterion) {
         });
     });
     group.finish();
-}
-
-fn bench_orb_frames(group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>) {
-    let mut dots = [OrbDot::default(); ORB_DOT_CAPACITY];
-    group.bench_function("orb_write_frame_composing", |b| {
-        b.iter(|| {
-            let count = orb_write_frame(
-                OrbFrameKind::Composing,
-                black_box(120.0),
-                black_box(1.25),
-                &mut dots,
-            );
-            let _ = black_box(count);
-        });
-    });
-    group.bench_function("orb_write_frame_agent_solving", |b| {
-        b.iter(|| {
-            let count = orb_write_frame(
-                OrbFrameKind::AgentSolving,
-                black_box(120.0),
-                black_box(2.35),
-                &mut dots,
-            );
-            let _ = black_box(count);
-        });
-    });
 }
 
 fn bench_markdown_and_catalog(c: &mut Criterion) {
@@ -239,41 +211,6 @@ fn bench_catalog_group(
     });
 }
 
-fn bench_ffi_roundtrip(c: &mut Criterion) {
-    let mut group = configured_group(c, "m01_ffi_roundtrip");
-    group.bench_function("ffi_guard_destroy_noop", |b| {
-        b.iter(|| {
-            let rc = vnotch_rust::exports::m01::vn_orb_sequence_destroy(black_box(0));
-            black_box(rc);
-        });
-    });
-    group.bench_function("ffi_pod_orb_dots_alloc", |b| {
-        b.iter(|| {
-            let mut local_dots =
-                [vnotch_rust::exports::m01::VnOrbDotPod::default(); ORB_DOT_CAPACITY];
-            let mut core_dots = [OrbDot::default(); ORB_DOT_CAPACITY];
-            let count = orb_write_frame(
-                OrbFrameKind::AgentSolving,
-                black_box(120.0),
-                black_box(1.25),
-                &mut core_dots,
-            );
-            if let Ok(n) = count {
-                for (dst, src) in local_dots[..n].iter_mut().zip(&core_dots[..n]) {
-                    dst.x = src.x;
-                    dst.y = src.y;
-                    dst.z = src.z;
-                    dst.radius = src.radius;
-                    dst.ink = src.ink;
-                    dst.alpha = src.alpha;
-                }
-            }
-            let _ = black_box((count, local_dots[0].x));
-        });
-    });
-    group.finish();
-}
-
 fn configured_group<'a>(
     c: &'a mut Criterion,
     name: &str,
@@ -288,8 +225,7 @@ fn configured_group<'a>(
 criterion_group!(
     benches,
     bench_math_and_particles,
-    bench_orb_and_numberflow,
-    bench_markdown_and_catalog,
-    bench_ffi_roundtrip
+    bench_numberflow,
+    bench_markdown_and_catalog
 );
 criterion_main!(benches);

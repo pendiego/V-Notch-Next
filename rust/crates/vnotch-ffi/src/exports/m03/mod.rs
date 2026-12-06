@@ -1,12 +1,10 @@
 //! M03 C ABI 2.2 exports (`SettingsStore`, `PerfMonitor`, `Updater`).
 
-pub mod announcements_abi;
 pub mod perf_abi;
 pub mod pods;
 pub mod settings_abi;
 pub mod updater_abi;
 
-pub use announcements_abi::*;
 pub use perf_abi::*;
 pub use pods::*;
 pub use settings_abi::*;
@@ -343,7 +341,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(miri, ignore)]
-    fn settings_edit_session_exposes_reset_invisible_cpp26_and_glass_ops() {
+    fn settings_edit_session_exposes_reset_invisible_and_glass_ops() {
         let dir = std::env::temp_dir().join(format!("vn-m03-sess-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("settings.json").to_string_lossy().into_owned();
@@ -356,11 +354,6 @@ mod tests {
         assert_eq!(run_store_cmd(store, 9, &loaded).0, VN_OK);
         let (rc10, v10) = run_store_cmd(store, 10, r#"{"enabled":true}"#);
         assert_eq!((rc10, v10["InvisibleMode"].clone()), (VN_OK, json!(true)));
-        let (rc11, v11) = run_store_cmd(store, 11, "");
-        assert_eq!(
-            (rc11, v11["HasSeenCpp26Notice"].clone()),
-            (VN_OK, json!(true))
-        );
         let glass = serde_json::to_string(&vnotch_core::settings::LiquidGlassConfig::default())
             .unwrap_or_default();
         assert_eq!(run_store_cmd(store, 12, &glass).0, VN_OK);

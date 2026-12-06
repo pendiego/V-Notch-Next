@@ -5,22 +5,30 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agents;
 pub mod ai_usage;
 pub mod audio;
+/// The user-visible product name.
+pub mod branding;
+pub mod civil;
 pub mod clipboard;
 pub mod error;
 pub mod foundation;
 pub mod glass;
 pub mod i18n;
 pub mod imaging;
+pub mod json_store;
 pub mod log;
 pub mod lyrics;
 pub mod media;
+pub mod notes;
 pub mod notify;
 pub mod perf;
+pub mod pill_status;
 pub mod platform;
 pub mod power;
 pub mod privacy;
+pub mod reminders;
 pub mod seam;
 pub mod security;
 pub mod settings;

@@ -26,7 +26,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, optional = true }
-windows = { workspace = true, optional = true }
+windows = { workspace = true, optional = true, features = ["UI_Notifications_Management"] }
 windows-core = { workspace = true, optional = true }
 windows-sys.workspace = true
 zeroize.workspace = true

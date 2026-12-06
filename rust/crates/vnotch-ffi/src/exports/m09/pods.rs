@@ -44,81 +44,6 @@ pub struct VnSpotlightExecuteReq {
 }
 const _: () = assert!(size_of::<VnSpotlightExecuteReq>() == 16);
 
-/// Request payload for `vn_chat_repo_create` (`32` bytes, naturally aligned).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct VnChatRepoCreateReq {
-    /// Repository root directory UTF-8 pointer.
-    pub store_dir_utf8: *const u8,
-    /// Byte length of `store_dir_utf8`.
-    pub dir_len: u32,
-    /// Explicit alignment padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI alignment padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad0: u32,
-    /// Optional legacy JSON file UTF-8 pointer (or null).
-    pub legacy_path_utf8: *const u8,
-    /// Byte length of `legacy_path_utf8`.
-    pub legacy_len: u32,
-    /// Explicit tail-padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI tail-padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad1: u32,
-}
-const _: () = assert!(size_of::<VnChatRepoCreateReq>() == 32);
-
-/// Request payload for `vn_chat_repo_load` (`24` bytes, naturally aligned).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct VnChatRepoLoadReq {
-    /// Conversation GUID (`N` format) UTF-8 pointer.
-    pub chat_id_utf8: *const u8,
-    /// Byte length of `chat_id_utf8`.
-    pub id_len: u32,
-    /// Exclusive upper message index.
-    pub before: i32,
-    /// Maximum messages to load (`1..=100`).
-    pub count: i32,
-    /// Explicit tail-padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI tail-padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad: u32,
-}
-const _: () = assert!(size_of::<VnChatRepoLoadReq>() == 24);
-
-/// Request payload for `vn_chat_repo_latest` (`32` bytes, naturally aligned).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct VnChatRepoLatestReq {
-    /// AI provider name UTF-8 pointer.
-    pub provider_utf8: *const u8,
-    /// Byte length of `provider_utf8`.
-    pub provider_len: u32,
-    /// Explicit alignment padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI alignment padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad0: u32,
-    /// Model name UTF-8 pointer.
-    pub model_utf8: *const u8,
-    /// Byte length of `model_utf8`.
-    pub model_len: u32,
-    /// Explicit tail-padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI tail-padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad1: u32,
-}
-const _: () = assert!(size_of::<VnChatRepoLatestReq>() == 32);
-
 /// Request payload for `vn_spotlight_engine_prefs_command` (`16` bytes, naturally aligned).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -148,33 +73,6 @@ pub struct VnSpotlightUsageCmdReq {
     pub _reserved: [u8; 3],
 }
 const _: () = assert!(size_of::<VnSpotlightUsageCmdReq>() == 8);
-
-/// Request payload for `vn_spotlight_ai_format_model_name` (`32` bytes, naturally aligned).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct VnSpotlightModelFormatReq {
-    /// Model identifier UTF-8 pointer.
-    pub model_utf8: *const u8,
-    /// Byte length of `model_utf8`.
-    pub model_len: u32,
-    /// Explicit alignment padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI alignment padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad0: u32,
-    /// Provider name UTF-8 pointer.
-    pub provider_utf8: *const u8,
-    /// Byte length of `provider_utf8`.
-    pub provider_len: u32,
-    /// Explicit tail-padding.
-    #[allow(
-        clippy::pub_underscore_fields,
-        reason = "Explicit ABI tail-padding specified in adr/m09-spotlight.md"
-    )]
-    pub _pad1: u32,
-}
-const _: () = assert!(size_of::<VnSpotlightModelFormatReq>() == 32);
 
 /// Request payload for `vn_spotlight_layout_calculate_entrance_size_v2` (`56` bytes, naturally aligned).
 #[repr(C)]

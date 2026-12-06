@@ -50,9 +50,10 @@ pub use meaning_integrity::{
 };
 pub use phrase_glossary::{GlossaryEntry, find_glossary_entry};
 pub use policy::{
-    BUILTIN_GGUF_CATALOG, BuiltinModelProfile, MAX_RUNTIME_NUPKG_BYTES, ModelAsset, NupkgAssetSpec,
-    PromptKind, SelectionBounds, ShiftKeyEvent, ShiftTapPhase, ShiftTapState, VULKAN_ASSETS,
-    VULKAN_NUPKG_PREFIXES, VULKAN_NUPKG_URL, can_send_unicode_input, extract_nupkg_assets,
+    BUILTIN_GGUF_CATALOG, BuiltinModelProfile, LITE_MODEL_DIR, LITE_MODEL_PROFILE,
+    MAX_RUNTIME_NUPKG_BYTES, ModelAsset, NupkgAssetSpec, PromptKind, SelectionBounds,
+    ShiftKeyEvent, ShiftTapPhase, ShiftTapState, VULKAN_ASSETS, VULKAN_NUPKG_PREFIXES,
+    VULKAN_NUPKG_URL, builtin_model_profile, can_send_unicode_input, extract_nupkg_assets,
     hardware_fits, is_allowed_model_download_uri, is_allowed_runtime_download_uri,
     is_combobox_class_name, is_edit_class_name, is_listbox_class_name, is_scintilla_class_name,
     is_split_gguf_file_name, is_valid_custom_model_id, is_valid_sha256_hex, normalize_app_name,

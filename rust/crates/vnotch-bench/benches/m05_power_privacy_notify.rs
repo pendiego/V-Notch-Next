@@ -1,4 +1,4 @@
-//! Criterion microbenchmarks for M05 Power, Privacy, Notifications, AI Usage, Weather & Countdown.
+//! Criterion microbenchmarks for M05 Power, Privacy, AI Usage, Weather & Countdown.
 #![forbid(unsafe_code)]
 #![allow(
     missing_docs,
@@ -10,10 +10,6 @@ use std::hint::black_box;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use vnotch_core::ai_usage::{
     build_claude_bridge_command_utf8, inspect_codex_rpc_line, parse_codex_usage_bytes,
-};
-use vnotch_core::notify::{
-    BgraImageView, NotificationEvalInput, NotificationEvalScratch, SeenNotificationRing,
-    compute_icon_crop_bounds,
 };
 use vnotch_core::power::{
     CountdownEngine, RawBtBatteryCandidate, TICKS_PER_SECOND, clean_city, dedup_merge_bt_indices,
@@ -118,74 +114,6 @@ fn bench_privacy_obs_log_tail_1mib(c: &mut Criterion) {
     group.finish();
 }
 
-fn bench_appnotify_eval_dedup_1k(c: &mut Criterion) {
-    let titles: Vec<String> = (0..1000)
-        .map(|i| format!("Notification Title {i}"))
-        .collect();
-    let bodies: Vec<String> = (0..1000)
-        .map(|i| format!("Body message   number {i}\r\nSecond line"))
-        .collect();
-
-    let mut group = c.benchmark_group("m05_notify");
-    group.throughput(Throughput::Elements(1000));
-    group.bench_function("appnotify_eval_dedup_1k", |b| {
-        b.iter(|| {
-            let mut ring = SeenNotificationRing::new();
-            let mut scratch = NotificationEvalScratch::default();
-            let now = 1_700_000_000_000i64;
-            let mut accepted = 0u32;
-            for (idx, (title, body)) in titles.iter().zip(bodies.iter()).enumerate() {
-                let id_u32 = u32::try_from(idx + 1).unwrap_or(u32::MAX);
-                let offset_ms = i64::try_from(idx).unwrap_or(0);
-                let res = ring.evaluate_and_format_into(
-                    NotificationEvalInput {
-                        notification_id: id_u32,
-                        creation_unix_ms: now,
-                        now_unix_ms: now + offset_ms,
-                        app_id: "com.squirrel.Discord.Discord",
-                        app_name: "Discord",
-                        title,
-                        body,
-                    },
-                    &mut scratch,
-                );
-                accepted += u32::from(res.is_some());
-            }
-            black_box(accepted)
-        });
-    });
-    group.finish();
-}
-
-fn bench_appnotify_icon_crop_64x64(c: &mut Criterion) {
-    let w = 64usize;
-    let h = 64usize;
-    let mut bgra = vec![0u8; w * h * 4];
-    for y in 8..56 {
-        for x in 8..56 {
-            let idx = (y * w + x) * 4;
-            bgra[idx..idx + 4].copy_from_slice(&[200, 210, 220, 255]);
-        }
-    }
-
-    let mut group = c.benchmark_group("m05_notify_crop");
-    group.throughput(Throughput::Bytes(bgra.len() as u64));
-    group.bench_function("appnotify_icon_crop_64x64", |b| {
-        b.iter(|| {
-            black_box(compute_icon_crop_bounds(
-                BgraImageView {
-                    data: black_box(&bgra),
-                    width: 64,
-                    height: 64,
-                    stride: 64 * 4,
-                },
-                8,
-            ))
-        });
-    });
-    group.finish();
-}
-
 fn bench_codex_rpc_parse_128_lines(c: &mut Criterion) {
     let mut lines = Vec::with_capacity(128);
     for i in 0..127 {
@@ -266,8 +194,6 @@ criterion_group!(
     bench_bt_detect_device_type_1k,
     bench_privacy_merge_active_apps_500,
     bench_privacy_obs_log_tail_1mib,
-    bench_appnotify_eval_dedup_1k,
-    bench_appnotify_icon_crop_64x64,
     bench_codex_rpc_parse_128_lines,
     bench_claude_bridge_build_cmd,
     bench_weather_forecast_parse_clean,

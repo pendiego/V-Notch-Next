@@ -109,7 +109,6 @@ fn normalize_glass_refraction(g: &mut LiquidGlassConfig, changed: &mut bool) {
 /// Normalizes numeric, priority, language, and city fields of `settings`, returning `true` if modified.
 pub fn normalize_settings(settings: &mut NotchSettings) -> bool {
     let mut changed = false;
-    sanitize_debug_window_coords(settings, &mut changed);
     normalize_core_ranges(settings, &mut changed);
     normalize_extended_ranges(settings, &mut changed);
     if normalize_liquid_glass(&mut settings.liquid_glass) {
@@ -124,21 +123,13 @@ pub fn normalize_settings(settings: &mut NotchSettings) -> bool {
     changed
 }
 
-fn sanitize_debug_window_coords(settings: &mut NotchSettings, changed: &mut bool) {
-    if settings.debug_window_x.is_some_and(|v| !v.is_finite()) {
-        settings.debug_window_x = None;
-        *changed = true;
-    }
-    if settings.debug_window_y.is_some_and(|v| !v.is_finite()) {
-        settings.debug_window_y = None;
-        *changed = true;
-    }
-}
-
 fn normalize_core_ranges(s: &mut NotchSettings, changed: &mut bool) {
     clamp_i32(&mut s.width, 100, 4000, changed);
     clamp_i32(&mut s.height, 20, 200, changed);
     clamp_i32(&mut s.corner_radius, 0, 50, changed);
+    clamp_f64(&mut s.pill_wave_speed, (0.25, 3.0, 1.0), changed);
+    clamp_f64(&mut s.pill_wave_depth, (0.0, 2.0, 1.0), changed);
+    clamp_i32(&mut s.pill_radius_percent, 20, 50, changed);
     if s.dynamic_island_width < 100 || s.dynamic_island_width > 4000 {
         s.dynamic_island_width = compute_dynamic_island_width_v3(s.width).clamp(100, 4000);
         *changed = true;
@@ -147,7 +138,6 @@ fn normalize_core_ranges(s: &mut NotchSettings, changed: &mut bool) {
         s.dynamic_island_height = 40;
         *changed = true;
     }
-    clamp_i32(&mut s.notification_duration, 1000, 30000, changed);
     clamp_i32(
         &mut s.animation_fps,
         MIN_ANIMATION_FPS,
@@ -164,12 +154,12 @@ fn normalize_extended_ranges(s: &mut NotchSettings, changed: &mut bool) {
     clamp_i32(&mut s.hover_collapse_delay, 100, 2000, changed);
     clamp_i32(&mut s.hover_zone_margin, 10, 100, changed);
     clamp_i32(&mut s.idle_auto_hide_delay, 1, 60000, changed);
+    clamp_i32(&mut s.notification_duration, 1500, 15000, changed);
     clamp_f64(&mut s.media_blur_brightness_boost, (0.0, 2.0, 2.0), changed);
     clamp_f64(&mut s.media_blur_dark_overlay, (0.0, 1.0, 0.0), changed);
     clamp_f64(&mut s.compact_expand_multiplier, (1.0, 1.6, 1.2), changed);
     clamp_f64(&mut s.medium_expand_multiplier, (1.4, 2.6, 1.8), changed);
     clamp_f64(&mut s.large_expand_multiplier, (2.0, 4.0, 2.5), changed);
-    clamp_i32(&mut s.spotlight_ai_words_per_second, 2, 30, changed);
     clamp_i32(&mut s.gpu_preference, 0, 2, changed);
 }
 
@@ -445,7 +435,6 @@ mod tests {
             corner_radius: 999,
             dynamic_island_width: 9999,
             dynamic_island_height: 999,
-            notification_duration: 100,
             animation_fps: 9999,
             spotify_canvas_brightness: 0.01,
             opacity: 0.01,
@@ -459,7 +448,6 @@ mod tests {
             compact_expand_multiplier: 0.2,
             medium_expand_multiplier: 9.0,
             large_expand_multiplier: 9.0,
-            spotlight_ai_words_per_second: 1,
             gpu_preference: 9,
             process_priority: "  hIgH  ".to_owned(),
             language: "en/bad".to_owned(),
@@ -479,7 +467,6 @@ mod tests {
         assert_eq!(s.corner_radius, 50);
         assert_eq!(s.dynamic_island_width, 110);
         assert_eq!(s.dynamic_island_height, 40);
-        assert_eq!(s.notification_duration, 1000);
         assert_eq!(s.animation_fps, 550);
         assert!((s.spotify_canvas_brightness - 0.2).abs() < f64::EPSILON);
         assert!((s.opacity - 0.1).abs() < f64::EPSILON);

@@ -1,0 +1,9 @@
+V-Notch Next
+Copyright 2026 pendiego
+
+Derived from V-Notch (https://github.com/w0otdev/V-Notch), Copyright w0otdev and
+contributors, licensed under the Apache License, Version 2.0 (see LICENSE).
+Changes: the Rust application was rebranded as "V-Notch Next" with its own settings
+window chrome, accent colour handling and release pipeline.
+
+Bundled fonts (Fonts/) keep their own licences; see docs/THIRD_PARTY_NOTICES.md.

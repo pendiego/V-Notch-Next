@@ -12,6 +12,7 @@ use vnotch_core::VnCoreError;
 use vnotch_core::foundation::catalog::{
     CatalogKind, CatalogQuery, catalog_select, contains_persisted_query_not_found,
 };
+use vnotch_core::foundation::catalog_match::spotify_extract_track_id;
 use vnotch_core::lyrics::BoundedLruCache;
 use vnotch_core::media::spotify::{
     DEFAULT_TOTP_DIGITS, DEFAULT_TOTP_PERIOD_SECS, SpotifyCanvasConsent, build_canvas_request,
@@ -207,6 +208,30 @@ impl SpotifyCanvasHost {
         state.access_token.clone_from(&token);
         state.expires_at = Some(Instant::now() + ttl);
         Some(token)
+    }
+
+    /// The Spotify track id of a playing track, found with the anonymous Web Player token (no sign-in):
+    /// title, artist and duration pick the best match of the public track search.
+    pub(super) async fn anonymous_track_id(
+        &self,
+        title: &str,
+        artist: &str,
+        duration_ms: i64,
+    ) -> Option<String> {
+        let client = http_client().ok()?;
+        let req = SpotifyCanvasFetchRequestJson {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            track_id_or_uri: String::new(),
+            duration_ms,
+            consent_granted: false,
+            feature_enabled: false,
+            bearer_token: String::new(),
+            session_cookie: String::new(),
+        };
+        let token = self.resolve_access_token(client, &req).await?;
+        let found = self.query_pathfinder_track_id(client, &req, &token).await?;
+        spotify_extract_track_id(&found).map(str::to_owned)
     }
 
     async fn resolve_track_uri(

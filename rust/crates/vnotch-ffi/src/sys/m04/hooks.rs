@@ -1,7 +1,7 @@
 //! Dedicated Win32 OS hook and registry-watch worker threads for M04.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -161,6 +161,7 @@ pub struct InputHookHandle {
     thread_id: u32,
     excluded_hwnd: Arc<AtomicIsize>,
     spotlight_flags: Arc<AtomicU32>,
+    escape_session: Arc<AtomicI32>,
     done_rx: Receiver<()>,
     join: Mutex<Option<JoinHandle<()>>>,
 }
@@ -183,7 +184,7 @@ static INPUT_HOOKS: HandleRegistry<InputHookHandle> = HandleRegistry::new();
 struct KeyboardHookCtx {
     queue: Arc<EventQueue<ShellEvent>>,
     spotlight_flags: Arc<AtomicU32>,
-    escape_session: i32,
+    escape_session: Arc<AtomicI32>,
     state: RefCell<SpotlightKeyboardState>,
     hhook: HHOOK,
 }
@@ -214,7 +215,7 @@ fn evaluate_keyboard_ctx(evt: SpotlightKeyEvent) -> Option<isize> {
             enabled: (flags & 1) != 0,
             fallback: (flags & 2) != 0,
             open: (flags & 4) != 0,
-            escape_session: ctx.escape_session,
+            escape_session: ctx.escape_session.load(Ordering::Acquire),
         };
         let act = ctx.state.borrow_mut().process(config, evt);
         match act {
@@ -376,7 +377,7 @@ fn run_message_pump(stop: &AtomicBool) {
 struct KeyboardWorkerLaunch {
     queue: Arc<EventQueue<ShellEvent>>,
     spotlight_flags: Arc<AtomicU32>,
-    escape_session: i32,
+    escape_session: Arc<AtomicI32>,
 }
 
 struct StartupWait<'a> {
@@ -500,10 +501,11 @@ pub fn install_keyboard_hook(
         | (u32::from(config.fallback) << 1)
         | (u32::from(config.open) << 2);
     let spotlight_flags = Arc::new(AtomicU32::new(initial_flags));
+    let escape_session = Arc::new(AtomicI32::new(config.escape_session));
     let launch = KeyboardWorkerLaunch {
         queue,
         spotlight_flags: Arc::clone(&spotlight_flags),
-        escape_session: config.escape_session,
+        escape_session: Arc::clone(&escape_session),
     };
     let (tx, rx) = bounded::<Result<u32, VnCoreError>>(1);
     let (done_tx, done_rx) = bounded::<()>(1);
@@ -520,6 +522,7 @@ pub fn install_keyboard_hook(
         thread_id,
         excluded_hwnd: Arc::new(AtomicIsize::new(0)),
         spotlight_flags,
+        escape_session,
         done_rx,
         join,
     })
@@ -664,6 +667,7 @@ pub fn install_raw_mouse_hook(
         thread_id,
         excluded_hwnd,
         spotlight_flags: Arc::new(AtomicU32::new(0)),
+        escape_session: Arc::new(AtomicI32::new(0)),
         done_rx,
         join,
     })
@@ -747,6 +751,7 @@ pub fn install_foreground_hook(
         thread_id,
         excluded_hwnd: Arc::new(AtomicIsize::new(0)),
         spotlight_flags: Arc::new(AtomicU32::new(0)),
+        escape_session: Arc::new(AtomicI32::new(0)),
         done_rx,
         join,
     })
@@ -761,6 +766,20 @@ pub fn set_keyboard_spotlight_config(handle: i64, flags: u32) -> Result<(), VnCo
         .acquire(handle)
         .ok_or(VnCoreError::InvalidArg("unknown input hook handle"))?;
     lease.spotlight_flags.store(flags, Ordering::Release);
+    Ok(())
+}
+
+/// Publishes a new Spotlight Escape session to a live keyboard hook, resetting stuck Escape state.
+///
+/// # Errors
+/// Returns [`VnCoreError::InvalidArg`] if `handle` does not refer to a live input hook.
+pub fn set_keyboard_escape_session(handle: i64, escape_session: i32) -> Result<(), VnCoreError> {
+    let lease = INPUT_HOOKS
+        .acquire(handle)
+        .ok_or(VnCoreError::InvalidArg("unknown input hook handle"))?;
+    lease
+        .escape_session
+        .store(escape_session, Ordering::Release);
     Ok(())
 }
 

@@ -1,5 +1,5 @@
 //! M01 Foundation pure-safe algorithms: math, springs, motion, particles,
-//! visualizer layout, Thinking/Agent orb geometry, `NumberFlow`, Markdown IR,
+//! visualizer layout, `NumberFlow`, Markdown IR,
 //! UI control formatting, keyword trie, and catalog matching.
 
 pub mod catalog;
@@ -8,7 +8,6 @@ pub mod controls;
 pub mod markdown;
 pub mod math;
 pub mod numberflow;
-pub mod orb;
 pub mod particles;
 pub mod text_policy;
 pub mod trie;

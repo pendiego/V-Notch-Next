@@ -391,6 +391,14 @@ impl WeatherCooldownTracker {
             .is_some_and(|&(until, _)| now_ms < until)
     }
 
+    /// Milliseconds until `host` leaves cooldown at `now_ms`, or `None` when it is not cooling down.
+    #[must_use]
+    pub fn remaining_ms(&self, host: &str, now_ms: i64) -> Option<i64> {
+        self.cooldowns
+            .get(&host.to_ascii_lowercase())
+            .and_then(|&(until, _)| (now_ms < until).then_some(until - now_ms))
+    }
+
     /// Clears cooldown state for `host` after a successful body read.
     pub fn record_success(&mut self, host: &str) {
         self.cooldowns.remove(&host.to_ascii_lowercase());

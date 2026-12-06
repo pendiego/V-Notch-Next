@@ -1,9 +1,8 @@
-//! Safe Spotlight search, calculator, ranking, AI protocol, and encrypted chat storage (`M09`).
+//! Safe Spotlight search, calculator and ranking (`M09`).
 
-pub mod ai;
 pub mod calculator;
 pub mod catalog;
-pub mod chat;
+pub mod confirm;
 pub mod dir_cache;
 pub mod everything;
 pub mod launcher;
@@ -12,15 +11,9 @@ pub mod prefs_usage;
 pub mod presentation;
 pub mod ranker;
 pub mod visibility;
+pub mod web_search;
 pub mod wsearch;
 
-pub use ai::{
-    AiHttpRequestSpec, AiProvider, AiRequestParams, AiUsageSnapshot, FastDeltaOutcome,
-    MAX_EMITTED_DELTA_CHARS, MAX_STREAM_RESPONSE_CHARS, SseDataLine, SseDecodedEvent,
-    SseStreamDecoder, build_ai_request_spec, extract_json_delta_fast, extract_response_text,
-    format_deepseek_balance, format_model_name, parse_sse_data_line, parse_stream_error_value,
-    resolve_provider_error, resolve_stream_error, validate_api_key,
-};
 pub use calculator::{
     CalculatorResult, LocaleNumberFormat, format_calc_value, try_evaluate_calculator,
     try_evaluate_canonical,
@@ -29,15 +22,10 @@ pub use catalog::{
     CatalogTargetTemplate, LAUNCHABLE_SYSTEM_EXTENSIONS, SYSTEM_CATALOG_ENTRIES,
     SpotlightResultKind, SystemCatalogEntry, extract_fallback_len, find_system_entry_by_target,
     is_known_system_target, is_launchable_system_ext, is_launchable_system_file,
-    requires_system_confirmation, score_normalized_command_term, score_system_command_entry,
-    score_system_file, should_use_fallback,
+    rank_system_entries, requires_system_confirmation, score_normalized_command_term,
+    score_system_command_entry, score_system_file, should_use_fallback,
 };
-pub use chat::{
-    CHAT_CHUNK_SIZE, ChatPage, ChatRecoveryIssue, ChatSaveQueue, ChatSummary, EncryptedChatStore,
-    MAX_CHAT_SAVE_QUEUE, MAX_CONTEXT_CHARS, MAX_CONTEXT_MESSAGES, SpotlightAiMessage,
-    SpotlightSavedChat, parse_iso8601_utc_to_dotnet_ticks, parse_legacy_spotlight_chats_payload,
-    prune_chat_request_context, sha256_upper_hex, spotlight_saved_chat_title, validate_guid_n,
-};
+pub use confirm::{Activation, ConfirmGate};
 pub use dir_cache::{
     CachedDirectoryEntry, DIR_CHANGE_RECONCILE_MS, DirChangeProbe, DirectoryCache,
     DirectoryCacheTicket, LOCAL_WALK_ENTRIES_PER_TURN, LOCAL_WALK_MAX_RESULTS, MAX_DIR_CACHE_BYTES,
@@ -81,6 +69,7 @@ pub use visibility::{
     is_file_name_query, is_path_fully_qualified, is_unc_path, is_under_any_hidden_root,
     should_include, should_search, trim_quotes,
 };
+pub use web_search::{DEFAULT_SEARCH_URL, WEB_SEARCH_TARGET, build_search_url, is_web_url};
 pub use wsearch::{
     WSearchSqlRequest, build_wsearch_query_sql, escape_like_pattern, normalize_wsearch_result_path,
     sanitize_scope_clause, sanitize_wsearch_query,

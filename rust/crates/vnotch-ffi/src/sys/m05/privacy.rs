@@ -1452,10 +1452,14 @@ fn scan_capability_usages(
     consumers: &PrivacyConsumersHost,
 ) -> Vec<CapabilityUsage> {
     let is_mic = cap_name.eq_ignore_ascii_case("microphone");
+    let is_screen = cap_name.starts_with("graphicsCapture");
     let raw_entries = scan_consent_store(cap_name);
     let mut parsed = Vec::with_capacity(raw_entries.len());
     for entry in raw_entries {
         if is_mic && is_ignored_mic_consumer(&entry.app_name) {
+            continue;
+        }
+        if is_screen && is_own_process_consumer(&entry.app_name) {
             continue;
         }
         if !has_min_active_duration(entry.last_used_start_file_time, utc_now_ticks, 0) {
@@ -1469,6 +1473,20 @@ fn scan_capability_usages(
         });
     }
     parsed
+}
+
+/// Whether a `ConsentStore` consumer key names this process. The screen capture of our own recorder is not
+/// another app's recording, so the privacy dot must not show it.
+fn is_own_process_consumer(raw_consumer: &str) -> bool {
+    static OWN_EXE: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        std::env::current_exe()
+            .ok()
+            .map(|path| normalize_win_executable_path(&path.display().to_string()))
+    });
+    OWN_EXE
+        .as_deref()
+        .zip(decode_non_packaged_path(raw_consumer))
+        .is_some_and(|(own, path)| path.eq_ignore_ascii_case(own))
 }
 
 fn is_ignored_mic_consumer(raw_consumer: &str) -> bool {

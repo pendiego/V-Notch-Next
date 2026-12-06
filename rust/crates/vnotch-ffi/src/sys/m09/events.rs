@@ -1,10 +1,10 @@
-//! Bounded `4096`-slot event queue for Spotlight search results, AI SSE streaming, and encrypted chat persistence notifications.
+//! Bounded `4096`-slot event queue for Spotlight search results.
 
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use vnotch_core::VnCoreError;
-use vnotch_core::spotlight::{AiUsageSnapshot, SpotlightSearchItem};
+use vnotch_core::spotlight::SpotlightSearchItem;
 
 use crate::events::{EventQueue, WM_VNOTCH_WAKE};
 use crate::handles::HandleRegistry;
@@ -24,45 +24,6 @@ pub enum SpotlightEvent {
         is_final: bool,
         /// Ranked search items (up to `limit`).
         items: Vec<SpotlightSearchItem>,
-    },
-    /// Streamed AI text delta chunk for `request_id`.
-    AiStreamDelta {
-        /// Monotonic AI stream request ID.
-        request_id: u64,
-        /// Decoded UTF-8 text delta.
-        delta: String,
-    },
-    /// Streamed Gemini raw `parts` array (e.g. thought signatures) for `request_id`.
-    AiStreamGeminiParts {
-        /// Monotonic AI stream request ID.
-        request_id: u64,
-        /// Raw Gemini `parts` JSON objects matching `SpotlightAiMessage.gemini_parts`.
-        parts: Vec<serde_json::Value>,
-    },
-    /// Streamed AI response completed cleanly with token usage metadata.
-    AiStreamCompleted {
-        /// Monotonic AI stream request ID.
-        request_id: u64,
-        /// Aggregated token usage snapshot.
-        usage: AiUsageSnapshot,
-    },
-    /// Streamed AI request failed or was rejected by the provider.
-    AiStreamError {
-        /// Monotonic AI stream request ID.
-        request_id: u64,
-        /// Localized i18n error key.
-        message_key: String,
-        /// Diagnostic failure detail.
-        diagnostic: String,
-    },
-    /// Asynchronous chat save finished (or failed) on the serial chat actor.
-    ChatSaved {
-        /// Conversation GUID (`N` format).
-        chat_id: String,
-        /// `true` when persisted successfully.
-        ok: bool,
-        /// Optional failure message when `ok == false`.
-        error: Option<String>,
     },
 }
 

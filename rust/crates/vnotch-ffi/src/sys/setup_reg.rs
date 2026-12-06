@@ -217,7 +217,7 @@ pub fn register_uninstall(
     let exe_str = installed_exe.to_string_lossy();
     let dir_str = install_dir.to_string_lossy();
     let key = create_subkey(HKEY_CURRENT_USER, UNINSTALL_REGISTRY_PATH, KEY_SET_VALUE)?;
-    set_string_value(key.0, "DisplayName", APP_NAME)?;
+    set_string_value(key.0, "DisplayName", vnotch_core::branding::DISPLAY_NAME)?;
     set_string_value(key.0, "DisplayVersion", app_version)?;
     set_string_value(key.0, "Publisher", PUBLISHER)?;
     set_string_value(key.0, "URLInfoAbout", APP_URL)?;

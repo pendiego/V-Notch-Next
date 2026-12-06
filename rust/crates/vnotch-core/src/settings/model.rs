@@ -30,18 +30,13 @@ pub const DEFAULT_LYRICS_PROVIDER_PRIORITY: &str =
 pub const DEFAULT_CODEX_COLOR: &str = "#00D491";
 /// Default AI Claude accent color.
 pub const DEFAULT_CLAUDE_COLOR: &str = "#D97757";
+/// Default obs-websocket port (OBS's own default).
+pub const DEFAULT_OBS_PORT: i32 = 4455;
 /// Floating-point equality tolerance matching `NotchSettings.DoubleEquals`.
 pub const DOUBLE_EQ_TOLERANCE: f64 = 0.0001;
 
 /// Protected credential JSON property names encrypted on disk with DPAPI.
-pub const SECRET_FIELD_KEYS: [&str; 6] = [
-    "YouTubeApiKey",
-    "SpotlightOpenAIApiKey",
-    "SpotlightGeminiApiKey",
-    "SpotlightClaudeApiKey",
-    "SpotlightDeepSeekApiKey",
-    "SpotifySpDc",
-];
+pub const SECRET_FIELD_KEYS: [&str; 3] = ["YouTubeApiKey", "SpotifySpDc", "ObsWebSocketPassword"];
 
 /// Relative anchor position of a dragged notch on its target monitor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -269,6 +264,38 @@ pub struct NotchSettings {
     pub height: i32,
     /// Notch corner radius `[0, 4096]` (normalized to `[0, 50]`).
     pub corner_radius: i32,
+    /// Liquid pill animation toggle.
+    pub pill_animate: bool,
+    /// Folded pill wave speed multiplier `[0.25, 3.0]`.
+    pub pill_wave_speed: f64,
+    /// Folded pill wave depth multiplier `[0.0, 2.0]`.
+    pub pill_wave_depth: f64,
+    /// Folded pill edge reaches toward the cursor toggle.
+    pub pill_cursor_reach: bool,
+    /// Line inside the folded pill edge toggle.
+    pub pill_show_line: bool,
+    /// Weather on the folded pill toggle.
+    pub pill_show_weather: bool,
+    /// Computer load and headphones' charge on the folded pill toggle (replaces the idle clock row).
+    pub pill_show_sensors: bool,
+    /// AI usage rings (one per shown provider) on the folded pill toggle (replaces the idle clock row).
+    pub pill_show_ai: bool,
+    /// The pill rings read the weekly window instead of the short one.
+    pub pill_ai_weekly: bool,
+    /// The pill rings show their percentage beside the ring.
+    pub pill_ai_percent: bool,
+    /// The pill rings stay on the folded pill while music shows, instead of the music pill.
+    pub pill_ai_over_music: bool,
+    /// Cat character on the folded pill toggle.
+    pub pill_pet: bool,
+    /// Garland of lights and snow on the folded pill toggle.
+    pub pill_garland: bool,
+    /// Seconds on the folded pill clock toggle.
+    pub pill_clock_seconds: bool,
+    /// 24-hour clock on the folded pill toggle.
+    pub pill_clock_24h: bool,
+    /// Folded pill corner radius as percent of height `[20, 50]`.
+    pub pill_radius_percent: i32,
     /// Window opacity `[0.1, 1.0]`.
     pub opacity: f64,
     /// Media blur brightness multiplier `[0.0, 2.0]`.
@@ -309,6 +336,59 @@ pub struct NotchSettings {
     /// Global clipboard drawer hotkey.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub clipboard_hotkey: String,
+    /// Screenshot folder; empty means `Pictures\V-Notch`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_screenshot_dir: String,
+    /// Save screenshots to the screenshot folder.
+    pub capture_save_to_disk: bool,
+    /// Copy capture results (screenshots, OCR text, QR text, colours) to the clipboard.
+    pub capture_copy_to_clipboard: bool,
+    /// Shortcut of the area screenshot; empty disables it.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_area_hotkey: String,
+    /// Shortcut of the full-monitor screenshot; empty disables it.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_full_hotkey: String,
+    /// Shortcut of the area OCR; empty disables it.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_ocr_hotkey: String,
+    /// Shortcut of the colour picker; empty disables it.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_color_hotkey: String,
+    /// Shortcut of the area QR scan; empty disables it.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_qr_hotkey: String,
+    /// OCR language tag such as `pt-BR`; empty uses the Windows user profile languages.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub capture_ocr_language: String,
+    /// Global shortcut that pastes the clipboard as plain text into the previous window.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub clipboard_plain_paste_hotkey: String,
+    /// Semicolon-separated process names whose copies never enter the clipboard history.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub clipboard_excluded_apps: String,
+    /// Most unpinned clipboard items kept (`10` to `10000`).
+    pub clipboard_max_entries: i32,
+    /// Largest unpinned clipboard history in MiB (`64` to `16384`).
+    pub clipboard_max_size_mb: i32,
+    /// Days an unpinned clipboard item is kept (`1` to `3650`).
+    pub clipboard_retention_days: i32,
+    /// Screen recording frame rate: 60 when asked, otherwise 30.
+    pub recording_fps: i32,
+    /// Screen recording quality: `low`, `medium` or `high`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub recording_quality: String,
+    /// Record system audio as an AAC track.
+    pub recording_sound: bool,
+    /// Folder for recordings; a relative path is under the user profile folder.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub recording_dir: String,
+    /// GDI device name of the display to record; empty is the primary display.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub recording_monitor: String,
+    /// Global shortcut that starts and stops a screen recording; empty turns it off.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub recording_hotkey: String,
     /// Active live translation model ID.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub translation_model_id: String,
@@ -319,6 +399,14 @@ pub struct NotchSettings {
     /// Semicolon-separated process names excluded from translation.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub translation_excluded_apps: String,
+    /// Spotlight "Search in browser" template; `%s` is replaced by the percent-encoded query.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub search_url: String,
+    /// Spotlight search bar enabled flag.
+    pub spotlight_enabled: bool,
+    /// Global shortcut that opens and closes the Spotlight search bar; empty turns it off.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub spotlight_hotkey: String,
     /// Auto-translate detected subtitles.
     pub auto_live_translation: bool,
     /// Format translated text punctuation.
@@ -399,7 +487,7 @@ pub struct NotchSettings {
     pub large_expand_multiplier: f64,
     /// Drop shadow toggle.
     pub enable_shadow: bool,
-    /// Notch visual style (`"default"` or `"liquid-glass"`).
+    /// Notch visual style (`"default"` or `"liquidglass"`).
     #[serde(deserialize_with = "deserialize_null_default")]
     pub notch_style: String,
     /// Active Liquid Glass configuration.
@@ -416,26 +504,24 @@ pub struct NotchSettings {
     pub hide_on_exclusive_fullscreen: bool,
     /// Hide on windowed/borderless fullscreen apps.
     pub hide_on_windowed_fullscreen: bool,
-    /// Enable performance diagnostic overlay.
-    pub enable_debug_mode: bool,
-    /// Saved diagnostic overlay X coordinate.
-    pub debug_window_x: Option<f64>,
-    /// Saved diagnostic overlay Y coordinate.
-    pub debug_window_y: Option<f64>,
     /// Auto-hide notch when idle.
     pub enable_idle_auto_hide: bool,
     /// Idle auto-hide delay in ms `[1, 60000]`.
     pub idle_auto_hide_delay: i32,
     /// Show music change notifications.
     pub show_music_notifications: bool,
-    /// Show system notifications.
-    pub show_system_notifications: bool,
-    /// Auto-dismiss notifications.
-    pub auto_dismiss_notifications: bool,
     /// Show battery pill indicator.
     pub show_battery_indicator: bool,
-    /// Notification toast duration in ms `[1000, 30000]`.
+    /// Show the Controls tab (Wi-Fi, Bluetooth, theme, brightness, power).
+    pub module_controls: bool,
+    /// Show system (toast) notifications on the notch (C# `ShowSystemNotifications`).
+    pub show_system_notifications: bool,
+    /// Auto-dismiss notification banners after `notification_duration` (C# `AutoDismissNotifications`).
+    pub auto_dismiss_notifications: bool,
+    /// How long a notification banner stays, in ms `[1500, 15000]` (C# `NotificationDuration`).
     pub notification_duration: i32,
+    /// Debug mode toggle (C# `EnableDebugMode`).
+    pub enable_debug_mode: bool,
     /// AI Smart Crop artwork framing toggle.
     pub enable_smart_crop: bool,
     /// Portrait subject blur toggle.
@@ -446,37 +532,6 @@ pub struct NotchSettings {
     pub enable_hello_greeting: bool,
     /// Spotlight launcher enabled flag.
     pub enable_spotlight: bool,
-    /// Default Spotlight queries to AI chat mode.
-    pub spotlight_default_ai: bool,
-    /// Spotlight AI streaming cadence `[2, 30]` words/sec.
-    pub spotlight_ai_words_per_second: i32,
-    /// Selected Spotlight AI provider name.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub spotlight_ai_provider: String,
-    /// `OpenAI` API key (DPAPI-encrypted on disk).
-    #[serde(rename = "SpotlightOpenAIApiKey")]
-    pub spotlight_open_ai_api_key: Option<String>,
-    /// `OpenAI` model override.
-    #[serde(
-        rename = "SpotlightOpenAIModel",
-        deserialize_with = "deserialize_null_default"
-    )]
-    pub spotlight_open_ai_model: String,
-    /// Gemini API key (DPAPI-encrypted on disk).
-    pub spotlight_gemini_api_key: Option<String>,
-    /// Gemini model override.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub spotlight_gemini_model: String,
-    /// Claude API key (DPAPI-encrypted on disk).
-    pub spotlight_claude_api_key: Option<String>,
-    /// Claude model override.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub spotlight_claude_model: String,
-    /// `DeepSeek` API key (DPAPI-encrypted on disk).
-    pub spotlight_deep_seek_api_key: Option<String>,
-    /// `DeepSeek` model override.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub spotlight_deep_seek_model: String,
     /// Spotify lyrics overlay toggle.
     pub enable_spotify_lyrics: bool,
     /// Comma-separated lyrics provider priority order.
@@ -514,10 +569,18 @@ pub struct NotchSettings {
     pub expanded_widget: String,
     /// AI subscription usage monitoring toggle.
     pub enable_ai_usage_monitoring: bool,
+    /// Show coding-agent status (Claude Code, Codex) as a pill glance.
+    pub agents_status: bool,
+    /// Show coding-agent permission requests and questions as cards that wait for an answer.
+    pub agents_ask: bool,
     /// Track Codex usage quota.
     pub track_codex_usage: bool,
     /// Track Claude usage quota.
     pub track_claude_usage: bool,
+    /// Track Antigravity usage quota by running the Antigravity CLI's `/usage` report.
+    pub track_antigravity_usage: bool,
+    /// The Antigravity ring reads the Claude and GPT model group instead of the Gemini one.
+    pub ai_usage_antigravity_claude_group: bool,
     /// Custom Codex CLI executable path.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub codex_usage_executable: String,
@@ -547,8 +610,6 @@ pub struct NotchSettings {
     pub allow_online_canvas: bool,
     /// Allow online weather fetches.
     pub allow_online_weather: bool,
-    /// Persist Spotlight AI conversation history.
-    pub save_ai_chat_history: bool,
     /// Automatically check GitHub releases for updates.
     pub auto_check_updates: bool,
     /// Include prerelease builds when checking updates.
@@ -597,6 +658,20 @@ pub struct NotchSettings {
     /// Claude quota bar hex color.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub ai_usage_claude_color: String,
+    /// Show the reminders from the Notes page as banners when they come due.
+    pub reminders_enabled: bool,
+    /// Pill chip: a Steam app download progress.
+    pub pill_status_steam: bool,
+    /// Pill chip: browser downloads growing in the Downloads folder.
+    pub pill_status_downloads: bool,
+    /// Pill chip: OBS recording or streaming, read over obs-websocket.
+    pub pill_status_obs: bool,
+    /// Pill chip: a Windows VPN connection is up.
+    pub pill_status_vpn: bool,
+    /// obs-websocket port on 127.0.0.1 `[1, 65535]`.
+    pub obs_websocket_port: i32,
+    /// obs-websocket password, DPAPI-sealed on disk; empty when OBS has none.
+    pub obs_websocket_password: Option<String>,
     /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
@@ -623,6 +698,22 @@ impl Default for NotchSettings {
             dynamic_island_height: 40,
             height: 34,
             corner_radius: 8,
+            pill_animate: true,
+            pill_wave_speed: 1.0,
+            pill_wave_depth: 1.0,
+            pill_cursor_reach: true,
+            pill_show_line: true,
+            pill_show_weather: true,
+            pill_show_sensors: false,
+            pill_show_ai: false,
+            pill_ai_weekly: false,
+            pill_ai_percent: true,
+            pill_ai_over_music: true,
+            pill_pet: false,
+            pill_garland: false,
+            pill_clock_seconds: false,
+            pill_clock_24h: true,
+            pill_radius_percent: 45,
             opacity: 1.0,
             media_blur_brightness_boost: 2.0,
             media_blur_dark_overlay: 0.0,
@@ -642,10 +733,33 @@ impl Default for NotchSettings {
             clipboard_capture_files: true,
             clipboard_capture_delay: 250,
             clipboard_hotkey: String::new(),
+            capture_screenshot_dir: String::new(),
+            capture_save_to_disk: true,
+            capture_copy_to_clipboard: true,
+            capture_area_hotkey: "Ctrl+Alt+Shift+S".to_owned(),
+            capture_full_hotkey: "Ctrl+Alt+Shift+F".to_owned(),
+            capture_ocr_hotkey: "Ctrl+Alt+Shift+O".to_owned(),
+            capture_color_hotkey: "Ctrl+Alt+Shift+C".to_owned(),
+            capture_qr_hotkey: "Ctrl+Alt+Shift+Q".to_owned(),
+            capture_ocr_language: String::new(),
+            clipboard_plain_paste_hotkey: "Ctrl+Alt+Shift+V".to_owned(),
+            clipboard_excluded_apps: crate::clipboard::exclusions::DEFAULT_EXCLUDED_APPS.to_owned(),
+            clipboard_max_entries: crate::clipboard::model::DEFAULT_MAX_UNPINNED_ENTRIES,
+            clipboard_max_size_mb: 2048,
+            clipboard_retention_days: crate::clipboard::model::DEFAULT_RETENTION_DAYS,
+            recording_fps: 30,
+            recording_quality: "medium".to_owned(),
+            recording_sound: false,
+            recording_dir: "Videos\\V-Notch".to_owned(),
+            recording_monitor: String::new(),
+            recording_hotkey: "Ctrl+Alt+Shift+R".to_owned(),
             translation_model_id: "small100-int8-v1".to_owned(),
             enable_live_translation: false,
             translation_ignore_fullscreen: true,
             translation_excluded_apps: "cs2;csgo;VALORANT-Win64-Shipping;GenshinImpact".to_owned(),
+            search_url: crate::spotlight::DEFAULT_SEARCH_URL.to_owned(),
+            spotlight_enabled: true,
+            spotlight_hotkey: "Alt+Space".to_owned(),
             auto_live_translation: false,
             format_translation_text: true,
             enable_translation_humanizer: true,
@@ -690,32 +804,20 @@ impl Default for NotchSettings {
             enable_dynamic_island_mode: false,
             hide_on_exclusive_fullscreen: false,
             hide_on_windowed_fullscreen: false,
-            enable_debug_mode: false,
-            debug_window_x: None,
-            debug_window_y: None,
             enable_idle_auto_hide: false,
             idle_auto_hide_delay: 5000,
             show_music_notifications: true,
+            show_battery_indicator: true,
+            module_controls: true,
             show_system_notifications: true,
             auto_dismiss_notifications: true,
-            show_battery_indicator: true,
             notification_duration: 5000,
+            enable_debug_mode: false,
             enable_smart_crop: true,
             enable_subject_blur: true,
             enable_gesture_controls: true,
             enable_hello_greeting: true,
             enable_spotlight: true,
-            spotlight_default_ai: false,
-            spotlight_ai_words_per_second: 9,
-            spotlight_ai_provider: "OpenAI".to_owned(),
-            spotlight_open_ai_api_key: Some(String::new()),
-            spotlight_open_ai_model: String::new(),
-            spotlight_gemini_api_key: Some(String::new()),
-            spotlight_gemini_model: String::new(),
-            spotlight_claude_api_key: Some(String::new()),
-            spotlight_claude_model: String::new(),
-            spotlight_deep_seek_api_key: Some(String::new()),
-            spotlight_deep_seek_model: String::new(),
             enable_spotify_lyrics: true,
             lyrics_provider_priority: DEFAULT_LYRICS_PROVIDER_PRIORITY.to_owned(),
             enable_spotify_canvas: false,
@@ -732,11 +834,17 @@ impl Default for NotchSettings {
             language: "en".to_owned(),
             expanded_widget: "clock".to_owned(),
             enable_ai_usage_monitoring: false,
+            agents_status: false,
+            agents_ask: false,
             track_codex_usage: true,
             track_claude_usage: true,
+            track_antigravity_usage: false,
+            ai_usage_antigravity_claude_group: false,
             codex_usage_executable: String::new(),
-            nav_tab_order: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage".to_owned(),
-            visible_nav_tabs: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage".to_owned(),
+            nav_tab_order: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery"
+                .to_owned(),
+            visible_nav_tabs:
+                "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery".to_owned(),
             clock_page_style: "analog".to_owned(),
             process_priority: "Normal".to_owned(),
             gpu_preference: 0,
@@ -746,7 +854,6 @@ impl Default for NotchSettings {
             allow_online_subtitles: true,
             allow_online_canvas: false,
             allow_online_weather: true,
-            save_ai_chat_history: true,
             auto_check_updates: true,
             include_prerelease_updates: false,
             enable_online_artwork_lookup: true,
@@ -770,6 +877,13 @@ impl Default for NotchSettings {
             ai_usage_motion_intensity: 75,
             ai_usage_codex_color: DEFAULT_CODEX_COLOR.to_owned(),
             ai_usage_claude_color: DEFAULT_CLAUDE_COLOR.to_owned(),
+            reminders_enabled: true,
+            pill_status_steam: false,
+            pill_status_downloads: false,
+            pill_status_obs: false,
+            pill_status_vpn: false,
+            obs_websocket_port: DEFAULT_OBS_PORT,
+            obs_websocket_password: Some(String::new()),
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -794,16 +908,41 @@ impl NotchSettings {
         self.dynamic_island_height = self.dynamic_island_height.clamp(1, 8192);
         self.height = self.height.clamp(1, 8192);
         self.corner_radius = self.corner_radius.clamp(0, 4096);
+        self.pill_wave_speed = clamp_double_fallback(self.pill_wave_speed, 0.25, 3.0, 1.0);
+        self.pill_wave_depth = clamp_double_fallback(self.pill_wave_depth, 0.0, 2.0, 1.0);
+        self.pill_radius_percent = self.pill_radius_percent.clamp(20, 50);
         self.clipboard_capture_delay = self.clipboard_capture_delay.clamp(100, 2000);
+        self.clamp_clipboard_quota();
         self.clamp_translation_bounds();
         self.ai_usage_bar_height = self.ai_usage_bar_height.clamp(3, 10);
         self.ai_usage_motion_intensity = self.ai_usage_motion_intensity.clamp(0, 100);
+        self.recording_fps = if self.recording_fps == 60 { 60 } else { 30 };
+        if !matches!(self.recording_quality.as_str(), "low" | "medium" | "high") {
+            "medium".clone_into(&mut self.recording_quality);
+        }
+        self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
+        self.adopt_new_nav_tabs();
         self.ai_usage_codex_color =
             normalize_ai_usage_color(&self.ai_usage_codex_color, DEFAULT_CODEX_COLOR);
         self.ai_usage_claude_color =
             normalize_ai_usage_color(&self.ai_usage_claude_color, DEFAULT_CLAUDE_COLOR);
         if self.settings_version <= CURRENT_SETTINGS_VERSION {
             self.extension_data.clear();
+        }
+    }
+
+    /// Adds the newer Rust-only tabs to a tab list that still is an untouched earlier default, so existing
+    /// installs see them; a list the user reordered or trimmed is left alone.
+    fn adopt_new_nav_tabs(&mut self) {
+        const EARLIER_DEFAULTS: [&str; 2] = [
+            "Media,Secondary,Timer,AudioMixer,Camera,AiUsage",
+            "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes",
+        ];
+        const NEW: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery";
+        for tabs in [&mut self.nav_tab_order, &mut self.visible_nav_tabs] {
+            if EARLIER_DEFAULTS.contains(&tabs.as_str()) {
+                NEW.clone_into(tabs);
+            }
         }
     }
 
@@ -821,6 +960,15 @@ impl NotchSettings {
         self.translation_top_p_percent = self.translation_top_p_percent.clamp(1, 100);
         self.translation_top_k = self.translation_top_k.clamp(1, 100);
         self.translation_timeout_seconds = self.translation_timeout_seconds.clamp(15, 600);
+    }
+
+    fn clamp_clipboard_quota(&mut self) {
+        let (entries_min, entries_max) = crate::clipboard::model::MAX_ENTRIES_RANGE;
+        self.clipboard_max_entries = self.clipboard_max_entries.clamp(entries_min, entries_max);
+        let (mb_min, mb_max) = crate::clipboard::model::MAX_SIZE_MB_RANGE;
+        self.clipboard_max_size_mb = self.clipboard_max_size_mb.clamp(mb_min, mb_max);
+        let (days_min, days_max) = crate::clipboard::model::RETENTION_DAYS_RANGE;
+        self.clipboard_retention_days = self.clipboard_retention_days.clamp(days_min, days_max);
     }
 
     /// Parses plain JSON (no DPAPI decryption) and applies property constraints.
@@ -890,6 +1038,7 @@ impl NotchSettings {
             && self.behavior_notif_scalars_eq(o)
             && self.media_privacy_scalars_eq(o)
             && self.ai_usage_flags_eq(o)
+            && self.productivity_flags_eq(o)
     }
 
     fn core_geom_scalars_eq(&self, o: &Self) -> bool {
@@ -909,14 +1058,33 @@ impl NotchSettings {
             && self.allow_notch_dragging == o.allow_notch_dragging
             && self.monitor_index == o.monitor_index
             && self.hide_camera == o.hide_camera
+            && self.pill_animate == o.pill_animate
+            && self.pill_cursor_reach == o.pill_cursor_reach
+            && self.pill_show_line == o.pill_show_line
+            && self.pill_show_weather == o.pill_show_weather
+            && self.pill_show_sensors == o.pill_show_sensors
+            && self.pill_show_ai == o.pill_show_ai
+            && self.pill_ai_weekly == o.pill_ai_weekly
+            && self.pill_ai_percent == o.pill_ai_percent
+            && self.pill_ai_over_music == o.pill_ai_over_music
+            && self.pill_pet == o.pill_pet
+            && self.pill_garland == o.pill_garland
+            && self.pill_clock_seconds == o.pill_clock_seconds
+            && self.pill_clock_24h == o.pill_clock_24h
+            && self.pill_radius_percent == o.pill_radius_percent
     }
 
     fn clip_trans_scalars_eq(&self, o: &Self) -> bool {
         self.clipboard_auto_delete_sensitive == o.clipboard_auto_delete_sensitive
             && self.clipboard_capture_text == o.clipboard_capture_text
             && self.clipboard_capture_images == o.clipboard_capture_images
+            && self.capture_save_to_disk == o.capture_save_to_disk
+            && self.capture_copy_to_clipboard == o.capture_copy_to_clipboard
             && self.clipboard_capture_files == o.clipboard_capture_files
             && self.clipboard_capture_delay == o.clipboard_capture_delay
+            && self.clipboard_max_entries == o.clipboard_max_entries
+            && self.clipboard_max_size_mb == o.clipboard_max_size_mb
+            && self.clipboard_retention_days == o.clipboard_retention_days
             && self.enable_live_translation == o.enable_live_translation
             && self.translation_ignore_fullscreen == o.translation_ignore_fullscreen
             && self.auto_live_translation == o.auto_live_translation
@@ -952,14 +1120,16 @@ impl NotchSettings {
             && self.enable_dynamic_island_mode == o.enable_dynamic_island_mode
             && self.hide_on_exclusive_fullscreen == o.hide_on_exclusive_fullscreen
             && self.hide_on_windowed_fullscreen == o.hide_on_windowed_fullscreen
-            && self.enable_debug_mode == o.enable_debug_mode
             && self.enable_idle_auto_hide == o.enable_idle_auto_hide
             && self.idle_auto_hide_delay == o.idle_auto_hide_delay
             && self.show_music_notifications == o.show_music_notifications
+            && self.show_battery_indicator == o.show_battery_indicator
+            && self.module_controls == o.module_controls
             && self.show_system_notifications == o.show_system_notifications
             && self.auto_dismiss_notifications == o.auto_dismiss_notifications
-            && self.show_battery_indicator == o.show_battery_indicator
             && self.notification_duration == o.notification_duration
+            && self.enable_debug_mode == o.enable_debug_mode
+            && self.spotlight_enabled == o.spotlight_enabled
     }
 
     fn media_privacy_scalars_eq(&self, o: &Self) -> bool {
@@ -968,8 +1138,6 @@ impl NotchSettings {
             && self.enable_gesture_controls == o.enable_gesture_controls
             && self.enable_hello_greeting == o.enable_hello_greeting
             && self.enable_spotlight == o.enable_spotlight
-            && self.spotlight_default_ai == o.spotlight_default_ai
-            && self.spotlight_ai_words_per_second == o.spotlight_ai_words_per_second
             && self.enable_spotify_lyrics == o.enable_spotify_lyrics
             && self.enable_spotify_canvas == o.enable_spotify_canvas
             && self.spotify_canvas_consent_version == o.spotify_canvas_consent_version
@@ -982,15 +1150,18 @@ impl NotchSettings {
 
     fn privacy_scalars_eq(&self, o: &Self) -> bool {
         self.enable_ai_usage_monitoring == o.enable_ai_usage_monitoring
+            && self.agents_status == o.agents_status
+            && self.agents_ask == o.agents_ask
             && self.track_codex_usage == o.track_codex_usage
             && self.track_claude_usage == o.track_claude_usage
+            && self.track_antigravity_usage == o.track_antigravity_usage
+            && self.ai_usage_antigravity_claude_group == o.ai_usage_antigravity_claude_group
             && self.has_seen_cpp26_notice == o.has_seen_cpp26_notice
             && self.enable_local_only_mode == o.enable_local_only_mode
             && self.allow_online_ai == o.allow_online_ai
             && self.allow_online_subtitles == o.allow_online_subtitles
             && self.allow_online_canvas == o.allow_online_canvas
             && self.allow_online_weather == o.allow_online_weather
-            && self.save_ai_chat_history == o.save_ai_chat_history
             && self.auto_check_updates == o.auto_check_updates
             && self.include_prerelease_updates == o.include_prerelease_updates
             && self.enable_online_artwork_lookup == o.enable_online_artwork_lookup
@@ -1000,6 +1171,17 @@ impl NotchSettings {
             && self.enable_diagnostic_logging == o.enable_diagnostic_logging
             && self.enable_spotlight_history == o.enable_spotlight_history
             && self.gpu_preference == o.gpu_preference
+            && self.recording_fps == o.recording_fps
+            && self.recording_sound == o.recording_sound
+    }
+
+    fn productivity_flags_eq(&self, o: &Self) -> bool {
+        self.reminders_enabled == o.reminders_enabled
+            && self.pill_status_steam == o.pill_status_steam
+            && self.pill_status_downloads == o.pill_status_downloads
+            && self.pill_status_obs == o.pill_status_obs
+            && self.pill_status_vpn == o.pill_status_vpn
+            && self.obs_websocket_port == o.obs_websocket_port
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {
@@ -1021,6 +1203,8 @@ impl NotchSettings {
     fn floats_and_positions_eq(&self, o: &Self) -> bool {
         top_f64_eq(self.interaction_sound_volume, o.interaction_sound_volume)
             && top_f64_eq(self.opacity, o.opacity)
+            && top_f64_eq(self.pill_wave_speed, o.pill_wave_speed)
+            && top_f64_eq(self.pill_wave_depth, o.pill_wave_depth)
             && top_f64_eq(
                 self.media_blur_brightness_boost,
                 o.media_blur_brightness_boost,
@@ -1031,8 +1215,6 @@ impl NotchSettings {
             && top_f64_eq(self.medium_expand_multiplier, o.medium_expand_multiplier)
             && top_f64_eq(self.large_expand_multiplier, o.large_expand_multiplier)
             && top_f64_eq(self.spotify_canvas_brightness, o.spotify_canvas_brightness)
-            && option_f64_eq(self.debug_window_x, o.debug_window_x)
-            && option_f64_eq(self.debug_window_y, o.debug_window_y)
             && option_position_eq(
                 self.custom_notch_position.as_ref(),
                 o.custom_notch_position.as_ref(),
@@ -1040,7 +1222,12 @@ impl NotchSettings {
     }
 
     fn strings_eq(&self, o: &Self) -> bool {
-        self.core_trans_strings_eq(o) && self.nav_ai_strings_eq(o) && self.ai_media_strings_eq(o)
+        self.core_trans_strings_eq(o)
+            && self.capture_strings_eq(o)
+            && self.recording_strings_eq(o)
+            && self.nav_ai_strings_eq(o)
+            && self.ai_media_strings_eq(o)
+            && self.device_style_strings_eq(o)
     }
 
     fn core_trans_strings_eq(&self, o: &Self) -> bool {
@@ -1048,11 +1235,18 @@ impl NotchSettings {
             && str_bytes_eq(&self.accent_color, &o.accent_color)
             && str_bytes_eq(&self.monitor_device_id, &o.monitor_device_id)
             && str_bytes_eq(&self.clipboard_hotkey, &o.clipboard_hotkey)
+            && str_bytes_eq(
+                &self.clipboard_plain_paste_hotkey,
+                &o.clipboard_plain_paste_hotkey,
+            )
+            && str_bytes_eq(&self.clipboard_excluded_apps, &o.clipboard_excluded_apps)
             && str_bytes_eq(&self.translation_model_id, &o.translation_model_id)
             && str_bytes_eq(
                 &self.translation_excluded_apps,
                 &o.translation_excluded_apps,
             )
+            && str_bytes_eq(&self.search_url, &o.search_url)
+            && str_bytes_eq(&self.spotlight_hotkey, &o.spotlight_hotkey)
             && str_bytes_eq(
                 &self.translation_source_language,
                 &o.translation_source_language,
@@ -1065,7 +1259,10 @@ impl NotchSettings {
                 &self.translation_target_currency,
                 &o.translation_target_currency,
             )
-            && str_bytes_eq(&self.camera_device_id, &o.camera_device_id)
+    }
+
+    fn device_style_strings_eq(&self, o: &Self) -> bool {
+        str_bytes_eq(&self.camera_device_id, &o.camera_device_id)
             && str_bytes_eq(
                 &self.visualizer_audio_device_id,
                 &o.visualizer_audio_device_id,
@@ -1073,6 +1270,23 @@ impl NotchSettings {
             && str_bytes_eq(&self.battery_device_id, &o.battery_device_id)
             && str_bytes_eq(&self.notch_style, &o.notch_style)
             && str_bytes_eq(&self.liquid_glass_preset, &o.liquid_glass_preset)
+    }
+
+    fn recording_strings_eq(&self, o: &Self) -> bool {
+        str_bytes_eq(&self.recording_quality, &o.recording_quality)
+            && str_bytes_eq(&self.recording_dir, &o.recording_dir)
+            && str_bytes_eq(&self.recording_monitor, &o.recording_monitor)
+            && str_bytes_eq(&self.recording_hotkey, &o.recording_hotkey)
+    }
+
+    fn capture_strings_eq(&self, o: &Self) -> bool {
+        str_bytes_eq(&self.capture_screenshot_dir, &o.capture_screenshot_dir)
+            && str_bytes_eq(&self.capture_area_hotkey, &o.capture_area_hotkey)
+            && str_bytes_eq(&self.capture_full_hotkey, &o.capture_full_hotkey)
+            && str_bytes_eq(&self.capture_ocr_hotkey, &o.capture_ocr_hotkey)
+            && str_bytes_eq(&self.capture_color_hotkey, &o.capture_color_hotkey)
+            && str_bytes_eq(&self.capture_qr_hotkey, &o.capture_qr_hotkey)
+            && str_bytes_eq(&self.capture_ocr_language, &o.capture_ocr_language)
     }
 
     fn nav_ai_strings_eq(&self, o: &Self) -> bool {
@@ -1086,37 +1300,17 @@ impl NotchSettings {
     }
 
     fn ai_media_strings_eq(&self, o: &Self) -> bool {
-        str_bytes_eq(&self.spotlight_ai_provider, &o.spotlight_ai_provider)
-            && opt_str_bytes_eq(
-                self.spotlight_open_ai_api_key.as_ref(),
-                o.spotlight_open_ai_api_key.as_ref(),
-            )
-            && str_bytes_eq(&self.spotlight_open_ai_model, &o.spotlight_open_ai_model)
-            && opt_str_bytes_eq(
-                self.spotlight_gemini_api_key.as_ref(),
-                o.spotlight_gemini_api_key.as_ref(),
-            )
-            && str_bytes_eq(&self.spotlight_gemini_model, &o.spotlight_gemini_model)
-            && opt_str_bytes_eq(
-                self.spotlight_claude_api_key.as_ref(),
-                o.spotlight_claude_api_key.as_ref(),
-            )
-            && str_bytes_eq(&self.spotlight_claude_model, &o.spotlight_claude_model)
-            && opt_str_bytes_eq(
-                self.spotlight_deep_seek_api_key.as_ref(),
-                o.spotlight_deep_seek_api_key.as_ref(),
-            )
-            && str_bytes_eq(
-                &self.spotlight_deep_seek_model,
-                &o.spotlight_deep_seek_model,
-            )
-            && str_bytes_eq(&self.lyrics_provider_priority, &o.lyrics_provider_priority)
+        str_bytes_eq(&self.lyrics_provider_priority, &o.lyrics_provider_priority)
             && opt_str_bytes_eq(self.spotify_sp_dc.as_ref(), o.spotify_sp_dc.as_ref())
             && str_bytes_eq(&self.manual_city, &o.manual_city)
             && opt_str_bytes_eq(self.you_tube_api_key.as_ref(), o.you_tube_api_key.as_ref())
             && str_bytes_eq(&self.subtitle_priority, &o.subtitle_priority)
             && str_bytes_eq(&self.language, &o.language)
             && str_bytes_eq(&self.expanded_widget, &o.expanded_widget)
+            && opt_str_bytes_eq(
+                self.obs_websocket_password.as_ref(),
+                o.obs_websocket_password.as_ref(),
+            )
     }
 
     fn liquid_glass_eq(&self, o: &Self) -> bool {
@@ -1167,15 +1361,6 @@ pub fn approx_eq_f64(a: f64, b: f64, allow_nan_equal: bool) -> bool {
         return a.is_sign_positive() == b.is_sign_positive();
     }
     false
-}
-
-#[inline]
-fn option_f64_eq(a: Option<f64>, b: Option<f64>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(x), Some(y)) => approx_eq_f64(x, y, false),
-        _ => false,
-    }
 }
 
 #[inline]
@@ -1307,6 +1492,24 @@ mod tests {
         assert!((s.interaction_sound_volume - 0.55).abs() < f64::EPSILON);
     }
 
+    #[test]
+    fn pill_settings_default_when_absent_and_clamp() {
+        let absent: NotchSettings = serde_json::from_str("{}").unwrap();
+        assert!(absent.pill_animate);
+        assert!((absent.pill_wave_speed - 1.0).abs() < f64::EPSILON);
+        assert_eq!(absent.pill_radius_percent, 45);
+        let mut s = NotchSettings {
+            pill_wave_speed: 9.0,
+            pill_wave_depth: -1.0,
+            pill_radius_percent: 99,
+            ..NotchSettings::default()
+        };
+        s.apply_property_constraints();
+        assert!((s.pill_wave_speed - 3.0).abs() < f64::EPSILON);
+        assert!(s.pill_wave_depth.abs() < f64::EPSILON);
+        assert_eq!(s.pill_radius_percent, 50);
+    }
+
     fn make_out_of_range_settings() -> NotchSettings {
         NotchSettings {
             interaction_sound_volume: -5.0,
@@ -1316,6 +1519,9 @@ mod tests {
             dynamic_island_height: 10_000,
             corner_radius: -1,
             clipboard_capture_delay: 50,
+            clipboard_max_entries: 99_999,
+            clipboard_max_size_mb: 1,
+            clipboard_retention_days: 0,
             translation_model_idle_minutes: 99,
             translation_cache_minutes: 0,
             translation_cache_entries: 9999,
@@ -1345,6 +1551,9 @@ mod tests {
         assert_eq!(s.dynamic_island_height, 8192);
         assert_eq!(s.corner_radius, 0);
         assert_eq!(s.clipboard_capture_delay, 100);
+        assert_eq!(s.clipboard_max_entries, 10_000);
+        assert_eq!(s.clipboard_max_size_mb, 64);
+        assert_eq!(s.clipboard_retention_days, 1);
         assert_eq!(s.translation_model_idle_minutes, 60);
         assert_eq!(s.translation_cache_minutes, 1);
         assert_eq!(s.translation_cache_entries, 512);
@@ -1370,7 +1579,6 @@ mod tests {
             settings_version: 99,
             is_dirty: true,
             opacity: 0.85,
-            debug_window_x: Some(120.0),
             liquid_glass_custom: Some(LiquidGlassConfig {
                 blur_amount: 0.45,
                 target_fps: 120,
@@ -1392,11 +1600,11 @@ mod tests {
     #[test]
     fn value_equals_handles_non_finite_top_level_vs_liquid_glass() {
         let nan_a = NotchSettings {
-            debug_window_x: Some(f64::NAN),
+            opacity: f64::NAN,
             ..NotchSettings::default()
         };
         let nan_b = NotchSettings {
-            debug_window_x: Some(f64::NAN),
+            opacity: f64::NAN,
             ..NotchSettings::default()
         };
         assert!(!nan_a.value_equals(&nan_b));
@@ -1424,7 +1632,6 @@ mod tests {
         let orig = NotchSettings {
             settings_version: CURRENT_SETTINGS_VERSION,
             you_tube_api_key: Some("yt-key".to_owned()),
-            spotlight_open_ai_api_key: Some("sk-openai".to_owned()),
             spotify_sp_dc: Some("sp-dc".to_owned()),
             ..NotchSettings::default()
         };

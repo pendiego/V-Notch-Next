@@ -17,9 +17,11 @@ use vnotch_core::VnCoreError;
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaAlert, AiQuotaNotificationsTracker, AiUsagePollPolicy, AiUsageState,
     CLAUDE_STATUSLINE_PS1, ClaudeBridgeSetup, ClaudeBridgeSetupStatus, CodexRpcLineAction,
-    build_claude_bridge_command_utf8, inspect_claude_settings_json, inspect_codex_rpc_line,
-    parse_claude_sample_json, parse_codex_account_identity, parse_codex_usage,
-    patch_claude_settings_install, patch_claude_settings_remove,
+    MAX_OMP_USAGE_BYTES, OmpProvider, build_claude_bridge_command_utf8, chain_existing_status_line,
+    choose_claude_usage, choose_codex_usage, claude_needs_omp, codex_needs_omp,
+    inspect_claude_settings_json, inspect_codex_rpc_line, parse_claude_sample_json,
+    parse_codex_account_identity, parse_codex_usage, parse_omp_usage,
+    patch_claude_settings_install, patch_claude_settings_remove, restore_chained_status_line,
     strip_jsonc_comments_and_trailing_commas,
 };
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
@@ -103,6 +105,10 @@ pub struct AiUsageMonitorSettings {
     pub enable_claude: bool,
     /// Optional explicit path to `codex.exe`.
     pub codex_exe_override: Option<String>,
+    /// Read provider limits from OMP (`omp usage --json`), which contacts the providers: off when online AI
+    /// requests are not allowed.
+    #[serde(default)]
+    pub allow_omp: bool,
 }
 
 /// Combined AI usage snapshot serialized to C# UI (`vn_ai_usage_snapshot`).
@@ -193,7 +199,27 @@ struct CodexPollCtx<'a> {
     now_sec: i64,
 }
 
+/// One provider's last `omp usage --json --provider` document and when it was asked for (a failure is cached
+/// too, so OMP is not run again at every poll).
+#[derive(Default)]
+struct OmpCache {
+    asked_sec: i64,
+    report: Option<serde_json::Value>,
+}
+
+/// When and whether a refresh was forced, shared by the providers of one refresh.
+#[derive(Clone, Copy)]
+struct Poll {
+    force: bool,
+    now_sec: i64,
+}
+
+/// How long an OMP report is reused before `omp usage` runs again.
+const OMP_REPORT_SECS: i64 = 120;
+const OMP_TIMEOUT: Duration = Duration::from_secs(20);
+
 struct AiUsageInner {
+    omp: Mutex<std::collections::HashMap<&'static str, OmpCache>>,
     settings: Mutex<AiUsageMonitorSettings>,
     codex_state: Mutex<CodexCadenceState>,
     claude_policy: Mutex<AiUsagePollPolicy>,
@@ -206,21 +232,17 @@ struct AiUsageInner {
 impl AiUsageInner {
     fn refresh(&self, force_codex: bool, cancel: &Arc<ActorCancel>) -> AiUsageCombinedSnapshot {
         let cfg = self.settings.lock().clone();
-        let now_sec = unix_now_sec();
-        let codex = cfg.enable_codex.then(|| {
-            let ctx = CodexPollCtx {
-                exe_override: cfg.codex_exe_override.as_deref(),
-                force_codex,
-                now_sec,
-            };
-            self.poll_codex(&ctx, cancel)
-        });
-        let claude = cfg.enable_claude.then(|| {
-            let usage = read_claude_bridge_sample(now_sec);
-            let _ = self.claude_policy.lock().after_minutes(usage.state);
-            usage
-        });
-        let alerts = self.collect_alerts(codex.as_ref(), claude.as_ref(), now_sec);
+        let poll = Poll {
+            force: force_codex,
+            now_sec: unix_now_sec(),
+        };
+        let codex = cfg
+            .enable_codex
+            .then(|| self.codex_usage(&cfg, poll, cancel));
+        let claude = cfg
+            .enable_claude
+            .then(|| self.claude_usage(cfg.allow_omp, poll, cancel));
+        let alerts = self.collect_alerts(codex.as_ref(), claude.as_ref(), poll.now_sec);
         let combined = AiUsageCombinedSnapshot {
             codex,
             claude,
@@ -229,6 +251,68 @@ impl AiUsageInner {
         *self.snapshot.lock() = combined.clone();
         let _ = self.events.push(M05Event::AiUsageUpdated(combined.clone()));
         combined
+    }
+
+    /// Codex usage from the Codex CLI; OMP is asked only when the CLI cannot answer.
+    fn codex_usage(
+        &self,
+        cfg: &AiUsageMonitorSettings,
+        poll: Poll,
+        cancel: &Arc<ActorCancel>,
+    ) -> AiAccountUsage {
+        let ctx = CodexPollCtx {
+            exe_override: cfg.codex_exe_override.as_deref(),
+            force_codex: poll.force,
+            now_sec: poll.now_sec,
+        };
+        let cli = self.poll_codex(&ctx, cancel);
+        let omp = (cfg.allow_omp && codex_needs_omp(&cli))
+            .then(|| self.omp_usage(OmpProvider::Codex, poll, cancel))
+            .flatten();
+        choose_codex_usage(cli, omp)
+    }
+
+    /// Claude usage from Claude Code's bridge sample; OMP is asked only when no live session reports it.
+    fn claude_usage(
+        &self,
+        allow_omp: bool,
+        poll: Poll,
+        cancel: &Arc<ActorCancel>,
+    ) -> AiAccountUsage {
+        let bridge = read_claude_bridge_sample(poll.now_sec);
+        let omp = (allow_omp && claude_needs_omp(&bridge, poll.now_sec))
+            .then(|| self.omp_usage(OmpProvider::Claude, poll, cancel))
+            .flatten();
+        let usage = choose_claude_usage(bridge, omp, poll.now_sec);
+        let _ = self.claude_policy.lock().after_minutes(usage.state);
+        usage
+    }
+
+    /// `provider`'s usage from OMP, reusing its last answer for [`OMP_REPORT_SECS`] (a forced poll asks again).
+    fn omp_usage(
+        &self,
+        provider: OmpProvider,
+        poll: Poll,
+        cancel: &Arc<ActorCancel>,
+    ) -> Option<AiAccountUsage> {
+        let cached = self
+            .omp
+            .lock()
+            .get(provider.id())
+            .filter(|cache| !poll.force && poll.now_sec - cache.asked_sec < OMP_REPORT_SECS)
+            .map(|cache| cache.report.clone());
+        let report = cached.unwrap_or_else(|| {
+            let report = run_omp_usage(provider, cancel);
+            self.omp.lock().insert(
+                provider.id(),
+                OmpCache {
+                    asked_sec: poll.now_sec,
+                    report: report.clone(),
+                },
+            );
+            report
+        })?;
+        parse_omp_usage(&report, provider, poll.now_sec)
     }
 
     fn collect_alerts(
@@ -300,6 +384,7 @@ impl AiUsageMonitorHost {
     pub fn for_session(session: i64) -> Self {
         Self {
             inner: Arc::new(AiUsageInner {
+                omp: Mutex::new(std::collections::HashMap::new()),
                 settings: Mutex::new(AiUsageMonitorSettings::default()),
                 codex_state: Mutex::new(CodexCadenceState::default()),
                 claude_policy: Mutex::new(AiUsagePollPolicy::default()),
@@ -322,6 +407,9 @@ impl AiUsageMonitorHost {
     /// Updates monitor settings, resets backoff/cadence counters, and starts background actor if enabled.
     pub fn apply_settings(&self, next: AiUsageMonitorSettings) {
         let active = next.enable_codex || next.enable_claude;
+        if next.enable_claude {
+            refresh_claude_bridge_script();
+        }
         *self.inner.settings.lock() = next;
         let mut codex = self.inner.codex_state.lock();
         codex.policy.reset();
@@ -447,6 +535,32 @@ fn claude_bridge_sample_path() -> Option<PathBuf> {
     claude_bridge_dir().map(|d| d.join("claude.json"))
 }
 
+/// Rewrites the deployed `claude-statusline.ps1` when this build ships a different version, so a bridge installed
+/// by an older build keeps working. Does nothing when the bridge was never installed.
+fn refresh_claude_bridge_script() {
+    let Some(path) = claude_bridge_script_path() else {
+        return;
+    };
+    let current = path.is_file() && !has_reparse_point(&path);
+    if current && std::fs::read(&path).is_ok_and(|bytes| bytes != CLAUDE_STATUSLINE_PS1.as_bytes())
+    {
+        let _ = atomic_write_checked(&path, CLAUDE_STATUSLINE_PS1.as_bytes());
+    }
+}
+
+/// Where the bridge keeps the user's own `statusLine` object, which `claude-statusline.ps1` runs after recording.
+fn claude_bridge_chain_path() -> Option<PathBuf> {
+    claude_bridge_dir().map(|d| d.join("claude-statusline-chain.json"))
+}
+
+/// The saved user `statusLine` JSON, when it exists as a plain file.
+fn read_claude_bridge_chain() -> Option<String> {
+    let path = claude_bridge_chain_path()?;
+    (path.is_file() && !has_reparse_point(&path))
+        .then(|| std::fs::read_to_string(path).ok())
+        .flatten()
+}
+
 fn read_claude_settings_json() -> (bool, Option<String>) {
     let Some(path) = claude_settings_path() else {
         return (false, None);
@@ -487,6 +601,17 @@ pub fn install_claude_bridge() -> Result<ClaudeBridgeSetup, VnCoreError> {
     let expected_cmd = build_claude_bridge_command_utf8(&script_path.to_string_lossy());
     let (outcome, maybe_patched) =
         patch_claude_settings_install(existing.as_deref(), &expected_cmd)?;
+    if outcome == ClaudeBridgeSetup::ExistingStatusLine
+        && let Some((patched, previous)) =
+            chain_existing_status_line(existing.as_deref().unwrap_or_default(), &expected_cmd)?
+    {
+        // The saved line goes first: the bridge must find it as soon as Claude runs it.
+        let chain_path = claude_bridge_chain_path()
+            .ok_or_else(|| VnCoreError::Failure("LOCALAPPDATA unavailable".to_owned()))?;
+        atomic_write_checked(&chain_path, previous.as_bytes())?;
+        atomic_write_checked(&settings_path, patched.as_bytes())?;
+        return Ok(ClaudeBridgeSetup::Chained);
+    }
     if let Some(patched) = maybe_patched {
         atomic_write_checked(&settings_path, patched.as_bytes())?;
     }
@@ -507,10 +632,22 @@ pub fn uninstall_claude_bridge() -> Result<(), VnCoreError> {
     let script_path =
         claude_bridge_script_path().map_or_default(|p| p.to_string_lossy().into_owned());
     let expected_cmd = build_claude_bridge_command_utf8(&script_path);
-    if let Some(patched) =
-        patch_claude_settings_remove(existing.as_deref().unwrap_or(""), &expected_cmd)?
-    {
+    let current = existing.as_deref().unwrap_or("");
+    let restored = match read_claude_bridge_chain() {
+        Some(previous) => restore_chained_status_line(current, &expected_cmd, &previous)?,
+        None => None,
+    };
+    if let Some(patched) = match restored {
+        Some(patched) => Some(patched),
+        None => patch_claude_settings_remove(current, &expected_cmd)?,
+    } {
         atomic_write_checked(&settings_path, patched.as_bytes())?;
+        if let Some(chain_path) = claude_bridge_chain_path()
+            && !has_reparse_point(&chain_path)
+            && chain_path.is_file()
+        {
+            let _ = std::fs::remove_file(chain_path);
+        }
         if let Some(sample_path) = claude_bridge_sample_path()
             && !has_reparse_point(&sample_path)
             && sample_path.is_file()
@@ -544,6 +681,48 @@ pub fn read_claude_bridge_sample(now_unix_sec: i64) -> AiAccountUsage {
     }
     parse_claude_sample_json(&bytes, now_unix_sec)
         .unwrap_or_else(|_| unavailable_usage("Claude", AiUsageState::Waiting, now_unix_sec))
+}
+
+/// Resolves `omp.exe` from the absolute `PATH` entries.
+fn find_omp_executable() -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    std::env::split_paths(&path_var)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("omp.exe"))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Runs `omp usage --json --provider <provider>` and parses its output; `None` when OMP is missing, slow,
+/// fails or answers garbage.
+fn run_omp_usage(provider: OmpProvider, cancel: &Arc<ActorCancel>) -> Option<serde_json::Value> {
+    let exe = find_omp_executable()?;
+    let rt = shared_runtime().ok()?;
+    let cancel = Arc::clone(cancel);
+    let stdout = rt.block_on(async move {
+        let mut cmd = Command::new(exe);
+        cmd.args([
+            "usage",
+            "--json",
+            "--no-extensions",
+            "--provider",
+            provider.id(),
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .creation_flags(CREATE_NO_WINDOW);
+        let notifier = cancel.notifier();
+        tokio::select! {
+            () = notifier.notified() => None,
+            out = tokio::time::timeout(OMP_TIMEOUT, cmd.output()) => {
+                out.ok()?.ok().filter(|o| o.status.success()).map(|o| o.stdout)
+            }
+        }
+    })?;
+    if stdout.len() > MAX_OMP_USAGE_BYTES {
+        return None;
+    }
+    serde_json::from_slice(&stdout).ok()
 }
 
 fn unavailable_usage(provider: &str, state: AiUsageState, now_sec: i64) -> AiAccountUsage {

@@ -402,6 +402,7 @@ pub fn compute_card_summary(input: CardSummaryInput) -> AiProviderCardSummary {
     let is_passive = input.state == AiUsageState::Ready as i32
         || input.state == AiUsageState::Loading as i32
         || input.state == AiUsageState::Waiting as i32
+        || input.state == AiUsageState::NoQuota as i32
         || input.state == AiUsageState::Unavailable as i32;
 
     AiProviderCardSummary {
@@ -436,6 +437,7 @@ pub fn resolve_claude_setup_state(input: ClaudeSetupStateInput) -> (u8, i32) {
     if input.usage_state != AiUsageState::Waiting as i32 {
         let is_passive = input.usage_state == AiUsageState::Ready as i32
             || input.usage_state == AiUsageState::Loading as i32
+            || input.usage_state == AiUsageState::NoQuota as i32
             || input.usage_state == AiUsageState::Unavailable as i32;
         return (u8::from(!is_passive), 0);
     }
