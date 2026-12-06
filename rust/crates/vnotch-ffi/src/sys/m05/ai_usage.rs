@@ -865,6 +865,7 @@ fn local_moment_to_unix(m: LocalMoment) -> Option<i64> {
     };
     // SAFETY: zeroed SYSTEMTIME is valid; a null zone means the current one.
     let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: `local` and `utc` are live SYSTEMTIMEs for the call; null selects the current zone.
     if unsafe { TzSpecificLocalTimeToSystemTime(ptr::null(), &raw const local, &raw mut utc) } == 0
     {
         return None;
@@ -875,6 +876,7 @@ fn local_moment_to_unix(m: LocalMoment) -> Option<i64> {
 fn local_now() -> LocalMoment {
     // SAFETY: zeroed SYSTEMTIME is valid and GetLocalTime fills it.
     let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: `st` is a live SYSTEMTIME that GetLocalTime fills.
     unsafe { GetLocalTime(&raw mut st) };
     LocalMoment {
         year: i32::from(st.wYear),

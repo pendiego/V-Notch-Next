@@ -644,6 +644,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one assertion per device-name case")]
     fn device_icons_follow_the_name_not_a_substring() {
         let icon = |name: &str, kind| {
             device_icon(&BatteryRow {

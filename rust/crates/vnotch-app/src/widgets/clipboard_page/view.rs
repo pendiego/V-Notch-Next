@@ -246,7 +246,7 @@ impl ClipboardPage {
         let well = stage(rect);
         match card.entry.kind {
             ClipboardKind::Image => self.draw_image_body(c, card, well)?,
-            ClipboardKind::File => self.draw_file_body(c, card, well)?,
+            ClipboardKind::File => Self::draw_file_body(c, card, well)?,
             ClipboardKind::Color => draw_color_body(c, card, well)?,
             kind => draw_symbol_body(c, kind, well)?,
         }
@@ -276,7 +276,6 @@ impl ClipboardPage {
 
     /// File tiles: a document badge in the type's colour with its extension, or a folder, over a matching glow.
     fn draw_file_body(
-        &self,
         c: &Canvas<'_, '_>,
         card: &ClipboardSearchCard,
         well: Rect,

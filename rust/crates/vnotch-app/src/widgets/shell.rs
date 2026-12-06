@@ -704,6 +704,7 @@ impl Shell {
 
     /// Applies the tab order, tab visibility, clock faces and device settings of `cfg` to the running shell.
     /// A hidden camera tab stops the camera at once (`StopCameraPreviewForViewExit`).
+    #[allow(clippy::too_many_lines, reason = "one flat list of setting-to-service hand-offs")]
     pub fn apply_settings(&self, cfg: &NotchSettings) {
         let tabs = visible_tabs(
             &cfg.nav_tab_order,
