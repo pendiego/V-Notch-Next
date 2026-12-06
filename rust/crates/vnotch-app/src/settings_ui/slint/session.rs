@@ -156,6 +156,8 @@ fn decorate_when_ready(attempt: u32) {
             crate::app_window::track(hwnd);
             set_icons(hwnd);
             centre(hwnd);
+            // SAFETY: `hwnd` is the live settings window.
+            unsafe { SetForegroundWindow(hwnd) };
             true
         });
         match done {
