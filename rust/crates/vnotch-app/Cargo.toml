@@ -60,6 +60,7 @@ windows = { workspace = true, features = [
 ] }
 image.workspace = true
 rqrr = { version = "0.11", default-features = false }
+slint = { version = "~1.19", default-features = false, features = ["compat-1-18", "std", "accessibility", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030", "raw-window-handle-06"] }
 windows-collections = "0.3"
 windows-core.workspace = true
 windows-numerics = "0.3"
@@ -95,6 +96,9 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[build-dependencies]
+slint-build = "~1.19"
 
 [lints]
 workspace = true

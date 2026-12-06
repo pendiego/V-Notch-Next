@@ -1,6 +1,10 @@
 //! Shortcut capture for the clipboard tray hotkey box: virtual-key codes to the WPF `Key` names the
 //! C# `ClipboardHotkeyController.TryParse` reads (`Ctrl+Alt+V`, `Ctrl+Shift+D1`, `Win+F5`).
 
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
+
 /// Modifier keys held during a capture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(
@@ -92,6 +96,21 @@ fn symbol_key(vk: u32) -> Option<&'static str> {
         0xDE => "OemQuotes",
         _ => return None,
     })
+}
+
+/// Modifier keys held right now.
+pub(super) fn held_mods() -> Mods {
+    Mods {
+        ctrl: key_down(VK_CONTROL),
+        alt: key_down(VK_MENU),
+        shift: key_down(VK_SHIFT),
+        win: key_down(VK_LWIN) || key_down(VK_RWIN),
+    }
+}
+
+fn key_down(vk: u16) -> bool {
+    // SAFETY: reads the calling thread's keyboard state.
+    unsafe { GetKeyState(i32::from(vk)) < 0 }
 }
 
 /// Interprets a key press `vk` with `mods` held while the shortcut box has focus.

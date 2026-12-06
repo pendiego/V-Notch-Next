@@ -1,0 +1,700 @@
+// The settings window. Layout follows the Direct2D painter's geometry (paint.rs).
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import {
+    ToneKind, RowKind, RowData, BlockData, NavData, Line, ListItem, TargetKind, PartKind, Tgt,
+} from "types.slint";
+import { SettingsBridge } from "controls.slint";
+import { SettingRow } from "rows.slint";
+
+import "../../../../../Fonts/SF-Pro-Display-Regular.otf";
+import "../../../../../Fonts/SF-Pro-Display-Medium.otf";
+import "../../../../../Fonts/SF-Pro-Display-Semibold.otf";
+import "../../../../../Fonts/SF-Pro-Display-Bold.otf";
+import "../../../../../Fonts/JetBrainsMono-Regular.ttf";
+import "../../../../../Fonts/JetBrainsMono-Medium.ttf";
+
+export {
+    Theme, SettingsBridge, RowData, BlockData, NavData, Tgt, RowKind, ToneKind, TargetKind, PartKind,
+    Line, ListItem,
+}
+
+// A footer or banner button. Colours are passed in so each use site names its role.
+component FooterButton inherits Rectangle {
+    in property <string> label;
+    in property <color> fill: Theme.field;
+    in property <color> fg: Theme.ink;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 40px;
+    min-width: 104px;
+    border-radius: 10px;
+    background: ta.pressed ? Theme.field-pressed : (ta.has-hover ? Theme.field-hover : fill);
+    border-width: fill == Theme.field ? 1px : 0px;
+    border-color: Theme.field-edge;
+    opacity: enabled ? 1 : Theme.disabled-opacity;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-size: 13px;
+        font-weight: 600;
+        color: root.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    min-width: 880px;
+    max-width: 880px;
+    min-height: 720px;
+    max-height: 720px;
+    background: Theme.bg;
+    default-font-family: Theme.ui-font;
+    title: root.window-title;
+
+    // The header title is `heading`: `title` is Window's own property (the OS caption).
+    in property <[NavData]> nav;
+    in property <[BlockData]> blocks;
+    in property <image> logo;
+
+    in property <string> brand;
+    in property <string> build;
+    in property <string> window-title;
+    in property <string> heading;
+    in property <string> subtitle;
+    in property <string> unsaved-label;
+    in property <string> search-placeholder;
+    in property <string> quit-label;
+    in property <string> reset-label;
+    in property <string> apply-label;
+    in property <string> save-label;
+    in property <string> empty-title;
+    in property <string> empty-query;
+    in property <string> empty-hint;
+    in property <string> empty-clear;
+    in property <string> banner-title;
+    in property <string> banner-message;
+    in property <string> banner-later-label;
+    in property <string> banner-now-label;
+    in property <string> dialog-title;
+    in property <string> dialog-message;
+    in property <string> dialog-detail;
+    in property <string> dialog-cancel-label;
+    in property <string> dialog-confirm-label;
+
+    in property <ToneKind> subtitle-tone;
+    in property <bool> dirty;
+    in property <bool> apply-enabled;
+    in property <bool> empty-search;
+    in property <bool> has-banner;
+    in property <bool> has-dialog;
+    in property <bool> dialog-danger;
+    in property <int> page;
+    in-out property <string> query;
+
+    changed query => {
+        if (search.text != root.query) {
+            search.text = root.query;
+        }
+    }
+
+    // Escape cancels whatever the user is doing. It wraps every control: Slint delivers a key to the focused item and its ancestors only.
+    FocusScope {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        init => {
+            self.focus();
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                SettingsBridge.escape();
+                return accept;
+            }
+            return reject;
+        }
+
+    // Content.
+    scroll := ScrollView {
+        x: Theme.sidebar-w + Theme.content-pad-l;
+        y: Theme.view-top;
+        width: root.width - self.x - Theme.content-pad-r;
+        height: root.height - self.y - Theme.footer-h - 4px;
+        visible: !root.empty-search;
+
+        VerticalLayout {
+            width: scroll.width;
+            alignment: start;
+
+            for b in root.blocks : VerticalLayout {
+                vertical-stretch: 0;
+                if !b.pair : SettingRow { data: b.wide; avail-width: scroll.width; }
+                if b.pair : HorizontalLayout {
+                    spacing: Theme.gutter;
+                    vertical-stretch: 0;
+                    VerticalLayout {
+                        width: (parent.width - Theme.gutter) / 2;
+                        alignment: start;
+                        for r in b.left : SettingRow { data: r; avail-width: (scroll.width - Theme.gutter) / 2; }
+                    }
+                    VerticalLayout {
+                        width: (parent.width - Theme.gutter) / 2;
+                        alignment: start;
+                        for r in b.right : SettingRow { data: r; avail-width: (scroll.width - Theme.gutter) / 2; }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.empty-search : Rectangle {
+        x: scroll.x;
+        y: scroll.y;
+        width: scroll.width;
+        height: scroll.height;
+
+        VerticalLayout {
+            alignment: start;
+            padding-left: 4px;
+            padding-top: 16px;
+            spacing: 8px;
+
+            Text {
+                text: root.empty-title;
+                font-size: 15px;
+                font-weight: 600;
+                color: Theme.ink;
+                horizontal-alignment: left;
+            }
+
+            Text {
+                text: root.empty-query;
+                font-size: 13px;
+                color: Theme.muted;
+                horizontal-alignment: left;
+            }
+
+            Text {
+                text: root.empty-hint;
+                font-size: 12px;
+                color: Theme.muted;
+                horizontal-alignment: left;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+
+                Rectangle {
+                    width: 140px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: clear-ta.pressed ? Theme.field-pressed : (clear-ta.has-hover ? Theme.field-hover : Theme.field);
+                    border-width: 1px;
+                    border-color: Theme.field-edge;
+
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.empty-clear;
+                        font-size: 12px;
+                        color: Theme.ink;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    clear-ta := TouchArea {
+                        clicked => {
+                            SettingsBridge.activate({ kind: TargetKind.search-clear, page: 0, row: 0, part: PartKind.main, index: 0 });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Header.
+    Text {
+        x: Theme.sidebar-w + Theme.content-pad-l + 4px;
+        y: 20px;
+        text: root.heading;
+        font-size: 22px;
+        font-weight: 600;
+        color: Theme.ink;
+    }
+
+    Text {
+        x: Theme.sidebar-w + Theme.content-pad-l + 4px;
+        y: 54px;
+        text: root.subtitle;
+        font-size: 12px;
+        color: Theme.tone(root.subtitle-tone);
+    }
+
+    HorizontalLayout {
+        x: 560px;
+        y: 24px;
+        width: 298px;
+        height: 22px;
+        spacing: 6px;
+        alignment: end;
+        visible: root.dirty;
+
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            y: (parent.height - self.height) / 2;
+            background: Theme.warning;
+        }
+
+        Text {
+            text: root.unsaved-label;
+            font-size: 12px;
+            color: Theme.warning;
+            vertical-alignment: center;
+        }
+    }
+
+    // Banner above the footer.
+    if root.has-banner : Rectangle {
+        x: Theme.sidebar-w + Theme.content-pad-l;
+        y: root.height - Theme.footer-h - 12px - 72px;
+        width: root.width - self.x - Theme.content-pad-r;
+        height: 72px;
+        border-radius: Theme.radius;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 10px;
+            alignment: center;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+
+                Text {
+                    text: root.banner-title;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                }
+
+                Text {
+                    text: root.banner-message;
+                    font-size: 12px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+
+            FooterButton {
+                label: root.banner-later-label;
+                horizontal-stretch: 0;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.banner-later, page: 0, row: 0, part: PartKind.main, index: 0 });
+                }
+            }
+
+            FooterButton {
+                label: root.banner-now-label;
+                fill: Theme.ink;
+                fg: Theme.on-accent;
+                horizontal-stretch: 0;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.banner-now, page: 0, row: 0, part: PartKind.main, index: 0 });
+                }
+            }
+        }
+    }
+
+    // Footer.
+    Rectangle {
+        x: Theme.sidebar-w;
+        y: root.height - Theme.footer-h;
+        width: root.width - self.x;
+        height: Theme.footer-h;
+        background: Theme.bg;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+
+        HorizontalLayout {
+            x: Theme.content-pad-l;
+            y: 16px;
+            width: parent.width - Theme.content-pad-l - Theme.content-pad-r;
+            height: 40px;
+            spacing: 10px;
+
+            FooterButton {
+                label: root.reset-label;
+                horizontal-stretch: 1;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.footer-reset, page: 0, row: 0, part: PartKind.main, index: 0 });
+                }
+            }
+
+            FooterButton {
+                label: root.apply-label;
+                horizontal-stretch: 1;
+                enabled: root.apply-enabled;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.footer-apply, page: 0, row: 0, part: PartKind.main, index: 0 });
+                }
+            }
+
+            FooterButton {
+                label: root.save-label;
+                fill: Theme.ink;
+                fg: Theme.on-accent;
+                horizontal-stretch: 1;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.footer-save, page: 0, row: 0, part: PartKind.main, index: 0 });
+                }
+            }
+        }
+    }
+
+    // Sidebar.
+    Rectangle {
+        x: Theme.sidebar-w - 1px;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.border;
+    }
+
+    Rectangle {
+        x: 18px;
+        y: 18px;
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.card;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.logo;
+            image-fit: contain;
+        }
+    }
+
+    Text {
+        x: 64px;
+        y: 18px;
+        text: root.brand;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.ink;
+    }
+
+    Text {
+        x: 64px;
+        y: 38px;
+        text: root.build;
+        font-family: Theme.mono-font;
+        font-size: 10px;
+        color: Theme.muted;
+    }
+
+    search-box := Rectangle {
+        x: 18px;
+        y: 64px;
+        width: Theme.sidebar-w - 36px;
+        height: 32px;
+        border-radius: 16px;
+        background: Theme.field;
+        border-width: 1px;
+        border-color: search.has-focus ? Theme.accent : Theme.field-edge;
+
+        Icon {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            d: Icons.search;
+            stroke: Theme.muted;
+        }
+
+        search := TextInput {
+            x: 30px;
+            width: parent.width - 38px;
+            height: parent.height;
+            font-family: Theme.mono-font;
+            font-size: 12px;
+            color: Theme.ink;
+            single-line: true;
+            vertical-alignment: center;
+            text: root.query;
+            edited => {
+                root.query = self.text;
+                SettingsBridge.search(self.text);
+            }
+        }
+
+        if search.text == "" : Text {
+            x: 30px;
+            width: parent.width - 38px;
+            height: parent.height;
+            text: root.search-placeholder;
+            font-family: Theme.mono-font;
+            font-size: 12px;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.query != "" : Rectangle {
+        x: Theme.sidebar-w - 18px - 22px;
+        y: 64px + 8px;
+        width: 16px;
+        height: 16px;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "×";
+            font-size: 13px;
+            color: Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                root.query = "";
+                SettingsBridge.search("");
+            }
+        }
+    }
+
+    VerticalLayout {
+        x: 12px;
+        y: 112px;
+        width: Theme.sidebar-w - 24px;
+        spacing: 2px;
+
+        for n[i] in root.nav : VerticalLayout {
+            if n.divider-before : Rectangle {
+                height: 12px;
+
+                Rectangle {
+                    y: 6px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+
+            item := Rectangle {
+                property <bool> tip: false;
+                property <bool> sel: root.page == i;
+
+                height: 34px;
+                border-radius: 8px;
+                background: sel ? Theme.ink : (ta.has-hover ? Theme.nav-hover : transparent);
+
+                Icon {
+                    x: 12px;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    d: n.icon;
+                    stroke: sel ? Theme.on-accent : Theme.muted;
+                }
+
+                Text {
+                    x: 38px;
+                    width: parent.width - 38px - 16px;
+                    height: parent.height;
+                    text: n.label;
+                    font-size: 13px;
+                    color: sel ? Theme.on-accent : Theme.ink;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                if n.customized : Rectangle {
+                    x: parent.width - 12px;
+                    y: (parent.height - self.height) / 2;
+                    width: 4px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: sel ? Theme.on-accent : Theme.accent;
+                }
+
+                if item.tip && !root.has-dialog : Rectangle {
+                    x: item.width + 10px;
+                    y: (item.height - self.height) / 2;
+                    height: 26px;
+                    width: tip-t.preferred-width + 20px;
+                    border-radius: 6px;
+                    background: Theme.card-hover;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    tip-t := Text {
+                        x: 10px;
+                        height: parent.height;
+                        text: n.tooltip;
+                        font-size: 12px;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Timer {
+                    interval: 500ms;
+                    running: ta.has-hover && !item.tip;
+                    triggered => {
+                        item.tip = true;
+                    }
+                }
+
+                ta := TouchArea {
+                    changed has-hover => {
+                        if (!self.has-hover) {
+                            item.tip = false;
+                        }
+                    }
+                    clicked => {
+                        SettingsBridge.activate({ kind: TargetKind.nav, page: 0, row: 0, part: PartKind.main, index: i });
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 6px;
+        }
+
+        quit := Rectangle {
+            height: 32px;
+            border-radius: 16px;
+            background: quit-ta.has-hover ? Theme.quit-wash : transparent;
+
+            Icon {
+                x: 12px;
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                d: Icons.power;
+                stroke: Theme.quit;
+            }
+
+            Text {
+                x: 38px;
+                width: parent.width - 46px;
+                height: parent.height;
+                text: root.quit-label;
+                font-size: 13px;
+                color: Theme.quit;
+                vertical-alignment: center;
+            }
+
+            quit-ta := TouchArea {
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.quit, page: 0, row: 0, part: PartKind.main, index: 0 });
+                }
+            }
+        }
+    }
+
+    // Confirmation dialog. The scrim swallows every click underneath it.
+    if root.has-dialog : Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: #000000aa;
+
+        TouchArea {}
+
+        Rectangle {
+            width: 400px;
+            height: dialog-body.preferred-height + 40px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            dialog-body := VerticalLayout {
+                x: 20px;
+                y: 20px;
+                width: parent.width - 40px;
+                spacing: 10px;
+
+                Text {
+                    text: root.dialog-title;
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                }
+
+                Text {
+                    text: root.dialog-message;
+                    font-size: 13px;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: root.dialog-detail;
+                    font-size: 12px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+
+                    FooterButton {
+                        label: root.dialog-cancel-label;
+                        horizontal-stretch: 0;
+                        clicked => {
+                            SettingsBridge.activate({ kind: TargetKind.confirm-no, page: 0, row: 0, part: PartKind.main, index: 0 });
+                        }
+                    }
+
+                    FooterButton {
+                        label: root.dialog-confirm-label;
+                        fill: root.dialog-danger ? Theme.danger : Theme.ink;
+                        fg: root.dialog-danger ? Theme.ink : Theme.on-accent;
+                        horizontal-stretch: 0;
+                        clicked => {
+                            SettingsBridge.activate({ kind: TargetKind.confirm-yes, page: 0, row: 0, part: PartKind.main, index: 0 });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

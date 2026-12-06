@@ -1,0 +1,820 @@
+//! The settings window on Slint: the window, its callbacks and the state it shows.
+//!
+//! Everything here runs on the `vnotch-slint` thread, which owns the window; other threads reach it
+//! through [`runtime::post`]. Edits go through [`Ui`], and [`sync`] pushes the result back into the
+//! Slint properties.
+
+use std::cell::RefCell;
+use std::ptr::{null, null_mut};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use slint::winit_030::winit;
+use slint::{
+    CloseRequestResponse, Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel,
+    SharedPixelBuffer, Timer, TimerMode, VecModel,
+};
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, ICON_BIG, ICON_SMALL, MSG, SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WM_KEYDOWN, WM_SETICON,
+    WM_SYSKEYDOWN,
+};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use super::super::devices;
+use super::super::hotkey;
+use super::super::keys::{self, Key};
+use super::super::live;
+use super::super::schema::Tone;
+use super::super::search::Entry;
+use super::super::ui::{BannerKey, Focus, Footer, Part, Reaction, Target, Ui};
+use super::super::window;
+use super::generated::{
+    BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SettingsBridge,
+    SettingsWindow, TargetKind, Tgt, Theme, ToneKind,
+};
+use super::model::{self, Block, Chrome, NavView, RowView};
+use super::runtime;
+use crate::log;
+
+/// The settings window's size in DIPs, as `settings.slint` fixes it.
+pub(super) const WINDOW_SIZE: (f32, f32) = (880.0, 720.0);
+/// How often the feedback notices are checked for expiry.
+const NOTICE_TICK: Duration = Duration::from_millis(250);
+/// The brand mark's size in pixels (twice its 34 px tile, for a sharp edge on high-DPI screens).
+const LOGO_PX: u32 = 68;
+/// Corner radius of the brand mark, as a share of its side.
+const LOGO_RADIUS: f32 = 18.0;
+
+/// Set while a refresh from another thread is queued, so a burst of them runs once.
+static PENDING: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// The open window, if any.
+    static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
+}
+
+/// The open window and the state it shows.
+struct Session {
+    ui: Ui,
+    view: SettingsWindow,
+    hwnd: HWND,
+    mirror: Mirror,
+    /// Expires the feedback notices. Held here: dropping it stops the timer.
+    _notice_timer: Timer,
+    /// The window was hidden. It is dropped on a later turn, and a show after this replaces it.
+    closed: bool,
+}
+
+/// Shows the settings window, on `page` when given. Safe to call from any thread.
+pub fn show(page: Option<usize>) {
+    runtime::post(move || {
+        match SESSION.with(|cell| cell.try_borrow().map(|s| s.as_ref().map(|s| !s.closed))) {
+            Ok(Some(true)) => reopen(page),
+            Ok(Some(false) | None) => create(page),
+            // A modal dialog of the window is pumping messages: the request waits for the user.
+            Err(_) => {}
+        }
+    });
+}
+
+/// Brings the open window forward, on `page` when given.
+fn reopen(page: Option<usize>) {
+    with_session(|s| {
+        if let Some(index) = page {
+            s.ui.show_page(index);
+        }
+        refresh(s);
+        if let Err(e) = s.view.show() {
+            log::error("SETTINGS", &format!("show: {e}"));
+        }
+        if !s.hwnd.is_null() {
+            // SAFETY: the session holds the handle of its live window.
+            unsafe {
+                ShowWindow(s.hwnd, SW_RESTORE);
+                SetForegroundWindow(s.hwnd);
+            }
+        }
+    });
+}
+
+/// Creates the window, starts its edit session and shows it.
+fn create(page: Option<usize>) {
+    let draft = live::begin_session();
+    let mut ui = Ui::new(page.unwrap_or(0), draft, null_mut());
+    let view = match SettingsWindow::new() {
+        Ok(view) => view,
+        Err(e) => {
+            live::end_session();
+            log::error("SETTINGS", &format!("slint window: {e}"));
+            return;
+        }
+    };
+    view.set_logo(logo());
+    let mut mirror = Mirror::new(&view);
+    devices::refresh();
+    window::detect_recommended_tier();
+    sync(&mut ui, &view, &mut mirror);
+    wire(&view);
+    if let Err(e) = view.show() {
+        live::end_session();
+        log::error("SETTINGS", &format!("slint show: {e}"));
+        return;
+    }
+    let hwnd = null_mut();
+    let notice_timer = start_notice_timer();
+    let session = Session {
+        ui,
+        view,
+        hwnd,
+        mirror,
+        _notice_timer: notice_timer,
+        closed: false,
+    };
+    // A session closed earlier, still waiting to be dropped, is replaced here.
+    let replaced = SESSION.with(|cell| cell.replace(Some(session)));
+    drop(replaced);
+    log::info("SETTINGS", "window opened (slint)");
+    decorate_when_ready(0);
+}
+
+/// Tries to give the window its native parts. Slint creates the native window on a later turn of
+/// the event loop, so this polls every 20 ms for about a second before giving up.
+fn decorate_when_ready(attempt: u32) {
+    Timer::single_shot(Duration::from_millis(20), move || {
+        let done = with_session(|s| {
+            let hwnd = native_handle(&s.view);
+            if hwnd.is_null() {
+                return false;
+            }
+            s.hwnd = hwnd;
+            s.ui.hwnd = hwnd;
+            window::apply_dark_caption(hwnd);
+            crate::app_window::track(hwnd);
+            set_icons(hwnd);
+            centre(hwnd);
+            true
+        });
+        match done {
+            Some(false) if attempt < 50 => decorate_when_ready(attempt + 1),
+            Some(false) => log::error(
+                "SETTINGS",
+                "no native handle for the settings window: caption, icon and centring skipped",
+            ),
+            _ => {}
+        }
+    });
+}
+
+/// Starts the timer that expires the feedback notices; it lives as long as the session.
+fn start_notice_timer() -> Timer {
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, NOTICE_TICK, || {
+        with_session(|s| {
+            if s.ui.expire_notices() {
+                refresh(s);
+            }
+        });
+    });
+    timer
+}
+
+/// The native handle of `view`'s window, or null when the backend has no window yet.
+fn native_handle(view: &SettingsWindow) -> HWND {
+    match view
+        .window()
+        .window_handle()
+        .window_handle()
+        .map(|h| h.as_raw())
+    {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get() as HWND,
+        _ => null_mut(),
+    }
+}
+
+/// Sets the application icon as the window's small and big icon.
+fn set_icons(hwnd: HWND) {
+    // SAFETY: a null name asks for this executable's module handle.
+    let icon = window::app_icon(unsafe { GetModuleHandleW(null()) });
+    for size in [ICON_SMALL, ICON_BIG] {
+        // SAFETY: `hwnd` is the live settings window; the icon belongs to the module.
+        unsafe { SendMessageW(hwnd, WM_SETICON, size as usize, icon as isize) };
+    }
+}
+
+/// Moves the window to the centre of the primary monitor's work area.
+fn centre(hwnd: HWND) {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: `rect` is a valid out-rectangle for the call, and `hwnd` is live.
+    unsafe { GetWindowRect(hwnd, &raw mut rect) };
+    let (x, y) = window::centered_on_primary(rect.right - rect.left, rect.bottom - rect.top);
+    // SAFETY: a live window; the flags keep its size and z-order.
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            null_mut(),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// Applies the reaction of a change made from the window's own callbacks.
+fn react(s: &mut Session, reaction: Reaction) {
+    match reaction {
+        Reaction::None => {}
+        Reaction::Redraw => refresh(s),
+        Reaction::Close => finish(s, false),
+        Reaction::CloseSaved => finish(s, true),
+    }
+}
+
+/// Hides the window, reverting unsaved edits unless `saved`, and ends the edit session.
+fn finish(s: &mut Session, saved: bool) {
+    if s.closed {
+        return;
+    }
+    s.closed = true;
+    if let Err(e) = s.view.hide() {
+        log::error("SETTINGS", &format!("hide: {e}"));
+    }
+    if !saved {
+        live::revert();
+    }
+    live::end_session();
+    log::info(
+        "SETTINGS",
+        &format!("window closed (slint, saved: {saved})"),
+    );
+    // Dropping the component inside its own callback is not allowed, so it goes on a later turn.
+    Timer::single_shot(Duration::ZERO, drop_closed);
+}
+
+/// Drops the session if it is still closed (a show may have replaced it already).
+fn drop_closed() {
+    let dropped = SESSION.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.as_ref().is_some_and(|s| s.closed) {
+            slot.take()
+        } else {
+            None
+        }
+    });
+    drop(dropped);
+}
+
+/// Closes the window at process exit: unsaved edits are reverted.
+pub fn close_for_shutdown() {
+    with_session(|s| finish(s, false));
+}
+
+/// Runs `f` on the open window, if any. `None` when there is no window, or it is in use: a
+/// callback that runs while another one still holds the state is ignored.
+fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> Option<R> {
+    SESSION.with(|cell| {
+        let mut slot = cell.try_borrow_mut().ok()?;
+        slot.as_mut().map(f)
+    })
+}
+
+/// Runs `f` on the window's state, then applies the reaction it returns.
+fn act(f: impl FnOnce(&mut Ui) -> Reaction) {
+    with_session(|s| {
+        let reaction = f(&mut s.ui);
+        react(s, reaction);
+    });
+}
+
+/// Runs `f` on the window's state, then redraws the window.
+fn edit(f: impl FnOnce(&mut Ui)) {
+    with_session(|s| {
+        f(&mut s.ui);
+        refresh(s);
+    });
+}
+
+/// Redraws the open window from its state.
+fn refresh(s: &mut Session) {
+    sync(&mut s.ui, &s.view, &mut s.mirror);
+}
+
+/// The live settings changed elsewhere: takes them into the open window.
+pub fn settings_changed() {
+    runtime::post(|| edit(Ui::settings_changed));
+}
+
+/// Redraws the open window on the Slint thread. Safe to call from any thread, and coalesced: a
+/// burst of calls runs one refresh.
+pub fn refresh_soon() {
+    if PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    runtime::post(|| {
+        PENDING.store(false, Ordering::Release);
+        with_session(refresh);
+    });
+}
+
+/// Keys of a hotkey field go to the field before Slint sees them: Slint has no text box there.
+/// Returns whether the key was taken.
+pub(super) fn msg_hook(msg: *const MSG) -> bool {
+    // SAFETY: winit passes a valid MSG for the duration of the hook call.
+    let Some(msg) = (unsafe { msg.as_ref() }) else {
+        return false;
+    };
+    if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {
+        return false;
+    }
+    let vk = u32::try_from(msg.wParam).unwrap_or(0);
+    with_session(|s| {
+        let hotkey_focused = matches!(s.ui.focus, Focus::Field(e) if keys::is_hotkey(e));
+        if s.closed || msg.hwnd != s.hwnd || !hotkey_focused {
+            return false;
+        }
+        let reaction = s.ui.key(Key {
+            vk,
+            mods: hotkey::held_mods(),
+        });
+        react(s, reaction);
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// Connects the window's callbacks to the state.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one line per bridge callback, kept together so the wiring reads at a glance"
+)]
+fn wire(view: &SettingsWindow) {
+    let bridge = view.global::<SettingsBridge<'_>>();
+    bridge.on_activate(|t| act(|ui| ui.activate(target(&t))));
+    bridge.on_slide(|page, row, fraction| {
+        edit(|ui| ui.slide_to(entry(page, row), f64::from(fraction)));
+    });
+    bridge.on_key(|page, row, vk| {
+        act(|ui| {
+            ui.key_focus = Some(Target::Control(entry(page, row), Part::Main));
+            ui.key(Key {
+                vk: u32::try_from(vk).unwrap_or(0),
+                ..Key::default()
+            })
+        });
+    });
+    bridge.on_field_focus(|page, row, focused| {
+        act(|ui| {
+            let e = entry(page, row);
+            if focused {
+                return ui.activate(Target::Control(e, Part::Main));
+            }
+            if ui.focus == Focus::Field(e) {
+                ui.blur_field();
+            }
+            Reaction::Redraw
+        });
+    });
+    bridge.on_field_edit(|page, row, text| {
+        edit(|ui| ui.edit_field(entry(page, row), text.as_str()));
+    });
+    bridge.on_field_commit(|| edit(Ui::blur_field));
+    bridge.on_choose(|page, row, index| {
+        edit(|ui| ui.choose(entry(page, row), idx(index)));
+    });
+    bridge.on_reorder(|page, row, from, to| {
+        edit(|ui| ui.move_item(entry(page, row), idx(from), idx(to)));
+    });
+    bridge.on_search(|text| edit(|ui| ui.set_query(text.as_str())));
+    bridge.on_escape(|| act(Ui::escape));
+    view.window().on_close_requested(|| {
+        act(Ui::request_close);
+        CloseRequestResponse::KeepWindowShown
+    });
+}
+
+/// The window's own target for a click, as [`Ui`] names them.
+fn target(t: &Tgt) -> Target {
+    let e = entry(t.page, t.row);
+    let index = idx(t.index);
+    match t.kind {
+        TargetKind::Nav => Target::Nav(index),
+        TargetKind::SearchClear => Target::SearchClear,
+        TargetKind::Control => Target::Control(e, part(t.part, index)),
+        TargetKind::FooterReset => Target::Footer(Footer::Reset),
+        TargetKind::FooterApply => Target::Footer(Footer::Apply),
+        TargetKind::FooterSave => Target::Footer(Footer::Save),
+        TargetKind::BannerLater => Target::Banner(BannerKey::RestartLater),
+        TargetKind::BannerNow => Target::Banner(BannerKey::RestartNow),
+        TargetKind::ConfirmYes => Target::Confirm(true),
+        TargetKind::ConfirmNo => Target::Confirm(false),
+        TargetKind::Row => Target::Row(e),
+        TargetKind::Quit => Target::Quit,
+    }
+}
+
+/// The part of a row a click reached.
+fn part(kind: PartKind, index: usize) -> Part {
+    match kind {
+        PartKind::Main => Part::Main,
+        PartKind::Option => Part::Option(index),
+        PartKind::Item => Part::Item(index),
+        PartKind::Up => Part::Up,
+        PartKind::Down => Part::Down,
+        PartKind::Reveal => Part::Reveal,
+    }
+}
+
+/// The row at `page`/`row` of the Slint side's indices.
+fn entry(page: i32, row: i32) -> Entry {
+    Entry {
+        page: idx(page),
+        row: idx(row),
+    }
+}
+
+/// A Slint index as a Rust index; a negative value cannot come from the window.
+fn idx(v: i32) -> usize {
+    usize::try_from(v).unwrap_or(0)
+}
+
+/// A Rust count as a Slint int.
+fn int(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
+/// A value shown to a user, at the precision of Slint's floats.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "slider values are shown at f32 precision"
+)]
+fn float(v: f64) -> f32 {
+    v as f32
+}
+
+fn rgb(c: (u8, u8, u8)) -> Color {
+    Color::from_rgb_u8(c.0, c.1, c.2)
+}
+
+fn tone(t: Tone) -> ToneKind {
+    match t {
+        Tone::Muted => ToneKind::Muted,
+        Tone::Success => ToneKind::Success,
+        Tone::Warning => ToneKind::Warning,
+        Tone::Error => ToneKind::Error,
+    }
+}
+
+fn row_kind(kind: model::Kind) -> RowKind {
+    use model::Kind as K;
+    match kind {
+        K::Section => RowKind::Section,
+        K::Note => RowKind::Note,
+        K::Warning => RowKind::Warning,
+        K::Toggle => RowKind::Toggle,
+        K::Slider => RowKind::Slider,
+        K::Choice => RowKind::Dropdown,
+        K::Radio => RowKind::Radio,
+        K::Text => RowKind::Text,
+        K::Hotkey => RowKind::Hotkey,
+        K::Color => RowKind::Color,
+        K::Secret => RowKind::Secret,
+        K::Accent => RowKind::Swatches,
+        K::NavTabs => RowKind::NavTabs,
+        K::Order => RowKind::Order,
+        K::Presets => RowKind::Presets,
+        K::Button => RowKind::Button,
+        K::Status => RowKind::Status,
+    }
+}
+
+/// A Slint model over `items`.
+fn model_of<T: Clone + 'static>(items: impl IntoIterator<Item = T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items.into_iter().collect::<Vec<T>>()))
+}
+
+fn list_item(item: &model::Item) -> ListItem {
+    ListItem {
+        title: item.title.as_str().into(),
+        detail: item.detail.as_str().into(),
+        status: item.status.as_str().into(),
+        status_accent: item.status_accent,
+        checked: item.checked,
+        selected: item.selected,
+        locked: item.locked,
+        separator_after: item.separator_after,
+    }
+}
+
+fn row_data(v: &RowView) -> RowData {
+    RowData {
+        page: int(v.entry.page),
+        row: int(v.entry.row),
+        kind: row_kind(v.kind),
+        enabled: v.enabled,
+        child: v.child,
+        label: v.label.as_str().into(),
+        badge: v.badge.as_str().into(),
+        lines: model_of(v.lines.iter().map(|l| SlintLine {
+            text: l.text.as_str().into(),
+            tone: tone(l.tone),
+        })),
+        foldable: v.foldable,
+        folded: v.folded,
+        count: int(v.count),
+        on: v.on,
+        options: model_of(v.options.iter().map(|o| o.as_str().into())),
+        value: float(v.value),
+        min: float(v.min),
+        max: float(v.max),
+        value_text: v.value_text.as_str().into(),
+        selected: int(v.selected),
+        text: v.text.as_str().into(),
+        placeholder: v.placeholder.as_str().into(),
+        revealed: v.revealed,
+        focused: v.focused,
+        swatches: model_of(v.swatches.iter().map(|c| rgb(*c))),
+        caption: v.caption.as_str().into(),
+        primary: v.primary,
+        items: model_of(v.items.iter().map(list_item)),
+    }
+}
+
+fn wide_block(view: &RowView) -> BlockData {
+    BlockData {
+        pair: false,
+        wide: row_data(view),
+        ..BlockData::default()
+    }
+}
+
+/// A column of rows as its own model, so its rows can change without touching the others.
+fn column(views: &[RowView]) -> Rc<VecModel<RowData>> {
+    Rc::new(VecModel::from(
+        views.iter().map(row_data).collect::<Vec<_>>(),
+    ))
+}
+
+/// Writes the rows of `new` that differ from `old` into `model`, index by index.
+fn push_changed(model: &VecModel<RowData>, new: &[RowView], old: &[RowView]) {
+    for (i, (n, o)) in new.iter().zip(old).enumerate() {
+        if n != o {
+            model.set_row_data(i, row_data(n));
+        }
+    }
+}
+
+fn nav_data(n: &NavView) -> NavData {
+    NavData {
+        label: n.label.as_str().into(),
+        tooltip: n.tooltip.as_str().into(),
+        icon: n.icon.into(),
+        customized: n.customized,
+        divider_before: n.divider_before,
+    }
+}
+
+/// Whether two layouts put the same rows in the same places, so their models can be updated in place.
+fn same_layout(a: &[Block], b: &[Block]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|pair| match pair {
+            (Block::Wide(x), Block::Wide(y)) => x.entry == y.entry,
+            (Block::Pair(l1, r1), Block::Pair(l2, r2)) => {
+                same_entries(l1, l2) && same_entries(r1, r2)
+            }
+            _ => false,
+        })
+}
+
+fn same_entries(a: &[RowView], b: &[RowView]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.entry == y.entry)
+}
+
+/// The Slint models behind one block: a wide row, or the two column models of a pair.
+enum Slot {
+    Wide,
+    Pair(Rc<VecModel<RowData>>, Rc<VecModel<RowData>>),
+}
+
+/// The models the window reads, kept between refreshes. Unchanged rows keep their components, so
+/// a focused field keeps its caret and a slider keeps its drag.
+pub(super) struct Mirror {
+    /// One entry per block of the content.
+    outer: Rc<VecModel<BlockData>>,
+    /// Per block, the models its rows live in.
+    slots: Vec<Slot>,
+    /// The views the content currently shows.
+    views: Vec<Block>,
+    nav: Rc<VecModel<NavData>>,
+    nav_views: Vec<NavView>,
+}
+
+impl Mirror {
+    /// Creates the empty models and attaches them to `view`.
+    pub(super) fn new(view: &SettingsWindow) -> Self {
+        let outer = Rc::new(VecModel::default());
+        let nav = Rc::new(VecModel::default());
+        view.set_blocks(ModelRc::from(outer.clone()));
+        view.set_nav(ModelRc::from(nav.clone()));
+        Self {
+            outer,
+            slots: Vec::new(),
+            views: Vec::new(),
+            nav,
+            nav_views: Vec::new(),
+        }
+    }
+
+    fn sync_nav(&mut self, nav: &[NavView]) {
+        if self.nav_views == nav {
+            return;
+        }
+        if nav.len() == self.nav_views.len() {
+            for (i, (new, old)) in nav.iter().zip(&self.nav_views).enumerate() {
+                if new != old {
+                    self.nav.set_row_data(i, nav_data(new));
+                }
+            }
+        } else {
+            self.nav
+                .set_vec(nav.iter().map(nav_data).collect::<Vec<_>>());
+        }
+        self.nav_views = nav.to_vec();
+    }
+
+    fn sync_blocks(&mut self, blocks: Vec<Block>) {
+        if blocks == self.views {
+            return;
+        }
+        if same_layout(&blocks, &self.views) {
+            self.update(blocks);
+        } else {
+            self.rebuild(blocks);
+        }
+    }
+
+    /// Replaces every block: the layout changed, so the rows get new components.
+    fn rebuild(&mut self, blocks: Vec<Block>) {
+        let mut data = Vec::with_capacity(blocks.len());
+        self.slots.clear();
+        for block in &blocks {
+            match block {
+                Block::Wide(view) => {
+                    data.push(wide_block(view));
+                    self.slots.push(Slot::Wide);
+                }
+                Block::Pair(left, right) => {
+                    let (l, r) = (column(left), column(right));
+                    data.push(BlockData {
+                        pair: true,
+                        left: ModelRc::from(l.clone()),
+                        right: ModelRc::from(r.clone()),
+                        ..BlockData::default()
+                    });
+                    self.slots.push(Slot::Pair(l, r));
+                }
+            }
+        }
+        self.outer.set_vec(data);
+        self.views = blocks;
+    }
+
+    /// Writes only the rows that changed, in the layout the models already have.
+    fn update(&mut self, blocks: Vec<Block>) {
+        for (i, (new, old)) in blocks.iter().zip(&self.views).enumerate() {
+            if new == old {
+                continue;
+            }
+            match (new, &self.slots[i], old) {
+                (Block::Wide(view), Slot::Wide, _) => self.outer.set_row_data(i, wide_block(view)),
+                (Block::Pair(left, right), Slot::Pair(l, r), Block::Pair(old_left, old_right)) => {
+                    push_changed(l, left, old_left);
+                    push_changed(r, right, old_right);
+                }
+                // `same_layout` holds here, so the block kinds match.
+                _ => {}
+            }
+        }
+        self.views = blocks;
+    }
+}
+
+/// Pushes the state of `ui` into `view`.
+pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) {
+    ui.recommended = window::recommended_tier();
+    let chrome = model::chrome(ui);
+    set_chrome(view, &chrome);
+    mirror.sync_nav(&chrome.nav);
+    mirror.sync_blocks(model::blocks(ui));
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "straight-line mapping of the chrome onto the window's properties"
+)]
+fn set_chrome(view: &SettingsWindow, c: &Chrome) {
+    let theme = view.global::<Theme<'_>>();
+    theme.set_accent(rgb(c.accent));
+    theme.set_accent_strong(rgb(c.accent_strong));
+    view.set_window_title(format!("{} Settings", vnotch_core::branding::DISPLAY_NAME).into());
+    view.set_heading(c.title.as_str().into());
+    view.set_subtitle(c.subtitle.as_str().into());
+    view.set_subtitle_tone(tone(c.subtitle_tone));
+    view.set_dirty(c.dirty);
+    view.set_unsaved_label(c.unsaved_label.as_str().into());
+    view.set_page(c.page);
+    if view.get_query().as_str() != c.query {
+        view.set_query(c.query.as_str().into());
+    }
+    view.set_search_placeholder(c.search_placeholder.as_str().into());
+    view.set_empty_search(c.empty_search);
+    view.set_empty_title(c.empty_title.as_str().into());
+    view.set_empty_query(c.empty_query.as_str().into());
+    view.set_empty_hint(c.empty_hint.as_str().into());
+    view.set_empty_clear(c.clear_label.as_str().into());
+    view.set_has_banner(c.banner.is_some());
+    if let Some(b) = &c.banner {
+        view.set_banner_title(b.title.as_str().into());
+        view.set_banner_message(b.message.as_str().into());
+        view.set_banner_later_label(b.later.as_str().into());
+        view.set_banner_now_label(b.restart_now.as_str().into());
+    }
+    view.set_has_dialog(c.dialog.is_some());
+    if let Some(d) = &c.dialog {
+        view.set_dialog_danger(d.danger);
+        view.set_dialog_title(d.title.as_str().into());
+        view.set_dialog_message(d.message.as_str().into());
+        view.set_dialog_detail(d.detail.as_str().into());
+        view.set_dialog_cancel_label(d.cancel.as_str().into());
+        view.set_dialog_confirm_label(d.confirm.as_str().into());
+    }
+    view.set_reset_label(c.reset_label.as_str().into());
+    view.set_apply_label(c.apply_label.as_str().into());
+    view.set_save_label(c.save_label.as_str().into());
+    view.set_apply_enabled(c.apply_enabled);
+    view.set_brand(c.brand.as_str().into());
+    view.set_build(c.version.as_str().into());
+    view.set_quit_label(c.quit_label.as_str().into());
+}
+
+/// The brand mark, decoded from `Services/icons/logo.png` (a JPEG) and cut to rounded corners.
+/// An empty image when it does not decode.
+pub(super) fn logo() -> Image {
+    let Ok(decoded) =
+        image::load_from_memory(include_bytes!("../../../../../../Services/icons/logo.png"))
+    else {
+        return Image::default();
+    };
+    let mut rgba = image::imageops::resize(
+        &decoded.to_rgba8(),
+        LOGO_PX,
+        LOGO_PX,
+        image::imageops::FilterType::Triangle,
+    );
+    round_corners(&mut rgba, LOGO_RADIUS);
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(LOGO_PX, LOGO_PX);
+    for (dst, src) in buffer.make_mut_slice().iter_mut().zip(rgba.pixels()) {
+        *dst = Rgba8Pixel {
+            r: src[0],
+            g: src[1],
+            b: src[2],
+            a: src[3],
+        };
+    }
+    Image::from_rgba8(buffer)
+}
+
+/// Clears the alpha outside a square with corners of `radius`, so the mark has rounded corners.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "pixel coordinates are far below f32's exact integer range"
+)]
+fn round_corners(img: &mut image::RgbaImage, radius: f32) {
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    // The distance a coordinate lies beyond the straight part of its side, or zero inside it.
+    let beyond = |v: f32, n: f32| {
+        if v < radius {
+            radius - v
+        } else if v > n - radius {
+            v - (n - radius)
+        } else {
+            0.0
+        }
+    };
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        let dx = beyond(x as f32 + 0.5, w);
+        let dy = beyond(y as f32 + 0.5, h);
+        if (dx * dx + dy * dy).sqrt() > radius {
+            px[3] = 0;
+        }
+    }
+}

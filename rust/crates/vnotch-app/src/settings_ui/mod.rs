@@ -1,4 +1,5 @@
-//! Native settings window: the C# `SettingsWindow` pages over the shared `settings.json`.
+//! Native settings window: the C# `SettingsWindow` pages over the shared `settings.json`, drawn by Slint
+//! (the `slint` module).
 //!
 //! - [`open`] shows the window from any thread (the tray menu and the notch's settings button).
 //! - [`live`] holds the settings every window reads and the edit session of the open window:
@@ -6,7 +7,6 @@
 //! - [`register_host`] must run on the UI thread once, before the message loop.
 
 pub mod live;
-pub mod snapshot;
 
 mod actions;
 mod ai_usage_page;
@@ -15,16 +15,13 @@ mod edit;
 mod glass;
 mod hotkey;
 mod keys;
-mod lists;
-mod overlay;
 mod pages;
-mod paint;
 mod recording;
-mod rows;
+mod rowtext;
 mod schema;
 mod search;
+mod slint;
 mod store;
-mod text;
 mod textbuf;
 mod translation_page;
 mod ui;
@@ -35,6 +32,8 @@ pub(crate) use actions::SHELL_CLASS;
 pub use actions::{open_url, pick_gguf_path, restart_application};
 pub use ai_usage_page::{AiUsageSource, set_source as set_ai_source};
 pub use schema::{ActionCx, Notice, Tone};
+pub use slint::snapshot::run as snapshot_run;
+pub use slint::{start as start_slint, stop as stop_slint};
 pub use window::{open, open_page, register_host};
 
 /// `key` translated with `{0}`, `{1}`… replaced by `args`, as C# `Loc.Get(key, args)`.

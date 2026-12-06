@@ -26,12 +26,6 @@ impl TextBuf {
         &self.text
     }
 
-    /// Caret position in characters, `0..=len`.
-    #[must_use]
-    pub const fn caret(&self) -> usize {
-        self.caret
-    }
-
     /// Selected character range `start..end` (empty when nothing is selected).
     #[must_use]
     pub fn selection(&self) -> (usize, usize) {
@@ -193,7 +187,7 @@ mod tests {
         b.left(false);
         b.insert_str("b");
         assert_eq!(b.text(), "abc");
-        assert_eq!(b.caret(), 2);
+        assert_eq!(b.caret, 2);
     }
 
     #[test]
@@ -206,7 +200,7 @@ mod tests {
         assert_eq!(b.text(), "So Paulo");
         b.delete();
         assert_eq!(b.text(), "S Paulo");
-        assert_eq!(b.caret(), 1);
+        assert_eq!(b.caret, 1);
     }
 
     #[test]
@@ -228,9 +222,9 @@ mod tests {
         b.move_to(1, false);
         b.move_to(3, true);
         b.left(false);
-        assert_eq!((b.caret(), b.selection()), (1, (1, 1)));
+        assert_eq!((b.caret, b.selection()), (1, (1, 1)));
         b.word_left(false);
-        assert_eq!(b.caret(), 0);
+        assert_eq!(b.caret, 0);
     }
 
     #[test]

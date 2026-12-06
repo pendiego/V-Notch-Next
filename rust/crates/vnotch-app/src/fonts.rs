@@ -1,10 +1,9 @@
-//! SF Pro Display for the notch and `JetBrains Mono` for the settings window's meta text, registered as a
-//! private `DirectWrite` font collection.
+//! SF Pro Display for the notch and the other windows, registered as a private `DirectWrite` font
+//! collection.
 //!
 //! The faces the C# build ships in `Fonts/` are embedded in the executable and extracted
 //! beside the settings on first use, so the shell does not depend on a deployment folder.
-//! When they cannot be installed, text falls back to the system's Segoe UI Variable, and the monospace
-//! face to Cascadia Mono or Consolas.
+//! When they cannot be installed, text falls back to the system's Segoe UI Variable.
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -18,15 +17,11 @@ use crate::log;
 
 /// The family the bundled SF Pro faces register under.
 const FAMILY: PCWSTR = w!("SF Pro Display");
-/// The family the bundled `JetBrains Mono` faces register under.
-const MONO_FAMILY: PCWSTR = w!("JetBrains Mono");
 /// The system family used when the bundled faces are unavailable.
 const FALLBACK_FAMILY: PCWSTR = w!("Segoe UI Variable Display");
-/// Monospace system families, in order of preference when the bundled mono faces are unavailable.
-const MONO_FALLBACKS: [PCWSTR; 2] = [w!("Cascadia Mono"), w!("Consolas")];
 
 /// The bundled faces: file name and bytes.
-const FACES: [(&str, &[u8]); 6] = [
+const FACES: [(&str, &[u8]); 4] = [
     (
         "SF-Pro-Display-Regular.otf",
         include_bytes!("../../../../Fonts/SF-Pro-Display-Regular.otf"),
@@ -43,44 +38,24 @@ const FACES: [(&str, &[u8]); 6] = [
         "SF-Pro-Display-Bold.otf",
         include_bytes!("../../../../Fonts/SF-Pro-Display-Bold.otf"),
     ),
-    (
-        "JetBrainsMono-Regular.ttf",
-        include_bytes!("../../../../Fonts/JetBrainsMono-Regular.ttf"),
-    ),
-    (
-        "JetBrainsMono-Medium.ttf",
-        include_bytes!("../../../../Fonts/JetBrainsMono-Medium.ttf"),
-    ),
 ];
 
 /// The text fonts: the bundled collection when it loaded, otherwise system families.
 pub struct Fonts {
     collection: Option<IDWriteFontCollection>,
     family: PCWSTR,
-    mono_bundled: bool,
-    system_mono: PCWSTR,
 }
 
 impl Fonts {
     /// Installs the bundled faces and returns the collection; falls back to the system fonts on any failure.
     #[must_use]
     pub fn load(dwrite: &IDWriteFactory) -> Self {
-        let system_mono = MONO_FALLBACKS
-            .into_iter()
-            .find(|name| system_has(dwrite, *name))
-            .unwrap_or(MONO_FALLBACKS[1]);
         match install(dwrite) {
             Ok(collection) => {
                 log::info("FONT", "SF Pro Display registered");
-                let mono_bundled = has_family(&collection, MONO_FAMILY);
-                if !mono_bundled {
-                    log::error("FONT", "JetBrains Mono missing from the bundled faces");
-                }
                 Self {
                     collection: Some(collection),
                     family: FAMILY,
-                    mono_bundled,
-                    system_mono,
                 }
             }
             Err(e) => {
@@ -91,8 +66,6 @@ impl Fonts {
                 Self {
                     collection: None,
                     family: FALLBACK_FAMILY,
-                    mono_bundled: false,
-                    system_mono,
                 }
             }
         }
@@ -108,15 +81,6 @@ impl Fonts {
     #[must_use]
     pub const fn family(&self) -> PCWSTR {
         self.family
-    }
-
-    /// The monospace collection and family: the bundled `JetBrains Mono`, else a system monospace family.
-    #[must_use]
-    pub const fn mono(&self) -> (Option<&IDWriteFontCollection>, PCWSTR) {
-        match (&self.collection, self.mono_bundled) {
-            (Some(collection), true) => (Some(collection), MONO_FAMILY),
-            _ => (None, self.system_mono),
-        }
     }
 }
 
@@ -199,18 +163,6 @@ fn has_family(collection: &IDWriteFontCollection, name: PCWSTR) -> bool {
             .is_ok()
     };
     found && exists.as_bool()
-}
-
-/// Whether the system font collection contains the family `name`.
-fn system_has(dwrite: &IDWriteFactory, name: PCWSTR) -> bool {
-    let mut system: Option<IDWriteFontCollection> = None;
-    // SAFETY: the out-pointer is valid for the call; the collection is released on drop.
-    let ok = unsafe {
-        dwrite
-            .GetSystemFontCollection(&raw mut system, false)
-            .is_ok()
-    };
-    ok && system.is_some_and(|collection| has_family(&collection, name))
 }
 
 /// Fails unless the collection contains the SF Pro family.

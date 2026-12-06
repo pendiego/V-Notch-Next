@@ -3,6 +3,7 @@
 
 use vnotch_core::settings::model::NotchSettings;
 
+use super::pages::PAGES;
 use super::schema::{Choice, Control, Num, Options, Range, Row, Store, TextKind};
 use super::{ai_usage_page, value};
 use crate::i18n;
@@ -40,6 +41,13 @@ pub fn accent_index(id: &str) -> usize {
         .iter()
         .position(|(name, _)| *name == id)
         .unwrap_or(0)
+}
+
+/// RGB of accent `id` and of its hover variant (C# `AccentTheme.GetSwatch`).
+#[must_use]
+pub(super) fn accent_rgb(id: &str) -> ((u8, u8, u8), (u8, u8, u8)) {
+    let i = accent_index(id);
+    (ACCENTS[i].1, ACCENTS_STRONG[i])
 }
 
 fn finish(row: &Row, s: &mut NotchSettings) {
@@ -225,6 +233,90 @@ pub fn moved(mut items: Vec<String>, from: usize, to: usize) -> Vec<String> {
         items.insert(to, item);
     }
     items
+}
+
+/// Per sidebar page: whether one of its rows holds a value other than the default, which the sidebar marks with a dot.
+pub(super) fn customized_pages(draft: &mut NotchSettings) -> Vec<bool> {
+    let mut defaults = NotchSettings::default();
+    PAGES
+        .iter()
+        .map(|page| {
+            page.rows
+                .iter()
+                .any(|row| row_customized(row, draft, &mut defaults))
+        })
+        .collect()
+}
+
+/// Whether a row's stored value differs from the default. Only rows that edit one plain field can tell.
+fn row_customized(row: &Row, draft: &mut NotchSettings, defaults: &mut NotchSettings) -> bool {
+    match row.control {
+        Control::Toggle { field, .. } | Control::Radio(field, _, _) => {
+            *field(draft) != *field(defaults)
+        }
+        Control::Slider(Num::Int(field), _) | Control::Choice(Store::Int(field), _) => {
+            *field(draft) != *field(defaults)
+        }
+        Control::Slider(Num::Float(field), _) => {
+            (*field(draft) - *field(defaults)).abs() > f64::EPSILON
+        }
+        Control::Choice(Store::Str(field), _) | Control::Text(field, _) => {
+            *field(draft) != *field(defaults)
+        }
+        _ => false,
+    }
+}
+
+// ---- shared list helpers (navigation tabs, presets) ---------------------------------------------
+
+/// The full navigation tab order (C# `ResolveFullNavTabOrder` over the supported tabs).
+#[must_use]
+pub fn nav_tab_order(s: &NotchSettings) -> Vec<String> {
+    vnotch_core::platform::nav_tabs::resolve_full_nav_tab_order(
+        Some(&s.nav_tab_order),
+        Some(&vnotch_core::platform::nav_tabs::NAV_TAB_KEYS),
+    )
+    .into_iter()
+    .filter(|t| NAV_TABS.iter().any(|(k, _)| k.eq_ignore_ascii_case(t)))
+    .collect()
+}
+
+/// Whether tab `token` shows in the notch (Media always; Camera follows `HideCamera`).
+#[must_use]
+pub fn nav_tab_visible(s: &NotchSettings, token: &str) -> bool {
+    if token.eq_ignore_ascii_case("Media") {
+        return true;
+    }
+    if token.eq_ignore_ascii_case("Camera") {
+        return !s.hide_camera;
+    }
+    if token.eq_ignore_ascii_case("Controls") && !s.module_controls {
+        return false;
+    }
+    value::csv_has_token(&s.visible_nav_tabs, token)
+}
+
+/// Supported navigation tabs and the i18n keys of their names (C# `GetNavTabDefinitions`).
+pub(super) const NAV_TABS: [(&str, &str); 8] = [
+    ("Media", "nav.media"),
+    ("Secondary", "nav.clipboard"),
+    ("Timer", "nav.timer"),
+    ("AudioMixer", "nav.audio"),
+    ("Camera", "nav.camera"),
+    ("AiUsage", "nav.aiUsage"),
+    ("Controls", "nav.controls"),
+    ("Battery", "nav.battery"),
+];
+
+/// Selection ids of the preset list rows: the user backup first when one exists, then the presets.
+#[must_use]
+pub fn preset_ids(has_backup: bool) -> Vec<i32> {
+    let mut ids = Vec::with_capacity(5);
+    if has_backup {
+        ids.push(-2);
+    }
+    ids.extend(0..4);
+    ids
 }
 
 #[cfg(test)]

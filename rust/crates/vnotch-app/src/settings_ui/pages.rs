@@ -925,6 +925,32 @@ pub fn index_of(id: &str) -> Option<usize> {
     PAGES.iter().position(|page| page.id == id)
 }
 
+/// Outline icon of the sidebar page `id`: a stroked SVG path, fitted to the 16-DIP slot.
+pub(super) fn icon(id: &str) -> &'static str {
+    match id {
+        "appearance" => {
+            "M12,8 A4,4 0 1,0 12,16 A4,4 0 1,0 12,8 Z M12,2 V5 M12,19 V22 M2,12 H5 M19,12 H22 M4.9,4.9 L7,7 M17,17 L19.1,19.1 M4.9,19.1 L7,17 M17,7 L19.1,4.9"
+        }
+        "behavior" => "M3,6 H21 M3,12 H21 M3,18 H21 M8,3.5 V8.5 M16,9.5 V14.5 M10,15.5 V20.5",
+        "devices" => "M3,4 H21 V16 H3 Z M8,20 H16 M12,16 V20",
+        "system" => {
+            "M7,7 H17 V17 H7 Z M10,3 V7 M14,3 V7 M10,17 V21 M14,17 V21 M3,10 H7 M3,14 H7 M17,10 H21 M17,14 H21"
+        }
+        "privacy" => "M12,3 L19,6 V11 C19,16 16,19.5 12,21 C8,19.5 5,16 5,11 V6 Z",
+        "aiusage" => "M12,3 L13.8,9.2 L20,11 L13.8,12.8 L12,19 L10.2,12.8 L4,11 L10.2,9.2 Z",
+        "translation" => {
+            "M3,5 H13 M8,3 V5 M5,5 C6,9 9,12 13,13 M11,5 C10,9 7,12 3,13 M14,21 L18,11 L22,21 M15.5,17 H20.5"
+        }
+        "filetray" => "M3,13 L6,5 H18 L21,13 V19 H3 Z M3,13 H8 L9.5,15.5 H14.5 L16,13 H21",
+        "advanced" => "M4,7 L9,12 L4,17 M12,17 H20",
+        "performance" => "M3.5,16 A8.5,8.5 0 1,1 20.5,16 M12,16 L15.5,10.5",
+        "updates" => {
+            "M4,12 A8,8 0 0,1 18.3,6.3 M20,12 A8,8 0 0,1 5.7,17.7 M18.3,2.5 V6.3 H14.5 M5.7,21.5 V17.7 H9.5"
+        }
+        _ => "M3,3 H21 V21 H3 Z",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

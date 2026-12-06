@@ -191,6 +191,7 @@ fn acquire_instance(wait_for_previous: bool) -> Result<Option<instance::Instance
     Ok(None)
 }
 
+#[allow(clippy::too_many_lines, reason = "startup sequence, one line per service")]
 fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
     let _guard = match acquire_instance(options.wait_for_previous) {
         Ok(Some(guard)) => guard,
@@ -220,6 +221,12 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
         Err(e) => return fail_startup(&e),
     }
     start_updates(&cfg, options.whats_new);
+    if let Err(e) = settings_ui::start_slint() {
+        log::error(
+            "SETTINGS",
+            &format!("slint runtime unavailable: settings window disabled: {e}"),
+        );
+    }
     if let Err(e) = settings_ui::register_host() {
         log::error("SETTINGS", &e);
     }
@@ -232,6 +239,7 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
 
 /// Stops the services that outlive the message loop: the hub, then a recording that is still being saved.
 fn shutdown_services() {
+    settings_ui::stop_slint();
     spotlight_ui::shutdown();
     hub::shutdown();
     recorder::shutdown();
@@ -479,7 +487,7 @@ fn main() -> ExitCode {
             return snapshot_window_main(rest);
         }
         settings_ui::live::init();
-        return settings_ui::snapshot::run(rest);
+        return settings_ui::snapshot_run(rest);
     }
     run(&args[1..])
 }

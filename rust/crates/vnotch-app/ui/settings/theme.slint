@@ -1,0 +1,73 @@
+// Design tokens of the settings window, taken from the Direct2D painter (paint.rs / rows.rs).
+import { ToneKind } from "types.slint";
+
+export global Theme {
+    // Accent is set from Rust (the user's accent swatch).
+    in-out property <color> accent: #3b82f6;
+    in-out property <color> accent-strong: #2563eb;
+
+    out property <color> bg: #0b0b0d;
+    out property <color> card: #141417;
+    out property <color> card-hover: #1a1a1e;
+    out property <color> border: #26262b;
+    out property <color> field: #1c1c20;
+    out property <color> field-hover: #26262b;
+    out property <color> field-pressed: #161619;
+    out property <color> field-edge: #333333;
+    out property <color> edge-hover: #5c5c5c;
+    out property <color> track: #2a2a2a;
+    out property <color> ink: #f5f5f5;
+    out property <color> muted: #a3a3a3;
+    out property <color> on-accent: #0a0a0a;
+    out property <color> nav-hover: #ffffff1a;
+    out property <color> thumb: #ffffff33;
+    out property <color> success: #4ade80;
+    out property <color> warning: #eab308;
+    out property <color> error: #ef4444;
+    out property <color> danger: #dc3c3c;
+    out property <color> quit: #ff5a52;
+    out property <color> quit-wash: #ff5a521e;
+
+    out property <length> radius: 14px;
+
+    out property <length> sidebar-w: 216px;
+    out property <length> content-pad-l: 24px;
+    out property <length> content-pad-r: 22px;
+    out property <length> view-top: 88px;
+    out property <length> footer-h: 72px;
+    out property <length> pad-x: 18px;
+    out property <length> pad-y: 14px;
+    out property <length> row-gap: 8px;
+    out property <length> min-row-h: 56px;
+    out property <length> control-h: 32px;
+    out property <length> toggle-w: 40px;
+    out property <length> toggle-h: 22px;
+    out property <length> slider-h: 20px;
+    out property <length> slider-gap: 10px;
+    out property <length> value-w: 72px;
+    out property <length> box-w: 230px;
+    out property <length> text-w: 240px;
+    out property <length> radio-w: 116px;
+    out property <length> swatch: 22px;
+    out property <length> swatch-gap: 9px;
+    out property <length> item-h: 40px;
+    out property <length> list-pitch: 46px;
+    out property <length> gutter: 12px;
+    out property <float> disabled-opacity: 0.4;
+
+    out property <string> ui-font: "SF Pro Display";
+    out property <string> mono-font: "JetBrains Mono";
+
+    public pure function tone(t: ToneKind) -> color {
+        if (t == ToneKind.success) {
+            return self.success;
+        }
+        if (t == ToneKind.warning) {
+            return self.warning;
+        }
+        if (t == ToneKind.error) {
+            return self.error;
+        }
+        return self.muted;
+    }
+}

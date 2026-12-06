@@ -39,7 +39,8 @@ use crate::{i18n, log};
 
 const CODEX_MANAGE_URL: &str = "https://chatgpt.com/codex/settings/usage";
 const CLAUDE_MANAGE_URL: &str = "https://claude.ai/settings/usage";
-const GUIDE_URL: &str = "https://github.com/pendiego/V-Notch-Next/blob/main/docs/AI_ACCOUNT_USAGE.md";
+const GUIDE_URL: &str =
+    "https://github.com/pendiego/V-Notch-Next/blob/main/docs/AI_ACCOUNT_USAGE.md";
 /// How long a read of the bridge and the Codex executable is reused before the page reads again.
 const PROBE_TTL: Duration = Duration::from_secs(2);
 /// Seconds from 1601-01-01, the `FILETIME` epoch, to 1970-01-01.

@@ -1,0 +1,69 @@
+//! The Slint event loop of the settings window, on a thread of its own.
+//!
+//! Winit allows an event loop off the main thread only with `with_any_thread`, so the notch's
+//! message loop keeps the main thread and this loop runs beside it.
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use slint::winit_030::{EventLoopBuilder, SlintEvent, winit};
+use winit::platform::windows::EventLoopBuilderExtWindows;
+
+use super::session;
+use crate::log;
+
+/// How long [`start`] waits for the loop thread to report whether its backend came up.
+const START_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Starts the Slint event loop thread and waits until its backend is selected.
+///
+/// # Errors
+///
+/// Returns the reason the backend could not be created, or a timeout message.
+pub fn start() -> Result<(), String> {
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
+    std::thread::Builder::new()
+        .name("vnotch-slint".into())
+        .spawn(move || run(&tx))
+        .map_err(|e| e.to_string())?;
+    match rx.recv_timeout(START_TIMEOUT) {
+        Ok(result) => result,
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Body of the loop thread: selects the winit backend, reports the outcome, then runs until quit.
+fn run(tx: &mpsc::Sender<Result<(), String>>) {
+    let mut builder: EventLoopBuilder =
+        winit::event_loop::EventLoop::<SlintEvent>::with_user_event();
+    builder.with_any_thread(true);
+    // The manifest and `main` already declare PerMonitorV2 awareness.
+    builder.with_dpi_aware(false);
+    builder.with_msg_hook(|msg| session::msg_hook(msg.cast()));
+    if let Err(e) = slint::BackendSelector::new()
+        .with_winit_event_loop_builder(builder)
+        .select()
+    {
+        let _ = tx.send(Err(e.to_string()));
+        return;
+    }
+    let _ = tx.send(Ok(()));
+    if let Err(e) = slint::run_event_loop_until_quit() {
+        log::error("SETTINGS", &format!("slint event loop: {e}"));
+    }
+}
+
+/// Asks the Slint loop to close the window and quit. Does not join the thread: the process is exiting.
+pub fn stop() {
+    post(|| {
+        session::close_for_shutdown();
+        let _ = slint::quit_event_loop();
+    });
+}
+
+/// Runs `f` on the Slint loop thread.
+pub(super) fn post(f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = slint::invoke_from_event_loop(f) {
+        log::error("SETTINGS", &format!("slint post: {e}"));
+    }
+}

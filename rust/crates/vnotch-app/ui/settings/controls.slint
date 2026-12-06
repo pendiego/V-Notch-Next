@@ -1,0 +1,602 @@
+// One component per control kind. Controls talk to Rust only through SettingsBridge.
+import { ComboBox, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { RowData, RowKind, TargetKind, PartKind, Tgt } from "types.slint";
+
+export global SettingsBridge {
+    callback activate(Tgt);
+    callback slide(int, int, float);
+    callback key(int, int, int);
+    callback field-focus(int, int, bool);
+    callback field-edit(int, int, string);
+    callback field-commit();
+    callback choose(int, int, int);
+    callback reorder(int, int, int, int);
+    callback search(string);
+    callback escape();
+    callback close-requested();
+}
+
+export component Toggle inherits Rectangle {
+    in property <RowData> data;
+    property <length> knob-d: 2 * (Theme.toggle-h / 2 - 2.5px);
+
+    width: Theme.toggle-w;
+    height: Theme.toggle-h;
+    border-radius: Theme.toggle-h / 2;
+    background: data.on
+        ? (ta.has-hover ? Theme.accent-strong : Theme.accent)
+        : (ta.has-hover ? Theme.field-hover : Theme.field);
+    border-width: data.on ? 0px : 1px;
+    border-color: Theme.field-edge;
+    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+    Rectangle {
+        width: knob-d;
+        height: knob-d;
+        border-radius: knob-d / 2;
+        y: (parent.height - self.height) / 2;
+        x: data.on ? parent.width - self.width - 2.5px : 2.5px;
+        background: data.on ? Theme.on-accent : Theme.ink;
+        animate x { duration: 120ms; }
+    }
+
+    fs := FocusScope {
+        enabled: data.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                SettingsBridge.key(data.page, data.row, 32);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: data.enabled;
+        clicked => {
+            fs.focus();
+            SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.main, index: 0 });
+        }
+    }
+}
+
+export component SliderCtl inherits Rectangle {
+    in property <RowData> data;
+    property <float> drag-fraction: 0;
+    property <float> frac: data.max > data.min
+        ? max(0, min(1, (data.value - data.min) / (data.max - data.min)))
+        : 0;
+    property <float> shown: ta.pressed ? drag-fraction : frac;
+    property <length> knob-d: (ta.has-hover || ta.pressed) ? 8px : 7px;
+
+    height: Theme.slider-h;
+    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+    function fraction-at(x: length) -> float {
+        return max(0, min(1, x / root.width));
+    }
+
+    track := Rectangle {
+        x: 0;
+        width: root.width;
+        height: 4px;
+        y: (root.height - self.height) / 2;
+        border-radius: 2px;
+        background: Theme.track;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: parent.height;
+            width: 4.5px + shown * (root.width - 9px);
+            border-radius: 2px;
+            background: Theme.accent;
+        }
+    }
+
+    Rectangle {
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        x: shown * (root.width - self.width);
+        y: (root.height - self.height) / 2;
+        background: Theme.card;
+
+        Rectangle {
+            width: knob-d;
+            height: knob-d;
+            border-radius: knob-d / 2;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.ink;
+        }
+    }
+
+    fs := FocusScope {
+        enabled: data.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) { SettingsBridge.key(data.page, data.row, 37); return accept; }
+            if (event.text == Key.RightArrow) { SettingsBridge.key(data.page, data.row, 39); return accept; }
+            if (event.text == Key.UpArrow) { SettingsBridge.key(data.page, data.row, 38); return accept; }
+            if (event.text == Key.DownArrow) { SettingsBridge.key(data.page, data.row, 40); return accept; }
+            if (event.text == Key.PageUp) { SettingsBridge.key(data.page, data.row, 33); return accept; }
+            if (event.text == Key.PageDown) { SettingsBridge.key(data.page, data.row, 34); return accept; }
+            if (event.text == Key.Home) { SettingsBridge.key(data.page, data.row, 36); return accept; }
+            if (event.text == Key.End) { SettingsBridge.key(data.page, data.row, 35); return accept; }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: data.enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                fs.focus();
+                root.drag-fraction = root.fraction-at(self.mouse-x);
+                SettingsBridge.slide(data.page, data.row, root.drag-fraction);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.drag-fraction = root.fraction-at(self.mouse-x);
+                SettingsBridge.slide(data.page, data.row, root.drag-fraction);
+            }
+        }
+    }
+}
+
+export component Dropdown inherits Rectangle {
+    in property <RowData> data;
+
+    width: Theme.box-w;
+    height: Theme.control-h;
+
+    cb := ComboBox {
+        width: parent.width;
+        height: parent.height;
+        model: data.options;
+        current-index: data.selected;
+        enabled: data.enabled;
+        selected(value) => {
+            SettingsBridge.choose(data.page, data.row, self.current-index);
+        }
+    }
+
+    changed data => {
+        cb.current-index = data.selected;
+    }
+}
+
+export component Radio inherits Rectangle {
+    in property <RowData> data;
+
+    width: 2 * Theme.radio-w;
+    height: Theme.control-h;
+    border-radius: Theme.control-h / 2;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: Theme.field-edge;
+    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+    HorizontalLayout {
+        padding: 2px;
+        for label[i] in data.options : Rectangle {
+            border-radius: Theme.control-h / 2 - 2px;
+            background: data.selected == i ? Theme.ink : transparent;
+
+            Text {
+                x: 4px;
+                width: parent.width - 8px;
+                height: parent.height;
+                overflow: elide;
+                text: label;
+                font-size: 12px;
+                color: data.selected == i ? Theme.on-accent : Theme.muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                enabled: data.enabled;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.option, index: i });
+                }
+            }
+        }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in property <RowData> data;
+
+    width: Theme.text-w;
+    height: Theme.control-h;
+
+    edit := LineEdit {
+        width: parent.width;
+        height: parent.height;
+        text: data.text;
+        placeholder-text: data.placeholder;
+        enabled: data.enabled;
+        edited(t) => {
+            SettingsBridge.field-edit(data.page, data.row, t);
+        }
+        accepted(v) => {
+            SettingsBridge.field-commit();
+        }
+        changed has-focus => {
+            SettingsBridge.field-focus(data.page, data.row, self.has-focus);
+        }
+    }
+
+    changed data => {
+        if (!edit.has-focus) {
+            edit.text = data.text;
+        }
+    }
+}
+
+export component SecretField inherits Rectangle {
+    in property <RowData> data;
+
+    width: Theme.text-w;
+    height: Theme.control-h;
+
+    edit := LineEdit {
+        x: 0;
+        y: 0;
+        width: parent.width - 34px;
+        height: parent.height;
+        input-type: data.revealed ? InputType.text : InputType.password;
+        text: data.text;
+        placeholder-text: data.placeholder;
+        enabled: data.enabled;
+        edited(t) => {
+            SettingsBridge.field-edit(data.page, data.row, t);
+        }
+        accepted(v) => {
+            SettingsBridge.field-commit();
+        }
+        changed has-focus => {
+            SettingsBridge.field-focus(data.page, data.row, self.has-focus);
+        }
+    }
+
+    Rectangle {
+        x: parent.width - 28px;
+        width: 28px;
+        height: parent.height;
+
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            d: Icons.eye;
+            stroke: data.revealed ? Theme.ink : Theme.muted;
+        }
+
+        TouchArea {
+            enabled: data.enabled;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.reveal, index: 0 });
+            }
+        }
+    }
+
+    changed data => {
+        if (!edit.has-focus) {
+            edit.text = data.text;
+        }
+    }
+}
+
+export component HotkeyField inherits Rectangle {
+    in property <RowData> data;
+
+    width: Theme.text-w;
+    height: Theme.control-h;
+    border-radius: 6px;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: fs.has-focus ? Theme.accent : Theme.field-edge;
+    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+    // Keys reach Rust through the message hook, never through a text box.
+    fs := FocusScope {
+        changed has-focus => {
+            SettingsBridge.field-focus(data.page, data.row, self.has-focus);
+        }
+    }
+
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: data.text == "" ? data.placeholder : data.text;
+        color: data.text == "" ? Theme.muted : Theme.ink;
+        font-family: Theme.mono-font;
+        font-size: 12px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        enabled: data.enabled;
+        clicked => {
+            fs.focus();
+        }
+    }
+}
+
+export component Swatches inherits Rectangle {
+    in property <RowData> data;
+
+    width: max(0px, data.swatches.length * Theme.swatch + (data.swatches.length - 1) * Theme.swatch-gap);
+    height: Theme.swatch;
+    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: Theme.swatch-gap;
+
+        for c[i] in data.swatches : Rectangle {
+            width: Theme.swatch;
+            height: Theme.swatch;
+            border-radius: Theme.swatch / 2;
+            background: c;
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                d: Icons.check;
+                stroke: Theme.on-accent;
+                visible: data.selected == i;
+            }
+
+            TouchArea {
+                enabled: data.enabled;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.option, index: i });
+                }
+            }
+        }
+    }
+}
+
+export component RowButton inherits Rectangle {
+    in property <RowData> data;
+
+    height: Theme.control-h;
+    width: max(96px, caption.preferred-width + 2 * Theme.pad-x);
+    border-radius: Theme.control-h / 2;
+    background: data.primary
+        ? (ta.pressed ? Theme.muted : (ta.has-hover ? Theme.field-hover : Theme.ink))
+        : (ta.pressed ? Theme.field-pressed : (ta.has-hover ? Theme.field-hover : Theme.field));
+    border-width: data.primary ? 0px : 1px;
+    border-color: Theme.field-edge;
+    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+    caption := Text {
+        text: data.caption;
+        font-size: 12px;
+        color: data.primary ? Theme.on-accent : Theme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    ta := TouchArea {
+        enabled: data.enabled;
+        clicked => {
+            SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.main, index: 0 });
+        }
+    }
+}
+
+// Nav-tabs, order and presets: one item per row, positioned on the list pitch.
+export component ListBlock inherits Rectangle {
+    in property <RowData> data;
+
+    height: max(0px, Theme.list-pitch * data.items.length - (Theme.list-pitch - Theme.item-h));
+
+    function target(from: int, dy: length) -> int {
+        return max(0, min(data.items.length - 1, from + round(dy / Theme.list-pitch)));
+    }
+
+    for it[i] in data.items : Rectangle {
+        y: i * Theme.list-pitch;
+        width: parent.width;
+        height: Theme.item-h;
+        border-radius: 8px;
+        background: row-ta.has-hover ? Theme.card-hover : Theme.card;
+        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+        row-ta := TouchArea {
+            enabled: data.enabled && data.kind != RowKind.nav-tabs;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.item, index: i });
+            }
+        }
+
+        if it.selected : Rectangle {
+            x: 0;
+            y: 8px;
+            width: 3px;
+            height: parent.height - 16px;
+            border-radius: 1.5px;
+            background: Theme.accent;
+        }
+
+        if data.kind == RowKind.nav-tabs : Rectangle {
+            x: 12px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            background: it.checked ? Theme.accent : transparent;
+            border-width: it.checked ? 0px : 1px;
+            border-color: Theme.muted;
+            opacity: it.locked ? 0.5 : 1;
+
+            Icon {
+                x: 2px;
+                y: 2px;
+                width: 12px;
+                height: 12px;
+                d: Icons.check;
+                stroke: Theme.on-accent;
+                visible: it.checked;
+            }
+
+            TouchArea {
+                enabled: data.enabled && !it.locked;
+                clicked => {
+                    SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.item, index: i });
+                }
+            }
+        }
+
+        Text {
+            x: data.kind == RowKind.nav-tabs ? 40px : 16px;
+            y: it.detail == "" ? (parent.height - self.height) / 2 : 5px;
+            width: parent.width - self.x - 100px;
+            height: 18px;
+            text: it.title;
+            font-size: 13px;
+            color: Theme.ink;
+            overflow: elide;
+        }
+
+        if it.detail != "" : Text {
+            x: 16px;
+            y: 22px;
+            width: parent.width - 32px;
+            height: 14px;
+            text: it.detail;
+            font-size: 11.5px;
+            color: Theme.muted;
+            overflow: elide;
+        }
+
+        if it.status != "" : Text {
+            x: 0;
+            width: parent.width - 16px;
+            height: parent.height;
+            text: it.status;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: 12px;
+            color: it.status-accent ? Theme.accent : Theme.muted;
+        }
+
+        if data.kind == RowKind.nav-tabs || data.kind == RowKind.order : Rectangle {
+            x: parent.width - 32px;
+            width: 32px;
+            height: parent.height;
+
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                d: Icons.grip;
+                stroke: Theme.muted;
+            }
+
+            TouchArea {
+                enabled: data.enabled;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.up && root.target(i, self.mouse-y - self.pressed-y) != i) {
+                        SettingsBridge.reorder(data.page, data.row, i, root.target(i, self.mouse-y - self.pressed-y));
+                    }
+                }
+            }
+        }
+
+        if it.separator-after : Rectangle {
+            x: 16px;
+            y: parent.height + 2.5px;
+            width: parent.width - 32px;
+            height: 1px;
+            background: #ffffff14;
+        }
+    }
+}
+
+// The performance presets: each item is a title, its status and a description that wraps.
+export component PresetList inherits VerticalLayout {
+    in property <RowData> data;
+    spacing: 4px;
+
+    for it[i] in data.items : Rectangle {
+        min-height: 40px;
+        border-radius: 8px;
+        background: pr-ta.has-hover ? Theme.card-hover : transparent;
+        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+        pr-ta := TouchArea {
+            enabled: data.enabled;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.item, index: i });
+            }
+        }
+
+        if it.selected : Rectangle {
+            x: 0;
+            y: 8px;
+            width: 3px;
+            height: parent.height - 16px;
+            border-radius: 1.5px;
+            background: Theme.accent;
+        }
+
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 2px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Text {
+                    text: it.title;
+                    font-size: 13px;
+                    color: Theme.ink;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+
+                if it.status != "" : Text {
+                    text: it.status;
+                    font-size: 12px;
+                    color: it.status-accent ? Theme.accent : Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+
+            if it.detail != "" : Text {
+                text: it.detail;
+                font-size: 11.5px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+
+        if it.separator-after : Rectangle {
+            x: 16px;
+            y: parent.height + 2px;
+            width: parent.width - 32px;
+            height: 1px;
+            background: #ffffff14;
+        }
+    }
+}

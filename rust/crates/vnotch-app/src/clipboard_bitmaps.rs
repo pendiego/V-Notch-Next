@@ -109,26 +109,6 @@ pub fn icon_bgra(path: &str, by_type: bool) -> Option<Bgra> {
     })
 }
 
-/// Decodes the JPEG `jpeg`, scales it to a `size` x `size` square and rounds all four corners by
-/// `radius` pixels.
-#[must_use]
-pub fn rounded_square_jpeg_bgra(jpeg: &[u8], size: u32, radius: f32) -> Option<Bgra> {
-    let source = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg)
-        .ok()?
-        .to_rgba8();
-    let resized = image::imageops::resize(&source, size, size, FilterType::Lanczos3);
-    let mut pixels = Vec::with_capacity((size as usize).pow(2) * 4);
-    for (x, y, px) in resized.enumerate_pixels() {
-        let coverage = corner_coverage(x, y.min(size - 1 - y), size, radius);
-        push_premultiplied(&mut pixels, px.0, coverage);
-    }
-    Some(Bgra {
-        width: size,
-        height: size,
-        pixels,
-    })
-}
-
 fn decode(png: &[u8]) -> Option<RgbaImage> {
     Some(
         image::load_from_memory_with_format(png, ImageFormat::Png)

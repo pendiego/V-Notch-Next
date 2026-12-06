@@ -314,6 +314,12 @@ impl Row {
         }
     }
 
+    /// Whether this row can share a line with a neighbour: a plain toggle or slider.
+    #[must_use]
+    pub const fn pairable(&self) -> bool {
+        !self.child && matches!(self.control, Control::Toggle { .. } | Control::Slider(..))
+    }
+
     /// Section heading.
     #[must_use]
     pub const fn section(label: &'static str) -> Self {
