@@ -33,7 +33,7 @@ pub use actions::{open_url, pick_gguf_path, restart_application};
 pub use ai_usage_page::{AiUsageSource, set_source as set_ai_source};
 pub use schema::{ActionCx, Notice, Tone};
 pub use slint::snapshot::run as snapshot_run;
-pub use slint::{start as start_slint, stop as stop_slint};
+pub(crate) use slint::{close_for_shutdown as close_slint_for_shutdown, msg_hook};
 pub use window::{open, open_page, register_host};
 
 /// `key` translated with `{0}`, `{1}`… replaced by `args`, as C# `Loc.Get(key, args)`.

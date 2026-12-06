@@ -1,4 +1,4 @@
-//! The Slint event loop of the settings window, on a thread of its own.
+//! The Slint event loop, on a thread of its own, shared by every Slint window.
 //!
 //! Winit allows an event loop off the main thread only with `with_any_thread`, so the notch's
 //! message loop keeps the main thread and this loop runs beside it.
@@ -9,7 +9,6 @@ use std::time::Duration;
 use slint::winit_030::{EventLoopBuilder, SlintEvent, winit};
 use winit::platform::windows::EventLoopBuilderExtWindows;
 
-use super::session;
 use crate::log;
 
 /// How long [`start`] waits for the loop thread to report whether its backend came up.
@@ -20,7 +19,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(5);
 /// # Errors
 ///
 /// Returns the reason the backend could not be created, or a timeout message.
-pub fn start() -> Result<(), String> {
+pub(crate) fn start() -> Result<(), String> {
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     std::thread::Builder::new()
         .name("vnotch-slint".into())
@@ -39,7 +38,7 @@ fn run(tx: &mpsc::Sender<Result<(), String>>) {
     builder.with_any_thread(true);
     // The manifest and `main` already declare PerMonitorV2 awareness.
     builder.with_dpi_aware(false);
-    builder.with_msg_hook(|msg| session::msg_hook(msg.cast()));
+    builder.with_msg_hook(|msg| crate::settings_ui::msg_hook(msg.cast()));
     if let Err(e) = slint::BackendSelector::new()
         .with_winit_event_loop_builder(builder)
         .select()
@@ -49,21 +48,21 @@ fn run(tx: &mpsc::Sender<Result<(), String>>) {
     }
     let _ = tx.send(Ok(()));
     if let Err(e) = slint::run_event_loop_until_quit() {
-        log::error("SETTINGS", &format!("slint event loop: {e}"));
+        log::error("SLINT", &format!("slint event loop: {e}"));
     }
 }
 
-/// Asks the Slint loop to close the window and quit. Does not join the thread: the process is exiting.
-pub fn stop() {
+/// Asks the Slint loop to close its windows and quit. Does not join the thread: the process is exiting.
+pub(crate) fn stop() {
     post(|| {
-        session::close_for_shutdown();
+        crate::settings_ui::close_slint_for_shutdown();
         let _ = slint::quit_event_loop();
     });
 }
 
 /// Runs `f` on the Slint loop thread.
-pub(super) fn post(f: impl FnOnce() + Send + 'static) {
+pub(crate) fn post(f: impl FnOnce() + Send + 'static) {
     if let Err(e) = slint::invoke_from_event_loop(f) {
-        log::error("SETTINGS", &format!("slint post: {e}"));
+        log::error("SLINT", &format!("slint post: {e}"));
     }
 }

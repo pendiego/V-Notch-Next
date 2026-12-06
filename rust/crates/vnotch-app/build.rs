@@ -71,7 +71,7 @@ fn main() {
     let windows_msvc = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows")
         && env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|target| target == "msvc");
     let config = slint_build::CompilerConfiguration::new().with_style("fluent-dark".into());
-    if let Err(e) = slint_build::compile_with_config("ui/settings/settings.slint", config) {
+    if let Err(e) = slint_build::compile_with_config("ui/app.slint", config) {
         println!("cargo:warning=slint compile failed: {e}");
         std::process::exit(1);
     }

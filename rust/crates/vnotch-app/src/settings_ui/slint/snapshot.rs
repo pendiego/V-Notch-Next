@@ -4,20 +4,17 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::ptr::null_mut;
-use std::rc::Rc;
 
-use slint::platform::WindowEvent;
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, PlatformError, WindowAdapter};
-use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
+use slint::platform::software_renderer::MinimalSoftwareWindow;
 
 use super::super::live;
 use super::super::pages::PAGES;
 use super::super::textbuf::TextBuf;
 use super::super::ui::Ui;
-use super::generated::SettingsWindow;
 use super::session::{Mirror, WINDOW_SIZE, logo, sync};
 use crate::i18n;
+use crate::slint_ui::generated::SettingsWindow;
+use crate::slint_ui::offscreen;
 
 const DEFAULT_PAGE: &str = "appearance";
 const DEFAULT_SCALE: f32 = 2.0;
@@ -59,16 +56,6 @@ fn parse(args: &[String]) -> Option<Args> {
     Some(out)
 }
 
-/// Hands Slint a window that renders into memory instead of a screen.
-struct Offscreen(Rc<MinimalSoftwareWindow>);
-
-impl Platform for Offscreen {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        let adapter: Rc<dyn WindowAdapter> = self.0.clone();
-        Ok(adapter)
-    }
-}
-
 /// Runs the snapshot for the arguments after `--snapshot-window`. Call after [`live::init`].
 pub fn run(args: &[String]) -> ExitCode {
     let Some(opts) = parse(args) else {
@@ -80,10 +67,9 @@ pub fn run(args: &[String]) -> ExitCode {
     else {
         return ExitCode::from(2);
     };
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    if slint::platform::set_platform(Box::new(Offscreen(window.clone()))).is_err() {
+    let Ok(window) = offscreen::install() else {
         return ExitCode::from(2);
-    }
+    };
     let settings = (*live::current()).clone();
     i18n::init(&settings.language);
     let mut ui = Ui::new(page, settings, null_mut());
@@ -100,7 +86,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// Lays out and draws the window at `scale`, then writes the pixels to `path`.
+/// Lays out the window at `scale`, then renders it to `path`.
 fn render(
     window: &MinimalSoftwareWindow,
     ui: &mut Ui,
@@ -111,38 +97,7 @@ fn render(
     view.set_logo(logo());
     let mut mirror = Mirror::new(&view);
     sync(ui, &view, &mut mirror);
-    let (width, height) = (
-        device_px(WINDOW_SIZE.0, scale),
-        device_px(WINDOW_SIZE.1, scale),
-    );
-    window.dispatch_event(WindowEvent::ScaleFactorChanged {
-        scale_factor: scale,
-    });
-    window.set_size(PhysicalSize::new(width, height));
-    view.show().map_err(|e| format!("show: {e}"))?;
-    window.request_redraw();
-    let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
-    let drawn = window.draw_if_needed(|renderer| {
-        let _ = renderer.render(&mut pixels, width as usize);
-    });
-    if !drawn {
-        return Err("the settings window was not drawn".to_owned());
-    }
-    let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
-    image::RgbImage::from_raw(width, height, bytes)
-        .ok_or_else(|| "pixel buffer size mismatch".to_owned())?
-        .save(path)
-        .map_err(|e| format!("png write failed: {e}"))
-}
-
-/// A size in DIPs as whole device pixels at `scale`, rounded up.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a positive window size in pixels fits in u32"
-)]
-fn device_px(dip: f32, scale: f32) -> u32 {
-    (dip * scale).ceil() as u32
+    offscreen::render_png(window, &view, WINDOW_SIZE, scale, path)
 }
 
 #[cfg(test)]

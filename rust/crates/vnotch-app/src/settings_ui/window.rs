@@ -4,28 +4,21 @@
 //! Opening starts the edit session ([`live::begin_session`]) inside [`super::slint`]; closing reverts
 //! what was not saved or keeps it (Save), then ends the session.
 
-use std::ffi::c_void;
-use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicUsize, Ordering};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM,
-};
-use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
-};
-use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, HWND_MESSAGE, LoadIconW, PostMessageW, RegisterClassExW,
-    WM_APP, WNDCLASSEXW,
+    CreateWindowExW, DefWindowProcW, HWND_MESSAGE, PostMessageW, RegisterClassExW, WM_APP,
+    WNDCLASSEXW,
 };
 
 use super::{live, pages};
 use crate::log;
+use crate::slint_ui::native::app_icon;
 use crate::wide::wide;
 
 const HOST_CLASS: &str = "VNotchSettingsHost";
@@ -189,44 +182,4 @@ pub(super) fn detect_recommended_tier() {
         RECOMMENDED_TIER.store(tier, Ordering::Release);
         request_repaint();
     });
-}
-
-/// The application icon embedded by build.rs (resource id 1); null when the exe has none.
-pub(super) fn app_icon(hinst: HINSTANCE) -> *mut c_void {
-    // SAFETY: integer resource id passed as MAKEINTRESOURCE, as LoadIconW expects.
-    unsafe { LoadIconW(hinst, std::ptr::without_provenance(1)) }
-}
-
-/// Paints the title bar black with white text to match the content. Dark mode works on Windows
-/// 10 20H1+, the caption colors on Windows 11 only; unsupported calls are ignored.
-pub(super) fn apply_dark_caption(hwnd: HWND) {
-    let dark: u32 = 1;
-    let caption: u32 = 0x000A_0A0A;
-    let text: u32 = 0x00F2_F2F2;
-    for (attr, value) in [
-        (DWMWA_USE_IMMERSIVE_DARK_MODE, dark),
-        (DWMWA_CAPTION_COLOR, caption),
-        (DWMWA_TEXT_COLOR, text),
-    ] {
-        // SAFETY: `value` is a live u32 of the size passed.
-        unsafe {
-            DwmSetWindowAttribute(hwnd, attr as u32, (&raw const value).cast(), 4);
-        }
-    }
-}
-
-/// Top-left corner that centres a `w` by `h` window on the primary monitor's work area.
-pub(super) fn centered_on_primary(w: i32, h: i32) -> (i32, i32) {
-    // SAFETY: MONITORINFO is plain data and is fully initialized by the call.
-    unsafe {
-        let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let mut info: MONITORINFO = zeroed();
-        info.cbSize = size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(mon, &raw mut info);
-        let work = info.rcWork;
-        (
-            work.left + (work.right - work.left - w) / 2,
-            work.top + (work.bottom - work.top - h) / 2,
-        )
-    }
 }

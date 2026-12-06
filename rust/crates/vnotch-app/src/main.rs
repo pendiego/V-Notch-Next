@@ -75,6 +75,7 @@ mod snapshot;
 mod spotlight_ui;
 mod theme;
 mod ticks;
+mod slint_ui;
 mod top_window;
 mod translation;
 mod tray;
@@ -220,13 +221,13 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
         Ok(hwnd) => hub::install(hwnd, &cfg),
         Err(e) => return fail_startup(&e),
     }
-    start_updates(&cfg, options.whats_new);
-    if let Err(e) = settings_ui::start_slint() {
+    if let Err(e) = slint_ui::runtime::start() {
         log::error(
-            "SETTINGS",
-            &format!("slint runtime unavailable: settings window disabled: {e}"),
+            "SLINT",
+            &format!("slint runtime unavailable: settings and What's New windows disabled: {e}"),
         );
     }
+    start_updates(&cfg, options.whats_new);
     if let Err(e) = settings_ui::register_host() {
         log::error("SETTINGS", &e);
     }
@@ -239,7 +240,7 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
 
 /// Stops the services that outlive the message loop: the hub, then a recording that is still being saved.
 fn shutdown_services() {
-    settings_ui::stop_slint();
+    slint_ui::runtime::stop();
     spotlight_ui::shutdown();
     hub::shutdown();
     recorder::shutdown();

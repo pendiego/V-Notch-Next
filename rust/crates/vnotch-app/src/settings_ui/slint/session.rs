@@ -5,24 +5,19 @@
 //! Slint properties.
 
 use std::cell::RefCell;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use slint::winit_030::winit;
 use slint::{
     CloseRequestResponse, Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel,
     SharedPixelBuffer, Timer, TimerMode, VecModel,
 };
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, ICON_BIG, ICON_SMALL, MSG, SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WM_KEYDOWN, WM_SETICON,
-    WM_SYSKEYDOWN,
+    MSG, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
-use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::super::devices;
 use super::super::hotkey;
@@ -32,13 +27,13 @@ use super::super::schema::Tone;
 use super::super::search::Entry;
 use super::super::ui::{BannerKey, Focus, Footer, Part, Reaction, Target, Ui};
 use super::super::window;
-use super::generated::{
+use super::model::{self, Block, Chrome, NavView, RowView};
+use crate::log;
+use crate::slint_ui::generated::{
     BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SettingsBridge,
     SettingsWindow, TargetKind, Tgt, Theme, ToneKind,
 };
-use super::model::{self, Block, Chrome, NavView, RowView};
-use super::runtime;
-use crate::log;
+use crate::slint_ui::{native, runtime};
 
 /// The settings window's size in DIPs, as `settings.slint` fixes it.
 pub(super) const WINDOW_SIZE: (f32, f32) = (880.0, 720.0);
@@ -113,23 +108,18 @@ fn create(page: Option<usize>) {
             return;
         }
     };
-    view.set_logo(logo());
-    let mut mirror = Mirror::new(&view);
-    devices::refresh();
-    window::detect_recommended_tier();
-    sync(&mut ui, &view, &mut mirror);
-    wire(&view);
+    let mirror = populate(&mut ui, &view);
     if let Err(e) = view.show() {
         live::end_session();
         log::error("SETTINGS", &format!("slint show: {e}"));
         return;
     }
-    let hwnd = null_mut();
+    let weak = view.as_weak();
     let notice_timer = start_notice_timer();
     let session = Session {
         ui,
         view,
-        hwnd,
+        hwnd: null_mut(),
         mirror,
         _notice_timer: notice_timer,
         closed: false,
@@ -138,37 +128,7 @@ fn create(page: Option<usize>) {
     let replaced = SESSION.with(|cell| cell.replace(Some(session)));
     drop(replaced);
     log::info("SETTINGS", "window opened (slint)");
-    decorate_when_ready(0);
-}
-
-/// Tries to give the window its native parts. Slint creates the native window on a later turn of
-/// the event loop, so this polls every 20 ms for about a second before giving up.
-fn decorate_when_ready(attempt: u32) {
-    Timer::single_shot(Duration::from_millis(20), move || {
-        let done = with_session(|s| {
-            let hwnd = native_handle(&s.view);
-            if hwnd.is_null() {
-                return false;
-            }
-            s.hwnd = hwnd;
-            s.ui.hwnd = hwnd;
-            window::apply_dark_caption(hwnd);
-            crate::app_window::track(hwnd);
-            set_icons(hwnd);
-            centre(hwnd);
-            // SAFETY: `hwnd` is the live settings window.
-            unsafe { SetForegroundWindow(hwnd) };
-            true
-        });
-        match done {
-            Some(false) if attempt < 50 => decorate_when_ready(attempt + 1),
-            Some(false) => log::error(
-                "SETTINGS",
-                "no native handle for the settings window: caption, icon and centring skipped",
-            ),
-            _ => {}
-        }
-    });
+    native::when_native(weak, "SETTINGS", decorate);
 }
 
 /// Starts the timer that expires the feedback notices; it lives as long as the session.
@@ -184,52 +144,24 @@ fn start_notice_timer() -> Timer {
     timer
 }
 
-/// The native handle of `view`'s window, or null when the backend has no window yet.
-fn native_handle(view: &SettingsWindow) -> HWND {
-    match view
-        .window()
-        .window_handle()
-        .window_handle()
-        .map(|h| h.as_raw())
-    {
-        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get() as HWND,
-        _ => null_mut(),
-    }
+/// Fills a new window from `ui` and wires its callbacks.
+fn populate(ui: &mut Ui, view: &SettingsWindow) -> Mirror {
+    view.set_logo(logo());
+    let mut mirror = Mirror::new(view);
+    devices::refresh();
+    window::detect_recommended_tier();
+    sync(ui, view, &mut mirror);
+    wire(view);
+    mirror
 }
 
-/// Sets the application icon as the window's small and big icon.
-fn set_icons(hwnd: HWND) {
-    // SAFETY: a null name asks for this executable's module handle.
-    let icon = window::app_icon(unsafe { GetModuleHandleW(null()) });
-    for size in [ICON_SMALL, ICON_BIG] {
-        // SAFETY: `hwnd` is the live settings window; the icon belongs to the module.
-        unsafe { SendMessageW(hwnd, WM_SETICON, size as usize, icon as isize) };
-    }
-}
-
-/// Moves the window to the centre of the primary monitor's work area.
-fn centre(hwnd: HWND) {
-    let mut rect = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    // SAFETY: `rect` is a valid out-rectangle for the call, and `hwnd` is live.
-    unsafe { GetWindowRect(hwnd, &raw mut rect) };
-    let (x, y) = window::centered_on_primary(rect.right - rect.left, rect.bottom - rect.top);
-    // SAFETY: a live window; the flags keep its size and z-order.
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            null_mut(),
-            x,
-            y,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
+/// Gives the new window its native handle, then its caption, icon, centring and focus.
+fn decorate(hwnd: HWND) {
+    with_session(|s| {
+        s.hwnd = hwnd;
+        s.ui.hwnd = hwnd;
+    });
+    native::dress(hwnd);
 }
 
 /// Applies the reaction of a change made from the window's own callbacks.
@@ -330,7 +262,7 @@ pub fn refresh_soon() {
 
 /// Keys of a hotkey field go to the field before Slint sees them: Slint has no text box there.
 /// Returns whether the key was taken.
-pub(super) fn msg_hook(msg: *const MSG) -> bool {
+pub(crate) fn msg_hook(msg: *const MSG) -> bool {
     // SAFETY: winit passes a valid MSG for the duration of the hook call.
     let Some(msg) = (unsafe { msg.as_ref() }) else {
         return false;
