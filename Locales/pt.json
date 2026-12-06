@@ -556,6 +556,7 @@
   "settings.search.noResults": "Nenhuma configuração encontrada.",
   "settings.searchPlaceholder": "Buscar configurações...",
   "settings.searching": "Modo de busca",
+  "settings.header.subtitle": "Ajuste comportamento, visual e integração com o sistema.",
   "settings.section.backup": "BACKUP E TRANSFERÊNCIA",
   "settings.showBattery": "Exibir indicador de bateria",
   "settings.showBattery.hint": "Mostra a porcentagem da bateria dentro do notch expandido.",

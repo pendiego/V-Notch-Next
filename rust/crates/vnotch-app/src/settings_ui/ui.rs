@@ -288,6 +288,8 @@ pub struct Ui {
     pub focus_rects: Vec<Rect>,
     /// The last paint scrolled the view and must be drawn again.
     pub repaint: bool,
+    /// Left edge and width a paired row is drawn in instead of its full band.
+    pub lane: Option<(f32, f32)>,
     /// Region under the pointer.
     pub hover: Option<Target>,
     /// State of the hovered sidebar page's tooltip.
@@ -349,6 +351,7 @@ impl Ui {
             focusables: Vec::new(),
             focus_rects: Vec::new(),
             repaint: false,
+            lane: None,
             revealed: Vec::new(),
             notices: Vec::new(),
             selected: Vec::new(),

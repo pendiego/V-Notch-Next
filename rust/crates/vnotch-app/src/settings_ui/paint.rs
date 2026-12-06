@@ -9,6 +9,7 @@ use vnotch_core::settings::model::NotchSettings;
 use windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_LINEAR;
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+use super::has_tr;
 use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
 use windows::core::Result;
 
@@ -29,8 +30,8 @@ pub const WINDOW_SIZE: (f32, f32) = (880.0, 720.0);
 pub(super) const SIDEBAR_W: f32 = 216.0;
 pub(super) const CONTENT_X: f32 = SIDEBAR_W + 24.0;
 pub(super) const CONTENT_W: f32 = WINDOW_SIZE.0 - CONTENT_X - 22.0;
-pub(super) const VIEW_TOP: f32 = 72.0;
-pub(super) const FOOTER_H: f32 = 60.0;
+pub(super) const VIEW_TOP: f32 = 88.0;
+pub(super) const FOOTER_H: f32 = 72.0;
 pub(super) const VIEW_BOTTOM: f32 = WINDOW_SIZE.1 - FOOTER_H - 4.0;
 const NAV_TOP: f32 = 112.0;
 const NAV_PITCH: f32 = 36.0;
@@ -56,14 +57,14 @@ const QUIT_ICON: &str = "M12,3 V11 M7.5,6.3 A7.5,7.5 0 1,0 16.5,6.3";
 /// Distance between the tops of two list items (navigation tabs, ordered lists), in DIPs.
 pub const LIST_PITCH: f32 = 46.0;
 
-pub(super) const BG: Color = Color(0, 0, 0, 255);
+pub(super) const BG: Color = Color(0x0B, 0x0B, 0x0D, 255);
 pub(super) const SIDEBAR: Color = BG;
-pub(super) const CARD: Color = Color(0x0A, 0x0A, 0x0A, 255);
-pub(super) const CARD_HOVER: Color = Color(0x12, 0x12, 0x12, 255);
-pub(super) const BORDER: Color = Color(0x22, 0x22, 0x22, 255);
-pub(super) const FIELD: Color = Color(0x16, 0x16, 0x16, 255);
-pub(super) const FIELD_HOVER: Color = Color(0x1F, 0x1F, 0x1F, 255);
-pub(super) const FIELD_PRESSED: Color = Color(0x12, 0x12, 0x12, 255);
+pub(super) const CARD: Color = Color(0x14, 0x14, 0x17, 255);
+pub(super) const CARD_HOVER: Color = Color(0x1A, 0x1A, 0x1E, 255);
+pub(super) const BORDER: Color = Color(0x26, 0x26, 0x2B, 255);
+pub(super) const FIELD: Color = Color(0x1C, 0x1C, 0x20, 255);
+pub(super) const FIELD_HOVER: Color = Color(0x26, 0x26, 0x2B, 255);
+pub(super) const FIELD_PRESSED: Color = Color(0x16, 0x16, 0x19, 255);
 /// Outline of inputs, dropdowns and toggles sitting on a card.
 pub(super) const FIELD_EDGE: Color = Color(0x33, 0x33, 0x33, 255);
 /// Outline of an outlined button under the pointer.
@@ -75,7 +76,7 @@ pub(super) const ON_ACCENT: Color = Color(0x0A, 0x0A, 0x0A, 255);
 pub(super) const NAV_HOVER: Color = Color(255, 255, 255, 0x1A);
 pub(super) const SCROLL_THUMB: Color = Color(255, 255, 255, 0x33);
 /// Corner radius of cards and of the tiles, fields and list items inside them.
-pub(super) const RADIUS: f32 = 16.0;
+pub(super) const RADIUS: f32 = 14.0;
 pub(super) const SUCCESS: Color = Color(74, 222, 128, 255);
 pub(super) const WARNING: Color = Color(234, 179, 8, 255);
 pub(super) const ERROR: Color = Color(239, 68, 68, 255);
@@ -612,36 +613,40 @@ fn nav_item(c: &Canvas<'_>, ui: &mut Ui, i: usize, dot: bool) -> Result<()> {
     )
 }
 
-/// The page heading: an outlined tile holding the page's icon, then the title.
+/// The page heading (the page's name), a muted subtitle or the footer notice under it, and the
+/// unsaved-changes marker on the right.
 fn title(c: &Canvas<'_>, ui: &Ui) -> Result<()> {
     let heading = if ui.searching() {
         i18n::tr("settings.searching")
     } else {
         i18n::tr(PAGES[ui.page].label)
     };
-    let tile = Rect {
-        x: CONTENT_X,
-        y: 20.0,
-        w: 34.0,
-        h: 34.0,
-    };
-    tile_frame(c, tile)?;
-    if ui.searching() {
-        c.glyph('\u{E721}', (tile.x + 17.0, tile.y + 17.0), 14.0, INK)?;
-    } else {
-        let s = c.scale;
-        c.cx.icon_stroke(
-            nav_icon(ui.page),
-            ((tile.x + 7.0) * s, (tile.y + 7.0) * s, 20.0 * s, 20.0 * s),
-            (1.6 * s, INK),
-        )?;
-    }
     c.text(
         &heading,
-        Style::title(22.0).within(CONTENT_W - 46.0),
-        (CONTENT_X + 46.0, 22.0),
+        Style::title(22.0).within(CONTENT_W - 150.0),
+        (CONTENT_X + 4.0, 20.0),
         INK,
     )?;
+    let sub = match ui.notice(super::ui::FOOTER_ENTRY).cloned() {
+        Some(n) => Some((n.text, tone_color(n.tone))),
+        None => has_tr("settings.header.subtitle")
+            .then(|| (i18n::tr("settings.header.subtitle"), MUTED)),
+    };
+    if let Some((text, color)) = sub {
+        c.text(
+            &text,
+            Style::body(12.0).within(CONTENT_W - 150.0).ellipsis(),
+            (CONTENT_X + 4.0, 54.0),
+            color,
+        )?;
+    }
+    if ui.dirty() {
+        let state = c.lay(&i18n::tr("settings.unsaved"), Style::strong(12.0))?;
+        let w = text::width(&state, c.scale)?;
+        let x = CONTENT_X + CONTENT_W - w;
+        c.disc((x - 10.0, 34.0), 3.5, WARNING)?;
+        c.draw_text(&state, (x, 26.0), WARNING)?;
+    }
     Ok(())
 }
 
@@ -687,7 +692,33 @@ fn content(c: &Canvas<'_>, ui: &mut Ui, scratch: &mut NotchSettings) -> Result<O
         }
         // Rows of one card share a frame, drawn after the last row so it sits over their fills.
         let mut group: Option<Rect> = None;
+        // Runs of two or more toggle/slider rows flow into two columns, each row going under the
+        // shorter column; every other row spans the content width.
+        const GUTTER: f32 = 12.0;
+        let col_w = (CONTENT_W - GUTTER) / 2.0;
+        let mut cols: Option<[f32; 2]> = None;
         for (i, &entry) in entries.iter().enumerate() {
+            let paired = rows::pairable(entry)
+                && (cols.is_some() || entries.get(i + 1).is_some_and(|e| rows::pairable(*e)));
+            if paired {
+                let ys = cols.get_or_insert([y, y]);
+                let k = usize::from(ys[1] < ys[0]);
+                let top = ys[k];
+                ui.lane = Some((CONTENT_X + k as f32 * (col_w + GUTTER), col_w));
+                let edges = rows::edges(ui, &entries, i);
+                let drawn = rows::row(c, ui, scratch, (entry, top, edges));
+                ui.lane = None;
+                let drawn = drawn?;
+                ys[k] += drawn.height;
+                if drawn.anchor.is_some() {
+                    anchor = drawn.anchor;
+                }
+                frame_card(c, &mut group, drawn.card, true)?;
+                continue;
+            }
+            if let Some(ys) = cols.take() {
+                y = ys[0].max(ys[1]);
+            }
             let edges = rows::edges(ui, &entries, i);
             let drawn = rows::row(c, ui, scratch, (entry, y, edges))?;
             if drawn.anchor.is_some() {
@@ -695,6 +726,9 @@ fn content(c: &Canvas<'_>, ui: &mut Ui, scratch: &mut NotchSettings) -> Result<O
             }
             frame_card(c, &mut group, drawn.card, edges.last)?;
             y += drawn.height;
+        }
+        if let Some(ys) = cols {
+            y = ys[0].max(ys[1]);
         }
         Ok(())
     })?;
@@ -775,10 +809,6 @@ fn scroll_thumb(ui: &Ui) -> Rect {
 
 // ---- footer -------------------------------------------------------------------------------------
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "lays out the footer's three buttons and notice in one pass"
-)]
 fn footer(c: &Canvas<'_>, ui: &mut Ui) -> Result<()> {
     let top = WINDOW_SIZE.1 - FOOTER_H;
     c.fill(
@@ -792,58 +822,35 @@ fn footer(c: &Canvas<'_>, ui: &mut Ui) -> Result<()> {
         BG,
     )?;
     c.line((SIDEBAR_W, top), (WINDOW_SIZE.0, top), BORDER, 1.0)?;
-    let y = top + 12.0;
-    let reset = rows::button_rect(c, "settings.btn.reset", (CONTENT_X, y), 36.0)?;
-    rows::push_button(
-        c,
-        ui,
-        (reset, Target::Footer(Footer::Reset)),
-        (rows::Look::Ghost, true),
-    )?;
-    let save_w = rows::button_width(c, "settings.btn.save")?.max(96.0);
-    let apply_w = rows::button_width(c, "settings.btn.apply")?.max(96.0);
-    let save = Rect {
-        x: WINDOW_SIZE.0 - 22.0 - save_w,
-        y,
-        w: save_w,
-        h: 36.0,
-    };
-    let apply = Rect {
-        x: save.x - 10.0 - apply_w,
-        w: apply_w,
-        ..save
+    // Three equal-width buttons across the content column; Save is the filled one.
+    let gap = 10.0;
+    let w = (CONTENT_W - 2.0 * gap) / 3.0;
+    let slot = |i: f32| Rect {
+        x: CONTENT_X + i * (w + gap),
+        y: top + 16.0,
+        w,
+        h: 40.0,
     };
     // Apply is inert while the edits equal the saved settings; Save also closes, so it stays live.
     let dirty = ui.dirty();
     rows::push_button(
         c,
         ui,
-        (apply, Target::Footer(Footer::Apply)),
+        (slot(0.0), Target::Footer(Footer::Reset)),
+        (rows::Look::Outline, true),
+    )?;
+    rows::push_button(
+        c,
+        ui,
+        (slot(1.0), Target::Footer(Footer::Apply)),
         (rows::Look::Outline, dirty),
     )?;
     rows::push_button(
         c,
         ui,
-        (save, Target::Footer(Footer::Save)),
+        (slot(2.0), Target::Footer(Footer::Save)),
         (rows::Look::Primary, true),
-    )?;
-    let mut x = reset.x + reset.w + 14.0;
-    if dirty {
-        c.disc((x + 4.0, y + 18.0), 3.5, WARNING)?;
-        let state = c.lay(&i18n::tr("settings.unsaved"), Style::strong(12.0))?;
-        c.draw_text(&state, (x + 14.0, y + 10.0), WARNING)?;
-        x += 14.0 + text::width(&state, c.scale)? + 14.0;
-    }
-    if let Some(n) = ui.notice(super::ui::FOOTER_ENTRY).cloned() {
-        let w = apply.x - x - 14.0;
-        c.text(
-            &n.text,
-            Style::body(12.0).wrapped().within(w),
-            (x, y + 2.0),
-            tone_color(n.tone),
-        )?;
-    }
-    Ok(())
+    )
 }
 
 // ---- shared list helpers (navigation tabs, presets) ---------------------------------------------

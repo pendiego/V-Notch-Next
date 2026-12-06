@@ -556,6 +556,7 @@
   "settings.search.noResults": "No matching settings.",
   "settings.searchPlaceholder": "Search settings...",
   "settings.searching": "Search mode",
+  "settings.header.subtitle": "Tune behavior, visuals and system integration.",
   "settings.section.backup": "SETTINGS BACKUP & TRANSFER",
   "settings.showBattery": "Show battery indicator",
   "settings.showBattery.hint": "Display battery level in the expanded notch.",

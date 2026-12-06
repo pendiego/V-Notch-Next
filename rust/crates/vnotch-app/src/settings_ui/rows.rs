@@ -23,8 +23,8 @@ use crate::draw::Color;
 use crate::i18n;
 
 const PAD_X: f32 = 18.0;
-const PAD_Y: f32 = 12.0;
-const ROW_GAP: f32 = 6.0;
+const PAD_Y: f32 = 14.0;
+const ROW_GAP: f32 = 8.0;
 const MIN_ROW_H: f32 = 56.0;
 const CONTROL_H: f32 = 32.0;
 const CONTROL_GAP: f32 = 16.0;
@@ -32,8 +32,8 @@ const CHILD_INDENT: f32 = 22.0;
 const TOGGLE_W: f32 = 40.0;
 const TOGGLE_H: f32 = 22.0;
 const VALUE_W: f32 = 72.0;
-const TRACK_W: f32 = 170.0;
-const SLIDER_W: f32 = VALUE_W + 12.0 + TRACK_W;
+const SLIDER_H: f32 = 20.0;
+const SLIDER_GAP: f32 = 10.0;
 /// Grab room either side of a slider track.
 const HIT_MARGIN: f32 = 8.0;
 const BOX_W: f32 = 230.0;
@@ -43,8 +43,6 @@ const SWATCH: f32 = 22.0;
 const SWATCH_GAP: f32 = 9.0;
 const ITEM_H: f32 = 40.0;
 const DISABLED: f32 = 0.4;
-/// Transparent base of outlined and ghost buttons, which only show their hover fill.
-const CLEAR: Color = Color(0, 0, 0, 0);
 
 /// The result of drawing one row.
 pub(super) struct Drawn {
@@ -80,26 +78,17 @@ pub(super) struct Edges {
     pub last: bool,
 }
 
-/// Whether row `entry` is drawn inside a card (section headings and paragraphs are not).
-pub(super) fn card_row(ui: &Ui, entry: Entry) -> bool {
+/// Whether row `entry` can share a line with a neighbour: a plain toggle or slider.
+pub(super) fn pairable(entry: Entry) -> bool {
     let r = entry.row();
-    match r.control {
-        Control::Section | Control::Note | Control::Warning => false,
-        Control::Status(f) => f(&ui.draft).is_some() || !i18n::tr(r.label).trim().is_empty(),
-        _ => true,
-    }
+    !r.child && matches!(r.control, Control::Toggle { .. } | Control::Slider(..))
 }
 
-/// The group edges of `entries[i]`; a neighbour counts only when it is drawn inside a card.
-pub(super) fn edges(ui: &Ui, entries: &[Entry], i: usize) -> Edges {
-    let indent = entries[i].row().child;
-    let card = |j: Option<usize>| {
-        j.and_then(|j| entries.get(j))
-            .is_some_and(|e| card_row(ui, *e) && e.row().child == indent)
-    };
+/// Every card row is its own rounded tile; rows no longer share a frame.
+pub(super) fn edges(_ui: &Ui, _entries: &[Entry], _i: usize) -> Edges {
     Edges {
-        first: !card(i.checked_sub(1)),
-        last: !card(Some(i + 1)),
+        first: true,
+        last: true,
     }
 }
 
@@ -145,13 +134,12 @@ fn section(c: &Canvas<'_>, ui: &mut Ui, entry: Entry, y: f32) -> Result<f32> {
     if ui.searching() {
         label = format!("{} · {label}", i18n::tr(PAGES[entry.page].label));
     }
-    // Eyebrow: a 6 px accent dot, then the monospace label.
-    let text_x = CONTENT_X + 18.0;
+    // Eyebrow: the muted uppercase label.
+    let text_x = CONTENT_X + 4.0;
     let layout = c.lay(
         &label.to_uppercase(),
-        Style::strong(10.5).mono().within(CONTENT_W - 18.0),
+        Style::strong(10.5).within(CONTENT_W - 18.0),
     )?;
-    c.disc((CONTENT_X + 7.0, y + 23.0), 3.0, c.accent)?;
     c.draw_text(&layout, (text_x, y + 16.0), MUTED)?;
     if let Some(key) = shown_badge(r, &ui.draft) {
         let x = text_x + text::width(&layout, c.scale)? + 8.0;
@@ -390,18 +378,28 @@ fn inline_row(
 ) -> Result<Drawn> {
     let (entry, y, enabled, edges) = place;
     let r = entry.row();
-    let b = band(r);
-    let control_w = control_width(c, r)?;
-    let text_w = b.w - 2.0 * PAD_X - control_w - if control_w > 0.0 { CONTROL_GAP } else { 0.0 };
+    let b = ui.lane.map_or_else(|| band(r), |(x, w)| Band { x, w });
+    // A slider takes the card's full width under its label; its value sits on the label line.
+    let stacked = matches!(r.control, Control::Slider(..));
+    let control_w = if stacked { 0.0 } else { control_width(c, r)? };
+    let text_w = if stacked {
+        b.w - 2.0 * PAD_X - VALUE_W - CONTROL_GAP
+    } else {
+        b.w - 2.0 * PAD_X - control_w - if control_w > 0.0 { CONTROL_GAP } else { 0.0 }
+    };
     let words = copy(c, ui, entry, text_w)?;
-    if words.label.is_none() && words.lines.is_empty() && control_w == 0.0 {
+    if words.label.is_none() && words.lines.is_empty() && control_w == 0.0 && !stacked {
         return Ok(Drawn {
             height: 0.0,
             anchor: None,
             card: None,
         });
     }
-    let h = (words.height().max(CONTROL_H) + 2.0 * PAD_Y).max(MIN_ROW_H);
+    let h = if stacked {
+        words.height() + SLIDER_H + SLIDER_GAP + 2.0 * PAD_Y
+    } else {
+        (words.height().max(CONTROL_H) + 2.0 * PAD_Y).max(MIN_ROW_H)
+    };
     let rect = Rect {
         x: b.x,
         y,
@@ -411,12 +409,32 @@ fn inline_row(
     card(c, row_fill(ui, entry), rect, edges)?;
     draw_copy(c, &words, (b.x + PAD_X, y + PAD_Y))?;
     push_content_hit(ui, rect, Target::Row(entry));
-    let slot = Rect {
-        x: b.x + b.w - PAD_X - control_w,
-        y: y + (h - CONTROL_H) / 2.0,
-        w: control_w,
-        h: CONTROL_H,
+    let slot = if stacked {
+        Rect {
+            x: b.x + PAD_X,
+            y: y + PAD_Y + words.height() + SLIDER_GAP,
+            w: b.w - 2.0 * PAD_X,
+            h: SLIDER_H,
+        }
+    } else {
+        Rect {
+            x: b.x + b.w - PAD_X - control_w,
+            y: y + (h - CONTROL_H) / 2.0,
+            w: control_w,
+            h: CONTROL_H,
+        }
     };
+    if let Control::Slider(num, range) = r.control {
+        c.text(
+            &slider_text(edit::displayed(num, range, s), range),
+            Style::body(12.5)
+                .mono()
+                .aligned(Align::Trailing)
+                .within(VALUE_W),
+            (b.x + b.w - PAD_X - VALUE_W, y + PAD_Y),
+            MUTED,
+        )?;
+    }
     let anchor = control(c, ui, s, (entry, slot, enabled))?;
     Ok(Drawn {
         height: h + gap(edges),
@@ -444,7 +462,7 @@ fn control_width(c: &Canvas<'_>, r: &Row) -> Result<f32> {
     let s = crate::settings_ui::live::current();
     Ok(match r.control {
         Control::Toggle { .. } => TOGGLE_W,
-        Control::Slider(..) => SLIDER_W,
+        Control::Slider(..) => 0.0,
         Control::Choice(..) => BOX_W,
         Control::Radio(..) => 2.0 * RADIO_W,
         Control::Text(..) | Control::Secret(_) => TEXT_W,
@@ -556,9 +574,9 @@ fn shade(color: Color) -> Color {
 #[must_use]
 pub(super) fn slider_track(slot: Rect) -> Rect {
     Rect {
-        x: slot.x + VALUE_W + 12.0,
+        x: slot.x,
         y: slot.y + slot.h / 2.0 - 2.0,
-        w: slot.w - VALUE_W - 12.0,
+        w: slot.w,
         h: 4.0,
     }
 }
@@ -613,15 +631,6 @@ fn slider(
     let (entry, slot, enabled) = place;
     let (shown, range) = gauge;
     let target = Target::Control(entry, Part::Main);
-    c.text(
-        &slider_text(shown, range),
-        Style::body(12.5)
-            .mono()
-            .aligned(Align::Trailing)
-            .within(VALUE_W),
-        (slot.x, slot.y + (slot.h - 17.0) / 2.0),
-        MUTED,
-    )?;
     let track = slider_track(slot);
     c.fill(track, 2.0, TRACK)?;
     let t = value::fraction(shown, range.min, range.max) as f32;
@@ -893,15 +902,13 @@ pub(super) fn button_rect(c: &Canvas<'_>, key: &str, at: (f32, f32), h: f32) -> 
     })
 }
 
-/// How a button is filled: white call to action, outlined pill, bare ghost or red confirmation.
+/// How a button is filled: white call to action, outlined pill or red confirmation.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Look {
     /// White pill with dark ink: the main action.
     Primary,
     /// Outlined pill: secondary actions.
     Outline,
-    /// No fill or outline until hovered: tertiary actions.
-    Ghost,
     /// Red pill: destructive confirmations.
     Danger,
 }
@@ -970,8 +977,8 @@ fn paint_look(
             ),
             INK,
         ),
-        Look::Outline | Look::Ghost => (
-            state_fill(ui, target, (CLEAR, FIELD_HOVER, FIELD_PRESSED)),
+        Look::Outline => (
+            state_fill(ui, target, (FIELD, FIELD_HOVER, FIELD_PRESSED)),
             INK,
         ),
     };
