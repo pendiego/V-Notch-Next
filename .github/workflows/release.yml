@@ -37,6 +37,7 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "exists=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           Write-Host "version $version, release exists: $exists"
+          exit 0 # the probing `gh release view` leaves a non-zero $LASTEXITCODE
 
       - name: Install stable Rust
         if: steps.ver.outputs.exists == 'false'
