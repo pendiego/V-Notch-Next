@@ -1660,7 +1660,7 @@ unsafe fn on_command(hwnd: HWND, wp: WPARAM) -> LRESULT {
 pub fn run_message_loop() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, GetMessageW, MSG, PM_QS_INPUT, PM_REMOVE, PeekMessageW, TranslateMessage,
-        WM_PAINT, WM_TIMER,
+        WM_PAINT, WM_QUIT, WM_TIMER,
     };
     // SAFETY: MSG is plain data; the loop runs on the thread that owns the window.
     unsafe {
@@ -1676,6 +1676,10 @@ pub fn run_message_loop() {
                     || PeekMessageW(&raw mut msg, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) != 0
                     || PeekMessageW(&raw mut msg, null_mut(), WM_PAINT, WM_PAINT, PM_REMOVE) != 0;
                 if drained {
+                    // PeekMessageW hands out WM_QUIT through any filter; GetMessageW below would then block forever.
+                    if msg.message == WM_QUIT {
+                        return;
+                    }
                     TranslateMessage(&raw const msg);
                     DispatchMessageW(&raw const msg);
                 }
