@@ -23,6 +23,7 @@ mod calendar;
 mod camera_feed;
 mod capture;
 mod changelog_window;
+mod claude_statusline;
 mod cli;
 mod clipboard_bitmaps;
 mod clipboard_drop;
@@ -462,6 +463,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--agent-hook") {
         return agents::run_hook(&args[i + 1..]);
+    }
+    if let Some(i) = args
+        .iter()
+        .position(|a| a == vnotch_core::ai_usage::STATUSLINE_FLAG)
+    {
+        return claude_statusline::run(&args[i + 1..]);
     }
     if let Some(i) = args.iter().position(|a| a == "--snapshot") {
         return snapshot_main(&args[i + 1..]);

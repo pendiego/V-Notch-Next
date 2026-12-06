@@ -254,12 +254,15 @@ mod tests {
 
     #[test]
     fn abi22_claude_bridge_and_netprivacy_work_under_miri() {
-        let script = b"C:\\Users\\test\\claude-statusline.ps1";
+        let exe = b"C:\\Users\\test\\vnotch.exe";
+        let dir = b"C:\\Users\\test\\ai-usage";
         let mut out = VnOwnedBytes::empty();
         assert_eq!(
             vn_claude_bridge_build_command_v2(
-                script.as_ptr(),
-                u32::try_from(script.len()).unwrap(),
+                exe.as_ptr(),
+                u32::try_from(exe.len()).unwrap(),
+                dir.as_ptr(),
+                u32::try_from(dir.len()).unwrap(),
                 &raw mut out
             ),
             VN_OK

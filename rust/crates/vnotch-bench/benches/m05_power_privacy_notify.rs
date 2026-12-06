@@ -146,11 +146,12 @@ fn bench_codex_rpc_parse_128_lines(c: &mut Criterion) {
 }
 
 fn bench_claude_bridge_build_cmd(c: &mut Criterion) {
-    let script = r"C:\Users\Test\AppData\Local\V-Notch\ai-usage\claude-statusline.ps1";
+    let exe = r"C:\Users\Test\AppData\Local\V-Notch\vnotch.exe";
+    let dir = r"C:\Users\Test\AppData\Local\V-Notch\ai-usage";
     let mut group = c.benchmark_group("m05_claude_bridge");
-    group.throughput(Throughput::Bytes(script.len() as u64));
+    group.throughput(Throughput::Bytes((exe.len() + dir.len()) as u64));
     group.bench_function("claude_bridge_build_cmd", |b| {
-        b.iter(|| black_box(build_claude_bridge_command_utf8(black_box(script))));
+        b.iter(|| black_box(build_claude_bridge_command_utf8(black_box(exe), black_box(dir))));
     });
     group.finish();
 }

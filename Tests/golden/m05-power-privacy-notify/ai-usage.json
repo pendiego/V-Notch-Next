@@ -226,20 +226,22 @@
   ],
   "claudeBridgeCommandCases": [
     {
-      "name": "empty-script",
-      "script": "",
-      "expectedCommand": "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand JgAgACcAJwA=",
-      "expectedPayload": "& ''"
+      "name": "empty-paths",
+      "exe": "",
+      "dir": "",
+      "expectedPayload": "$ProgressPreference='SilentlyContinue'; $e = New-Object Text.UTF8Encoding $false; [Console]::InputEncoding = $e; [Console]::OutputEncoding = $e; $OutputEncoding = $e; [Console]::Out.Write(($input | & '' --claude-statusline '' | Out-String))"
     },
     {
-      "name": "standard-windows-path",
-      "script": "C:\\Users\\Test\\AppData\\Local\\V-Notch\\ai-usage\\claude-statusline.ps1",
-      "expectedPayload": "& 'C:\\Users\\Test\\AppData\\Local\\V-Notch\\ai-usage\\claude-statusline.ps1'"
+      "name": "standard-windows-paths",
+      "exe": "C:\\Users\\Test\\AppData\\Local\\V-Notch\\vnotch.exe",
+      "dir": "C:\\Users\\Test\\AppData\\Local\\V-Notch\\ai-usage",
+      "expectedPayload": "$ProgressPreference='SilentlyContinue'; $e = New-Object Text.UTF8Encoding $false; [Console]::InputEncoding = $e; [Console]::OutputEncoding = $e; $OutputEncoding = $e; [Console]::Out.Write(($input | & 'C:\\Users\\Test\\AppData\\Local\\V-Notch\\vnotch.exe' --claude-statusline 'C:\\Users\\Test\\AppData\\Local\\V-Notch\\ai-usage' | Out-String))"
     },
     {
-      "name": "path-with-spaces-dollar-ampersand-and-single-quotes",
-      "script": "C:\\Users\\O'Brien & Co\\$dir\\claude-statusline.ps1",
-      "expectedPayload": "& 'C:\\Users\\O''Brien & Co\\$dir\\claude-statusline.ps1'"
+      "name": "paths-with-spaces-dollar-ampersand-and-single-quotes",
+      "exe": "C:\\Users\\O'Brien & Co\\$dir\\vnotch.exe",
+      "dir": "C:\\Users\\O'Brien & Co\\$dir\\ai-usage",
+      "expectedPayload": "$ProgressPreference='SilentlyContinue'; $e = New-Object Text.UTF8Encoding $false; [Console]::InputEncoding = $e; [Console]::OutputEncoding = $e; $OutputEncoding = $e; [Console]::Out.Write(($input | & 'C:\\Users\\O''Brien & Co\\$dir\\vnotch.exe' --claude-statusline 'C:\\Users\\O''Brien & Co\\$dir\\ai-usage' | Out-String))"
     }
   ],
   "pollPolicyCases": [
