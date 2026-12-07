@@ -204,7 +204,7 @@ export component SetupWindow inherits Window {
     }
 
     changed path => {
-        if !path-field.has-focus {
+        if path-field.text != root.path {
             path-field.text = root.path;
         }
     }
