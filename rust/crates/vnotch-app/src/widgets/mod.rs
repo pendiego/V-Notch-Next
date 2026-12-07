@@ -41,7 +41,7 @@ pub mod pill_width;
 mod privacy_dot;
 mod recording_glance;
 mod sensors;
-mod shell;
+pub(crate) mod shell;
 mod system_monitor_widget;
 mod text_entry;
 mod timer_motion;

@@ -1,0 +1,19 @@
+// The notch window: borderless, transparent, always on top, sized for the largest page plus its flares.
+// Rust sizes, places, clips (`SetWindowRgn`) and styles it (`src/notch_ui/host.rs`).
+
+import { NotchShell } from "shell.slint";
+
+export component NotchWindow inherits Window {
+    // Offscreen snapshots paint a grey desktop behind the notch, so the black silhouette shows.
+    in property <bool> snapshot;
+    title: "V-Notch";
+    no-frame: true;
+    always-on-top: true;
+    background: snapshot ? #5b6470 : transparent;
+    default-font-family: "Segoe UI Variable Display";
+
+    NotchShell {
+        width: root.width;
+        height: root.height;
+    }
+}

@@ -17,7 +17,7 @@ const REACH_SIDE_DIP: f32 = 24.0;
 
 /// Where the pill and the cursor are this frame, in window pixels.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Placement {
+pub(crate) struct Placement {
     /// Left side, width and bottom of the pill.
     pub pill: (f32, f32, f32),
     /// The cursor, when it is over the window's monitor.
@@ -28,7 +28,7 @@ pub(super) struct Placement {
 
 /// Drift phase and reach state carried between frames.
 #[derive(Debug, Default)]
-pub(super) struct PillFlow {
+pub(crate) struct PillFlow {
     phase: f32,
     reach: f32,
     reach_x: f32,
@@ -37,7 +37,7 @@ pub(super) struct PillFlow {
 
 impl PillFlow {
     /// Advances to `now_ms` and returns the motion to draw.
-    pub(super) fn step(&mut self, now_ms: f64, at: &Placement, cfg: &NotchSettings) -> PillMotion {
+    pub(crate) fn step(&mut self, now_ms: f64, at: &Placement, cfg: &NotchSettings) -> PillMotion {
         let dt = (now_ms - self.last_ms).clamp(0.0, 100.0) as f32;
         self.last_ms = now_ms;
         let animate = cfg.pill_animate;

@@ -82,12 +82,12 @@ const MK_LBUTTON: usize = 0x0001;
 /// `WA_INACTIVE` in the activation `wParam`.
 const WA_INACTIVE: usize = 0;
 
-mod autohide;
-mod commands;
-mod drag;
+pub(crate) mod autohide;
+pub(crate) mod commands;
+pub(crate) mod drag;
 pub(crate) mod hotkey;
-mod hover;
-mod pill_flow;
+pub(crate) mod hover;
+pub(crate) mod pill_flow;
 pub(crate) mod pin;
 mod status;
 mod uia;
@@ -342,7 +342,8 @@ pub fn primary_scale() -> f64 {
     f64::from(primary_monitor().1) / 96.0
 }
 
-fn primary_monitor() -> (RECT, u32) {
+/// The primary monitor's rectangle in screen pixels and its effective DPI (at least 96).
+pub(crate) fn primary_monitor() -> (RECT, u32) {
     // SAFETY: Win32 monitor queries with valid out-pointers; MONITORINFO is plain data.
     unsafe {
         let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
@@ -1509,6 +1510,7 @@ pub fn wake() {
 pub fn request_quit() {
     let hwnd = SHELL_WINDOW.load(Ordering::Acquire) as HWND;
     if hwnd.is_null() {
+        crate::notch_ui::request_quit();
         return;
     }
     // SAFETY: posting to the shell window; a stale handle makes the post fail harmlessly.
@@ -1517,7 +1519,8 @@ pub fn request_quit() {
     }
 }
 
-fn check_for_updates() {
+/// Starts an update check with the live prerelease preference.
+pub(crate) fn check_for_updates() {
     match updates::init() {
         Ok(service) => service.check(settings_ui::live::current().include_prerelease_updates),
         Err(e) => log::error("UPDATE", &e),

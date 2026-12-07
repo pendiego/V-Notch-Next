@@ -88,7 +88,7 @@ fn now_ms() -> i64 {
 }
 
 /// The fullscreen class of the foreground window on the notch's monitor (C# `FullscreenDetector`).
-fn foreground_kind(notch: HWND) -> FullscreenType {
+pub(crate) fn foreground_kind(notch: HWND) -> FullscreenType {
     // SAFETY: a plain query for the foreground window handle.
     let fg = unsafe { GetForegroundWindow() };
     let monitor = fullscreen_get_window_monitor(notch as isize);
@@ -252,17 +252,23 @@ pub(super) unsafe fn on_idle_timer(hwnd: HWND) {
 /// Whether a screen-capture tool holds the foreground, the pointer or the capture keys, with the one-second
 /// handoff after it lets go (C# `ScreenCaptureActivity.IsActive`).
 fn capture_protected(st: &State, now: i64) -> bool {
+    let observed = capture_observed();
+    let mut gate = st.auto.capture.get();
+    let protected = gate.update(observed, now);
+    st.auto.capture.set(gate);
+    protected
+}
+
+/// Whether a screen-capture tool holds the foreground, the pointer or the capture keys right now, before the
+/// handoff gate.
+pub(crate) fn capture_observed() -> bool {
     let mut cursor = POINT { x: 0, y: 0 };
     // SAFETY: plain queries; `cursor` is a valid out-pointer.
     let (fg, under) = unsafe {
         GetCursorPos(&raw mut cursor);
         (GetForegroundWindow(), WindowFromPoint(cursor))
     };
-    let observed = capture_key_down() || capture_window(fg) || capture_window(under);
-    let mut gate = st.auto.capture.get();
-    let protected = gate.update(observed, now);
-    st.auto.capture.set(gate);
-    protected
+    capture_key_down() || capture_window(fg) || capture_window(under)
 }
 
 /// `PrintScreen`, or Win+Shift+S (C# `IsCaptureKeyDown`).

@@ -138,6 +138,33 @@ impl PillEdge {
         base * self.scale + self.lift(x) - self.reach_drop(x) - self.ripple_drop()
     }
 
+    /// The silhouette's outline from `top` (above the screen edge) down to `bottom`, its bottom edge sagging by
+    /// `amount` (`0..=1`) of the full wave, as a closed polygon: top-left, top-right, the right corner arc, the
+    /// bottom edge right to left, then the left corner arc. Shared by the Direct2D painter and the Slint notch.
+    pub(crate) fn outline_points(&self, (top, bottom): (f32, f32), amount: f32) -> Vec<(f32, f32)> {
+        let bottom = bottom + self.ripple_drop();
+        let right = self.left + self.width;
+        let r = self.radius.min(self.width / 2.0).min(bottom - top);
+        let mut points = vec![(self.left, top), (right, top)];
+        for i in 0..=ARC_STEPS {
+            let a = FRAC_PI_2 * i as f32 / ARC_STEPS as f32;
+            points.push((right - r + r * a.cos(), bottom - r + r * a.sin()));
+        }
+        let mut x = right - r;
+        while x > self.left + r {
+            x = (x - STEP_DIP * self.scale).max(self.left + r);
+            points.push((
+                x,
+                bottom - amount * self.lift(x) + amount * self.reach_drop(x),
+            ));
+        }
+        for i in 0..=ARC_STEPS {
+            let a = FRAC_PI_2 + FRAC_PI_2 * i as f32 / ARC_STEPS as f32;
+            points.push((self.left + r + r * a.cos(), bottom - r + r * a.sin()));
+        }
+        points
+    }
+
     /// The silhouette from `top` (above the screen edge) down to `bottom`, its bottom edge sagging by `amount`
     /// (`0..=1`) of the full wave.
     ///
@@ -146,34 +173,23 @@ impl PillEdge {
     pub(super) fn outline(
         &self,
         factory: &ID2D1Factory,
-        (top, bottom): (f32, f32),
+        span: (f32, f32),
         amount: f32,
     ) -> Result<ID2D1PathGeometry> {
-        let bottom = bottom + self.ripple_drop();
-        let right = self.left + self.width;
-        let r = self.radius.min(self.width / 2.0).min(bottom - top);
-        let point = |x: f32, y: f32| Vector2 { X: x, Y: y };
+        let points = self.outline_points(span, amount);
+        let point = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
         // SAFETY: plain COM calls on a live factory; the sink is closed before the geometry is returned.
         unsafe {
             let geometry = factory.CreatePathGeometry()?;
             let sink = geometry.Open()?;
-            sink.BeginFigure(point(self.left, top), D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLine(point(right, top));
-            for i in 0..=ARC_STEPS {
-                let a = FRAC_PI_2 * i as f32 / ARC_STEPS as f32;
-                sink.AddLine(point(right - r + r * a.cos(), bottom - r + r * a.sin()));
+            let mut rest = points.iter().copied();
+            if let Some(first) = rest.next() {
+                sink.BeginFigure(point(first), D2D1_FIGURE_BEGIN_FILLED);
+                for p in rest {
+                    sink.AddLine(point(p));
+                }
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
             }
-            let mut x = right - r;
-            while x > self.left + r {
-                x = (x - STEP_DIP * self.scale).max(self.left + r);
-                let y = bottom - amount * self.lift(x) + amount * self.reach_drop(x);
-                sink.AddLine(point(x, y));
-            }
-            for i in 0..=ARC_STEPS {
-                let a = FRAC_PI_2 + FRAC_PI_2 * i as f32 / ARC_STEPS as f32;
-                sink.AddLine(point(self.left + r + r * a.cos(), bottom - r + r * a.sin()));
-            }
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
             sink.Close()?;
             Ok(geometry)
         }

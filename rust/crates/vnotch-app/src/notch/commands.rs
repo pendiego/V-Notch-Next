@@ -52,7 +52,7 @@ pub(super) unsafe fn run(hwnd: HWND, id: usize) {
 }
 
 /// Flips Invisible mode, makes it live and saves it (C# `ToggleInvisibleModeAsync`).
-pub(super) fn toggle_invisible() {
+pub(crate) fn toggle_invisible() {
     let mut next = (*live::current()).clone();
     next.invisible_mode = !next.invisible_mode;
     live::preview(&next);
@@ -62,7 +62,7 @@ pub(super) fn toggle_invisible() {
 }
 
 /// Flips "Hide over full-screen programs" for exclusive and windowed programs together, makes it live and saves it.
-pub(super) fn toggle_hide_fullscreen() {
+pub(crate) fn toggle_hide_fullscreen() {
     let mut next = (*live::current()).clone();
     let hidden = next.hide_on_exclusive_fullscreen || next.hide_on_windowed_fullscreen;
     next.hide_on_exclusive_fullscreen = !hidden;

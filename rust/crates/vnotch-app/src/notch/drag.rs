@@ -129,7 +129,7 @@ fn screen_rect(rect: &RECT) -> RectI32 {
 }
 
 /// The cursor in screen pixels.
-fn cursor() -> Option<POINT> {
+pub(crate) fn cursor() -> Option<POINT> {
     let mut point = POINT { x: 0, y: 0 };
     // SAFETY: `point` is a live out-parameter.
     (unsafe { GetCursorPos(&raw mut point) } != 0).then_some(point)
@@ -137,7 +137,7 @@ fn cursor() -> Option<POINT> {
 
 /// The bounds and DPI of the display a custom spot lives on, when the spot is set and its display is connected.
 /// `None` keeps placement on the primary display, as it is without a custom spot.
-pub(super) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
+pub(crate) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
     cfg.custom_notch_position.as_ref()?;
     displays()
         .into_iter()
@@ -147,15 +147,15 @@ pub(super) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
 
 /// The display a saved spot resolves on: its bounds, DPI scale and the notch size in DIPs.
 #[derive(Clone, Copy)]
-pub(super) struct SpotFrame {
-    pub(super) bounds: RECT,
-    pub(super) scale: f64,
-    pub(super) notch: (f64, f64),
+pub(crate) struct SpotFrame {
+    pub(crate) bounds: RECT,
+    pub(crate) scale: f64,
+    pub(crate) notch: (f64, f64),
 }
 
 /// Top-left of the window for the saved spot on `frame`: the notch's anchor point, with the window centred on it
 /// (C# `SetCustomOrigin`). `None` without a saved spot.
-pub(super) fn custom_origin(
+pub(crate) fn custom_origin(
     cfg: &NotchSettings,
     frame: SpotFrame,
     window_width: i32,
@@ -245,6 +245,13 @@ pub(super) fn finish(st: &State) -> bool {
         let rt = st.rt.borrow();
         (rt.window_left, rt.window_top, rt.window_width)
     };
+    store_spot(left, top, width);
+    true
+}
+
+/// Stores the spot of a window `width` pixels wide left at (`left`, `top`) as the custom position, on the display
+/// under the notch's anchor (the primary one when none is).
+pub(crate) fn store_spot(left: i32, top: i32, width: i32) {
     let anchor = PointI32 {
         x: left + width / 2,
         y: top,
@@ -262,7 +269,6 @@ pub(super) fn finish(st: &State) -> bool {
         };
         save(spot, display);
     }
-    true
 }
 
 /// Stores `spot` on `display` as the custom position, with that display as the monitor, and writes the settings

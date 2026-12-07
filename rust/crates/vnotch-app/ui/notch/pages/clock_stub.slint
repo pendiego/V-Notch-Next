@@ -1,0 +1,47 @@
+// Stub page proving the N0 page contract end to end (`src/notch_ui/pages/clock_stub.rs`): Rust pushes the time
+// every second through `ClockStubBridge`, and a press on the face counts taps in Rust and is not taken by the shell.
+
+export global ClockStubBridge {
+    in property <string> time: "00:00:00";
+    in property <string> date;
+    in property <int> taps;
+    callback tapped();
+}
+
+export component ClockStubPage {
+    // The page box is the whole expanded notch; the shell's navigation row covers the top 34 DIPs.
+    face := TouchArea {
+        x: (root.width - 260px) / 2;
+        y: 38px;
+        width: 260px;
+        height: root.height - 50px;
+        clicked => {
+            ClockStubBridge.tapped();
+        }
+        Rectangle {
+            border-radius: 18px;
+            background: face.has-hover ? #ffffff14 : #ffffff0a;
+        }
+        Text {
+            y: 6px;
+            width: parent.width;
+            height: 56px;
+            text: ClockStubBridge.time;
+            font-size: 40px;
+            font-weight: 600;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            y: 62px;
+            width: parent.width;
+            height: 20px;
+            text: ClockStubBridge.date + (ClockStubBridge.taps > 0 ? "  ·  " + ClockStubBridge.taps + " taps" : "");
+            font-size: 12px;
+            color: #ffffff99;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

@@ -41,6 +41,7 @@ fn run(tx: &mpsc::Sender<Result<(), String>>) {
     builder.with_msg_hook(|msg| crate::settings_ui::msg_hook(msg.cast()));
     if let Err(e) = slint::BackendSelector::new()
         .with_winit_event_loop_builder(builder)
+        .with_winit_window_attributes_hook(crate::notch_ui::window_attributes)
         .select()
     {
         let _ = tx.send(Err(e.to_string()));
@@ -60,6 +61,7 @@ pub(crate) fn stop() {
         crate::capture::close_overlay_for_shutdown();
         crate::translation::close_for_shutdown();
         crate::spotlight_ui::close_for_shutdown();
+        crate::notch_ui::close_for_shutdown();
         let _ = slint::quit_event_loop();
     });
 }

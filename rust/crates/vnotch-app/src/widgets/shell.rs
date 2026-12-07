@@ -67,9 +67,9 @@ const NAV_RIGHT_RESERVE: f32 = 40.0;
 const GEAR_BUTTON_DIP: f32 = 20.0;
 
 /// Centre of the status row's settings gear, in DIPs from the right edge.
-const GEAR_RIGHT: f32 = 25.6;
+pub(crate) const GEAR_RIGHT: f32 = 25.6;
 /// Centre of the status row's pin, in DIPs from the right edge: left of the gear.
-const PIN_RIGHT: f32 = 81.2;
+pub(crate) const PIN_RIGHT: f32 = 81.2;
 /// The pin's centre while the battery indicator shows: left of the battery's label and icon.
 const PIN_RIGHT_BATTERY: f32 = 57.0;
 /// Left of the battery: while the update icon shows (it sits at `UPDATE_RIGHT`, where the pin would overlap it) and on
@@ -94,7 +94,7 @@ fn status_target(center_x: f32) -> (f32, f32, f32, f32) {
 }
 
 /// Whether `(x, y)` lies within the pointer target of a status icon centred on `center_x`.
-fn status_target_hit(x: f32, y: f32, center_x: f32) -> bool {
+pub(crate) fn status_target_hit(x: f32, y: f32, center_x: f32) -> bool {
     let (left, top, width, height) = status_target(center_x);
     (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
 }
@@ -363,7 +363,7 @@ const fn key_for(view: NotchView) -> &'static str {
 
 /// Saves the tab order with `dragged` moved to `target`'s place (C# `PersistNavTabOrderFromUI`), unless the saved
 /// order already matches.
-fn persist_tab_order(dragged: NotchView, target: NotchView) {
+pub(crate) fn persist_tab_order(dragged: NotchView, target: NotchView) {
     let cfg = crate::settings_ui::live::current();
     let order = resolve_full_nav_tab_order(Some(&cfg.nav_tab_order), Some(&NAV_TAB_KEYS));
     let saved = nav::moved_order(&order, key_for(dragged), key_for(target)).join(",");
@@ -395,7 +395,8 @@ fn tab_ink(active: bool) -> Color {
     if active { theme::PANEL } else { theme::INK_DIM }
 }
 
-fn icon_for(view: NotchView) -> &'static str {
+/// The Phosphor path of the tab icon of `view`.
+pub(crate) fn icon_for(view: NotchView) -> &'static str {
     match view {
         NotchView::Secondary => icon_data::NAV_TRAY,
         NotchView::Timer => icon_data::NAV_TIMER,
@@ -462,7 +463,7 @@ fn visualizer_for(cfg: &NotchSettings) -> Visualizer {
 }
 
 /// The navigation tabs the settings show, in their saved order.
-fn initial_tabs(cfg: &NotchSettings) -> Vec<NotchView> {
+pub(crate) fn initial_tabs(cfg: &NotchSettings) -> Vec<NotchView> {
     visible_tabs(
         &cfg.nav_tab_order,
         &crate::settings_ui::live::visible_nav_tabs(cfg),

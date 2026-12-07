@@ -58,6 +58,7 @@ mod media_tint;
 mod nav;
 mod noise;
 mod notch;
+mod notch_ui;
 mod notes;
 mod notification_feed;
 mod pathdata;
@@ -215,6 +216,9 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
         .ok()
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .unwrap_or_default();
+    if notch_ui::requested(args) {
+        return run_slint_shell(options, args, &cfg);
+    }
     let metrics = metrics_from(&cfg, notch::primary_scale());
     match notch::create(&metrics, shell(&cfg, &cfg.clock_page_style), &exe_dir) {
         Ok(hwnd) => hub::install(hwnd, &cfg),
@@ -227,6 +231,28 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
         );
     }
     start_updates(&cfg, options.whats_new);
+    if let Err(e) = settings_ui::register_host() {
+        log::error("SETTINGS", &e);
+    }
+    notch::run_message_loop();
+    shutdown_services();
+    log::info("SYSTEM", "shutdown");
+    log::shutdown();
+    ExitCode::SUCCESS
+}
+
+/// The shell on the Slint notch (`--slint-notch`, wave N0): the Slint runtime is required, the notch opens on its
+/// thread, and the main thread keeps the message loop for the settings host until the notch quits it. The hub windows
+/// still need the `DirectComposition` notch's window, so they stay off on this path until the cutover.
+fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSettings) -> ExitCode {
+    log::info("NOTCH", "slint notch requested");
+    if let Err(e) = slint_ui::runtime::start() {
+        return fail_startup(&format!("slint runtime unavailable: {e}"));
+    }
+    if let Err(e) = notch_ui::start(args) {
+        return fail_startup(&e);
+    }
+    start_updates(cfg, options.whats_new);
     if let Err(e) = settings_ui::register_host() {
         log::error("SETTINGS", &e);
     }
@@ -428,6 +454,12 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
         "changelog" => changelog_window::write_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
         "capture" => capture::write_overlay_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
         "spotlight" => spotlight_ui::write_snapshot(&path, scale),
+        "notch" => notch_ui::write_snapshot(
+            &path,
+            scale,
+            args.iter().any(|a| a == "--expanded"),
+            flag_value(args, "--view").and_then(|v| widgets::view_for_key(v)),
+        ),
         key => match hub::Window::from_key(key) {
             Some(window) => hub_snapshot(window, &path, scale, flag_value(args, "--text")),
             None => Err(format!("unknown window '{key}'")),
@@ -459,7 +491,7 @@ fn hub_snapshot(
 }
 
 fn is_window_snapshot(key: &str) -> bool {
-    matches!(key, "setup" | "changelog" | "capture" | "spotlight") || hub::Window::from_key(key).is_some()
+    matches!(key, "setup" | "changelog" | "capture" | "spotlight" | "notch") || hub::Window::from_key(key).is_some()
 }
 
 fn main() -> ExitCode {

@@ -1,0 +1,12 @@
+// The page host: one `if` line per page ported to Slint, keyed by the id its Rust `NotchPage::id` returns.
+// A wave-N1 page adds its import and its line here, and its `export { <Name>Bridge }` to `ui/app.slint`.
+
+import { ClockStubPage } from "clock_stub.slint";
+
+export component NotchPages {
+    in property <string> page;
+    if page == "clock-stub": ClockStubPage {
+        width: root.width;
+        height: root.height;
+    }
+}
