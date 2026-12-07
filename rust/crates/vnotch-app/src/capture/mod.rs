@@ -20,3 +20,6 @@ mod screen;
 mod session;
 
 pub use actions::{ocr_file_action, open_folder_action};
+pub(crate) use overlay::{
+    close_for_shutdown as close_overlay_for_shutdown, write_snapshot as write_overlay_snapshot,
+};
