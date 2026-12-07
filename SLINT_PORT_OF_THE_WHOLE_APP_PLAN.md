@@ -41,3 +41,19 @@ Tray keeps native `TrackPopupMenu` (no Slint equivalent, nothing drawn by us).
 ## Not parallel
 
 `ui/app.slint`, `build.rs`, `main.rs`, `slint_ui/runtime.rs` and the notch shell files are edited by one owner at a time (N0 agent, then integrator). Builds and live runs of `vnotch.exe` are integrator-only on the main checkout; each agent builds only inside its own ovnfs checkout.
+
+## Gate: service parity before the default cutover (wave N1.5)
+
+`run_slint_shell` in `main.rs` skips `hub::install` (hub windows need the old notch HWND), and NotchHost reported three more gaps on the Slint path. None is covered by the page ports, Liquid Glass or painter cleanup. The default flips to Slint only when each item below works on the Slint notch, with a test or a logged live check:
+
+- `hub::install` against the Slint window's HWND (translation and other hub windows open and close from it).
+- Global hotkeys.
+- Clipboard listener (`AddClipboardFormatListener` on the Slint window).
+- Second-launch forwarding (looks for the old window class `VNotchRustShell` today).
+- Shutdown order: `shutdown_services`, tray, runtime stop.
+
+Owner: one Opus agent after N1 lands; N3 deletions are blocked on this gate.
+
+## Status at pause
+
+N1 page agents (PgTimer, PgMedia, PgControls, PgBattery, PgAi, PgAudio, PgCamera, PgClip, PgPill, PgOverlay) were cancelled after about 2 minutes by the user's request. Their checkouts `O:\pg*` hold partial work; nothing was applied or committed. Restart them from the same briefs.
