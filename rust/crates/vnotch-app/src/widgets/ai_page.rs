@@ -4,6 +4,8 @@
 //! quota rows follow `Controls/AiUsageNotchView.cs`. One layout pass feeds drawing, hit tests and the page
 //! height, so they cannot disagree. Coordinates are DIPs from the notch's top-left corner.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use vnotch_core::ai_usage::AiProviderCardSummary;
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaWindow, AiQuotaWindowVisual, AiUsageState,
@@ -11,11 +13,15 @@ use vnotch_core::ai_usage::{
     CLAUDE_SETUP_MATCHES_BRIDGE, CardSummaryInput, ClaudeBridgeSetupStatus, ClaudeSetupStateInput,
     WindowVisualInput, compute_card_summary, compute_window_visual, resolve_claude_setup_state,
 };
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use crate::ai_feed::{AiAppearance, AiModel, window_label};
-use crate::draw::{Anchor, Color, DrawCx, weekday_abbreviation};
+use crate::draw::{Anchor, Color, weekday_abbreviation};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::i18n::fill;
 use crate::local_time::{dotnet_ticks, local_parts, short_time};
 use crate::theme;
@@ -195,6 +201,7 @@ pub fn press(model: &AiModel, now: i64, x: f32, y: f32) -> Option<AiAction> {
     })
 }
 
+#[cfg(windows)]
 /// Draws the page.
 ///
 /// # Errors
@@ -222,6 +229,7 @@ pub(super) fn draw(cx: &DrawCx<'_>, space: &NotchSpace, model: &AiModel, now: i6
     panes.iter().try_for_each(|pane| draw_pane(cx, space, pane))
 }
 
+#[cfg(windows)]
 /// The card behind one pane (`theme::CARD`), inset `CARD_INSET` past its text on every side.
 fn draw_card(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<()> {
     let rect = space.rect(
@@ -616,6 +624,7 @@ fn wrapped_lines(status: &str, width: f32) -> f32 {
     (status.chars().count() as f32 / per_line).ceil().max(1.0)
 }
 
+#[cfg(windows)]
 fn draw_pane(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<()> {
     draw_header(cx, space, pane)?;
     for row in &pane.rows {
@@ -635,6 +644,7 @@ fn draw_pane(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_header(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<()> {
     if pane.show_logo {
         let logo = space.centered((pane.left + 7.4, HEADER_CENTER_Y), (21.0, 21.0));
@@ -666,6 +676,7 @@ fn draw_header(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result
     }
 }
 
+#[cfg(windows)]
 /// The four-bar settings glyph (`AiUsageNotchView.TuneGeometry`), drawn in a 12 DIP box around `center`.
 fn draw_tune(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<()> {
     let (ox, oy) = (center.0 - 6.0, center.1 - 6.0);
@@ -682,6 +693,7 @@ fn draw_tune(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<
     Ok(())
 }
 
+#[cfg(windows)]
 /// The refresh glyph (`AiUsageNotchView.RefreshGeometry`): a 294 degree ring with its arrowhead.
 fn draw_refresh(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<()> {
     let glyph = refresh_glyph();
@@ -709,6 +721,7 @@ pub(crate) fn refresh_glyph() -> String {
     )
 }
 
+#[cfg(windows)]
 fn draw_row(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, row: &RowLayout) -> Result<()> {
     let rgb = Color(pane.rgb[0], pane.rgb[1], pane.rgb[2], 255);
     let cx = &cx.faded(row.opacity);
@@ -740,6 +753,7 @@ fn draw_row(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, row: &RowLay
     Ok(())
 }
 
+#[cfg(windows)]
 /// The reset line under a quota row's label, when the row shows one.
 fn draw_reset(
     cx: &DrawCx<'_>,
@@ -758,6 +772,7 @@ fn draw_reset(
     cx.text_anchored(&reset_label, at, Anchor::Left)
 }
 
+#[cfg(windows)]
 fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, button: Rect) -> Result<()> {
     let Some(status) = pane.status.as_deref() else {
         return Ok(());

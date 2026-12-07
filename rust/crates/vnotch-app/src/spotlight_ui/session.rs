@@ -2,24 +2,27 @@
 //! here runs on the `vnotch-slint` thread, which owns the window; the shortcut reaches it through `runtime::post`.
 
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{
-    ComponentHandle, Image, PhysicalPosition, SharedString, Timer, TimerMode, VecModel,
-    WindowPosition,
-};
+use slint::{ComponentHandle, Image, SharedString, Timer, TimerMode, VecModel};
+#[cfg(windows)]
+use slint::{PhysicalPosition, WindowPosition};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
 
 use super::layout;
 use super::model::{Key, Mods, Spotlight, Tone};
+#[cfg(windows)]
 use super::place::{self, Target};
 use super::rows::{Icon, Row};
 use crate::i18n::tr;
 use crate::log;
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{SpotlightBridge, SpotlightRow, SpotlightWindow};
+#[cfg(windows)]
 use crate::slint_ui::native;
 
 const TAG: &str = "SPOTLIGHT";
@@ -39,7 +42,9 @@ struct Bar {
     /// `(rows revision, first row, end row)` the rows model was last filled for.
     shown: Cell<(u64, usize, usize)>,
     /// `(width, height, diameter)` in device pixels of the window's clip.
+    #[cfg(windows)]
     clip: Cell<(i32, i32, i32)>,
+    #[cfg(windows)]
     hwnd: Cell<HWND>,
     /// Drives the shown bar. Held here: dropping it stops the timer.
     tick: Timer,
@@ -95,7 +100,9 @@ fn create() -> Result<Rc<Bar>, String> {
         model: RefCell::new(model),
         rows,
         shown: Cell::new((u64::MAX, 0, 0)),
+        #[cfg(windows)]
         clip: Cell::new((0, 0, 0)),
+        #[cfg(windows)]
         hwnd: Cell::new(null_mut()),
         tick: Timer::default(),
     });
@@ -189,14 +196,18 @@ fn show(bar: &Rc<Bar>) {
     view.set_query(SharedString::new());
     view.set_placeholder(tr("spotlight.placeholder").into());
     refresh(bar);
+    #[cfg(windows)]
     let (x, y) = Target::under_pointer().corner(view.get_panel_width());
+    #[cfg(windows)]
     view.window()
         .set_position(WindowPosition::Physical(PhysicalPosition::new(x, y)));
     if let Err(e) = view.show() {
         log::error(TAG, &format!("show: {e}"));
         return;
     }
+    #[cfg(windows)]
     let hwnd = native::native_handle(view.window());
+    #[cfg(windows)]
     if hwnd.is_null() {
         native::when_native(view.as_weak(), TAG, |hwnd| {
             if let Some(bar) = BAR.with(|cell| cell.borrow().clone()) {
@@ -215,6 +226,7 @@ fn show(bar: &Rc<Bar>) {
 }
 
 /// Dresses the native window, clips it to the panel, takes the foreground and focuses the query.
+#[cfg(windows)]
 fn front(bar: &Bar, hwnd: HWND) {
     bar.hwnd.set(hwnd);
     place::apply_styles(hwnd);
@@ -267,10 +279,12 @@ fn refresh(bar: &Bar) {
         model.open_progress()
     });
     drop(model);
+    #[cfg(windows)]
     clip(bar);
 }
 
 /// Clips the window to the panel's rounded shape when its size changed.
+#[cfg(windows)]
 fn clip(bar: &Bar) {
     let hwnd = bar.hwnd.get();
     if hwnd.is_null() {

@@ -9,7 +9,9 @@ use vnotch_core::foundation::particles::{
     dust_particles_step,
 };
 
+#[cfg(windows)]
 use super::canvas::Canvas;
+#[cfg(windows)]
 use crate::draw::{Color, DrawCx};
 
 const DISSOLVE_MS: f64 = 360.0;
@@ -109,6 +111,7 @@ impl DustOverlay {
             .any(|c| !c.dissolved || c.dissolve_start.is_some() || c.reform_start.is_some())
     }
 
+    #[cfg(windows)]
     pub(super) fn step_and_draw(
         &mut self,
         c: &Canvas<'_, '_>,
@@ -163,6 +166,7 @@ impl DustOverlay {
     }
 }
 
+#[cfg(windows)]
 fn draw_particles(
     cx: &DrawCx<'_>,
     particles: &[DustParticle],

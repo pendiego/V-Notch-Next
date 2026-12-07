@@ -4,8 +4,12 @@
 
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(not(windows))]
+use super::canvas::shim::{D2D_RECT_F, Result};
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, text};

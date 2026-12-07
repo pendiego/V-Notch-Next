@@ -1,7 +1,11 @@
 //! The collapsed pill's agent glance: a coloured dot and the most urgent status of the coding agents, with the number of
 //! busy sessions at the right when there are several.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use vnotch_core::agents::board::Status;

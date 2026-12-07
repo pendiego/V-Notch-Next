@@ -11,7 +11,12 @@ use vnotch_core::clipboard::model::{
 };
 use vnotch_core::clipboard::sensitive::MASK;
 use vnotch_core::clipboard::store::SearchPageRequest;
+#[cfg(windows)]
 use vnotch_rust::sys::m08::store_host::{
+    AbiUpdateRequest, ClipboardStoreHost, ClipboardUpdateCommand, DropResolveInput,
+};
+#[cfg(not(windows))]
+use super::store_stub::{
     AbiUpdateRequest, ClipboardStoreHost, ClipboardUpdateCommand, DropResolveInput,
 };
 

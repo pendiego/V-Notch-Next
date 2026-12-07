@@ -2,20 +2,24 @@
 //! instead of drawing them. The painters of `widgets/` run unchanged against it; [`PillCx::rows`] turns the recording
 //! into `PillItem` rows that `ui/notch/pill.slint` draws. Everything is in DIPs (`scale` 1).
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::RefCell;
+#[cfg(windows)]
+use std::cell::OnceCell;
 
 use slint::{Color as SlintColor, SharedString};
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_HEAVY, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
     DWriteCreateFactory, IDWriteFactory,
 };
-use windows::core::{Result, w};
-use windows_numerics::Matrix3x2;
+#[cfg(windows)]
+use windows::core::w;
 
 use crate::draw::{Anchor, Color, FitText, Stroke, TextOptions, Weight};
+#[cfg(windows)]
 use crate::fonts::Fonts;
 use crate::icons::PathPaint;
 use crate::pathdata::{self, Arc, Seg};
@@ -267,6 +271,12 @@ fn row(item: &Item) -> PillItem {
             r.kind = PATH;
             r.commands = data.as_str().into();
             r.even_odd = *even_odd;
+            // The element spans the path's bounds (plus half the stroke and a DIP of antialiasing), so a moving
+            // path repaints only where it is; zero size falls back to the pill box with its margin.
+            let pad = stroke.map_or(0.0, |s| s.0 / 2.0) + 1.0;
+            if let Some((_, _, (l, t, rr, b))) = map_path(data, &Matrix3x2::identity()) {
+                (r.x, r.y, r.w, r.h) = (l - pad, t - pad, rr - l + 2.0 * pad, b - t + 2.0 * pad);
+            }
             if let Some(f) = fill {
                 r.has_fill = true;
                 r.color = color_of(*f);
@@ -299,16 +309,19 @@ fn row(item: &Item) -> PillItem {
     r
 }
 
+#[cfg(windows)]
 /// Text measurement with the notch's DirectWrite faces, so rows lay out as the Direct2D notch's did.
 struct Meter {
     factory: IDWriteFactory,
     fonts: Fonts,
 }
 
+#[cfg(windows)]
 thread_local! {
     static METER: OnceCell<Option<Meter>> = const { OnceCell::new() };
 }
 
+#[cfg(windows)]
 #[allow(
     clippy::too_many_lines,
     reason = "the DirectWrite format, layout and metrics calls read best in one sequence"
@@ -369,6 +382,11 @@ fn meter_width(block: &FitText<'_>) -> Result<f32> {
             Ok(metrics.widthIncludingTrailingWhitespace)
         }
     })
+}
+
+#[cfg(not(windows))]
+fn meter_width(block: &FitText<'_>) -> Result<f32> {
+    Ok(block.text.chars().count() as f32 * block.size * 0.55)
 }
 
 /// The bounds `(min_x, min_y, max_x, max_y)` of a path.

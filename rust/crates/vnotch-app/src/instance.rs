@@ -1,19 +1,27 @@
 //! Per-user single-instance guard, compatible with the legacy .NET shell's mutex name.
 
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, LocalFree,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+#[cfg(windows)]
 use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, OpenProcessToken};
 
+#[cfg(windows)]
 use crate::wide::wide;
 
 /// Holds the named mutex for the lifetime of the process.
+#[cfg(windows)]
 pub struct InstanceGuard(HANDLE);
 
+#[cfg(windows)]
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
         // SAFETY: the handle came from a successful `CreateMutexW` and is closed exactly once.
@@ -27,6 +35,7 @@ impl Drop for InstanceGuard {
 ///
 /// # Errors
 /// Returns a message when the user SID or the mutex cannot be obtained.
+#[cfg(windows)]
 pub fn acquire() -> Result<Option<InstanceGuard>, String> {
     let name = wide(&format!(
         "Local\\VNotch_SingleInstance_{}",
@@ -43,6 +52,7 @@ pub fn acquire() -> Result<Option<InstanceGuard>, String> {
     Ok(if already { None } else { Some(guard) })
 }
 
+#[cfg(windows)]
 fn current_user_sid() -> Result<String, String> {
     let mut token: HANDLE = null_mut();
     // SAFETY: `token` is a valid out-pointer; the pseudo-handle needs no closing.
@@ -57,6 +67,7 @@ fn current_user_sid() -> Result<String, String> {
     result
 }
 
+#[cfg(windows)]
 fn token_user_sid_string(token: HANDLE) -> Result<String, String> {
     let mut needed = 0u32;
     // SAFETY: a null buffer with length 0 asks only for the required size.
@@ -99,4 +110,36 @@ fn token_user_sid_string(token: HANDLE) -> Result<String, String> {
         LocalFree(raw.cast());
     }
     Ok(text)
+}
+
+/// Holds an exclusive advisory lock on the instance file for the lifetime of the process.
+#[cfg(not(windows))]
+pub struct InstanceGuard(#[allow(dead_code, reason = "the open file keeps the lock until drop")] std::fs::File);
+
+/// Returns `Ok(None)` when another instance of the same user already holds the lock.
+///
+/// The lock is an `flock` on `vnotch-instance.lock` in `$XDG_RUNTIME_DIR` (per-user, cleared on
+/// logout), or in the per-user data directory when no runtime directory is set.
+///
+/// # Errors
+/// Returns a message when the lock file cannot be opened or locked.
+#[cfg(not(windows))]
+pub fn acquire() -> Result<Option<InstanceGuard>, String> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(crate::settings::local_dir)
+        .ok_or("no runtime or data directory for the instance lock")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("vnotch-instance.lock"))
+        .map_err(|e| e.to_string())?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(InstanceGuard(file))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.to_string()),
+    }
 }

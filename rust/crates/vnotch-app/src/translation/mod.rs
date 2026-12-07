@@ -24,8 +24,11 @@ use vnotch_core::VnCoreError;
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::{NetworkPrivacyFlags, network_privacy_allows};
 use vnotch_core::translation::{PromptKind, english_name, normalize_language};
-use vnotch_rust::sys::m11::engine::TranslationEngine;
+use bridge::TranslationEngine;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(not(windows))]
+use crate::settings_ui::HWND;
 
 use crate::hub;
 use crate::i18n::tr;

@@ -1,13 +1,18 @@
 //! Notification-area icon and its context menu.
 
+#[cfg(windows)]
 use std::mem::{size_of, zeroed};
 use std::path::Path;
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, POINT};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, HICON, HMENU, IDI_APPLICATION,
     IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_CHECKED, MF_SEPARATOR,
@@ -15,11 +20,18 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenu, WM_APP, WM_NULL,
 };
 
+#[cfg(windows)]
 use crate::i18n;
+#[cfg(windows)]
 use crate::wide::{copy_into, wide};
+#[cfg(not(windows))]
+use crate::settings_ui::HWND;
 
 /// Private callback message the shell posts for tray mouse events.
+#[cfg(windows)]
 pub const TRAY_MSG: u32 = WM_APP + 1;
+#[cfg(not(windows))]
+pub const TRAY_MSG: u32 = 0x8001;
 /// Menu command id for quitting.
 pub const CMD_QUIT: usize = 1001;
 /// Menu command id for opening the settings window.
@@ -44,6 +56,7 @@ pub const CMD_RECORD: usize = 1013;
 /// Command id that flips "Hide over full-screen programs" (the Spotlight action; not in the tray menu).
 pub const CMD_HIDE_FULLSCREEN: usize = 1020;
 
+#[cfg(windows)]
 const TOOLTIP: &str = vnotch_core::branding::DISPLAY_NAME;
 /// What the context menu shows that depends on the shell: the show/hide label.
 #[derive(Clone, Copy)]
@@ -55,10 +68,12 @@ pub struct MenuState {
 }
 
 /// Owns the tray icon handle; the icon is registered against one window.
+#[cfg(windows)]
 pub struct Tray {
     icon: HICON,
 }
 
+#[cfg(windows)]
 impl Tray {
     /// Loads `logo.ico` from `exe_dir`, falling back to the stock application icon.
     #[must_use]
@@ -143,6 +158,7 @@ impl Tray {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn item(menu: HMENU, id: usize, key: &str) {
     let text = wide(&i18n::tr(key));
     // SAFETY: `menu` is live (caller contract); the label buffer outlives the call.
@@ -153,6 +169,7 @@ unsafe fn item(menu: HMENU, id: usize, key: &str) {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn separator(menu: HMENU) {
     // SAFETY: as above; a separator takes no label buffer.
     unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
@@ -162,6 +179,7 @@ unsafe fn separator(menu: HMENU) {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn check_item(menu: HMENU, id: usize, key: &str, checked: bool) {
     let text = wide(&i18n::tr(key));
     let tick = if checked { MF_CHECKED } else { MF_UNCHECKED };
@@ -174,6 +192,7 @@ unsafe fn check_item(menu: HMENU, id: usize, key: &str, checked: bool) {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn append_items(menu: HMENU, state: MenuState) {
     let toggle = if state.visible {
         "tray.hide"
@@ -201,4 +220,27 @@ unsafe fn append_items(menu: HMENU, state: MenuState) {
         separator(menu);
         item(menu, CMD_QUIT, "tray.exit");
     }
+}
+
+/// The notification-area icon is Windows-only; this platform has no tray icon yet.
+#[cfg(not(windows))]
+pub struct Tray;
+
+#[cfg(not(windows))]
+impl Tray {
+    /// Creates no icon on this platform.
+    pub fn new(_exe_dir: &Path) -> Self {
+        Self
+    }
+
+    /// No notification area here, so the icon is never registered.
+    pub fn add(&self, _hwnd: HWND) -> bool {
+        false
+    }
+
+    /// Nothing is registered, so nothing is removed.
+    pub fn remove(&self, _hwnd: HWND) {}
+
+    /// No context menu on this platform.
+    pub fn show_menu(_hwnd: HWND, _state: MenuState) {}
 }

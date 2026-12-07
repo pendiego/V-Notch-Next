@@ -3,23 +3,35 @@
 //! The monitor host polls on its own actor (1 s while something is in use, 2 s otherwise) and queues a
 //! `PrivacyChanged` event per change; the worker only drains those events, like C# `PrivacyModule_StateChanged`.
 
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
 use vnotch_core::privacy::PrivacyIndicatorState;
+#[cfg(windows)]
 use vnotch_rust::sys::m05::M05Event;
+#[cfg(windows)]
 use vnotch_rust::sys::m05::privacy::{PrivacyMonitorHost, PrivacyStateSnapshot};
 
+#[cfg(windows)]
 use crate::log;
+#[cfg(windows)]
 use crate::media_feed::Doorbell;
 
 /// Events drained per pass.
+#[cfg(windows)]
 const EVENT_BATCH: usize = 256;
 /// `active_poll_ms` of the monitor host.
+#[cfg(windows)]
 const ACTIVE_POLL_MS: u32 = 1_000;
 
+#[cfg(windows)]
 struct Shared {
     latest: Mutex<Option<PrivacyIndicatorState>>,
     enabled: AtomicBool,
@@ -28,10 +40,12 @@ struct Shared {
 }
 
 /// Latest privacy state, read on a worker thread while `EnablePrivacyIndicators` is on.
+#[cfg(windows)]
 pub struct PrivacyFeed {
     shared: Arc<Shared>,
 }
 
+#[cfg(windows)]
 impl PrivacyFeed {
     /// Starts the worker; with `enabled` false it reports an empty state and leaves the monitor off.
     #[must_use]
@@ -75,6 +89,7 @@ impl PrivacyFeed {
     }
 }
 
+#[cfg(windows)]
 fn run(shared: &Shared) {
     let mut host: Option<PrivacyMonitorHost> = None;
     let mut events = Vec::new();
@@ -109,12 +124,14 @@ fn run(shared: &Shared) {
     }
 }
 
+#[cfg(windows)]
 fn publish(shared: &Shared, state: PrivacyIndicatorState) {
     if let Ok(mut slot) = shared.latest.lock() {
         *slot = Some(state);
     }
 }
 
+#[cfg(windows)]
 /// Maps the monitor snapshot to the indicator state the way C# `PrivacyIndicatorService.ToState` does.
 fn to_indicator_state(snapshot: &PrivacyStateSnapshot) -> PrivacyIndicatorState {
     if !snapshot.is_enabled {
@@ -136,6 +153,7 @@ fn to_indicator_state(snapshot: &PrivacyStateSnapshot) -> PrivacyIndicatorState 
     }
 }
 
+#[cfg(windows)]
 fn log_state(state: &PrivacyIndicatorState) {
     log::info(
         "PRIVACY",
@@ -147,4 +165,32 @@ fn log_state(state: &PrivacyIndicatorState) {
             state.location_in_use
         ),
     );
+}
+
+/// Privacy monitoring needs the Windows m05 privacy monitor; on this platform it never reports.
+#[cfg(not(windows))]
+pub struct PrivacyFeed;
+
+#[cfg(not(windows))]
+impl PrivacyFeed {
+    /// Inert: the monitor is unavailable here, so no state is ever reported.
+    #[must_use]
+    pub fn start(_enabled: bool) -> Self {
+        Self
+    }
+
+    /// No monitor on this platform; nothing to switch.
+    pub fn set_enabled(&self, _enabled: bool) {}
+
+    /// Always `None`: no monitor on this platform.
+    #[must_use]
+    pub fn latest(&self) -> Option<PrivacyIndicatorState> {
+        None
+    }
+
+    /// Always `None` at once: no monitor on this platform.
+    #[must_use]
+    pub fn wait_first(&self, _timeout: Duration) -> Option<PrivacyIndicatorState> {
+        None
+    }
 }

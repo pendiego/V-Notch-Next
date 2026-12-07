@@ -4,31 +4,43 @@
 //! `AiUsageUpdated` event. A worker thread drains those events exactly once, composes the page model and keeps
 //! the quota alerts for the notch to present. The UI thread only reads the composed model.
 
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use std::thread;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
+use vnotch_core::ai_usage::{AntigravityGroup, antigravity_usage, parse_agy_usage};
 use vnotch_core::ai_usage::{
-    AiAccountUsage, AiQuotaAlert, AiQuotaWindow, AiUsageState, AntigravityGroup,
-    ClaudeBridgeSetupStatus, antigravity_usage, parse_agy_usage,
+    AiAccountUsage, AiQuotaAlert, AiQuotaWindow, AiUsageState, ClaudeBridgeSetupStatus,
 };
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use vnotch_rust::sys::m05::{
     AiUsageCombinedSnapshot, AiUsageMonitorHost, AiUsageMonitorSettings, M05Event,
     inspect_claude_bridge,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 
 use crate::i18n;
+#[cfg(windows)]
 use crate::local_time::now_unix_sec;
+#[cfg(windows)]
 use crate::log;
 use crate::settings_ui::AiUsageSource;
+#[cfg(windows)]
 use crate::wide::wide;
 
 /// Longest worker sleep when no Claude setup check is due; monitor reports end it sooner.
+#[cfg(windows)]
 const IDLE_WAIT: Duration = Duration::from_secs(3600);
+#[cfg(windows)]
 const SETUP_INSPECT_INTERVAL: Duration = Duration::from_secs(2);
+#[cfg(windows)]
 const EVENT_BATCH: usize = 32;
 const FIVE_HOUR_MINUTES: i32 = 300;
 const WEEKLY_MINUTES: i32 = 10_080;
@@ -36,10 +48,14 @@ const FALLBACK_CODEX_RGB: [u8; 3] = [0x00, 0xD4, 0x91];
 const FALLBACK_CLAUDE_RGB: [u8; 3] = [0xD9, 0x77, 0x57];
 const ANTIGRAVITY_RGB: [u8; 3] = [0x4D, 0x8B, 0xFF];
 /// How often the Antigravity CLI is asked for its usage report, and the longest one run may take.
+#[cfg(windows)]
 const AGY_POLL_INTERVAL: Duration = Duration::from_secs(300);
+#[cfg(windows)]
 const AGY_RUN_LIMIT: Duration = Duration::from_secs(40);
 /// How long after the CLI exits its output may still take to arrive.
+#[cfg(windows)]
 const AGY_DRAIN_GRACE: Duration = Duration::from_secs(2);
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Appearance settings the AI page reads, copied from [`NotchSettings`].
@@ -94,6 +110,7 @@ pub struct AiModel {
     pub appearance: AiAppearance,
 }
 
+#[cfg(windows)]
 /// What the monitor is asked to track, derived from the settings.
 #[derive(Debug, Clone, PartialEq)]
 #[allow(
@@ -109,6 +126,7 @@ struct Policy {
     codex_exe: String,
 }
 
+#[cfg(windows)]
 impl Policy {
     fn from_settings(s: &NotchSettings) -> Self {
         Self {
@@ -231,6 +249,7 @@ fn parse_hex_rgb(text: &str, fallback: [u8; 3]) -> [u8; 3] {
 }
 
 /// The Windows accent (DWM `AccentColor`, stored as `0xAABBGGRR`), or `None` when unset.
+#[cfg(windows)]
 fn windows_accent_rgb() -> Option<[u8; 3]> {
     let key = wide(r"Software\Microsoft\Windows\DWM");
     let value = wide("AccentColor");
@@ -255,7 +274,13 @@ fn windows_accent_rgb() -> Option<[u8; 3]> {
     })
 }
 
+#[cfg(not(windows))]
+fn windows_accent_rgb() -> Option<[u8; 3]> {
+    None
+}
+
 /// One provider's usage: the monitor's report when it polls the provider, else `fallback`.
+#[cfg(windows)]
 fn provider_usage(
     name: &str,
     polled: bool,
@@ -269,6 +294,7 @@ fn provider_usage(
 }
 
 /// Builds the page model from the monitor's last report and the settings.
+#[cfg(windows)]
 fn compose(
     policy: &Policy,
     appearance: AiAppearance,
@@ -306,6 +332,7 @@ fn compose(
     }
 }
 
+#[cfg(windows)]
 struct State {
     policy: Policy,
     appearance: AiAppearance,
@@ -317,6 +344,7 @@ struct State {
 }
 
 /// State shared by the UI thread and the worker.
+#[cfg(windows)]
 struct Core {
     host: AiUsageMonitorHost,
     state: Mutex<State>,
@@ -327,6 +355,7 @@ struct Core {
     agy_now: AtomicBool,
 }
 
+#[cfg(windows)]
 impl Core {
     fn publish(&self, state: &State) {
         let model = compose(
@@ -397,6 +426,7 @@ impl Core {
 }
 
 /// Runs the monitor's `pump` on a background thread whenever it reports or a Claude setup check falls due.
+#[cfg(windows)]
 fn spawn_worker(core: Arc<Core>) {
     thread::spawn(move || {
         loop {
@@ -408,6 +438,7 @@ fn spawn_worker(core: Arc<Core>) {
 
 /// Polls the Antigravity CLI for its usage report while Antigravity is tracked, and publishes the model after each
 /// report. A failed run keeps the last good report; switching the tracking off forgets it.
+#[cfg(windows)]
 fn spawn_agy_worker(core: Arc<Core>) {
     thread::spawn(move || {
         let mut last_poll: Option<Instant> = None;
@@ -441,6 +472,7 @@ fn spawn_agy_worker(core: Arc<Core>) {
 }
 
 /// The Antigravity CLI (`agy`): the per-user install, else whatever `PATH` resolves.
+#[cfg(windows)]
 fn agy_executable() -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(|dir| std::path::Path::new(&dir).join(r"agy\bin\agy.exe"))
@@ -449,6 +481,7 @@ fn agy_executable() -> std::path::PathBuf {
 }
 
 /// Waits for `child` up to [`AGY_RUN_LIMIT`]; kills it and returns `None` when it runs longer.
+#[cfg(windows)]
 fn finished_in_time(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
     let started = Instant::now();
     loop {
@@ -468,6 +501,7 @@ fn finished_in_time(child: &mut std::process::Child) -> Option<std::process::Exi
 
 /// Starts `agy -p "/usage"` with its output drained on its own thread, so a full pipe cannot stall the child and a
 /// writer that outlives it (a helper the CLI left running) cannot stall the monitor.
+#[cfg(windows)]
 fn start_agy_usage() -> Option<(std::process::Child, std::sync::mpsc::Receiver<String>)> {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
@@ -498,6 +532,7 @@ fn start_agy_usage() -> Option<(std::process::Child, std::sync::mpsc::Receiver<S
 
 /// Runs the Antigravity usage report (no model call) and parses it; empty when it fails, exits with an error or
 /// times out. The read gets a short grace after the exit.
+#[cfg(windows)]
 fn run_agy_usage() -> Vec<AntigravityGroup> {
     let Some((mut child, receiver)) = start_agy_usage() else {
         return Vec::new();
@@ -519,6 +554,7 @@ fn run_agy_usage() -> Vec<AntigravityGroup> {
 }
 
 /// Logs which providers the monitor polls.
+#[cfg(windows)]
 fn log_started(policy: &Policy) {
     log::info(
         "AI",
@@ -531,6 +567,7 @@ fn log_started(policy: &Policy) {
     );
 }
 
+#[cfg(windows)]
 impl AiUsageSource for Core {
     fn codex(&self) -> AiAccountUsage {
         self.current().codex.clone()
@@ -548,10 +585,12 @@ impl AiUsageSource for Core {
 }
 
 /// The AI usage monitor as seen by the notch: composed model, quota alerts and refresh.
+#[cfg(windows)]
 pub struct AiUsageFeed {
     core: Arc<Core>,
 }
 
+#[cfg(windows)]
 impl AiUsageFeed {
     /// Creates the monitor, applies the settings and starts the worker thread.
     #[must_use]
@@ -718,6 +757,7 @@ pub fn window_label(window: &AiQuotaWindow) -> String {
 
 /// Whether a quota alert may show: the provider is tracked (Codex also needs online access) and its window has
 /// not reset already.
+#[cfg(windows)]
 fn alert_allowed(policy: &Policy, alert: &AiQuotaAlert, now_sec: i64) -> bool {
     let tracked = match alert.provider.as_str() {
         "Codex" => policy.enabled && policy.track_codex && !policy.blocked,
@@ -731,7 +771,7 @@ fn alert_allowed(policy: &Policy, alert: &AiQuotaAlert, now_sec: i64) -> bool {
     tracked && !expired
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod gated_tests {
     use super::*;
 
@@ -804,5 +844,81 @@ mod gated_tests {
             online: true,
         };
         assert!(!Policy::gated(&settings(preview), &settings(saved)).claude_polled());
+    }
+}
+
+/// Usage source of a platform without the AI usage monitor: providers are disabled and refresh fails.
+#[cfg(not(windows))]
+struct NoUsage;
+
+#[cfg(not(windows))]
+impl AiUsageSource for NoUsage {
+    fn codex(&self) -> AiAccountUsage {
+        AiAccountUsage::with_state("Codex", AiUsageState::Disabled)
+    }
+
+    fn claude(&self) -> AiAccountUsage {
+        AiAccountUsage::with_state("Claude", AiUsageState::Disabled)
+    }
+
+    fn refresh(&self, _force_codex: bool) -> Result<(), String> {
+        Err("unsupported on this platform".to_owned())
+    }
+}
+
+/// The AI usage monitor needs the Windows monitor host; on this platform no usage is ever reported.
+#[cfg(not(windows))]
+pub struct AiUsageFeed {
+    model: Mutex<Arc<AiModel>>,
+}
+
+#[cfg(not(windows))]
+impl AiUsageFeed {
+    /// Holds the settings' appearance with every provider disabled, since no monitor runs here.
+    #[must_use]
+    pub fn start(settings: &NotchSettings) -> Self {
+        let model = AiModel {
+            appearance: appearance_with_accent(AiAppearance::from_settings(settings)),
+            ..fallback_model()
+        };
+        Self {
+            model: Mutex::new(Arc::new(model)),
+        }
+    }
+
+    /// No monitor runs here, so there is nothing to apply the settings to.
+    pub fn apply_settings(&self, _preview: &NotchSettings, _committed: &NotchSettings) {}
+
+    /// Reports every provider as disabled, through the same interface the Windows monitor serves.
+    #[must_use]
+    pub fn usage_source(&self) -> Arc<dyn AiUsageSource> {
+        Arc::new(NoUsage)
+    }
+
+    /// The model as set at start or by [`Self::set_sample_model`].
+    #[must_use]
+    pub fn model(&self) -> Arc<AiModel> {
+        self.model
+            .lock()
+            .map_or_else(|_| Arc::new(fallback_model()), |m| Arc::clone(&m))
+    }
+
+    /// No monitor to refresh.
+    pub fn refresh(&self) {}
+
+    /// No monitor to refresh.
+    pub fn refresh_now(&self) {}
+
+    /// No monitor raises quota alerts here.
+    #[must_use]
+    pub fn take_alerts(&self) -> Vec<AiQuotaAlert> {
+        Vec::new()
+    }
+
+    /// Replaces the model with a fixed sample for the offscreen snapshot tool only.
+    pub fn set_sample_model(&self, model: AiModel) {
+        if let Ok(mut slot) = self.model.lock() {
+            *slot = Arc::new(model);
+        }
     }
 }

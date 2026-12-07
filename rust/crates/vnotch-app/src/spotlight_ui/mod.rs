@@ -11,6 +11,7 @@ mod icons;
 mod layout;
 mod list;
 mod model;
+#[cfg(windows)]
 mod place;
 mod rows;
 mod session;

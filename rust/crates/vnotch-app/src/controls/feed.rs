@@ -10,7 +10,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows::Devices::Radios::RadioKind;
+#[cfg(not(windows))]
+use super::radio::RadioKind;
 
 use super::{bluetooth, brightness, netsh, power, radio, stats, theme, vpn};
 

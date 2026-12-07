@@ -2,18 +2,25 @@
 //! centred day in a white disc. The wheel moves the strip one day per detent. The strip and the disc glide with their
 //! own motions, and the day names and numbers follow the wall clock.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::foundation::controls::{
     CALENDAR_CELL_WIDTH, CALENDAR_HIGHLIGHT_DIAMETER, CALENDAR_TOTAL_DAYS,
     calendar_compute_scroll_step, calendar_highlight_x_for_index, calendar_strip_x_for_index,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use crate::calendar::{add_days, weekday};
-use crate::draw::{Anchor, Color, DrawCx, LocalTime};
+use crate::draw::{Anchor, Color, LocalTime};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, keyframes, now_ms};
 use crate::i18n;
 use crate::theme;
@@ -212,6 +219,7 @@ impl CalendarStrip {
         )
     }
 
+    #[cfg(windows)]
     /// Draws the strip through its clip on the Media page, for the wall-clock date `time`.
     ///
     /// # Errors
@@ -231,6 +239,7 @@ impl CalendarStrip {
         })
     }
 
+    #[cfg(windows)]
     /// The day names above the disc, one per visible cell.
     fn draw_names(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         let strip = self.strip_at(now_ms());
@@ -253,6 +262,7 @@ impl CalendarStrip {
         Ok(())
     }
 
+    #[cfg(windows)]
     /// The white disc behind the centred day, squashed while it glides.
     fn draw_disc(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let disc_x = self.strip_at(now) + self.disc.borrow().value(now) as f32;
@@ -266,6 +276,7 @@ impl CalendarStrip {
         cx.ellipse(center, radii, Color::WHITE)
     }
 
+    #[cfg(windows)]
     /// The day numbers on the disc; the centred one is black.
     fn draw_numbers(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         let strip = self.strip_at(now_ms());

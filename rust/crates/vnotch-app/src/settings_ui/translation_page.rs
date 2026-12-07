@@ -20,7 +20,25 @@ use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::translation::{
     BUILTIN_GGUF_CATALOG, BuiltinModelProfile, PromptKind, SUPPORTED_LANGUAGE_CODES, english_name,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m11::runtime_dl::{CustomModelEntry, list_custom_models};
+
+/// An imported model as the Windows scan lists it; the Linux build imports none yet.
+#[cfg(not(windows))]
+#[derive(Clone)]
+#[allow(dead_code, reason = "no model import on this platform yet")]
+struct CustomModelEntry {
+    id: String,
+    name: String,
+    size_bytes: u64,
+    prompt_kind: PromptKind,
+}
+
+/// The Linux build scans no imported models yet.
+#[cfg(not(windows))]
+fn list_custom_models(_models_root: &std::path::Path) -> Vec<CustomModelEntry> {
+    Vec::new()
+}
 
 use super::actions::open_url;
 use super::schema::{

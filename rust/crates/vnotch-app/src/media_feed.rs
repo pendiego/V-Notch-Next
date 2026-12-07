@@ -3,44 +3,70 @@
 //! module drains its events on a worker thread, loads the album art, drives the lyrics lookups and sends
 //! transport commands.
 
+#[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use std::thread;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use serde_json::json;
-use vnotch_core::media::platform::{MediaPlatform, classify_app_id};
+#[cfg(windows)]
+use vnotch_core::media::platform::classify_app_id;
+use vnotch_core::media::platform::MediaPlatform;
 use vnotch_core::media::progress::UiProgressFrame;
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use vnotch_rust::events::EventQueue;
-use vnotch_rust::sys::m10::smtc::{SmtcDirtyFlags, TransportAction, WinRtSmtcAdapter};
+#[cfg(windows)]
+use vnotch_rust::sys::m10::smtc::{SmtcDirtyFlags, WinRtSmtcAdapter};
+#[cfg(windows)]
+pub use vnotch_rust::sys::m10::smtc::TransportAction;
+#[cfg(windows)]
 use vnotch_rust::sys::m10::{
     BrowserTabAction, MediaEngineHost, MediaEvent, acquire_media_event_session,
     create_media_event_session, destroy_media_event_session,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects,
 };
 
+#[cfg(windows)]
 pub use vnotch_rust::sys::m10::MediaSnapshot as EngineSnapshot;
 
 use crate::log;
-use crate::media_art::{self, Artwork, DecodeOptions};
+#[cfg(windows)]
+use crate::media_art::{self, DecodeOptions};
+use crate::media_art::Artwork;
+#[cfg(windows)]
 use crate::media_display::{DisplayUpdate, TrackText, TrackTracker, artist_line};
-use crate::media_lyrics::{LyricsConfig, LyricsCoordinator, LyricsState};
+#[cfg(windows)]
+use crate::media_lyrics::LyricsCoordinator;
+use crate::media_lyrics::{LyricsConfig, LyricsState};
+#[cfg(windows)]
 use crate::ticks::TICKS_PER_SECOND;
 
 /// A seek lands this far before the end of the track so the player does not skip to the next one.
+#[cfg(windows)]
 const END_SEEK_MARGIN_TICKS: i64 = 3 * TICKS_PER_SECOND / 2;
 /// Sleep used when the OS refused an event, so the waits poll instead of spinning.
+#[cfg(windows)]
 const FALLBACK_TICK: Duration = Duration::from_millis(50);
 /// Events handled per drain.
+#[cfg(windows)]
 const DRAIN_LIMIT: usize = 64;
 /// When the engine has published nothing after this long, the feed counts as polled (nothing plays).
+#[cfg(windows)]
 const FIRST_POLL_GRACE: Duration = Duration::from_millis(1500);
 /// SMTC often attaches the thumbnail after the metadata; a missing one is read again this many times.
+#[cfg(windows)]
 const ART_ATTEMPTS: u32 = 4;
+#[cfg(windows)]
 const ART_RETRY: Duration = Duration::from_millis(700);
 
 /// Media settings the worker reads.
@@ -153,6 +179,7 @@ impl MediaState {
 }
 
 /// A command for the worker.
+#[cfg(windows)]
 enum Command {
     /// A transport action aimed at the session shown when it was issued.
     Transport {
@@ -171,8 +198,10 @@ enum Command {
 type Shared = Arc<Mutex<MediaState>>;
 
 /// A Win32 auto-reset event that wakes a thread blocked in one of its waits; `ring` wakes it once.
+#[cfg(windows)]
 pub(crate) struct Doorbell(isize);
 
+#[cfg(windows)]
 impl Doorbell {
     /// Creates an unsignalled event. When the OS refuses, waits sleep instead of blocking.
     pub(crate) fn new() -> Self {
@@ -229,6 +258,7 @@ impl Doorbell {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Doorbell {
     fn drop(&mut self) {
         if self.0 != 0 {
@@ -239,6 +269,7 @@ impl Drop for Doorbell {
 }
 
 /// The shown media session, refreshed by the engine's events on a worker thread.
+#[cfg(windows)]
 pub struct MediaFeed {
     shared: Shared,
     host: Option<Arc<MediaEngineHost>>,
@@ -246,6 +277,7 @@ pub struct MediaFeed {
     bell: Arc<Doorbell>,
 }
 
+#[cfg(windows)]
 impl MediaFeed {
     /// Starts the engine and its worker threads.
     #[must_use]
@@ -364,6 +396,7 @@ impl MediaFeed {
     }
 }
 
+#[cfg(windows)]
 impl Drop for MediaFeed {
     fn drop(&mut self) {
         // Replacing the sender disconnects the inbox; the ring wakes the worker so it sees that.
@@ -373,11 +406,13 @@ impl Drop for MediaFeed {
 }
 
 /// The started engine and the event queue it publishes to.
+#[cfg(windows)]
 struct Engine {
     host: Arc<MediaEngineHost>,
     session: i64,
 }
 
+#[cfg(windows)]
 impl Drop for Engine {
     fn drop(&mut self) {
         self.host.stop();
@@ -385,6 +420,7 @@ impl Drop for Engine {
     }
 }
 
+#[cfg(windows)]
 fn start_engine(config: &MediaConfig) -> Result<Engine, String> {
     let session = create_media_event_session(0).map_err(|e| format!("event queue: {e:?}"))?;
     let body = json!({ "enableBrowserUrlInspection": config.browser_url_inspection });
@@ -405,7 +441,6 @@ fn start_engine(config: &MediaConfig) -> Result<Engine, String> {
         .map_err(|e| format!("engine start: {e:?}"))?;
     Ok(engine)
 }
-
 fn update(shared: &Shared, f: impl FnOnce(&mut MediaState)) {
     if let Ok(mut state) = shared.lock() {
         f(&mut state);
@@ -413,6 +448,7 @@ fn update(shared: &Shared, f: impl FnOnce(&mut MediaState)) {
 }
 
 /// An album art read for one track.
+#[cfg(windows)]
 struct ArtRequest {
     key: String,
     session_key: String,
@@ -420,6 +456,7 @@ struct ArtRequest {
 }
 
 /// State of the event thread.
+#[cfg(windows)]
 struct Worker {
     shared: Shared,
     config: MediaConfig,
@@ -429,6 +466,7 @@ struct Worker {
     art_key: String,
 }
 
+#[cfg(windows)]
 impl Worker {
     fn new(shared: Shared, engine: &Engine, config: MediaConfig) -> Self {
         let (art, art_inbox) = mpsc::channel();
@@ -604,6 +642,7 @@ impl Worker {
 }
 
 /// Sends a transport command if the session it was aimed at is still the one shown.
+#[cfg(windows)]
 fn transport(host: &MediaEngineHost, shared: &Shared, command: (&str, TransportAction, i64)) {
     let (session_key, action, position_ticks) = command;
     let shown = shared.lock().is_ok_and(|st| {
@@ -623,6 +662,7 @@ fn transport(host: &MediaEngineHost, shared: &Shared, command: (&str, TransportA
 }
 
 /// The platform of the session: its rendered source label, else its app id.
+#[cfg(windows)]
 fn platform_of(s: &EngineSnapshot, shown: &DisplayUpdate) -> MediaPlatform {
     match MediaPlatform::parse(&shown.source) {
         MediaPlatform::Unknown => classify_app_id(&s.source_app_id).platform,
@@ -631,6 +671,7 @@ fn platform_of(s: &EngineSnapshot, shown: &DisplayUpdate) -> MediaPlatform {
 }
 
 /// Title and artist lines (C# `ResolveDisplayText`, with the pending-metadata placeholder).
+#[cfg(windows)]
 fn display_text(s: &EngineSnapshot, shown: &DisplayUpdate, pending: bool) -> DisplayText {
     if pending {
         return DisplayText {
@@ -665,12 +706,14 @@ fn no_media_text() -> DisplayText {
 }
 
 /// C# `MediaUpdateQueue.SameTrack`: same title (ignoring case) in the same session.
+#[cfg(windows)]
 fn same_track(a: &EngineSnapshot, b: &EngineSnapshot) -> bool {
     a.track.to_lowercase() == b.track.to_lowercase()
         && (a.session_key.is_empty() || b.session_key.is_empty() || a.session_key == b.session_key)
 }
 
 /// What one applied snapshot writes into the shared state.
+#[cfg(windows)]
 struct Published {
     snapshot: Arc<EngineSnapshot>,
     platform: MediaPlatform,
@@ -681,6 +724,7 @@ struct Published {
     art_requested: bool,
 }
 
+#[cfg(windows)]
 impl Published {
     /// Stores the snapshot; the art of the previous track stays while the same track's art reloads.
     fn store(self, st: &mut MediaState) {
@@ -708,6 +752,7 @@ impl Published {
 }
 
 /// The art thread's runtime and SMTC connection.
+#[cfg(windows)]
 fn connect_art() -> Result<(tokio::runtime::Runtime, WinRtSmtcAdapter), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -720,6 +765,7 @@ fn connect_art() -> Result<(tokio::runtime::Runtime, WinRtSmtcAdapter), String> 
 }
 
 /// The art thread: reads thumbnails through its own SMTC connection.
+#[cfg(windows)]
 fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
     let (runtime, adapter) = match connect_art() {
         Ok(connected) => connected,
@@ -754,6 +800,7 @@ fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
 }
 
 /// Reads and decodes the thumbnail of `request`, retrying while SMTC has not attached it yet.
+#[cfg(windows)]
 fn read_art(
     runtime: &tokio::runtime::Runtime,
     adapter: &WinRtSmtcAdapter,
@@ -776,6 +823,7 @@ fn read_art(
     None
 }
 
+#[cfg(windows)]
 fn decode_logged(bytes: &[u8], options: DecodeOptions) -> Option<Artwork> {
     let art = media_art::decode_with(bytes, options);
     match &art {
@@ -783,4 +831,118 @@ fn decode_logged(bytes: &[u8], options: DecodeOptions) -> Option<Artwork> {
         None => log::error("MEDIA", "artwork is not a readable image"),
     }
     art
+}
+
+/// Linux stand-in for the M10 `TransportAction`: the media engine is not ported to this platform yet.
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportAction {
+    TogglePlayPause,
+    Next,
+    Previous,
+    Seek,
+}
+
+/// Linux stand-in for the M10 `MediaSnapshot`, with the same fields.
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Default)]
+pub struct EngineSnapshot {
+    pub session_key: String,
+    pub source_app_id: String,
+    pub media_source: String,
+    pub track: String,
+    pub artist: String,
+    pub album: String,
+    pub youtube_video_id: String,
+    pub playback_rate: f64,
+    pub is_playing: bool,
+    pub is_seek_enabled: bool,
+    pub duration_ticks: i64,
+    pub position_ticks: i64,
+    pub is_pinned: bool,
+    pub is_picture_in_picture: bool,
+    pub is_indeterminate: bool,
+    pub is_metadata_pending: bool,
+}
+
+#[cfg(not(windows))]
+mod mpris;
+
+/// The Linux feed: the shown MPRIS player (see [`mpris`]).
+#[cfg(not(windows))]
+pub struct MediaFeed {
+    shared: Shared,
+    backend: Option<mpris::Backend>,
+}
+
+#[cfg(not(windows))]
+impl MediaFeed {
+    /// Starts the MPRIS worker. Without a session bus the feed counts as polled and shows no media.
+    #[must_use]
+    pub fn start(config: MediaConfig) -> Self {
+        let shared = Shared::default();
+        let backend = match mpris::Backend::start(Arc::clone(&shared), config) {
+            Ok(backend) => Some(backend),
+            Err(e) => {
+                log::error("MEDIA", &format!("media feed unavailable: {e}"));
+                update(&shared, |st| st.polled = true);
+                None
+            }
+        };
+        Self { shared, backend }
+    }
+
+    /// Runs `f` on the current state without copying it.
+    pub fn with_state<T>(&self, f: impl FnOnce(&MediaState) -> T) -> T {
+        match self.shared.lock() {
+            Ok(state) => f(&state),
+            Err(poisoned) => f(&poisoned.into_inner()),
+        }
+    }
+
+    /// The smoothed timeline at `now_utc_ticks`; `None` when no player is shown.
+    #[must_use]
+    pub fn progress(&self, now_utc_ticks: i64) -> Option<UiProgressFrame> {
+        let backend = self.backend.as_ref()?;
+        self.with_state(|st| st.snapshot.is_some())
+            .then(|| backend.progress(now_utc_ticks))
+    }
+
+    /// Sends a play/pause, next or previous command to the player shown now.
+    pub fn send(&self, action: TransportAction) {
+        self.post(mpris::Command::Transport(action, 0));
+    }
+
+    /// Seeks the player shown now to `position_ticks` from the start of its track.
+    pub fn seek(&self, position_ticks: i64) {
+        let duration = self.with_state(|st| st.snapshot.as_ref().map_or(0, |s| s.duration_ticks));
+        self.post(mpris::Command::Transport(
+            TransportAction::Seek,
+            mpris::clamp_seek(position_ticks, duration),
+        ));
+    }
+
+    /// Pins the player shown so the feed keeps showing it, or unpins it.
+    pub fn toggle_pin(&self) {
+        self.post(mpris::Command::TogglePin);
+    }
+
+    /// Brings the shown player's window to the front (MPRIS `Raise`).
+    pub fn activate_browser(&self) {
+        self.post(mpris::Command::Raise);
+    }
+
+    /// Applies changed media settings.
+    pub fn configure(&self, config: MediaConfig) {
+        self.post(mpris::Command::Configure(config));
+    }
+
+    /// Lyrics lookups run in the Windows engine worker; the MPRIS feed has none yet.
+    pub fn set_lyrics_visible(&self, _visible: bool) {}
+
+    fn post(&self, command: mpris::Command) {
+        if let Some(backend) = &self.backend {
+            backend.post(command);
+        }
+    }
 }

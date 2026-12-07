@@ -6,7 +6,7 @@
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::privacy::PrivacyIndicatorState;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use super::canvas::shim::D2D_RECT_F;
 
 use super::canvas::Canvas;
 use super::dot_motion::DotMotion;
@@ -116,7 +116,7 @@ impl DotAnimation {
         cx: &dyn Canvas,
         place: (D2D_RECT_F, Option<f32>),
         state: &PrivacyIndicatorState,
-    ) -> windows::core::Result<()> {
+    ) -> super::canvas::shim::Result<()> {
         let (area, keep_left_of) = place;
         self.update(state);
         if state.microphone_in_use && state.camera_in_use && !state.screen_recording_active {
@@ -140,7 +140,7 @@ fn glow(
     center: (f32, f32),
     radius: f32,
     (rgb, opacity): ([f64; 3], f32),
-) -> windows::core::Result<()> {
+) -> super::canvas::shim::Result<()> {
     let [r, g, b] = rgb.map(|c| c.round().clamp(0.0, 255.0) as u8);
     for (outset, alpha) in GLOW_RINGS {
         let a = (alpha * opacity * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -163,7 +163,7 @@ fn draw_pair(
     cx: &dyn Canvas,
     area: D2D_RECT_F,
     keep_left_of: Option<f32>,
-) -> windows::core::Result<()> {
+) -> super::canvas::shim::Result<()> {
     let radius = DIAMETER / 2.0 * cx.scale();
     let (right, y) = dot_center(cx.scale(), area, keep_left_of, PAIR_GAP);
     let y = y + PAIR_DROP_DIP * cx.scale();

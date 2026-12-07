@@ -25,6 +25,7 @@ use vnotch_core::pill_status::{Chip, Transfer};
 use vnotch_core::settings::model::NotchSettings;
 
 use crate::log;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 
 /// Pause of the workers between checks of what is switched on.
 const CHECK_EVERY: Duration = Duration::from_millis(500);
@@ -194,8 +195,8 @@ impl PillStatus {
     pub fn draw_first(
         &self,
         cx: &dyn crate::widgets::canvas::Canvas,
-        area: windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F,
-    ) -> windows::core::Result<bool> {
+        area: D2D_RECT_F,
+    ) -> Result<bool> {
         let chips = self.chips();
         let Some(chip) = chips.iter().find(|c| !matches!(c, Chip::Download(_))) else {
             return Ok(false);

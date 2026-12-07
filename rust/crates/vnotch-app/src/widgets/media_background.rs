@@ -1,6 +1,8 @@
 //! Ambient blurred album-art backdrop and adaptive palette colours for the Media page
 //! (`MainWindow.MediaBackground.cs`).
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result, Vector2};
 use std::mem::ManuallyDrop;
 
 use vnotch_core::imaging::SubjectBounds;
@@ -10,19 +12,25 @@ use vnotch_core::imaging::blur::{
 use vnotch_core::imaging::palette::{
     compute_brightness_dim, extract_advanced_palette, get_adaptive_blur_opacity,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
     D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
     ID2D1RadialGradientBrush, ID2D1RenderTarget,
 };
+#[cfg(windows)]
 use windows::core::{Interface, Result};
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::art::{ArtCache, ArtShape};
 use super::media_page::GLOW_INNER;
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::media_art::Artwork;
 use crate::media_tint::{
     self, BLUR_DARKEN, PRIMARY_MASK, Palette, RadialMask, RawPalette, Rect, Rgb, Rgba,
@@ -139,6 +147,7 @@ impl MediaBackground {
         self.colors
     }
 
+    #[cfg(windows)]
     /// The cover's soft halo, filling `bounds` (pixels) behind the cover.
     pub(crate) fn draw_glow(&self, cx: &DrawCx<'_>, bounds: (f32, f32, f32, f32)) -> Result<()> {
         let Some(glow) = self.glow.as_ref() else {
@@ -158,6 +167,7 @@ impl MediaBackground {
         self.glow_cache.fill(cx, shape, glow)
     }
 
+    #[cfg(windows)]
     /// Draws the two radial-masked blurred layers and brightness dim overlay behind the Media page.
     pub(crate) fn draw(
         &self,
@@ -289,6 +299,7 @@ fn premultiply_bgra(straight: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(windows)]
 fn draw_layer(
     cx: &DrawCx<'_>,
     cache: &ArtCache,
@@ -320,6 +331,7 @@ fn draw_layer(
     }
 }
 
+#[cfg(windows)]
 fn radial_mask_brush(
     cx: &DrawCx<'_>,
     bounds: D2D_RECT_F,

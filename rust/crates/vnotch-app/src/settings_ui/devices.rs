@@ -12,16 +12,32 @@ use vnotch_core::power::battery::BluetoothBatteryDevice;
 use vnotch_core::settings::model::{
     AUTO_BLUETOOTH_BATTERY_DEVICE_ID, NotchSettings, SYSTEM_BATTERY_DEVICE_ID,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::monitor_get_device_id_utf8;
+#[cfg(windows)]
 use vnotch_rust::sys::m05::power::PowerBtMonitorHost;
+#[cfg(windows)]
 use vnotch_rust::sys::m07::mixer::enumerate_devices;
+#[cfg(windows)]
 use vnotch_rust::sys::webcam::devices::{WebcamDeviceInfo, enumerate_color_devices};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
+#[cfg(windows)]
 use windows_sys::core::BOOL;
+
+/// A camera as the choice list reads it; the Linux build enumerates no webcams yet.
+#[cfg(not(windows))]
+#[allow(dead_code, reason = "no webcam enumeration on this platform yet")]
+struct WebcamDeviceInfo {
+    id: String,
+    name: String,
+}
 
 use self::mapping::MonitorInfo;
 use super::schema::{Choice, Options, Row, Store};
@@ -124,6 +140,7 @@ fn worker() {
     }
 }
 
+#[cfg(windows)]
 fn enumerate_all() {
     thread::scope(|scope| {
         scope.spawn(publish_monitors);
@@ -133,11 +150,23 @@ fn enumerate_all() {
     });
 }
 
+/// The Linux build enumerates no devices yet, so every list is published empty.
+#[cfg(not(windows))]
+fn enumerate_all() {
+    MONITORS.publish(Vec::new());
+    CAMERAS.publish(Vec::new());
+    AUDIO.publish(Vec::new());
+    BATTERY.publish(Vec::new());
+    request_repaint();
+}
+
+#[cfg(windows)]
 fn publish_monitors() {
     MONITORS.publish(enumerate_monitors());
     request_repaint();
 }
 
+#[cfg(windows)]
 fn publish_cameras() {
     match enumerate_color_devices() {
         Ok(cameras) => CAMERAS.publish(cameras),
@@ -149,6 +178,7 @@ fn publish_cameras() {
     request_repaint();
 }
 
+#[cfg(windows)]
 fn publish_audio() {
     match enumerate_devices(0) {
         Ok(devices) => AUDIO.publish(devices),
@@ -163,6 +193,7 @@ fn publish_audio() {
     request_repaint();
 }
 
+#[cfg(windows)]
 fn publish_battery() {
     match PowerBtMonitorHost::for_session(0).refresh_devices_blocking(true) {
         Ok(devices) => {
@@ -175,6 +206,7 @@ fn publish_battery() {
 }
 
 /// A display as the enumeration found it, before its position is known.
+#[cfg(windows)]
 struct RawMonitor {
     device: String,
     primary: bool,
@@ -182,6 +214,7 @@ struct RawMonitor {
     height: i32,
 }
 
+#[cfg(windows)]
 fn enumerate_monitors() -> Vec<MonitorInfo> {
     let mut found: Vec<RawMonitor> = Vec::new();
     // SAFETY: `found` outlives the call, and `on_monitor` receives it as `data` only while
@@ -208,6 +241,7 @@ fn enumerate_monitors() -> Vec<MonitorInfo> {
 }
 
 /// The stable id of a display, falling back to its device name as C# `GetId` does.
+#[cfg(windows)]
 fn monitor_device_id(device: &str) -> String {
     let id = monitor_get_device_id_utf8(device);
     if id.is_empty() { device.to_owned() } else { id }
@@ -217,6 +251,7 @@ fn monitor_device_id(device: &str) -> String {
 ///
 /// # Safety
 /// `data` must be the `*mut Vec<RawMonitor>` passed to `EnumDisplayMonitors` by `enumerate_monitors`.
+#[cfg(windows)]
 unsafe extern "system" fn on_monitor(
     monitor: HMONITOR,
     _dc: HDC,

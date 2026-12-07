@@ -2,13 +2,14 @@
 //! the clock. Its eyes and face lean toward the pointer. The art is vector in DIPs from the pill's centre and top edge.
 
 use vnotch_core::power::weather::WeatherForecast;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
-use windows_numerics::Matrix3x2;
+use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::Result;
+use super::canvas::shim::Matrix3x2;
 
 use super::canvas::Canvas;
 use super::idle_pill;
-use super::pill_layout::{CLOCK_CHAR_DIP, INSET_DIP, clock_chars};
+use super::pill_layout::{CLOCK_CHAR_DIP, clock_chars};
+use super::pill_layout::INSET_DIP;
 use super::pill_readout::clock_text;
 use super::weather_glance;
 use crate::draw::{Color, LocalTime};

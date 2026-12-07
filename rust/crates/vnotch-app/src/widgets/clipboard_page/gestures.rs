@@ -4,11 +4,14 @@
 use vnotch_core::clipboard::model::EntryId;
 use vnotch_core::clipboard::tray_ui::category_overscroll;
 
+#[cfg(windows)]
 use super::super::Shell;
 use super::super::input::{Drag, Key, KeyboardRequest};
 use super::actions::modifiers;
 use super::field::Field;
-use super::layout::{self, CARD_WHEEL, CHIP_WHEEL, DRAG_THRESHOLD, Hit};
+use super::layout::{self, CARD_WHEEL, CHIP_WHEEL, Hit};
+#[cfg(windows)]
+use super::layout::DRAG_THRESHOLD;
 use super::selection::Step;
 use super::{ClipboardPage, Dialog, Focus, Panel};
 
@@ -21,6 +24,7 @@ pub struct ChipDrag {
 }
 
 impl Drag for ChipDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, _y: f32) -> bool {
         let dx = x - self.start_x;
         if !self.moved && dx.abs() < DRAG_THRESHOLD {
@@ -45,6 +49,7 @@ pub struct CardDrag {
 }
 
 impl Drag for CardDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, y: f32) -> bool {
         if self.moved {
             return false;

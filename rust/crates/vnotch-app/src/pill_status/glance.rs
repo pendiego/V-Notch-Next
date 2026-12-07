@@ -2,8 +2,7 @@
 //! weather glance uses, which the chip takes over while it shows).
 
 use vnotch_core::pill_status::{Chip, format_elapsed};
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::widgets::canvas::Canvas;
@@ -11,7 +10,8 @@ use crate::icons::Viewbox;
 use crate::widgets::pill_layout::{
     GAP_DIP, SECONDARY_DIP, clock_chars, left_edge, mid_y, room_before_clock,
 };
-use crate::{i18n, theme};
+use crate::i18n;
+use crate::theme;
 
 /// Side of the icon glyph, in DIPs.
 const ICON_DIP: f32 = 14.0;

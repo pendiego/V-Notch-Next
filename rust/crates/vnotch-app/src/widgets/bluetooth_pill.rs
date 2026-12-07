@@ -1,6 +1,10 @@
 //! Collapsed-pill connect / disconnect notification for Bluetooth devices (C# `MainWindow.Bluetooth`).
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::canvas::{Canvas, Faded};

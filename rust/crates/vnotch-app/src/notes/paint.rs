@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 
 use vnotch_core::notes::{preview, title};
-use vnotch_core::reminders::grammar::ParseError;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
 use windows::core::Result;
@@ -89,17 +88,6 @@ struct FieldSpec<'h> {
     rect: Rect,
     focused: bool,
     hint: &'h str,
-}
-
-/// The message for a phrase that did not make a reminder.
-#[must_use]
-pub fn reminder_error(error: ParseError) -> String {
-    let key = match error {
-        ParseError::NoTime => "notes.reminderNoTime",
-        ParseError::NoText => "notes.reminderNoText",
-        ParseError::Past => "notes.reminderPast",
-    };
-    i18n::tr(key)
 }
 
 /// Drawing context of the page: pixels from DIPs, and where the hits are recorded.

@@ -11,15 +11,27 @@ use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaWindow, AiQuotaWindowVisual, AiUsageState, AiUsageWindowEntry,
     ClaudeBridgeSetupStatus, WindowVisualInput, compute_window_visual, resolve_account_windows,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::text;
+#[cfg(windows)]
 use super::system_monitor_widget::Presence;
 use crate::ai_feed::{AiAppearance, AiModel};
-use crate::draw::{Anchor, Color, DrawCx};
-use crate::easing::{APPLE_OUT, Anim, Ease, Motion, now_ms};
-use crate::flow::{FlowText, Place};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::Anchor;
+#[cfg(windows)]
+use crate::draw::DrawCx;
+use crate::easing::{Ease, Motion};
+#[cfg(windows)]
+use crate::easing::{APPLE_OUT, Anim, now_ms};
+use crate::flow::FlowText;
+#[cfg(windows)]
+use crate::flow::Place;
 use crate::local_time::dotnet_ticks;
 use crate::{i18n, icon_data};
 
@@ -103,7 +115,10 @@ impl AiStatWidget {
             weekly: std::array::from_fn(|_| FlowText::default()),
         }
     }
+}
 
+#[cfg(windows)]
+impl AiStatWidget {
     /// Whether `model` is not the one last drawn, so the owner must request a frame.
     #[must_use]
     pub fn changed(&self, model: &Arc<AiModel>) -> bool {
@@ -144,6 +159,7 @@ impl AiStatWidget {
             || self.numbers.iter().chain(&self.weekly).any(FlowText::busy)
     }
 
+    #[cfg(windows)]
     /// Draws the widget into `column` (window pixels), centred vertically.
     ///
     /// # Errors
@@ -428,7 +444,9 @@ struct Bar {
 }
 
 /// What every block is laid out and drawn with.
+#[cfg(windows)]
 struct Ctx<'a, 'd> {
+    #[cfg(windows)]
     cx: &'a DrawCx<'d>,
     frame: Frame,
     m: Metrics,
@@ -439,6 +457,7 @@ struct Ctx<'a, 'd> {
     reduce: bool,
 }
 
+#[cfg(windows)]
 impl<'a> Ctx<'a, '_> {
     /// The inputs a reading needs, without the drawing context.
     fn read(&self) -> Read<'a> {
@@ -618,6 +637,7 @@ struct Frame {
 }
 
 impl Frame {
+    #[cfg(windows)]
     /// The frame whose `height` DIPs of content are centred vertically in `column`.
     fn centered(cx: &DrawCx<'_>, column: D2D_RECT_F, height: f32) -> Self {
         let y = column.top + (column.bottom - column.top - height * cx.scale) / 2.0;
@@ -925,6 +945,7 @@ fn percent_number(value: f64) -> String {
     format!("{rounded:.1}").trim_end_matches(".0").to_owned()
 }
 
+#[cfg(windows)]
 /// The placeholder drawn when no provider is shown.
 fn draw_empty(cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
     let message = i18n::tr("aiUsage.chooseProviders");

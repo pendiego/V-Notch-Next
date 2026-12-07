@@ -14,6 +14,7 @@ use vnotch_core::translation::{
     BuiltinModelProfile, LITE_MODEL_DIR, PromptKind, builtin_model_profile,
 };
 use vnotch_core::{TranslationError, VnCoreError};
+#[cfg(windows)]
 use vnotch_rust::sys::m11::runtime_dl::import_custom_gguf;
 
 use crate::i18n::tr;
@@ -329,6 +330,23 @@ impl Translation {
         }
         self.apply_settings(&next);
     }
+}
+
+/// Linux: the custom-model importer is Windows-only, so no GGUF file can be imported here.
+#[cfg(not(windows))]
+struct CustomModelProfile {
+    model_id: String,
+}
+
+#[cfg(not(windows))]
+fn import_custom_gguf(
+    _source_path: &Path,
+    _models_root: &Path,
+    _prompt_kind: PromptKind,
+) -> Result<CustomModelProfile, VnCoreError> {
+    Err(VnCoreError::Failure(
+        "custom model import is unavailable on this platform".to_owned(),
+    ))
 }
 
 /// Imports a GGUF file as a custom model.

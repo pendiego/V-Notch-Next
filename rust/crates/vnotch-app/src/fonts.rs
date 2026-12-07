@@ -5,6 +5,8 @@
 //! beside the settings on first use, so the shell does not depend on a deployment folder.
 //! When they cannot be installed, text falls back to the system's Segoe UI Variable.
 
+#![cfg(windows)]
+
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 

@@ -3,6 +3,8 @@
 //! notch's top-left corner. The rows, the bar and the buttons keep their animation state in
 //! [`crate::media_text_model`], [`crate::media_progress_model`] and [`super::media_transport`].
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::thread;
@@ -10,8 +12,13 @@ use std::time::{Duration, Instant};
 
 use vnotch_core::media::platform::MediaPlatform;
 use vnotch_core::media::progress::{ProgressState, UiProgressFrame};
+#[cfg(windows)]
 use vnotch_rust::sys::m10::smtc::TransportAction;
+#[cfg(not(windows))]
+use crate::media_feed::TransportAction;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::art::{ArtCache, ArtShape};
@@ -19,9 +26,12 @@ use super::media_background::MediaBackground;
 use super::media_progress::ProgressView;
 use super::media_transport::Transport;
 use super::pill_width::PillContent;
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use crate::debug_samples;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Anchor, Color};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::i18n;
 use crate::icon_data;
@@ -220,6 +230,7 @@ impl MediaPage {
         self.feed.with_state(|st| st.artwork.clone())
     }
 
+    #[cfg(windows)]
     /// Draws the album art thumbnail of the compact pill with its top-left corner at `at` (pixels).
     ///
     /// # Errors
@@ -262,6 +273,7 @@ impl MediaPage {
         draw_pin_badge(cx, (right, bottom), THUMB_SIZE, self.pin_reveal())
     }
 
+    #[cfg(windows)]
     /// Draws the ambient blurred album-art backdrop behind the expanded Media page.
     ///
     /// # Errors
@@ -282,6 +294,7 @@ impl MediaPage {
         })
     }
 
+    #[cfg(windows)]
     /// Draws the page's left part into the notch.
     ///
     /// # Errors
@@ -290,6 +303,7 @@ impl MediaPage {
         self.feed.with_state(|st| self.draw_state(cx, space, st))
     }
 
+    #[cfg(windows)]
     fn draw_state(&self, cx: &DrawCx<'_>, space: &NotchSpace, st: &MediaState) -> Result<()> {
         let frame = self.feed.progress(now_ticks());
         let engine = frame.as_ref().map(engine_frame);
@@ -353,6 +367,7 @@ impl MediaPage {
         self.progress.render(frame);
     }
 
+    #[cfg(windows)]
     fn draw_art(&self, cx: &DrawCx<'_>, space: &NotchSpace, art: Option<&Artwork>) -> Result<()> {
         match art {
             Some(art) => {
@@ -385,6 +400,7 @@ impl MediaPage {
         }
     }
 
+    #[cfg(windows)]
     /// Moves the title and artist rows to the text of the frame and draws them.
     fn draw_rows(
         &self,
@@ -478,6 +494,7 @@ impl MediaPage {
         (ART_LEFT..=ART_LEFT + ART_SIZE).contains(&x) && (ART_TOP..=ART_TOP + ART_SIZE).contains(&y)
     }
 
+    #[cfg(windows)]
     /// Plays and sends the transport button under `(x, y)` to the session shown; returns whether one was hit.
     pub fn press_transport(&self, x: f32, y: f32) -> bool {
         let Some(button) = Transport::hit(x, y) else {
@@ -563,10 +580,10 @@ pub(crate) fn draw_pin_badge(
     let offset = (2.0 + t) * s;
     let scale = (0.8 + 0.2 * reveal) * (diameter / 24.0) * s;
     let angle = 35.0 - 12.0 * (1.0 - reveal);
-    let matrix = windows_numerics::Matrix3x2::translation(-10.0, -10.0)
-        * windows_numerics::Matrix3x2::scale(scale, scale)
-        * windows_numerics::Matrix3x2::rotation(angle)
-        * windows_numerics::Matrix3x2::translation(right - offset, bottom - offset);
+    let matrix = super::canvas::shim::Matrix3x2::translation(-10.0, -10.0)
+        * super::canvas::shim::Matrix3x2::scale(scale, scale)
+        * super::canvas::shim::Matrix3x2::rotation(angle)
+        * super::canvas::shim::Matrix3x2::translation(right - offset, bottom - offset);
     let paint = PathPaint {
         fill: Some(Color(255, 255, 255, (reveal * 255.0) as u8)),
         stroke: None,
@@ -589,6 +606,7 @@ pub(crate) fn title_row(st: &MediaState, frame: Option<&UiProgressFrame>) -> (St
     (st.display.title.clone(), false)
 }
 
+#[cfg(windows)]
 /// Moves both rows to the text on screen: at once on a track change, otherwise with the throttled morph.
 fn update_rows(cx: &DrawCx<'_>, rows: &mut Rows, (title, artist): (&str, &str), new_track: bool) {
     let (visible, now) = (f64::from(TEXT_WIDTH), now_ms());
@@ -610,12 +628,14 @@ fn update_rows(cx: &DrawCx<'_>, rows: &mut Rows, (title, artist): (&str, &str), 
     }
 }
 
+#[cfg(windows)]
 /// Width in DIPs of `text` at `size` DIPs.
 fn row_width(cx: &DrawCx<'_>, text_line: &str, size: f32) -> f64 {
     let block = text(text_line, size, Color::WHITE, cx);
     f64::from(cx.text_width(&block).unwrap_or(0.0) / cx.scale)
 }
 
+#[cfg(windows)]
 /// Draws the layers of `row` (a morph's two texts) clipped to the row's rectangle.
 fn draw_row(cx: &DrawCx<'_>, space: &NotchSpace, row: &Row, style: RowStyle) -> Result<()> {
     let now = now_ms();

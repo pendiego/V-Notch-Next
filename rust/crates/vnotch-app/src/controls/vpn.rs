@@ -1,12 +1,15 @@
 //! Whether a VPN (or any remote-access) connection is up, through `RasEnumConnectionsW`.
 
+#[cfg(windows)]
 use std::mem::size_of;
 
+#[cfg(windows)]
 use windows_sys::Win32::NetworkManagement::Rras::{
     ERROR_BUFFER_TOO_SMALL, RASCONNW, RasEnumConnectionsW,
 };
 
 /// The phonebook name of the first active connection, or `None` when none is up or the query fails.
+#[cfg(windows)]
 #[must_use]
 pub fn active_connection() -> Option<String> {
     let entry = size_of::<RASCONNW>();
@@ -36,7 +39,15 @@ pub fn active_connection() -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Linux has no RAS connection query, so no VPN is reported.
+#[cfg(not(windows))]
+#[must_use]
+pub fn active_connection() -> Option<String> {
+    None
+}
+
 /// `n` zeroed connection entries, each with `dwSize` set to the entry size as the API requires.
+#[cfg(windows)]
 fn connections(n: usize) -> Vec<RASCONNW> {
     let size = u32::try_from(size_of::<RASCONNW>()).unwrap_or(0);
     (0..n)

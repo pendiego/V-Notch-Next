@@ -6,37 +6,67 @@
 //! they hold the focus, and the page asks the notch for keyboard focus then.
 
 pub(crate) mod buffer;
+#[cfg(windows)]
 mod editor;
+#[cfg(windows)]
 mod input;
-
-pub use input::EditorDrag;
+#[cfg(windows)]
 mod paint;
 pub(crate) mod store;
 
-pub(crate) use paint::reminder_error;
+#[cfg(windows)]
+pub use input::EditorDrag;
 
+use vnotch_core::reminders::grammar::ParseError;
+
+use crate::i18n;
+
+/// The message for a phrase that did not make a reminder.
+#[must_use]
+pub fn reminder_error(error: ParseError) -> String {
+    let key = match error {
+        ParseError::NoTime => "notes.reminderNoTime",
+        ParseError::NoText => "notes.reminderNoText",
+        ParseError::Past => "notes.reminderPast",
+    };
+    i18n::tr(key)
+}
+
+#[cfg(windows)]
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
 use vnotch_core::notes::{DEFAULT_FOLDER_ID, Note};
 
+#[cfg(windows)]
 use crate::easing::now_ms;
+#[cfg(windows)]
 use crate::reminders::Reminders;
+#[cfg(windows)]
 use crate::widgets::input::KeyboardRequest;
+#[cfg(windows)]
 use buffer::Buffer;
+#[cfg(windows)]
 use editor::Editor;
+#[cfg(windows)]
 use store::NotesFile;
 
 /// A rectangle in DIPs: left, top, width, height.
+#[cfg(windows)]
 type Rect = (f32, f32, f32, f32);
 
 /// How long a deleted note can be brought back.
+#[cfg(windows)]
 const UNDO_MS: f64 = 6_000.0;
 /// How long a message stays in the footer.
+#[cfg(windows)]
 const NOTICE_MS: f64 = 4_000.0;
 
 /// What a pointer press can land on. Rectangles are recorded by the last paint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 enum Hit {
     Search,
     NewNote,
@@ -55,6 +85,7 @@ enum Hit {
 
 /// Which text the keyboard is typing into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 enum Focus {
     None,
     Search,
@@ -64,6 +95,7 @@ enum Focus {
 }
 
 /// A deleted note waiting to be brought back.
+#[cfg(windows)]
 struct Undo {
     note: Note,
     index: usize,
@@ -71,6 +103,7 @@ struct Undo {
 }
 
 /// The Notes page and its state.
+#[cfg(windows)]
 pub struct NotesPage {
     file: RefCell<NotesFile>,
     folder: Cell<Option<u64>>,
@@ -92,12 +125,14 @@ pub struct NotesPage {
     scale: Cell<f32>,
 }
 
+#[cfg(windows)]
 impl Default for NotesPage {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(windows)]
 impl NotesPage {
     /// Opens the notes file. Nothing is focused and no note is selected.
     #[must_use]
@@ -295,7 +330,7 @@ impl NotesPage {
                 self.set_focus(Focus::None);
                 self.notify(&crate::i18n::tr_with("notes.reminderSet", &[&due]));
             }
-            Err(error) => self.notify(&paint::reminder_error(error)),
+            Err(error) => self.notify(&reminder_error(error)),
         }
     }
 

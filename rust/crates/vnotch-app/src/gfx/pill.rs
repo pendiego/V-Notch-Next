@@ -4,11 +4,15 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{ID2D1Factory, ID2D1PathGeometry};
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_numerics::Vector2;
 
 /// Wavelength of the sag in DIPs.
@@ -170,6 +174,7 @@ impl PillEdge {
     ///
     /// # Errors
     /// Returns the failing Direct2D call.
+    #[cfg(windows)]
     pub(super) fn outline(
         &self,
         factory: &ID2D1Factory,

@@ -1,12 +1,17 @@
 //! GPU presentation: a `Direct3D11` swap chain composed by `DirectComposition`, drawn with `Direct2D` and `DirectWrite`.
 
+#[cfg(windows)]
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
 use std::ffi::c_void;
 
+#[cfg(windows)]
 use windows::Win32::Foundation::{E_FAIL, HMODULE, HWND};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
     D2D1_CAP_STYLE_ROUND, D2D1_DASH_STYLE_SOLID, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
@@ -14,34 +19,50 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_STROKE_STYLE_PROPERTIES, D2D1CreateFactory, ID2D1Bitmap1, ID2D1DeviceContext,
     ID2D1Factory, ID2D1Factory1, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISurface,
     IDXGISwapChain1,
 };
+#[cfg(windows)]
 use windows::core::{Interface, Result};
 
-use crate::draw::{DrawCx, LocalTime, Widget};
+use crate::draw::LocalTime;
+#[cfg(windows)]
+use crate::draw::{DrawCx, Widget};
+#[cfg(windows)]
 use crate::fonts::Fonts;
-use crate::glass::{self, GlassLook, GlassPass, NotchGeom, Source};
+use crate::glass::{GlassLook, NotchGeom};
+#[cfg(windows)]
+use crate::glass::{self, GlassPass, Source};
+#[cfg(windows)]
 use crate::icon_data;
+#[cfg(windows)]
 use crate::icons::PathCache;
+#[cfg(windows)]
 use crate::log;
 
 mod pill;
+#[cfg(windows)]
 mod shadow;
 
 pub(crate) use pill::{EDGE_ROOM_DIP, PillEdge, PillMotion};
@@ -84,6 +105,7 @@ pub const EAR_WIDTH_DIP: f32 = 17.0;
 /// Height of the flares, in DIPs.
 pub const EAR_HEIGHT_DIP: f32 = 16.0;
 
+#[cfg(windows)]
 const TRANSPARENT: D2D1_COLOR_F = D2D1_COLOR_F {
     r: 0.0,
     g: 0.0,
@@ -107,6 +129,7 @@ impl Scene {
 }
 
 /// The target a frame is drawn on: its size in pixels and the Liquid Glass layer rendered for it, if any.
+#[cfg(windows)]
 #[derive(Clone, Copy)]
 pub struct Canvas<'a> {
     /// Width and height of the target in pixels.
@@ -116,6 +139,7 @@ pub struct Canvas<'a> {
 }
 
 /// Direct2D resources that turn a [`Scene`] into pixels on any target bitmap.
+#[cfg(windows)]
 pub struct Painter {
     dc: ID2D1DeviceContext,
     fill: ID2D1SolidColorBrush,
@@ -132,6 +156,7 @@ pub struct Painter {
 ///
 /// Desktop Duplication needs the device on the output's own adapter; with no matching output the
 /// default hardware adapter is used.
+#[cfg(windows)]
 pub(crate) fn create_d3d_device(point: (i32, i32)) -> Result<ID3D11Device> {
     let adapter: Option<IDXGIAdapter> = glass::capture::adapter_at(point)
         .map(|a| a.cast())
@@ -160,6 +185,7 @@ pub(crate) fn create_d3d_device(point: (i32, i32)) -> Result<ID3D11Device> {
     device.ok_or_else(|| windows::core::Error::from(E_FAIL))
 }
 
+#[cfg(windows)]
 pub(crate) fn create_swapchain(
     device: &ID3D11Device,
     width: u32,
@@ -189,6 +215,7 @@ pub(crate) fn create_swapchain(
     }
 }
 
+#[cfg(windows)]
 pub(crate) fn attach_composition(
     device: &ID3D11Device,
     hwnd: *mut core::ffi::c_void,
@@ -212,6 +239,7 @@ pub(crate) fn attach_composition(
 }
 
 /// The round-capped, round-joined stroke used for lines and outlines.
+#[cfg(windows)]
 fn round_stroke(factory: &ID2D1Factory1) -> Result<ID2D1StrokeStyle> {
     let props = D2D1_STROKE_STYLE_PROPERTIES {
         startCap: D2D1_CAP_STYLE_ROUND,
@@ -226,6 +254,7 @@ fn round_stroke(factory: &ID2D1Factory1) -> Result<ID2D1StrokeStyle> {
     unsafe { ID2D1Factory::CreateStrokeStyle(factory, &raw const props, None) }
 }
 
+#[cfg(windows)]
 impl Painter {
     /// Builds the Direct2D device context and shared resources on `device`.
     ///
@@ -414,6 +443,7 @@ impl Painter {
 }
 
 /// The Liquid Glass pass of one window, created on the first glass frame.
+#[cfg(windows)]
 enum GlassSlot {
     /// Not created yet.
     Unset,
@@ -424,6 +454,7 @@ enum GlassSlot {
 }
 
 /// Owns the device chain and the composition tree for one window.
+#[cfg(windows)]
 pub struct Gfx {
     device: ID3D11Device,
     swapchain: IDXGISwapChain1,
@@ -439,6 +470,7 @@ pub struct Gfx {
     glass_reported: Cell<bool>,
 }
 
+#[cfg(windows)]
 impl Gfx {
     /// Builds the device chain and attaches the swap chain to `hwnd` through `DirectComposition`.
     ///
@@ -579,12 +611,14 @@ impl Gfx {
 }
 
 /// The centre of the window's desktop rectangle, or the origin when the window is gone.
+#[cfg(windows)]
 pub(crate) fn window_centre(hwnd: *mut c_void) -> (i32, i32) {
     glass::capture::window_bounds(hwnd).map_or((0, 0), |(left, top, right, bottom)| {
         (i32::midpoint(left, right), i32::midpoint(top, bottom))
     })
 }
 
+#[cfg(windows)]
 impl Painter {
     /// A drawing context at `scale` DIP-to-pixel with full opacity, for content outside a [`Scene`].
     #[must_use]

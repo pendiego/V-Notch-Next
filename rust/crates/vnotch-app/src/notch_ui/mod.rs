@@ -59,7 +59,435 @@
 
 pub(crate) mod bridge;
 mod geometry;
+#[cfg(windows)]
 mod host;
+
+/// Linux stand-in for the Win32 host: creates the window, sizes it and runs the shell's frames. Placement, region,
+/// tray, pointer and wheel input, and timers wait for the Wayland port.
+#[cfg(not(windows))]
+mod host {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use slint::{ComponentHandle, LogicalSize, Timer, TimerMode};
+    use vnotch_core::platform::shell_state::NotchView;
+
+    use super::bridge::{FrameRequest, Pacer, Wake, frame_period};
+    use super::geometry::{self, NotchRect};
+    use super::pages::PageCx;
+    use super::shell::{FrameIn, Shell};
+    use crate::notch::pin;
+    use crate::settings_ui::live;
+    use crate::slint_ui::generated::{NotchBridge, NotchWindow};
+    use crate::slint_ui::layer;
+    use crate::{app_settings, log};
+
+    /// Where the cursor is when it is not over the window.
+    const OUTSIDE: (f64, f64) = (-1e4, -1e4);
+    /// How often the hover state machine is stepped.
+    const HOVER_POLL: Duration = Duration::from_millis(50);
+
+    /// What `--notch-stats` and `--notch-bench` ask the notch to measure. Linux measures nothing yet.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Measure {
+        /// No measuring.
+        Off,
+        /// Frame, CPU, show and region logs every 5 s.
+        Stats,
+        /// The stats plus the scripted rest, hide-show and expand-collapse sequence.
+        Bench,
+    }
+
+    /// What a left press started.
+    #[derive(Debug, Clone, Copy)]
+    enum Press {
+        /// A tab of the navigation row; its release is a click or ends a reorder.
+        Tab(usize),
+        /// The notch body: its release is a click.
+        Body,
+        /// A banner card: its release is a click, a swipe or an agent button.
+        Card,
+    }
+
+    /// Pending hover expansion and collapse, in `Runtime::now_ms` time.
+    #[derive(Debug, Clone, Copy, Default)]
+    struct HoverDue {
+        expand_at: Option<f64>,
+        collapse_at: Option<f64>,
+    }
+
+    thread_local! {
+        static NOTCH: RefCell<Option<Rc<Host>>> = const { RefCell::new(None) };
+    }
+
+    /// The notch window and the shell's frame loop, on the Slint thread.
+    struct Host {
+        view: NotchWindow,
+        shell: RefCell<Shell>,
+        frames: FrameRequest,
+        pacer: Pacer,
+        rect: Cell<NotchRect>,
+        press: Cell<Option<Press>>,
+        hover: Cell<HoverDue>,
+        hover_timer: Timer,
+    }
+
+    /// Linux has no Win32 message loop to end, so there is no thread to remember.
+    pub(crate) fn remember_main_thread() {}
+
+    /// Ends the app from any thread: the notch closes, then the Slint event loop quits.
+    pub(crate) fn request_quit() {
+        crate::slint_ui::runtime::post(quit);
+    }
+
+    /// Hides the notch window and stops its frames. Called by the Slint runtime's shutdown.
+    pub(crate) fn close_for_shutdown() {
+        if let Some(host) = NOTCH.with(|n| n.borrow_mut().take()) {
+            host.pacer.schedule(Wake::Idle);
+            host.hover_timer.stop();
+            let _ = host.view.hide();
+        }
+    }
+
+    fn quit() {
+        close_for_shutdown();
+        let _ = slint::quit_event_loop();
+    }
+
+    fn with_host<R>(f: impl FnOnce(&Rc<Host>) -> R) -> Option<R> {
+        let host = NOTCH.with(|n| n.borrow().clone())?;
+        Some(f(&host))
+    }
+
+    /// Opens the notch window on the Slint thread: sized for the largest page, frames running, pointer and hover
+    /// wired. Placement is the compositor's (a window rule), and the input region is the whole window.
+    pub(crate) fn open(_measure: Measure) -> Result<(), String> {
+        let cfg = live::current();
+        let metrics = crate::metrics_from(&cfg, 1.0);
+        let view = NotchWindow::new().map_err(|e| e.to_string())?;
+        let (w, h) = geometry::window_size_dip(&metrics);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the window size in DIPs fits in f32"
+        )]
+        view.window()
+            .set_size(LogicalSize::new(w as f32, h as f32));
+        let shell = Shell::new(&metrics, &cfg);
+        let cap = frame_period(crate::widgets::animation_rate(&cfg));
+        let host = Rc::new(Host {
+            view,
+            shell: RefCell::new(shell),
+            frames: FrameRequest::new(|| {
+                with_host(|h| h.pacer.request());
+            }),
+            pacer: Pacer::new(cap, || {
+                with_host(|h| h.tick());
+            }),
+            rect: Cell::new(NotchRect {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+                radius: 0.0,
+            }),
+            press: Cell::new(None),
+            hover: Cell::new(HoverDue::default()),
+            hover_timer: Timer::default(),
+        });
+        host.shell.borrow_mut().bind(&host.view, &host.frames);
+        host.shell.borrow_mut().start_overlays(&cfg);
+        wire(&host);
+        NOTCH.with(|n| *n.borrow_mut() = Some(Rc::clone(&host)));
+        host.view.show().map_err(|e| e.to_string())?;
+        host.arm_hover(&cfg);
+        host.pacer.request();
+        log::info("NOTCH", "slint notch opened");
+        Ok(())
+    }
+
+    /// Connects the shell's pointer and wheel callbacks.
+    fn wire(host: &Rc<Host>) {
+        let bridge = host.view.global::<NotchBridge<'_>>();
+        bridge.on_pointer(|kind, button, x, y| {
+            with_host(|h| h.pointer(kind.as_str(), button.as_str(), (f64::from(x), f64::from(y))));
+        });
+        bridge.on_wheel(|dy, _x, _y| {
+            with_host(|h| h.compact_wheel(dy));
+        });
+    }
+
+    impl Host {
+        /// One frame: the shell draws, then the pacer schedules the next.
+        fn tick(&self) {
+            let cfg = live::current();
+            let scale = f64::from(self.view.window().scale_factor());
+            let size = self.view.window().size();
+            let input = FrameIn {
+                window_w: f64::from(size.width) / scale,
+                cursor: layer::cursor().unwrap_or(OUTSIDE),
+            };
+            let out = {
+                let mut shell = self.shell.borrow_mut();
+                let cx = PageCx {
+                    ui: &self.view,
+                    frames: &self.frames,
+                };
+                shell.frame(&cx, input, &cfg)
+            };
+            self.rect.set(out.rect);
+            self.sync_surface(&out.rect, &cfg);
+            self.pacer.schedule(out.wake);
+        }
+
+        /// Points the surface's input region at the notch plus the hover margin (the rest of the window lets clicks
+        /// through), and takes the keyboard while the active page wants it.
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the notch rectangle in DIPs fits in i32"
+        )]
+        fn sync_surface(&self, rect: &NotchRect, cfg: &vnotch_core::settings::model::NotchSettings) {
+            let margin = f64::from(cfg.hover_zone_margin.max(0));
+            let (x, y) = ((rect.x - margin).floor(), rect.y.floor());
+            let (w, h) = ((rect.w + 2.0 * margin).ceil(), (rect.h + margin).ceil());
+            layer::set_input_rect((x as i32, y as i32, w as i32, h as i32));
+            layer::set_keyboard(self.shell.borrow().wants_keys());
+        }
+
+        /// Starts expanding or collapsing, then ticks.
+        fn set_expanded(&self, expanded: bool) {
+            let cfg = live::current();
+            if self.shell.borrow_mut().set_expanded(expanded, &cfg) {
+                self.pacer.request();
+            }
+        }
+
+        /// The page point of window point `w` (DIPs) and whether the notch is open.
+        fn page_point(&self, w: (f64, f64)) -> ((f32, f32), bool) {
+            let shell = self.shell.borrow();
+            (shell.page_point(&self.rect.get(), w), shell.is_expanded())
+        }
+
+        /// Routes a pointer event from the shell's input areas (window DIPs).
+        fn pointer(&self, kind: &str, button: &str, w: (f64, f64)) {
+            match (kind, button) {
+                ("down", "left") => self.left_down(w),
+                ("move", _) => self.pointer_move(w),
+                ("up", "left") => self.left_up(w),
+                ("up", "right") => self.right_up(w),
+                ("cancel", _) => {
+                    if let Some(Press::Card) = self.press.take() {
+                        self.shell.borrow_mut().overlay_cancel();
+                        self.pacer.request();
+                    }
+                }
+                ("down", "middle") => {
+                    if live::current().enable_gesture_controls {
+                        self.shell.borrow().toggle_media_play_pause();
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        /// The wheel over the folded pill: Slint's logical-pixel delta becomes `WM_MOUSEWHEEL` units.
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a wheel delta in logical pixels fits in i32"
+        )]
+        fn compact_wheel(&self, dy: f32) {
+            if live::current().enable_hover_expand {
+                return;
+            }
+            let raw = (dy * 2.0).round() as i32;
+            if raw != 0 && self.shell.borrow_mut().compact_wheel(raw) {
+                self.pacer.request();
+            }
+        }
+
+        fn left_down(&self, w: (f64, f64)) {
+            if self.shell.borrow_mut().overlay_press(w) {
+                self.press.set(Some(Press::Card));
+                self.pacer.request();
+                return;
+            }
+            let (p, expanded) = self.page_point(w);
+            if expanded {
+                let extra = self.view.global::<NotchBridge<'_>>().get_label_extra();
+                let tab = self.shell.borrow().tab_at(p, extra);
+                if let Some(index) = tab {
+                    self.shell.borrow_mut().nav_press(index, p.0);
+                    self.press.set(Some(Press::Tab(index)));
+                    return;
+                }
+            }
+            self.press.set(Some(Press::Body));
+        }
+
+        fn pointer_move(&self, w: (f64, f64)) {
+            match self.press.get() {
+                Some(Press::Tab(_)) => {
+                    let (p, _) = self.page_point(w);
+                    if self.shell.borrow_mut().nav_move(p.0) {
+                        self.pacer.request();
+                    }
+                }
+                Some(Press::Card) if self.shell.borrow_mut().overlay_move(w) => {
+                    self.pacer.request();
+                }
+                _ => {}
+            }
+        }
+
+        fn left_up(&self, w: (f64, f64)) {
+            match self.press.take() {
+                Some(Press::Card) => {
+                    self.shell.borrow_mut().overlay_release(&self.rect.get(), w);
+                    self.pacer.request();
+                }
+                Some(Press::Tab(index)) => {
+                    if self.shell.borrow_mut().nav_release(index) {
+                        self.pacer.request();
+                    }
+                }
+                _ => self.click(w),
+            }
+        }
+
+        /// A click on the notch: the gear opens settings, the pin toggles, the open body collapses (unless pinned),
+        /// the folded pill expands (`notch::on_click`, `click_page`, `status::press`).
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the notch rectangle in DIPs fits in f32"
+        )]
+        fn click(&self, w: (f64, f64)) {
+            if self.shell.borrow().overlay_blocks() {
+                return;
+            }
+            let (p, expanded) = self.page_point(w);
+            if !expanded {
+                self.shell.borrow().suppress_compact_wheel();
+                let rect = self.rect.get();
+                let local = ((w.0 - rect.x) as f32, (w.1 - rect.y) as f32);
+                let size = (rect.w as f32, rect.h as f32);
+                let gestures = live::current().enable_gesture_controls;
+                let (stopped, keeps) = {
+                    let shell = self.shell.borrow();
+                    (
+                        Shell::click_recording(local, size),
+                        shell.artwork_keeps_folded(local, size, gestures),
+                    )
+                };
+                if stopped {
+                    self.pacer.request();
+                } else if !keeps {
+                    self.set_expanded(true);
+                }
+                return;
+            }
+            let (gear, pin_hit, battery, update) = {
+                let shell = self.shell.borrow();
+                (
+                    shell.gear_hit(p),
+                    shell.pin_hit(p),
+                    shell.press_battery(p),
+                    shell.update_hit(p),
+                )
+            };
+            if battery {
+                return;
+            }
+            if update {
+                crate::notch::status::update_clicked();
+                self.pacer.request();
+            } else if gear {
+                log::info("NOTCH", "settings gear pressed (slint)");
+                app_settings::open_settings("");
+            } else if pin_hit {
+                pin::toggle();
+                self.pacer.request();
+            } else if !pin::pinned() {
+                self.set_expanded(false);
+            }
+        }
+
+        /// Right button: the gear opens settings too; a banner on screen is dismissed.
+        fn right_up(&self, w: (f64, f64)) {
+            if self.shell.borrow_mut().overlay_dismiss() {
+                self.pacer.request();
+                return;
+            }
+            let (p, expanded) = self.page_point(w);
+            if expanded && self.shell.borrow().gear_hit(p) {
+                app_settings::open_settings("");
+            }
+        }
+
+        /// Arms the hover poll when the settings want hover expansion or leave-to-close.
+        fn arm_hover(&self, cfg: &vnotch_core::settings::model::NotchSettings) {
+            if cfg.enable_hover_expand || !cfg.disable_mouse_leave_auto_close {
+                self.hover_timer.start(TimerMode::Repeated, HOVER_POLL, || {
+                    with_host(|h| h.hover_tick());
+                });
+            }
+        }
+
+        /// The hover poll: expands after the hover delay and collapses after the pointer left (`notch::hover::tick`),
+        /// with the cursor over the layer surface in window pixels instead of the screen.
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "hover delays and a monotonic ms clock fit their integer types"
+        )]
+        fn hover_tick(&self) {
+            let cfg = live::current();
+            let (cx, cy) = layer::cursor().unwrap_or(OUTSIDE);
+            let rect = self.rect.get();
+            let scale = f64::from(self.view.window().scale_factor());
+            let (out, now, expanded, animating, view) = {
+                let mut shell = self.shell.borrow_mut();
+                let top = shell.metrics().top_offset_dip();
+                let rt = shell.runtime_mut();
+                rt.hover
+                    .update_bounds((rect.x * scale, top * scale, rect.w * scale, rect.h * scale));
+                let now = rt.now_ms();
+                let out = rt.hover.step(cx * scale, cy * scale, now as i64);
+                (out, now, rt.is_expanded(), rt.animating(), shell.view())
+            };
+            let mut due = self.hover.get();
+            if out.enter_edge {
+                due.collapse_at = None;
+                if cfg.enable_hover_expand {
+                    due.expand_at = Some(now + f64::from(cfg.hover_expand_delay));
+                }
+            }
+            let collapsible = expanded && !animating && view != NotchView::Secondary;
+            if out.leave_edge {
+                due.expand_at = None;
+                if !cfg.disable_mouse_leave_auto_close && !pin::pinned() && collapsible {
+                    due.collapse_at = Some(now + f64::from(cfg.hover_collapse_delay));
+                }
+            }
+            let blocked = super::pages::timer::completion_active()
+                || self.shell.borrow().overlay_blocks();
+            if due.expand_at.is_some_and(|at| now >= at) {
+                due.expand_at = None;
+                if !blocked && !expanded {
+                    self.set_expanded(true);
+                }
+            }
+            if due.collapse_at.is_some_and(|at| now >= at) {
+                due.collapse_at = None;
+                if collapsible && !pin::pinned() {
+                    self.set_expanded(false);
+                }
+            }
+            self.hover.set(due);
+            self.hover_timer
+                .set_interval(Duration::from_millis(out.next_delay_ms.max(16) as u64));
+        }
+    }
+}
 pub(crate) mod overlay;
 pub(crate) mod pages;
 pub(crate) mod pill;
@@ -75,7 +503,9 @@ use crate::settings_ui::live;
 use crate::slint_ui::generated::NotchWindow;
 use crate::slint_ui::{offscreen, runtime};
 
-pub(crate) use host::{close_for_shutdown, request_quit, window_attributes};
+#[cfg(windows)]
+pub(crate) use host::window_attributes;
+pub(crate) use host::{close_for_shutdown, request_quit};
 
 /// How long [`start`] waits for the Slint thread to create the window.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);

@@ -7,16 +7,47 @@
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::perf::SystemMonitorState;
+#[cfg(windows)]
 use vnotch_rust::sys::m03::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
+#[cfg(not(windows))]
+use platform_stub::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::text;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Color};
+#[cfg(windows)]
+use crate::draw::{Anchor};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
-use crate::flow::{FlowText, Place};
+use crate::flow::{FlowText};
+#[cfg(windows)]
+use crate::flow::{Place};
+#[cfg(windows)]
 use crate::icons::Viewbox;
 use crate::theme;
+
+/// Linux stand-in for the Windows perf counters: no samples are available, so every read is unavailable.
+#[cfg(not(windows))]
+mod platform_stub {
+    use vnotch_core::perf::{SystemMemoryInfo, SystemMonitorState};
+
+    pub fn sysmon_sample_cpu(_state: &mut SystemMonitorState) -> f64 {
+        0.0
+    }
+
+    pub fn sysmon_sample_network(_state: &mut SystemMonitorState) -> Result<(f64, f64), ()> {
+        Err(())
+    }
+
+    pub fn sysmon_read_memory(_include_installed: bool) -> Result<SystemMemoryInfo, ()> {
+        Err(())
+    }
+}
 
 /// Sampling period in ms (C# `SystemMonitorModule.TickInterval`).
 const SAMPLE_MS: f64 = 1000.0;
@@ -209,6 +240,7 @@ impl SystemMonitor {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw(&self, cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
         let stats = self.stats.get();
         let frame = Frame::centered(cx, column, TOTAL);
@@ -246,6 +278,7 @@ impl SystemMonitor {
     }
 
     /// The two rates on the bottom row: download under the left column, upload under the right.
+    #[cfg(windows)]
     fn draw_rates(&self, cx: &DrawCx<'_>, frame: Frame, (down, up): (&str, &str)) -> Result<()> {
         let y = 2.0 * BLOCK + RATE_LINE / 2.0;
         self.rate(
@@ -273,6 +306,7 @@ impl SystemMonitor {
     }
 
     /// One value block: the label and value on the top row, and the bar under them.
+    #[cfg(windows)]
     fn value_block(&self, cx: &DrawCx<'_>, frame: Frame, block: &Block<'_>) -> Result<()> {
         let label = text(block.label, 10.5, LABEL, cx);
         cx.text_anchored(
@@ -310,6 +344,7 @@ impl SystemMonitor {
     }
 
     /// One rate: its arrow, then its value.
+    #[cfg(windows)]
     fn rate(&self, cx: &DrawCx<'_>, frame: Frame, rate: &Rate<'_>) -> Result<()> {
         let arrow = Viewbox {
             canvas: (24.0, 24.0),
@@ -356,6 +391,7 @@ struct Frame {
 
 impl Frame {
     /// The frame whose `height` DIPs of content are centred vertically in `column`.
+    #[cfg(windows)]
     fn centered(cx: &DrawCx<'_>, column: D2D_RECT_F, height: f32) -> Self {
         let y = column.top + (column.bottom - column.top - height * cx.scale) / 2.0;
         Self {

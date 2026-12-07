@@ -1,15 +1,24 @@
 //! The previous / play-pause / next buttons of the Media page (`MediaControls` in `MediaPlaybackView.xaml`):
 //! hover growth, the press squish and bounce, the arrows sliding on a skip, and the play/pause glyph morph.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use std::cell::{Cell, RefCell};
 
+#[cfg(windows)]
 use vnotch_rust::sys::m10::smtc::TransportAction;
+#[cfg(not(windows))]
+use crate::media_feed::TransportAction;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::effects::{self, Effects, Shadow};
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Anim, Ease, Motion, keyframes, now_ms};
 use crate::icon_data;
 use crate::theme;
@@ -304,6 +313,7 @@ impl Transport {
         to.set(into);
     }
 
+    #[cfg(windows)]
     /// Draws the three buttons with the group's `look` and drop shadow.
     pub(crate) fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace, look: Look) -> Result<()> {
         if look.opacity <= 0.0 {
@@ -409,6 +419,7 @@ impl Transport {
         self.scales[button.index()].borrow().value(now) as f32
     }
 
+    #[cfg(windows)]
     /// One skip button: three copies of the arrow in a clipped canvas, two of them sliding on a skip.
     fn draw_arrow(&self, cx: &DrawCx<'_>, space: &NotchSpace, button: Button) -> Result<()> {
         let now = now_ms();
@@ -440,6 +451,7 @@ impl Transport {
         })
     }
 
+    #[cfg(windows)]
     /// The play and pause glyphs, each stretched into its `Path` box and scaled about the canvas centre.
     fn draw_play_pause(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let center = (CENTERS[1], ROW_Y);
@@ -511,6 +523,7 @@ impl Zoom {
     }
 }
 
+#[cfg(windows)]
 /// One copy of a skip arrow, moved by `slide` DIPs inside its canvas, at `opacity`.
 fn draw_arrow_copy(
     cx: &DrawCx<'_>,
@@ -535,6 +548,7 @@ fn draw_arrow_copy(
     )
 }
 
+#[cfg(windows)]
 /// The white disc behind the play/pause glyph, scaled with the button about its centre.
 fn draw_disc(cx: &DrawCx<'_>, space: &NotchSpace, view: Zoom) -> Result<()> {
     let (x, y) = (view.center.0 - DISC / 2.0, view.center.1 - DISC / 2.0);

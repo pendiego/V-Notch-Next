@@ -2,18 +2,33 @@
 //!
 //! Read-only. The files are small text, read whole each time the source is polled.
 
+#[cfg(windows)]
 use std::fs;
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::ptr;
 
+#[cfg(windows)]
 use vnotch_core::pill_status::steam;
-use vnotch_core::pill_status::{Chip, Transfer};
+use vnotch_core::pill_status::Chip;
+#[cfg(windows)]
+use vnotch_core::pill_status::Transfer;
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
 };
 
+#[cfg(windows)]
 use crate::wide::wide;
 
+#[cfg(not(windows))]
+/// Steam is not read on this platform yet.
+pub fn poll() -> Option<Chip> {
+    None
+}
+
+#[cfg(windows)]
 /// The first Steam app that is downloading, as a chip, or `None` when Steam is not installed or nothing downloads.
 #[must_use]
 pub fn poll() -> Option<Chip> {
@@ -25,6 +40,7 @@ pub fn poll() -> Option<Chip> {
     libraries.iter().find_map(|library| downloading_in(library))
 }
 
+#[cfg(windows)]
 /// The Steam install folder: `HKCU\Software\Valve\Steam\SteamPath`, else the machine-wide install path.
 fn steam_root() -> Option<PathBuf> {
     read_registry_string(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")
@@ -39,6 +55,7 @@ fn steam_root() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+#[cfg(windows)]
 fn downloading_in(library: &Path) -> Option<Chip> {
     let entries = fs::read_dir(library.join("steamapps")).ok()?;
     entries
@@ -58,6 +75,7 @@ fn downloading_in(library: &Path) -> Option<Chip> {
         })
 }
 
+#[cfg(windows)]
 fn is_manifest(name: &str) -> bool {
     name.starts_with("appmanifest_")
         && Path::new(name)
@@ -65,6 +83,7 @@ fn is_manifest(name: &str) -> bool {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("acf"))
 }
 
+#[cfg(windows)]
 /// Reads a `REG_SZ` value, or `None` when the key or value is missing.
 fn read_registry_string(hive: HKEY, subkey: &str, value: &str) -> Option<String> {
     let key = wide(subkey);

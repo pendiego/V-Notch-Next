@@ -2,7 +2,9 @@
 //! badges, slider values, button captions and the performance preset copy. Reads settings, never paints.
 
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+#[cfg(windows)]
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 
 use super::edit::preset_ids;
@@ -130,6 +132,7 @@ fn preset_texts(ui: &Ui, id: i32, saved_ms: i64) -> (String, String) {
 }
 
 /// `HH:mm` local time of `unix_ms` (C# `ResolveBackupTimeText`; now when unknown).
+#[cfg(windows)]
 fn local_hhmm(unix_ms: i64) -> String {
     const UNIX_TO_FILETIME_100NS: i64 = 116_444_736_000_000_000;
     let ms = if unix_ms > 0 {
@@ -156,4 +159,15 @@ fn local_hhmm(unix_ms: i64) -> String {
         }
         format!("{:02}:{:02}", local.wHour, local.wMinute)
     }
+}
+
+#[cfg(not(windows))]
+fn local_hhmm(unix_ms: i64) -> String {
+    let secs = if unix_ms > 0 {
+        unix_ms / 1000
+    } else {
+        crate::local_time::now_unix_sec()
+    };
+    crate::local_time::local_parts(secs)
+        .map_or_else(String::new, |t| format!("{:02}:{:02}", t.wHour, t.wMinute))
 }

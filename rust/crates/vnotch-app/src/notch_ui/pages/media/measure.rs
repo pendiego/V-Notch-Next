@@ -2,31 +2,49 @@
 //! the width Slint will lay the text out at: `DirectWrite` with the notch window's font (`Segoe UI Variable Display`)
 //! and the rows' bold weight gives the same advances without a round trip through the renderer.
 
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
 };
+#[cfg(windows)]
 use windows::core::w;
 
 /// Average advance of a glyph in em, for the estimate used when `DirectWrite` is unavailable.
 const ESTIMATE_EM: f64 = 0.56;
 
 /// A `DirectWrite` factory; widths fall back to a character-count estimate when it cannot be made.
+#[cfg(windows)]
 pub(super) struct Measure(Option<IDWriteFactory>);
+#[cfg(not(windows))]
+pub(super) struct Measure;
 
 impl Measure {
+    #[cfg(windows)]
     /// Creates the measurer.
     pub(super) fn new() -> Self {
         // SAFETY: standard COM factory creation; a failure selects the estimate.
         Self(unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }.ok())
     }
+    #[cfg(not(windows))]
+    /// Creates the measurer; without DirectWrite the widths are estimates.
+    pub(super) fn new() -> Self {
+        Self
+    }
 
+    #[cfg(windows)]
     /// Width in DIPs of `text` drawn bold at `size` DIPs.
     pub(super) fn width(&self, text: &str, size: f32) -> f64 {
         self.layout_width(text, size)
             .unwrap_or_else(|| text.chars().count() as f64 * f64::from(size) * ESTIMATE_EM)
     }
+    #[cfg(not(windows))]
+    /// Width in DIPs of `text` at `size` DIPs, estimated from its character count.
+    pub(super) fn width(&self, text: &str, size: f32) -> f64 {
+        text.chars().count() as f64 * f64::from(size) * ESTIMATE_EM
+    }
 
+    #[cfg(windows)]
     fn layout_width(&self, text: &str, size: f32) -> Option<f64> {
         let factory = self.0.as_ref()?;
         let units: Vec<u16> = text.encode_utf16().collect();

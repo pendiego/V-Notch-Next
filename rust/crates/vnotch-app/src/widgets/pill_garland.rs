@@ -1,9 +1,9 @@
 //! The garland: a string of coloured lights around the folded pill and snow falling past it (Island's "Snow and a
 //! garland"). The pill keeps the idle layout, drawn as a detached capsule hung below the screen edge with no flares.
 
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
-use windows_numerics::Matrix3x2;
+use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::Result;
+use super::canvas::shim::Matrix3x2;
 
 use super::canvas::{Canvas, Glow};
 use crate::debug_samples;

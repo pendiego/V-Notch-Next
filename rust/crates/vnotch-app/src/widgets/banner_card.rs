@@ -3,22 +3,34 @@
 //! Geometry comes from [`crate::banner_layout`] and animation state from [`crate::banner::View`].
 //! Coordinates are DIPs from the notch's top-left corner.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result, Vector2};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_LINEAR;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
 };
+#[cfg(windows)]
 use windows::core::{Result, w};
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, ellipsize, text};
 use crate::app_icon::{self, RgbaIcon};
 use crate::banner::{AppCard, Content, QuotaCard, QuotaRow, Shape, View};
 use crate::banner_layout::{self as layout, Measure, QuotaRowBox};
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Anchor, Color};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{APPLE_OUT, Anim, Ease, Motion};
+#[cfg(windows)]
 use crate::fonts::Fonts;
 use crate::i18n;
 use crate::icon_data;
@@ -31,9 +43,11 @@ pub(crate) const QUOTA_GLYPH: f32 = 16.0;
 pub(crate) const QUOTA_WARN: Color = Color(0xF5, 0xB8, 0x4B, 255);
 pub(crate) const QUOTA_CRITICAL: Color = Color(0xF0, 0x7C, 0x7C, 255);
 
+#[cfg(windows)]
 /// `DirectWrite` text measurer for banner wrapping (`AppNotificationBodyText` / `aiUsage.remaining`).
 pub(crate) struct TextMeasure(Option<(IDWriteFactory, Fonts)>);
 
+#[cfg(windows)]
 impl TextMeasure {
     /// Creates a measurer backed by `DirectWrite` and the bundled SF Pro font collection.
     #[must_use]
@@ -74,6 +88,7 @@ impl TextMeasure {
     }
 }
 
+#[cfg(windows)]
 impl Measure for TextMeasure {
     fn lines(&self, text_str: &str, size: f64, width: f64) -> usize {
         if let Some((dwrite, fonts)) = &self.0
@@ -90,11 +105,34 @@ impl Measure for TextMeasure {
     }
 }
 
+/// Line measurer for banner text. Linux has no DirectWrite, so each text is measured as one unwrapped line.
+#[cfg(not(windows))]
+pub(crate) struct TextMeasure;
+
+#[cfg(not(windows))]
+impl TextMeasure {
+    /// Matches the Windows constructor; there is no font backend to load on Linux.
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+#[cfg(not(windows))]
+impl layout::Measure for TextMeasure {
+    fn lines(&self, _text_str: &str, _size: f64, _width: f64) -> usize {
+        1
+    }
+}
+
+#[cfg(windows)]
 struct Env<'a> {
+    #[cfg(windows)]
     cx: &'a DrawCx<'a>,
+    #[cfg(windows)]
     space: &'a NotchSpace,
 }
 
+#[cfg(windows)]
 /// Draws the banner card described by `view` inside the notch.
 ///
 /// # Errors
@@ -119,6 +157,7 @@ pub(super) fn draw(cx: &DrawCx<'_>, space: &NotchSpace, view: &View<'_>) -> Resu
     })
 }
 
+#[cfg(windows)]
 fn draw_hover_surface(env: &Env<'_>, shape: Shape, hover_surface: f32) -> Result<()> {
     if hover_surface <= 0.001 {
         return Ok(());
@@ -134,6 +173,7 @@ fn draw_hover_surface(env: &Env<'_>, shape: Shape, hover_surface: f32) -> Result
     )
 }
 
+#[cfg(windows)]
 fn card_transform(space: &NotchSpace, width: f32, view: &View<'_>, scale: f32) -> Matrix3x2 {
     let pivot = Vector2 {
         X: space.x(width / 2.0),
@@ -144,6 +184,7 @@ fn card_transform(space: &NotchSpace, width: f32, view: &View<'_>, scale: f32) -
     scaled * moved
 }
 
+#[cfg(windows)]
 fn with_transform(
     dc: &ID2D1DeviceContext,
     local: Matrix3x2,
@@ -207,6 +248,7 @@ pub(crate) fn quota_row_anim(index: usize, remaining: f64, view: &View<'_>) -> R
     }
 }
 
+#[cfg(windows)]
 fn draw_quota(env: &Env<'_>, shape: Shape, quota: &QuotaCard, view: &View<'_>) -> Result<()> {
     let card_left = ((shape.width - quota.layout.card_width) / 2.0) as f32;
     let card_top = layout::centered_top(
@@ -237,6 +279,7 @@ fn draw_quota(env: &Env<'_>, shape: Shape, quota: &QuotaCard, view: &View<'_>) -
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_quota_header(
     env: &Env<'_>,
     origin: (f32, f32),
@@ -273,6 +316,7 @@ fn draw_quota_header(
     )
 }
 
+#[cfg(windows)]
 fn draw_quota_row(
     env: &Env<'_>,
     card_origin: (f32, f32),
@@ -306,6 +350,7 @@ fn draw_quota_row(
     )
 }
 
+#[cfg(windows)]
 fn draw_quota_labels(
     env: &Env<'_>,
     origin: (f32, f32),
@@ -338,6 +383,7 @@ fn draw_quota_labels(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_quota_track(env: &Env<'_>, origin: (f32, f32), style: (f32, f32, Color)) -> Result<()> {
     let (width, fill, accent) = style;
     let height = layout::QUOTA_TRACK_HEIGHT as f32;
@@ -392,6 +438,7 @@ pub(crate) const NOTICE_TIME_FONT: f32 = 11.5;
 pub(crate) const NOTICE_INITIALS_FONT: f32 = 14.0;
 pub(crate) const NOTICE_LOGO_SIZE: f32 = 22.0;
 
+#[cfg(windows)]
 /// Draws a system notification card: the circular badge, the title and body, and the progress line.
 fn draw_app(env: &Env<'_>, shape: Shape, app: &AppCard, view: &View<'_>) -> Result<()> {
     let nb = app.layout;
@@ -416,6 +463,7 @@ fn draw_app(env: &Env<'_>, shape: Shape, app: &AppCard, view: &View<'_>) -> Resu
     Ok(())
 }
 
+#[cfg(windows)]
 /// Draws the app's circular badge: its tint at 18%, with the logo, or else the initials in the tint. `origin` is the
 /// top of the row.
 fn draw_avatar(env: &Env<'_>, origin: (f32, f32), row_height: f32, app: &AppCard) -> Result<()> {
@@ -437,6 +485,7 @@ fn draw_avatar(env: &Env<'_>, origin: (f32, f32), row_height: f32, app: &AppCard
     }
 }
 
+#[cfg(windows)]
 /// Draws the app logo, [`NOTICE_LOGO_SIZE`] DIPs square, centred on `centre` (pixels).
 fn draw_logo(env: &Env<'_>, centre: (f32, f32), logo: &RgbaIcon) -> Result<()> {
     let bitmap = app_icon::upload(env.cx.dc, logo)?;
@@ -461,6 +510,7 @@ pub(crate) fn title_height() -> f32 {
     layout::line(layout::NOTICE_TITLE_SIZE) as f32 + layout::NOTICE_TITLE_PAD as f32
 }
 
+#[cfg(windows)]
 /// Draws the title, ellipsized to leave room for the arrival time, and the arrival time at the end of its row.
 /// `column` is `(x, y, width)` of the text column in DIPs.
 fn draw_notice_title(env: &Env<'_>, column: (f32, f32, f32), title: &str) -> Result<()> {
@@ -483,6 +533,7 @@ fn draw_notice_title(env: &Env<'_>, column: (f32, f32, f32), title: &str) -> Res
     )
 }
 
+#[cfg(windows)]
 /// Draws the title and the body of a system notification; the body is wrapped and clipped to its line count.
 /// `origin` is the top of the text column in DIPs.
 fn draw_notice_text(env: &Env<'_>, origin: (f32, f32), text_w: f32, app: &AppCard) -> Result<()> {
@@ -510,6 +561,7 @@ fn draw_notice_text(env: &Env<'_>, origin: (f32, f32), text_w: f32, app: &AppCar
 
 /// Draws the progress line `bar` (`left, top, width` in DIPs) with `fill` of it (`0..=1`) in `tint`; the rest is the
 /// tint at [`NOTICE_TRACK_ALPHA`].
+#[cfg(windows)]
 fn draw_notice_track(env: &Env<'_>, bar: (f32, f32, f32), fill: f32, tint: Color) -> Result<()> {
     let (left, top, width) = bar;
     let height = layout::NOTICE_TRACK_HEIGHT as f32;

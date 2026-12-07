@@ -6,8 +6,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use vnotch_core::power::weather::WeatherForecast;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
+use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::Result;
 
 use super::ai_stat_widget::PillRing;
 use super::canvas::{Canvas, text};

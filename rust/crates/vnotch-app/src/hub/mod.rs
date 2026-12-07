@@ -9,13 +9,16 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use crate::log;
 use crate::settings_ui::live;
 
 /// Posted to the notch window when a request is queued; the notch thread then calls [`drain`].
+#[cfg(windows)]
 pub const WM_HUB_REQUEST: u32 = WM_APP + 0x20;
 
 /// One of the secondary windows.
@@ -54,6 +57,7 @@ thread_local! {
 }
 
 /// Binds the hub to the notch window.
+#[cfg(windows)]
 pub fn install(notch: HWND, settings: &NotchSettings) {
     NOTCH.with(|n| n.set(notch as usize));
     SETTINGS.with(|s| *s.borrow_mut() = Some(Rc::new(settings.clone())));
@@ -67,6 +71,7 @@ pub fn apply_settings() {
 }
 
 /// Queues `request` for the notch thread and wakes it.
+#[cfg(windows)]
 pub fn request(window: Window, text: Option<String>) {
     REQUESTS.with(|queue| queue.borrow_mut().push(Request { window, text }));
     let notch = NOTCH.with(Cell::get) as HWND;
@@ -102,3 +107,7 @@ pub fn open(window: Window, initial: Option<String>) {
 pub fn shutdown() {
     SETTINGS.with(|s| *s.borrow_mut() = None);
 }
+
+/// Queues a window request for the notch thread: Windows-only; this platform has no hub window yet.
+#[cfg(not(windows))]
+pub fn request(_window: Window, _text: Option<String>) {}

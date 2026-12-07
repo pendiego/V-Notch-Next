@@ -12,8 +12,10 @@ use vnotch_core::civil::{SECONDS_PER_DAY, days_from_civil};
 use vnotch_core::json_store::{self, Load};
 use vnotch_core::reminders::grammar::{self, Clock, ParseError};
 use vnotch_core::reminders::{RemindersDoc, State};
-use windows_sys::Win32::Foundation::SYSTEMTIME;
+use crate::local_time::SYSTEMTIME;
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK;
 
 use crate::banner::AppNotice;
@@ -154,12 +156,17 @@ impl Reminders {
 }
 
 /// Plays the reminder chime (the same system sound the timer uses).
+#[cfg(windows)]
 pub fn chime() {
     // SAFETY: MessageBeep takes only a sound id; it has no other preconditions.
     unsafe {
         MessageBeep(MB_ICONASTERISK);
     }
 }
+
+/// Linux: there is no system chime, so the reminder is silent.
+#[cfg(not(windows))]
+pub fn chime() {}
 
 /// The banner card a fired reminder shows. It has no sending app, so clicking it activates nothing.
 pub fn notice(text: String) -> AppNotice {

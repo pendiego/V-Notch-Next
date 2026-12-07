@@ -20,6 +20,7 @@ mod dash;
 mod fields;
 mod fixture;
 mod layout;
+#[cfg(windows)]
 mod listener;
 mod push;
 
@@ -43,6 +44,7 @@ use crate::widgets::clipboard_page::slint_api::{
 };
 use crate::widgets::input::{Key, KeyboardRequest};
 use fields::Mirror;
+#[cfg(windows)]
 pub(crate) use listener::{attach_drop, detach_drop};
 
 /// How often the workers' replies are drained while the page is hidden.
@@ -495,6 +497,7 @@ pub(crate) struct Clipboard {
 impl Default for Clipboard {
     fn default() -> Self {
         let page = Rc::new(ClipboardPage::new());
+#[cfg(windows)]
         listener::install(&page);
         let shared = Rc::new(Shared {
             page,

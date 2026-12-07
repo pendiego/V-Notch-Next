@@ -4,14 +4,20 @@
 //! Display only apart from the wheel. The PC row leads, then the other devices lowest level first. Two columns
 //! of `PER_COLUMN` rows fit a page; the wheel turns to the next page and an `n/N` mark shows it.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use std::collections::HashSet;
 
 use vnotch_core::power::battery::{BatterySnapshot, BluetoothBatteryDevice};
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use crate::batteryhub_feed::WirelessDevice;
-use crate::draw::{Anchor, Color, DrawCx, TextOptions};
+use crate::draw::{Anchor, Color, TextOptions};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::icon_data;
 use crate::icons::Viewbox;
 use crate::{i18n, theme};
@@ -149,6 +155,7 @@ fn reading(percentage: i32) -> Option<u8> {
     u8::try_from(percentage.min(100)).ok()
 }
 
+#[cfg(windows)]
 /// The empty state: a warning battery with the "no devices" text below it.
 fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
     let message_text = i18n::tr("batteryHub.empty");
@@ -165,6 +172,7 @@ fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
     cx.text_anchored(&message, center, Anchor::Center)
 }
 
+#[cfg(windows)]
 /// Draws the rows in two columns; an empty list shows the empty-state text.
 pub(super) fn draw(
     cx: &DrawCx<'_>,
@@ -234,6 +242,7 @@ pub(crate) fn wheel_page(page: usize, rows: usize, delta: f32) -> usize {
     }
 }
 
+#[cfg(windows)]
 /// The `n/N` page mark at the bottom right, drawn only when the rows span several pages.
 fn draw_page_mark(
     cx: &DrawCx<'_>,
@@ -319,6 +328,7 @@ pub(crate) fn name_ink(row: &BatteryRow) -> Color {
     }
 }
 
+#[cfg(windows)]
 fn draw_row(
     cx: &DrawCx<'_>,
     space: &NotchSpace,
@@ -344,6 +354,7 @@ fn draw_row(
     Ok(())
 }
 
+#[cfg(windows)]
 /// A Phosphor glyph on its 256 unit canvas, `side` DIPs square, centred on `center` (pixels).
 fn glyph(
     cx: &DrawCx<'_>,
@@ -359,6 +370,7 @@ fn glyph(
     cx.icon_canvas(path, &view, color)
 }
 
+#[cfg(windows)]
 /// The round tile at a row's left with the device's icon; `center_y` is in DIPs from the page top.
 fn draw_tile(
     cx: &DrawCx<'_>,
@@ -447,6 +459,7 @@ pub(crate) fn level_icon(row: &BatteryRow) -> &'static str {
     }
 }
 
+#[cfg(windows)]
 /// The percentage right-aligned at `at` (pixels), in the state's ink; returns its width.
 fn draw_percent(cx: &DrawCx<'_>, row: &BatteryRow, at: (f32, f32)) -> Result<f32> {
     let label = row
@@ -462,6 +475,7 @@ fn draw_percent(cx: &DrawCx<'_>, row: &BatteryRow, at: (f32, f32)) -> Result<f32
     cx.text_with(&percent, at, options)
 }
 
+#[cfg(windows)]
 /// The device name on the left; the percentage and, left of it, the level glyph on the right.
 fn draw_name_line(
     cx: &DrawCx<'_>,
@@ -499,6 +513,7 @@ fn draw_name_line(
     )
 }
 
+#[cfg(windows)]
 /// The state word after the device name, in the state's ink; left out when it would not fit before the percentage.
 /// `(name_end, value_left, mid)` are pixels.
 fn draw_state(

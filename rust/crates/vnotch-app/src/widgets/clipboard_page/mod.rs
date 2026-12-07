@@ -8,11 +8,13 @@
 
 mod actions;
 mod canvas;
+#[cfg(windows)]
 mod dialogs;
 mod dust;
 mod field;
 mod gestures;
 mod layout;
+#[cfg(windows)]
 mod lock;
 mod menu;
 mod panels;
@@ -32,18 +34,23 @@ use vnotch_core::clipboard::model::{
 };
 use vnotch_core::clipboard::store::SearchPageRequest;
 use vnotch_core::clipboard::tray_ui::{ScrollStepInput, step_cards_frame, step_category_frame};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::input::KeyboardRequest;
+#[cfg(windows)]
 use super::shell::NotchSpace;
 use crate::clipboard_bitmaps::Bgra;
 use crate::clipboard_drop::DropPayload;
 use crate::clipboard_feed::naming::{self, DEFAULT_ORDER};
 use crate::clipboard_feed::{self, ClipboardFeed, Job, Prepared, Reply};
+#[cfg(windows)]
 use crate::draw::DrawCx;
 use crate::tray_icon_data as glyph;
 use crate::{i18n, ticks::now_ticks};
+#[cfg(windows)]
 use canvas::Canvas;
 use field::Field;
 use layout::{PAGE_WIDTH, Region, strip_width};
@@ -106,6 +113,7 @@ enum Panel {
         ticket: u64,
         text: String,
         image: Option<Bgra>,
+        #[cfg(windows)]
         bitmap: Option<(windows::Win32::Graphics::Direct2D::ID2D1Bitmap1, (u32, u32))>,
         sensitive: bool,
         scroll: f32,
@@ -322,6 +330,7 @@ pub struct ClipboardPage {
     state: RefCell<State>,
     regions: RefCell<Vec<Region>>,
     thumbs: RefCell<Thumbs>,
+    #[cfg(windows)]
     dash: RefCell<Option<ID2D1StrokeStyle>>,
     dust: RefCell<dust::DustOverlay>,
     menu_popup: RefCell<menu::MenuPopup>,
@@ -341,6 +350,7 @@ impl ClipboardPage {
             state: RefCell::new(State::new()),
             regions: RefCell::new(Vec::new()),
             thumbs: RefCell::new(Thumbs::default()),
+            #[cfg(windows)]
             dash: RefCell::new(None),
             dust: RefCell::new(dust::DustOverlay::new()),
             menu_popup: RefCell::new(menu::MenuPopup::new()),
@@ -567,6 +577,7 @@ impl ClipboardPage {
         st.revealed.retain(|id, _| live.contains(id));
         self.dust.borrow_mut().retain(&live);
         drop(st);
+        #[cfg(windows)]
         self.thumbs.borrow_mut().forget_images_not_in(&live);
     }
 
@@ -664,6 +675,7 @@ impl ClipboardPage {
         self.load_more();
     }
 
+    #[cfg(windows)]
     /// Draws the page into the notch's expanded area.
     ///
     /// # Errors

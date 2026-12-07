@@ -4,16 +4,155 @@
 //! same layout code serves the Direct2D notch (`DrawCx` implements it) and the Slint notch
 //! (`notch_ui::pill_cx::PillCx` collects the primitives and Slint draws them).
 
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
     D2D1_ROUNDED_RECT, ID2D1RadialGradientBrush, ID2D1RenderTarget,
 };
-use windows::core::Result;
-use windows_numerics::{Matrix3x2, Vector2};
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, Stroke, TextOptions, Weight};
+use self::shim::{D2D_RECT_F, Matrix3x2, Result};
+#[cfg(windows)]
+use self::shim::Vector2;
+
+use crate::draw::{Anchor, Color, FitText, Stroke, TextOptions, Weight};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::icons::{PathPaint, PathStroke, Viewbox};
+
+/// Geometry and result types of the Direct2D stack. Windows re-exports the `windows` crate's types; Linux, which
+/// has no Direct2D, defines same-shaped stand-ins so the portable painters compile unchanged.
+pub(crate) mod shim {
+    #[cfg(windows)]
+    pub(crate) use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+    #[cfg(windows)]
+    pub(crate) use windows::core::Result;
+    #[cfg(windows)]
+    pub(crate) use windows_numerics::{Matrix3x2, Vector2};
+
+    /// Linux `Result`: nothing on Linux draws through Direct2D, so no error value ever exists.
+    #[cfg(not(windows))]
+    pub(crate) type Result<T, E = core::convert::Infallible> = core::result::Result<T, E>;
+
+    /// Linux stand-in for `D2D_RECT_F`: the same four edges.
+    #[cfg(not(windows))]
+    #[allow(non_camel_case_types)]
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    pub(crate) struct D2D_RECT_F {
+        pub left: f32,
+        pub top: f32,
+        pub right: f32,
+        pub bottom: f32,
+    }
+
+    /// Linux stand-in for `windows_numerics::Vector2`.
+    #[cfg(not(windows))]
+    #[allow(non_snake_case)]
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    pub(crate) struct Vector2 {
+        pub X: f32,
+        pub Y: f32,
+    }
+
+    /// Linux stand-in for `windows_numerics::Matrix3x2`, with the same row-vector layout and rotation in degrees.
+    #[cfg(not(windows))]
+    #[allow(non_snake_case)]
+    #[derive(Debug, Clone, Copy, Default, PartialEq)]
+    pub(crate) struct Matrix3x2 {
+        pub M11: f32,
+        pub M12: f32,
+        pub M21: f32,
+        pub M22: f32,
+        pub M31: f32,
+        pub M32: f32,
+    }
+
+    #[cfg(not(windows))]
+    impl Matrix3x2 {
+        /// The identity transform.
+        pub(crate) const fn identity() -> Self {
+            Self {
+                M11: 1.0,
+                M12: 0.0,
+                M21: 0.0,
+                M22: 1.0,
+                M31: 0.0,
+                M32: 0.0,
+            }
+        }
+
+        /// Translation by `(x, y)`.
+        pub(crate) const fn translation(x: f32, y: f32) -> Self {
+            Self {
+                M31: x,
+                M32: y,
+                ..Self::identity()
+            }
+        }
+
+        /// Scale by `(x, y)` about the origin.
+        pub(crate) const fn scale(x: f32, y: f32) -> Self {
+            Self {
+                M11: x,
+                M22: y,
+                ..Self::identity()
+            }
+        }
+
+        /// Scale by `(x, y)` about `center`.
+        pub(crate) fn scale_around(x: f32, y: f32, center: Vector2) -> Self {
+            Self {
+                M11: x,
+                M22: y,
+                M31: center.X - x * center.X,
+                M32: center.Y - y * center.Y,
+                ..Self::identity()
+            }
+        }
+
+        /// Rotation by `degrees` about the origin.
+        pub(crate) fn rotation(degrees: f32) -> Self {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            Self {
+                M11: cos,
+                M12: sin,
+                M21: -sin,
+                M22: cos,
+                ..Self::identity()
+            }
+        }
+
+        /// Rotation by `degrees` about `center`.
+        pub(crate) fn rotation_around(degrees: f32, center: Vector2) -> Self {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            Self {
+                M11: cos,
+                M12: sin,
+                M21: -sin,
+                M22: cos,
+                M31: center.X - cos * center.X + sin * center.Y,
+                M32: center.Y - sin * center.X - cos * center.Y,
+            }
+        }
+    }
+
+    /// Composes two transforms as `windows_numerics::Matrix3x2` does: `self` applies first, then `rhs`.
+    #[cfg(not(windows))]
+    impl core::ops::Mul for Matrix3x2 {
+        type Output = Self;
+        fn mul(self, rhs: Self) -> Self {
+            Self {
+                M11: self.M11 * rhs.M11 + self.M12 * rhs.M21,
+                M12: self.M11 * rhs.M12 + self.M12 * rhs.M22,
+                M21: self.M21 * rhs.M11 + self.M22 * rhs.M21,
+                M22: self.M21 * rhs.M12 + self.M22 * rhs.M22,
+                M31: self.M31 * rhs.M11 + self.M32 * rhs.M21 + rhs.M31,
+                M32: self.M31 * rhs.M12 + self.M32 * rhs.M22 + rhs.M32,
+            }
+        }
+    }
+}
 
 /// A soft halo: `rgb` at `alpha` in the middle, 70% of it at 40% of `radius`, clear at `radius`.
 #[derive(Debug, Clone, Copy)]
@@ -292,6 +431,7 @@ impl Canvas for Faded<'_> {
     }
 }
 
+#[cfg(windows)]
 impl Canvas for DrawCx<'_> {
     fn scale(&self) -> f32 {
         self.scale
@@ -384,6 +524,7 @@ impl Canvas for DrawCx<'_> {
     }
 }
 
+#[cfg(windows)]
 #[allow(
     clippy::too_many_lines,
     reason = "the stop list and brush properties are flat data"

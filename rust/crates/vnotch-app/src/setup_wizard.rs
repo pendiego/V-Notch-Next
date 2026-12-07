@@ -6,7 +6,18 @@ mod install;
 mod location;
 mod markdown;
 mod model;
+#[cfg(windows)]
 mod origin;
+
+/// Linux: the download-origin dialog is Windows-only, so no installer origin is questioned.
+#[cfg(not(windows))]
+mod origin {
+    use std::process::ExitCode;
+
+    pub(super) fn check(_installer_path: Option<&str>) -> Option<ExitCode> {
+        None
+    }
+}
 mod session;
 mod system;
 mod terms;

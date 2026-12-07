@@ -1,13 +1,19 @@
 //! Analog clock face, ported from `Controls/AnalogClock.cs`.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use vnotch_core::foundation::controls::{
     ClockTickSegment, analog_clock_calculate_face_radius, analog_clock_compute_hand_angles,
     analog_clock_compute_ticks,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
-use crate::draw::{Color, DrawCx, LocalTime, Stroke, TextStyle, Widget};
+use crate::draw::{Color, LocalTime, Stroke, TextStyle};
+#[cfg(windows)]
+use crate::draw::{DrawCx, Widget};
 use crate::theme::accent;
 
 const FACE_PADDING_DIP: f64 = 4.0;
@@ -22,6 +28,7 @@ pub struct AnalogClock {
     pub show_date: bool,
 }
 
+#[cfg(windows)]
 impl Widget for AnalogClock {
     fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         let side = (area.right - area.left).min(area.bottom - area.top);
@@ -47,6 +54,7 @@ impl Widget for AnalogClock {
     }
 }
 
+#[cfg(windows)]
 fn draw_ticks(cx: &DrawCx<'_>, center: (f32, f32), radius: f32) -> Result<()> {
     let mut segments = [ClockTickSegment::default(); 60];
     let Ok(count) = analog_clock_compute_ticks(
@@ -72,6 +80,7 @@ fn draw_ticks(cx: &DrawCx<'_>, center: (f32, f32), radius: f32) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 /// Hour markers, leaving out 3 o'clock when `skip_three`.
 fn draw_hour_markers(
     cx: &DrawCx<'_>,
@@ -99,6 +108,7 @@ fn draw_hour_markers(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_date(cx: &DrawCx<'_>, center: (f32, f32), radius: f32, day: i32) -> Result<()> {
     cx.text_centered(
         &day.to_string(),
@@ -136,6 +146,7 @@ fn hands(radius: f32, px: f32, time: &LocalTime) -> [(f32, Hand); 3] {
     ]
 }
 
+#[cfg(windows)]
 fn draw_hands(cx: &DrawCx<'_>, center: (f32, f32), radius: f32, time: &LocalTime) -> Result<()> {
     for (degrees, hand) in hands(radius, cx.scale, time) {
         draw_hand(cx, center, degrees, hand)?;
@@ -143,6 +154,7 @@ fn draw_hands(cx: &DrawCx<'_>, center: (f32, f32), radius: f32, time: &LocalTime
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_hand(cx: &DrawCx<'_>, center: (f32, f32), degrees: f32, hand: Hand) -> Result<()> {
     cx.rotated(degrees, center, || {
         cx.rounded_rect(
@@ -158,6 +170,7 @@ fn draw_hand(cx: &DrawCx<'_>, center: (f32, f32), degrees: f32, hand: Hand) -> R
     })
 }
 
+#[cfg(windows)]
 fn draw_hub(cx: &DrawCx<'_>, center: (f32, f32), radius: f32) -> Result<()> {
     let hub = (2.5 * cx.scale).max(radius * 0.06);
     cx.circle(center, hub, accent())?;

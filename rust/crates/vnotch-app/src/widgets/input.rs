@@ -5,10 +5,12 @@
 //! that starts no drag stays a click, handled on release. Keys reach a page only while the page holds
 //! the keyboard, which it asks for with a [`KeyboardRequest`].
 
+#[cfg(windows)]
 use super::Shell;
 
 /// A continuous pointer gesture that a page started on press.
 pub trait Drag {
+    #[cfg(windows)]
     /// The pointer moved to `(x, y)` (DIPs from the notch's top-left) with the button held.
     /// Returns whether the screen needs a redraw.
     fn update(&mut self, shell: &Shell, x: f32, y: f32) -> bool;

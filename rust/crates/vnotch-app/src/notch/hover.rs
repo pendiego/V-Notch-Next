@@ -5,16 +5,23 @@
 
 use std::cell::Cell;
 
+#[cfg(windows)]
 use vnotch_core::platform::{HoverStepOutput, NotchView};
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, POINT};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, KillTimer, SetTimer};
 
+#[cfg(windows)]
 use super::pin;
+#[cfg(windows)]
 use super::{State, TIMER_HOVER, set_expanded, state_ref};
+#[cfg(windows)]
 use crate::settings_ui::live;
 
 /// Hover poll period while the hover timer runs, in ms (C# `HoverService` responsive polling).
+#[cfg(windows)]
 const HOVER_POLL_MS: u32 = 50;
 
 /// The pending expansion and collapse of the hover timers, and whether the timer runs.
@@ -38,6 +45,7 @@ pub fn wanted(cfg: &NotchSettings) -> bool {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn sync_timer(hwnd: HWND, st: &State) {
     let on = wanted(&live::current());
     if st.hover.timer_on.replace(on) == on {
@@ -54,6 +62,7 @@ pub(super) unsafe fn sync_timer(hwnd: HWND, st: &State) {
 }
 
 /// Feeds the pointer position to the hover state and returns its edges.
+#[cfg(windows)]
 fn step_pointer(st: &State) -> HoverStepOutput {
     let mut cursor = POINT { x: 0, y: 0 };
     // SAFETY: `cursor` is a valid out-pointer.
@@ -72,6 +81,7 @@ fn step_pointer(st: &State) -> HoverStepOutput {
 
 /// Whether the notch must not expand or collapse on the pointer now: hidden, or a banner or the greeting
 /// or a timer completion is on screen (C# `QueueHoverExpand` and `IsCountdownCompletionVisualActive`).
+#[cfg(windows)]
 fn blocked(st: &State, now: f64) -> bool {
     !st.shown.get()
         || st.shell.banner_open()
@@ -80,6 +90,7 @@ fn blocked(st: &State, now: f64) -> bool {
 }
 
 /// Schedules the collapse the pointer leaving the notch asks for (C# `NotchWrapper_MouseLeave`).
+#[cfg(windows)]
 fn schedule_collapse(st: &State, cfg: &NotchSettings, now: f64) {
     if cfg.disable_mouse_leave_auto_close || pin::pinned() {
         return;
@@ -96,6 +107,7 @@ fn schedule_collapse(st: &State, cfg: &NotchSettings, now: f64) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 unsafe fn fire_due(hwnd: HWND, st: &State, now: f64) {
     let blocked = blocked(st, now);
     if let Some(at) = st.hover.expand_at.get()
@@ -128,6 +140,7 @@ unsafe fn fire_due(hwnd: HWND, st: &State, now: f64) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn tick(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {

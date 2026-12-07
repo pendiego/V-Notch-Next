@@ -3,9 +3,12 @@
 //! snapshot tool forces this state with a procedural sunset, a fixed bar pose and a fixed ripple phase, so the
 //! comparison with `ref/live-pills.png` is deterministic.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::D2D_RECT_F;
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 
 use super::pill_layout::INSET_DIP;

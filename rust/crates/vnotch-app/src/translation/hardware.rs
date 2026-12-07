@@ -4,7 +4,9 @@
 use std::sync::OnceLock;
 
 use vnotch_core::translation::{hardware_fits, recommended_model_id};
+#[cfg(windows)]
 use vnotch_rust::sys::m03::perf::find_best_gpu_adapter;
+#[cfg(windows)]
 use vnotch_rust::sys::m11::detect_system_ram_gib;
 
 const BYTES_PER_GIB: f64 = 1_073_741_824.0;
@@ -21,11 +23,23 @@ pub struct Hardware {
 }
 
 impl Hardware {
+    #[cfg(windows)]
     fn detect() -> Self {
         let vram = find_best_gpu_adapter().map_or(0, |(_, bytes)| bytes);
         Self {
             ram_gib: detect_system_ram_gib(),
             vram_gib: vram as f64 / BYTES_PER_GIB,
+            logical_processors: std::thread::available_parallelism()
+                .map_or(1, |n| i32::try_from(n.get()).unwrap_or(i32::MAX)),
+        }
+    }
+
+    /// Linux: the hardware probe is not ported, so no memory is reported and no model is recommended.
+    #[cfg(not(windows))]
+    fn detect() -> Self {
+        Self {
+            ram_gib: 0.0,
+            vram_gib: 0.0,
             logical_processors: std::thread::available_parallelism()
                 .map_or(1, |n| i32::try_from(n.get()).unwrap_or(i32::MAX)),
         }

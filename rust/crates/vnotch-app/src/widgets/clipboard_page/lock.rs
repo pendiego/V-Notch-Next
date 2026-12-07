@@ -1,6 +1,9 @@
 //! The Private lock screen (`LockPanel`): the PIN field with its dots, the unlock button, the step
 //! hint and the Change PIN and Forgot PIN links.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::canvas::{Canvas, Edge};

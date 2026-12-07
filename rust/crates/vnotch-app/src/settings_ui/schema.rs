@@ -2,7 +2,7 @@
 //! is edited, when it is enabled or shown, and the i18n keys of its texts. Pages are `&'static [Row]`.
 
 use vnotch_core::settings::model::NotchSettings;
-use windows_sys::Win32::Foundation::HWND;
+use super::HWND;
 
 /// Predicate over the edited settings (enablement and visibility rules).
 pub type Pred = fn(&NotchSettings) -> bool;

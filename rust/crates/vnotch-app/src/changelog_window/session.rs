@@ -8,7 +8,9 @@ use std::time::Duration;
 use slint::{
     CloseRequestResponse, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_RESTORE, SetForegroundWindow, ShowWindow};
 
 use super::model::Scene;
@@ -61,11 +63,13 @@ fn bring_forward(weak: Weak<WhatsNewWindow>) {
         log::error(TAG, &format!("show: {e}"));
         return;
     }
+    #[cfg(windows)]
     native::when_native(weak, TAG, raise);
     log::info(TAG, "window already open; brought to front");
 }
 
 /// Restores and foregrounds the native window of an open What's New window.
+#[cfg(windows)]
 fn raise(hwnd: HWND) {
     // SAFETY: `hwnd` is the live native handle handed over by `native::when_native`.
     unsafe {

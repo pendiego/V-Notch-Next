@@ -1,5 +1,7 @@
 //! Offscreen render of a [`Scene`] to a PNG, for verifying the UI without capturing the desktop.
 
+#![cfg(windows)]
+
 use std::path::Path;
 
 use windows::Win32::Graphics::Direct2D::Common::{

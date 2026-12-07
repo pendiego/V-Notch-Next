@@ -14,14 +14,18 @@ use slint::{
     CloseRequestResponse, Color, ComponentHandle, Image, Model, ModelRc, Rgba8Pixel,
     SharedPixelBuffer, Timer, TimerMode, VecModel,
 };
-use windows_sys::Win32::Foundation::HWND;
+use super::super::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MSG, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
 use super::super::devices;
+#[cfg(windows)]
 use super::super::hotkey;
-use super::super::keys::{self, Key};
+#[cfg(windows)]
+use super::super::keys;
+use super::super::keys::Key;
 use super::super::live;
 use super::super::schema::Tone;
 use super::super::search::Entry;
@@ -86,6 +90,7 @@ fn reopen(page: Option<usize>) {
         if let Err(e) = s.view.show() {
             log::error("SETTINGS", &format!("show: {e}"));
         }
+        #[cfg(windows)]
         if !s.hwnd.is_null() {
             // SAFETY: the session holds the handle of its live window.
             unsafe {
@@ -262,6 +267,7 @@ pub fn refresh_soon() {
 
 /// Keys of a hotkey field go to the field before Slint sees them: Slint has no text box there.
 /// Returns whether the key was taken.
+#[cfg(windows)]
 pub(crate) fn msg_hook(msg: *const MSG) -> bool {
     // SAFETY: winit passes a valid MSG for the duration of the hook call.
     let Some(msg) = (unsafe { msg.as_ref() }) else {

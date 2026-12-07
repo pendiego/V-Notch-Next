@@ -6,7 +6,9 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
+#[cfg(windows)]
 use slint::winit_030::{EventLoopBuilder, SlintEvent, winit};
+#[cfg(windows)]
 use winit::platform::windows::EventLoopBuilderExtWindows;
 
 use crate::log;
@@ -31,7 +33,29 @@ pub(crate) fn start() -> Result<(), String> {
     }
 }
 
+/// Body of the loop thread on Linux: installs the layer-shell platform, reports the outcome, then runs until quit.
+#[cfg(not(windows))]
+fn run(tx: &mpsc::Sender<Result<(), String>>) {
+    let platform = match super::layer::LayerPlatform::new() {
+        Ok(platform) => platform,
+        Err(e) => {
+            let _ = tx.send(Err(e));
+            return;
+        }
+    };
+    if let Err(e) = slint::platform::set_platform(Box::new(platform)) {
+        let _ = tx.send(Err(e.to_string()));
+        return;
+    }
+    let _ = tx.send(Ok(()));
+    if let Err(e) = slint::run_event_loop_until_quit() {
+        log::error("SLINT", &format!("slint event loop: {e}"));
+    }
+    finished::signal();
+}
+
 /// Body of the loop thread: selects the winit backend, reports the outcome, then runs until quit.
+#[cfg(windows)]
 fn run(tx: &mpsc::Sender<Result<(), String>>) {
     let mut builder: EventLoopBuilder =
         winit::event_loop::EventLoop::<SlintEvent>::with_user_event();
@@ -51,6 +75,32 @@ fn run(tx: &mpsc::Sender<Result<(), String>>) {
     if let Err(e) = slint::run_event_loop_until_quit() {
         log::error("SLINT", &format!("slint event loop: {e}"));
     }
+}
+
+/// Lets the Linux `main` block until the Slint loop thread has quit (Windows keeps the main thread in its message loop).
+#[cfg(not(windows))]
+mod finished {
+    use std::sync::{Condvar, Mutex};
+
+    static DONE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+    pub(super) fn signal() {
+        *DONE.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        DONE.1.notify_all();
+    }
+
+    pub(super) fn wait() {
+        let mut done = DONE.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !*done {
+            done = DONE.1.wait(done).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+}
+
+/// Blocks until the Slint loop thread has quit.
+#[cfg(not(windows))]
+pub(crate) fn wait() {
+    finished::wait();
 }
 
 /// Asks the Slint loop to close its windows and quit. Does not join the thread: the process is exiting.

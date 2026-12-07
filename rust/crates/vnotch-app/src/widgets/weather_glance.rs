@@ -4,11 +4,12 @@ use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use vnotch_core::power::weather::WeatherForecast;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
+use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::Result;
 
 use super::canvas::{Canvas, Faded};
-use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y, right_edge};
+use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y};
+use super::pill_layout::right_edge;
 use crate::draw::{Anchor, Color};
 use crate::icons::Viewbox;
 

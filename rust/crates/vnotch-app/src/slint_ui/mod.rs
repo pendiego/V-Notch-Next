@@ -2,6 +2,8 @@
 //! generated code of the root `ui/app.slint`, native window helpers ([`native`]) and the offscreen
 //! renderer used by the `--snapshot-window` modes ([`offscreen`]).
 
+#[cfg(not(windows))]
+pub(crate) mod layer;
 pub(crate) mod native;
 pub(crate) mod offscreen;
 pub(crate) mod runtime;

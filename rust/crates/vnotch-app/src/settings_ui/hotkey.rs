@@ -1,6 +1,7 @@
 //! Shortcut capture for the clipboard tray hotkey box: virtual-key codes to the WPF `Key` names the
 //! C# `ClipboardHotkeyController.TryParse` reads (`Ctrl+Alt+V`, `Ctrl+Shift+D1`, `Win+F5`).
 
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
@@ -99,6 +100,7 @@ fn symbol_key(vk: u32) -> Option<&'static str> {
 }
 
 /// Modifier keys held right now.
+#[cfg(windows)]
 pub(super) fn held_mods() -> Mods {
     Mods {
         ctrl: key_down(VK_CONTROL),
@@ -108,6 +110,13 @@ pub(super) fn held_mods() -> Mods {
     }
 }
 
+/// The Linux build reads no keyboard state yet, so no modifier is reported as held.
+#[cfg(not(windows))]
+pub(super) fn held_mods() -> Mods {
+    Mods::default()
+}
+
+#[cfg(windows)]
 fn key_down(vk: u16) -> bool {
     // SAFETY: reads the calling thread's keyboard state.
     unsafe { GetKeyState(i32::from(vk)) < 0 }

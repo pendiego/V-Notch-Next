@@ -1,8 +1,9 @@
 //! Battery state of the machine through the core's power-status mapping.
 
-use vnotch_core::power::battery::{
-    BatterySnapshot, SystemPowerStatusInput, apply_system_power_status,
-};
+use vnotch_core::power::battery::BatterySnapshot;
+#[cfg(windows)]
+use vnotch_core::power::battery::{SystemPowerStatusInput, apply_system_power_status};
+#[cfg(windows)]
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
 /// Whether the machine has a battery, as far as Windows says.
@@ -27,6 +28,7 @@ pub const fn presence_from_flag(flag: Option<u8>) -> Presence {
     }
 }
 
+#[cfg(windows)]
 /// Reads whether the machine has a battery.
 #[must_use]
 pub fn battery_presence() -> Presence {
@@ -38,6 +40,14 @@ pub fn battery_presence() -> Presence {
     presence_from_flag(flag)
 }
 
+/// No battery status on this platform: reports `Presence::Unknown`.
+#[cfg(not(windows))]
+#[must_use]
+pub fn battery_presence() -> Presence {
+    presence_from_flag(None)
+}
+
+#[cfg(windows)]
 /// Reads the current battery state; an unreadable status reports "no battery".
 #[must_use]
 pub fn battery_now() -> BatterySnapshot {
@@ -62,6 +72,13 @@ pub fn battery_now() -> BatterySnapshot {
         &mut snapshot,
     );
     snapshot
+}
+
+/// No battery status on this platform: the default snapshot ("no battery").
+#[cfg(not(windows))]
+#[must_use]
+pub fn battery_now() -> BatterySnapshot {
+    BatterySnapshot::default()
 }
 
 #[cfg(test)]

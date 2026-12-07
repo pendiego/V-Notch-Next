@@ -6,5 +6,8 @@ mod model;
 mod session;
 pub mod snapshot;
 
-pub(crate) use session::{close_for_shutdown, msg_hook};
+pub(crate) use session::close_for_shutdown;
+#[cfg(windows)]
+pub(crate) use session::msg_hook;
+#[cfg(windows)]
 pub use session::{refresh_soon, settings_changed, show};

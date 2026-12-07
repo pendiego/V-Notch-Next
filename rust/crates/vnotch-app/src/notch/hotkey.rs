@@ -5,31 +5,46 @@
 
 use std::cell::RefCell;
 
-use vnotch_core::platform::{NotchView, is_os_reserved_hotkey, parse_hotkey_modifiers_utf16};
+#[cfg(windows)]
+use vnotch_core::platform::NotchView;
+use vnotch_core::platform::{is_os_reserved_hotkey, parse_hotkey_modifiers_utf16};
+#[cfg(windows)]
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
 };
 
+#[cfg(windows)]
 use super::{State, commands, set_expanded, set_keyboard};
+#[cfg(windows)]
 use crate::log;
 
 /// Hotkey id of the Clipboard shortcut (C# `ClipboardHotkeyController.HotkeyId`).
+#[cfg(windows)]
 const CLIPBOARD_ID: i32 = 0x564F;
 /// Hotkey id of the Invisible-mode shortcut (C# `InvisibleHotkeyController.HotkeyId`).
+#[cfg(windows)]
 const INVISIBLE_ID: i32 = 0x5650;
 /// Hotkey id of the plain-text paste shortcut (Ctrl+Alt+Shift+V by default).
+#[cfg(windows)]
 const PLAIN_PASTE_ID: i32 = 0x5651;
 /// Hotkey id of the screen-recording shortcut (Ctrl+Alt+Shift+R by default).
+#[cfg(windows)]
 const RECORDING_ID: i32 = 0x5652;
 /// Hotkey id of the Spotlight search bar shortcut (Alt+Space by default).
+#[cfg(windows)]
 const SPOTLIGHT_ID: i32 = 0x5670;
 /// The virtual key of `I`.
+#[cfg(windows)]
 const VK_I: u32 = 0x49;
 /// Hotkey id of the Notes shortcut (Ctrl+Alt+Shift+N).
+#[cfg(windows)]
 const NOTES_ID: i32 = 0x5653;
 /// The virtual key of `N`.
+#[cfg(windows)]
 const VK_N: u32 = 0x4E;
 
 /// The Clipboard shortcut text currently registered, so that a change re-registers it.
@@ -46,6 +61,7 @@ pub struct Hotkeys {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn register_invisible(hwnd: HWND) {
     let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
     // SAFETY: registers a hotkey on the live window; released in `release`.
@@ -61,6 +77,7 @@ pub(super) unsafe fn register_invisible(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn apply_clipboard(hwnd: HWND, st: &State, gesture: &str) {
     // SAFETY: forwarded caller contract.
     unsafe { apply_gesture(hwnd, CLIPBOARD_ID, &st.hotkeys.clipboard, gesture) };
@@ -70,6 +87,7 @@ pub(super) unsafe fn apply_clipboard(hwnd: HWND, st: &State, gesture: &str) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn apply_plain_paste(hwnd: HWND, st: &State, gesture: &str) {
     // SAFETY: forwarded caller contract.
     unsafe { apply_gesture(hwnd, PLAIN_PASTE_ID, &st.hotkeys.plain_paste, gesture) };
@@ -79,6 +97,7 @@ pub(super) unsafe fn apply_plain_paste(hwnd: HWND, st: &State, gesture: &str) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn apply_recording(hwnd: HWND, st: &State, gesture: &str) {
     // SAFETY: forwarded caller contract.
     unsafe { apply_gesture(hwnd, RECORDING_ID, &st.hotkeys.recording, gesture) };
@@ -88,6 +107,7 @@ pub(super) unsafe fn apply_recording(hwnd: HWND, st: &State, gesture: &str) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn apply_spotlight(hwnd: HWND, st: &State, gesture: &str) {
     // SAFETY: forwarded caller contract.
     unsafe { apply_gesture(hwnd, SPOTLIGHT_ID, &st.hotkeys.spotlight, gesture) };
@@ -97,6 +117,7 @@ pub(super) unsafe fn apply_spotlight(hwnd: HWND, st: &State, gesture: &str) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &str) {
     if cache.borrow().as_str() == gesture {
         return;
@@ -127,6 +148,7 @@ unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn apply_capture(hwnd: HWND, st: &State, cfg: &NotchSettings) {
     // SAFETY: forwarded caller contract.
     unsafe { crate::capture::hotkeys::apply(hwnd, &st.hotkeys.capture, cfg) };
@@ -231,6 +253,7 @@ fn named_oem_vk(name: &str) -> Option<u32> {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn on_hotkey(hwnd: HWND, id: usize) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { super::state_ref(hwnd) }) else {
@@ -258,6 +281,7 @@ pub(super) unsafe fn on_hotkey(hwnd: HWND, id: usize) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 unsafe fn toggle_clipboard(hwnd: HWND, st: &State) {
     let now = st.rt.borrow().now_ms();
     if st.shell.greeting_active(now) || st.rt.borrow().animating() {
@@ -287,6 +311,7 @@ unsafe fn toggle_clipboard(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn release(hwnd: HWND) {
     // SAFETY: releases our own registrations; a no-op when none exists.
     unsafe {
@@ -304,6 +329,7 @@ pub(super) unsafe fn release(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn register_notes(hwnd: HWND) {
     let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
     // SAFETY: registers a hotkey on the live window; released in `release`.
@@ -320,6 +346,7 @@ pub(super) unsafe fn register_notes(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 unsafe fn toggle_notes(hwnd: HWND, st: &State) {
     let now = st.rt.borrow().now_ms();
     if st.shell.greeting_active(now) || st.rt.borrow().animating() {

@@ -2,9 +2,7 @@
 //! arrow, the file name, and the size with the rate on the right; no clock and no weather (Island's download pill).
 
 use vnotch_core::pill_status::{Transfer, format_bytes, format_rate};
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
-use windows_numerics::Matrix3x2;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
 
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::widgets::canvas::Canvas;

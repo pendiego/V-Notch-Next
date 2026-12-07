@@ -4,20 +4,27 @@
 
 use std::ops::Range;
 use std::ptr::null_mut;
+#[cfg(windows)]
 use std::sync::Arc;
 
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::spotlight::{Activation, ConfirmGate, SpotlightSearchItem, build_search_url};
+#[cfg(windows)]
 use vnotch_rust::events::{EventQueue, WM_VNOTCH_WAKE};
+#[cfg(windows)]
 use vnotch_rust::sys::m09::events::{SPOTLIGHT_EVENT_QUEUE_CAP, SpotlightEvent};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_COMMAND};
 
 use crate::anim::Tween;
 use crate::easing::now_ms;
 use crate::i18n::{fill, tr};
 use crate::log;
+#[cfg(windows)]
 use crate::settings_ui::SHELL_CLASS;
+#[cfg(windows)]
 use crate::tray::{CMD_HIDE_FULLSCREEN, CMD_QUIT, CMD_SETTINGS};
+#[cfg(windows)]
 use crate::wide::wide;
 use crate::window_kit::clipboard;
 use crate::window_kit::mailbox::Mailbox;
@@ -36,6 +43,7 @@ const OPEN_MS: f64 = 220.0;
 /// Rows scrolled per wheel notch.
 const WHEEL_ROWS: f32 = 3.0;
 /// Most engine messages taken from the queue per tick.
+#[cfg(windows)]
 const DRAIN_MAX: usize = 256;
 
 /// Keys the window passes to the model, as the codes of `SpotlightBridge.key` in `spotlight.slint`.
@@ -124,6 +132,7 @@ pub struct Spotlight {
     /// Counts changes of what the rows show besides the selection: new results and arrived icons.
     rows_rev: u64,
     engine: Option<Engine>,
+    #[cfg(windows)]
     queue: Option<Arc<EventQueue<SpotlightEvent>>>,
     outcomes: Option<Mailbox<Outcome>>,
     icons: Option<Icons>,
@@ -150,6 +159,7 @@ impl Spotlight {
             hide_requested: false,
             rows_rev: 0,
             engine: None,
+            #[cfg(windows)]
             queue: None,
             outcomes: None,
             icons: None,
@@ -164,15 +174,23 @@ impl Spotlight {
     /// Returns a message when a worker thread cannot be started.
     pub fn attach(&mut self) -> Result<(), String> {
         // No window to wake: `tick` takes what the workers post.
+        #[cfg(windows)]
         let queue = Arc::new(EventQueue::new(
             SPOTLIGHT_EVENT_QUEUE_CAP,
             0,
             WM_VNOTCH_WAKE,
         ));
         let outcomes = Mailbox::new(null_mut());
-        self.engine = Some(Engine::start(Arc::clone(&queue), outcomes.clone())?);
+        #[cfg(windows)]
+        let engine = Engine::start(Arc::clone(&queue), outcomes.clone())?;
+        #[cfg(not(windows))]
+        let engine = Engine::start(outcomes.clone())?;
+        self.engine = Some(engine);
         self.icons = Some(Icons::start()?);
-        self.queue = Some(queue);
+        #[cfg(windows)]
+        {
+            self.queue = Some(queue);
+        }
         self.outcomes = Some(outcomes);
         Ok(())
     }
@@ -367,10 +385,13 @@ impl Spotlight {
             let text = self.query.clone();
             self.send_query(&text);
         }
+        #[cfg(windows)]
         let mut events = Vec::new();
+        #[cfg(windows)]
         if let Some(queue) = &self.queue {
             queue.drain_into(&mut events, DRAIN_MAX);
         }
+        #[cfg(windows)]
         for SpotlightEvent::SpotlightUpdate {
             generation,
             is_final,
@@ -522,6 +543,7 @@ impl Spotlight {
 
 /// Runs an app-level action on the notch thread, by posting its command to the shell window: the action may open
 /// windows or change settings, which must not happen while this model is borrowed.
+#[cfg(windows)]
 fn app_action(action: AppAction) {
     let command = match action {
         AppAction::Settings => CMD_SETTINGS,
@@ -537,6 +559,12 @@ fn app_action(action: AppAction) {
     }
     // SAFETY: posts a plain command to a window of this process; no pointers are passed.
     unsafe { PostMessageW(shell, WM_COMMAND, command, 0) };
+}
+
+/// Linux: the shell window that app actions post to is Windows-only, so the bar reports them as unavailable.
+#[cfg(not(windows))]
+fn app_action(_action: AppAction) {
+    log::error("SPOTLIGHT", "app actions are unavailable on this platform");
 }
 
 #[cfg(test)]

@@ -6,7 +6,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::setup::install::SetupInstallOptions;
+#[cfg(windows)]
 use vnotch_rust::sys::app_session::{AppSession, AppSessionEvent};
+#[cfg(not(windows))]
+use app_session::{AppSession, AppSessionEvent};
 
 use crate::i18n;
 use crate::log;
@@ -302,5 +305,67 @@ impl Install {
             Bar::Failed => (2, 0),
         };
         (self.progress.text.clone(), kind, percent)
+    }
+}
+
+/// Linux stand-in for the Windows installer session. The session cannot be created here, so the
+/// install job fails at its first step and no method below is reached.
+#[cfg(not(windows))]
+mod app_session {
+    use std::sync::Arc;
+
+    use vnotch_core::VnCoreError;
+    use vnotch_core::setup::install::SetupInstallOptions;
+
+    pub enum AppSession {}
+
+    impl AppSession {
+        pub fn create(_width: u32, _height: u32, _owner: Option<()>) -> Result<i64, VnCoreError> {
+            Err(VnCoreError::Failure(
+                "the installer is unavailable on this platform".to_owned(),
+            ))
+        }
+
+        pub fn acquire(_handle: i64) -> Option<Arc<Self>> {
+            None
+        }
+
+        pub fn start_install_job(&self, _options: SetupInstallOptions) -> Result<u64, VnCoreError> {
+            match *self {}
+        }
+
+        pub fn drain_events(&self, _events: &mut Vec<AppSessionEvent>, _max: usize) {
+            match *self {}
+        }
+
+        pub fn cancel_install_job(&self, _job: u64) -> bool {
+            match *self {}
+        }
+
+        pub fn destroy(_handle: i64) -> bool {
+            false
+        }
+    }
+
+    pub enum AppSessionEvent {
+        InstallProgress {
+            job_id: u64,
+            stage_code: u8,
+            status_key: &'static str,
+            detail: Option<String>,
+            current_step: u32,
+            total_steps: u32,
+            is_indeterminate: bool,
+        },
+        InstallFinished {
+            job_id: u64,
+            succeeded: bool,
+            outcome: Option<InstallOutcome>,
+            error: Option<String>,
+        },
+    }
+
+    pub struct InstallOutcome {
+        pub installed_file_count: usize,
     }
 }

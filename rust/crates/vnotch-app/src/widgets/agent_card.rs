@@ -1,13 +1,19 @@
 //! Drawing of the coding-agent ask card inside the notch: the header line, the body lines, and the buttons of the current
 //! step. Positions come from the card itself (DIPs from its top-left corner); colours and type follow the notch theme.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
+#[cfg(windows)]
 use windows::core::Result;
 
 use vnotch_core::agents::card::{BODY_FONT, BODY_LINE, HEADER_GAP, HEADER_HEIGHT, SIDE, Tone};
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, ellipsize, text};
 use crate::banner::{AgentButton, AgentCard};
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Anchor, Color};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::theme;
 
 const HEADER_FONT: f32 = 11.5;
@@ -17,6 +23,7 @@ const ACCENT_INK: Color = Color(0x0B, 0x0B, 0x0F, 255);
 const DANGER_FILL: Color = Color(0xFF, 0x5A, 0x52, 0x33);
 const PLAIN_FILL: Color = Color(255, 255, 255, 0x1F);
 
+#[cfg(windows)]
 /// Draws the header, the body lines and every button of `card` in the notch `space`.
 ///
 /// # Errors
@@ -43,6 +50,7 @@ pub(super) fn draw(cx: &DrawCx<'_>, space: &NotchSpace, card: &AgentCard) -> Res
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_button(cx: &DrawCx<'_>, space: &NotchSpace, button: &AgentButton) -> Result<()> {
     let r = button.rect;
     let rect = space.rect((r.x as f32, r.y as f32), (r.w as f32, r.h as f32));

@@ -10,12 +10,18 @@ use vnotch_core::power::battery::{
 };
 use vnotch_core::privacy::PrivacyIndicatorState;
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(not(windows))]
+use super::canvas::shim::Result;
 
 use super::battery_status::{self, BatteryIndicator};
 use super::camera_page::CameraPage;
 use super::canvas::Canvas;
+#[cfg(not(windows))]
+use super::canvas::shim::D2D_RECT_F;
 use super::charging_glance::ChargingGlance;
 use super::privacy_dot::DotAnimation;
 use super::shell::NotchSpace;
@@ -23,6 +29,7 @@ use super::tooltip::Tip;
 use super::weather_widget::WeatherWidget;
 use crate::batteryhub_feed::{BatteryHubFeed, WirelessDevice};
 use crate::bluetooth_feed::BluetoothFeed;
+#[cfg(windows)]
 use crate::draw::DrawCx;
 use crate::power;
 use crate::privacy_feed::PrivacyFeed;
@@ -306,6 +313,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw_weather(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<bool> {
         let weather = self.weather.borrow();
         let Some(feed) = weather.as_ref() else {

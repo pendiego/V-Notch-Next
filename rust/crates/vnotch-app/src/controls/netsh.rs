@@ -4,10 +4,14 @@
 //! location access, so `netsh` covers the SSID and the scan. `netsh` writes the OEM code page, which [`decode`] reads,
 //! and the parsers match the `SSID` key and the `%` signal value, which stay the same in every display language.
 
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
+#[cfg(windows)]
 use std::process::Command;
 
+#[cfg(windows)]
 use windows_sys::Win32::Globalization::{GetOEMCP, MultiByteToWideChar};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// One visible network from the scan.
@@ -20,6 +24,7 @@ pub struct Network {
 }
 
 /// Decodes `netsh` output from the OEM code page, falling back to UTF-8.
+#[cfg(windows)]
 #[must_use]
 pub fn decode(bytes: &[u8]) -> String {
     let lossy = || String::from_utf8_lossy(bytes).into_owned();
@@ -55,10 +60,20 @@ pub fn decode(bytes: &[u8]) -> String {
     }
 }
 
+/// Linux has no `netsh`, so every Wi-Fi command fails.
+///
+/// # Errors
+/// Always fails on this platform.
+#[cfg(not(windows))]
+pub fn run(_args: &[&str]) -> Result<String, String> {
+    Err("unsupported on this platform".to_owned())
+}
+
 /// Runs `netsh wlan` with `args`, returning its output when it succeeds, or the output as the error otherwise.
 ///
 /// # Errors
 /// Returns the command's output when it exits unsuccessfully, or the spawn error.
+#[cfg(windows)]
 pub fn run(args: &[&str]) -> Result<String, String> {
     let output = Command::new("netsh")
         .arg("wlan")

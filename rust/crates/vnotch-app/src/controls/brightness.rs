@@ -4,12 +4,16 @@
 //! A display is addressed by its position in the enumeration, which `list` and `set` share, so a key taken from the
 //! last snapshot names the same monitor when the set runs.
 
+#[cfg(windows)]
 use windows_sys::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
     GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+#[cfg(windows)]
 use windows_sys::core::BOOL;
 
 /// One external monitor as the page shows it.
@@ -46,8 +50,10 @@ pub fn raw_of(min: u32, max: u32, percent: u8) -> u32 {
 }
 
 /// The physical monitors of one display adapter, released with `DestroyPhysicalMonitors` on drop.
+#[cfg(windows)]
 struct Group(Vec<PHYSICAL_MONITOR>);
 
+#[cfg(windows)]
 impl Drop for Group {
     fn drop(&mut self) {
         if let Ok(count) = u32::try_from(self.0.len()) {
@@ -58,6 +64,7 @@ impl Drop for Group {
 }
 
 /// Collects the monitor handles `EnumDisplayMonitors` reports into the `Vec` behind `data`.
+#[cfg(windows)]
 unsafe extern "system" fn collect(hmon: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
     // SAFETY: `data` is the `&mut Vec<HMONITOR>` passed to `EnumDisplayMonitors` in `enumerate`, live for that call.
     let handles = unsafe { &mut *(data as *mut Vec<HMONITOR>) };
@@ -66,6 +73,7 @@ unsafe extern "system" fn collect(hmon: HMONITOR, _: HDC, _: *mut RECT, data: LP
 }
 
 /// The physical monitors behind every display, in enumeration order.
+#[cfg(windows)]
 fn enumerate() -> Vec<Group> {
     let mut handles: Vec<HMONITOR> = Vec::new();
     // SAFETY: the callback only reads its `data` argument, which points at `handles` for the duration of the call.
@@ -81,6 +89,7 @@ fn enumerate() -> Vec<Group> {
 }
 
 /// The physical monitors behind `hmon`, or `None` when there are none or the query fails.
+#[cfg(windows)]
 fn physical_group(hmon: HMONITOR) -> Option<Group> {
     let mut count = 0u32;
     // SAFETY: `count` is a live local the call writes once.
@@ -97,6 +106,7 @@ fn physical_group(hmon: HMONITOR) -> Option<Group> {
 }
 
 /// The driver's description of a monitor, up to its first NUL.
+#[cfg(windows)]
 fn description(monitor: &PHYSICAL_MONITOR) -> String {
     // Copied out first: the struct is packed, so its array cannot be borrowed.
     let units = monitor.szPhysicalMonitorDescription;
@@ -108,6 +118,7 @@ fn description(monitor: &PHYSICAL_MONITOR) -> String {
 }
 
 /// The raw `(min, current, max)` brightness of one monitor, or `None` when it does not answer.
+#[cfg(windows)]
 fn read(monitor: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32)> {
     let (mut min, mut current, mut max) = (0u32, 0u32, 0u32);
     // SAFETY: the handle comes from a live `Group`, and the three out-pointers are live locals.
@@ -122,7 +133,15 @@ fn read(monitor: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32)> {
     (ok != 0).then_some((min, current, max))
 }
 
+/// Linux has no DDC/CI path, so no external monitor is listed.
+#[cfg(not(windows))]
+#[must_use]
+pub fn list() -> Vec<Display> {
+    Vec::new()
+}
+
 /// Every external monitor that answers DDC/CI, in enumeration order.
+#[cfg(windows)]
 #[must_use]
 pub fn list() -> Vec<Display> {
     let groups = enumerate();
@@ -138,10 +157,20 @@ pub fn list() -> Vec<Display> {
         .collect()
 }
 
+/// Linux has no DDC/CI path, so no monitor can be set.
+///
+/// # Errors
+/// Always fails on this platform.
+#[cfg(not(windows))]
+pub fn set(_key: &str, _percent: u8) -> Result<(), String> {
+    Err("unsupported on this platform".to_owned())
+}
+
 /// Sets the monitor `key` (from [`list`]) to `percent` of its range.
 ///
 /// # Errors
 /// Returns a message when the key names no monitor now, or the monitor refuses the write.
+#[cfg(windows)]
 pub fn set(key: &str, percent: u8) -> Result<(), String> {
     let index: usize = key
         .parse()

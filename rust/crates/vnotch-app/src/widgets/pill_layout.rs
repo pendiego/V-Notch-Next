@@ -2,7 +2,7 @@
 //! centred clock. Every glance (weather, recording, chips, agents) uses them so the pill reads as one layout.
 
 use vnotch_core::settings::model::NotchSettings;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use super::canvas::shim::D2D_RECT_F;
 
 /// Gap between a pill end and its outermost content, in DIPs. Both ends use the same value so the pill is symmetric.
 pub const INSET_DIP: f32 = 16.0;

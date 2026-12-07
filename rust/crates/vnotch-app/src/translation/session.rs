@@ -7,24 +7,33 @@
 //! messages while the window is shown or the model is busy.
 
 use std::cell::RefCell;
+#[cfg(windows)]
 use std::mem::{size_of, zeroed};
 use std::path::Path;
+#[cfg(windows)]
 use std::ptr::null_mut;
 use std::time::Duration;
 
+#[cfg(windows)]
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
     CloseRequestResponse, ComponentHandle, ModelRc, PhysicalPosition, SharedString, Timer,
     TimerMode, VecModel,
 };
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
     SetForegroundWindow,
@@ -37,7 +46,9 @@ use super::{SIZE, TOP, Translation};
 use crate::log;
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{TranslationBridge, TranslationWindow};
-use crate::slint_ui::{native, offscreen};
+#[cfg(windows)]
+use crate::slint_ui::native;
+use crate::slint_ui::offscreen;
 
 const TAG: &str = "TRANSLATION";
 const DEFAULT_DPI: u32 = 96;
@@ -82,6 +93,7 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
         }
         o.visible = true;
         o.poll.start(TimerMode::Repeated, POLL, || act(poll));
+#[cfg(windows)]
         native::when_native(o.view.as_weak(), TAG, ready);
     });
 }
@@ -120,6 +132,7 @@ fn build(settings: &NotchSettings) -> Option<Open> {
     })
 }
 
+#[cfg(windows)]
 /// Runs once the native window exists: owner for file dialogs, no taskbar button, foreground, focus.
 fn ready(hwnd: HWND) {
     act(|o| {
@@ -292,6 +305,7 @@ fn rounded(px: f32) -> i32 {
     px.round() as i32
 }
 
+#[cfg(windows)]
 /// Where the window goes: the top centre of the work area of the monitor under the pointer.
 fn place() -> (i32, i32) {
     let (work, dpi) = target_work_area();
@@ -303,6 +317,13 @@ fn place() -> (i32, i32) {
     top_centre((work.left, work.top, work.right, work.bottom), scale, SIZE)
 }
 
+/// Linux: the compositor places the window, so there is no work area to centre in.
+#[cfg(not(windows))]
+fn place() -> (i32, i32) {
+    (0, 0)
+}
+
+#[cfg(windows)]
 /// The work area and effective DPI of the monitor under the pointer.
 fn target_work_area() -> (RECT, u32) {
     // SAFETY: monitor queries with valid out-pointers; MONITORINFO is plain data.
@@ -321,6 +342,7 @@ fn target_work_area() -> (RECT, u32) {
     }
 }
 
+#[cfg(windows)]
 /// Gives the window the foreground. When another thread owns it (the keyboard-hook fallback has no
 /// foreground right), input is attached to that thread for the switch, as the C# `ForceForeground`.
 fn bring_to_front(hwnd: HWND) {

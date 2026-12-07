@@ -1,8 +1,12 @@
 //! The folded pill's resting clock and its charging row (Island's "Time and charge" pill): the clock, then a battery
 //! with the percentage beside it, centred as one group while the battery is on power.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use vnotch_core::power::battery::BatterySnapshot;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;

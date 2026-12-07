@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::normalize_process_priority;
 use vnotch_core::settings::store::PresetSessionState;
-use windows_sys::Win32::Foundation::HWND;
+use super::HWND;
 
 use super::pages::PAGES;
 use super::schema::{ActionCx, ActionFn, Button, Confirm, Control, Notice, Tone};

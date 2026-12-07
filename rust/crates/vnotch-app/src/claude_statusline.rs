@@ -6,18 +6,21 @@
 //! fails Claude: any problem exits 0 with nothing printed.
 
 use std::io::{Read, Write};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use vnotch_core::ai_usage::{MAX_STATUSLINE_INPUT, chain_command, reduce};
+#[cfg(windows)]
 use vnotch_rust::sys::m05::has_reparse_point;
 
 const SAMPLE_FILE: &str = "claude.json";
 const CHAIN_FILE: &str = "claude-statusline-chain.json";
 /// How long the user's own status line may run before it is killed.
 const CHAIN_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Runs the bridge with the arguments after `--claude-statusline`. Always exits 0.
@@ -47,6 +50,11 @@ fn bridge(dir: &Path) -> Option<()> {
     let _ = out.write_all(&output);
     let _ = out.flush();
     Some(())
+}
+
+#[cfg(not(windows))]
+fn has_reparse_point(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
 /// Writes `record` to `<dir>\claude.json` through a temporary file, so overlapping Claude sessions never leave a
@@ -83,11 +91,45 @@ fn chain_output(dir: &Path, input: &str) -> Option<Vec<u8>> {
     run_shell(&command, input)
 }
 
+#[cfg(windows)]
 fn run_shell(command: &str, input: &str) -> Option<Vec<u8>> {
     let shell = std::env::var_os("ComSpec")?;
     let mut child = Command::new(shell)
         .raw_arg(format!("/d /s /c \"{command}\""))
         .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let mut stdout = child.stdout.take()?;
+    // Both pipes are serviced on their own threads: the child may fill stdout before it reads all of stdin.
+    let input = input.to_owned();
+    std::thread::spawn(move || {
+        let _ = stdin.write_all(input.as_bytes());
+    });
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = Vec::new();
+        let _ = stdout.read_to_end(&mut text);
+        let _ = sender.send(text);
+    });
+    if let Ok(text) = receiver.recv_timeout(CHAIN_TIMEOUT) {
+        let _ = child.wait();
+        Some(text)
+    } else {
+        let _ = child.kill();
+        let _ = child.wait();
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn run_shell(command: &str, input: &str) -> Option<Vec<u8>> {
+    let mut child = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -7,29 +7,43 @@
 //! drag captures the mouse until release, the wheel scrolls the page under the pointer, and keys are
 //! delivered only while a page holds the keyboard (the window then drops its no-activate style).
 
+#[cfg(windows)]
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
 use std::mem::{size_of, zeroed};
 use std::path::Path;
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
+#[cfg(windows)]
 use vnotch_core::platform::geometry::{CenteredBoundsRequest, calculate_centered_bounds};
+#[cfg(windows)]
 use vnotch_core::platform::shell_state::NotchView;
+#[cfg(windows)]
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
     HRGN, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, RGN_OR, ScreenToClient,
     SetWindowRgn,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::DataExchange::AddClipboardFormatListener;
+#[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
     VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN,
     VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA,
     GetCursorPos, GetWindowLongPtrW, HTCLIENT, HWND_TOPMOST, IDC_ARROW, KillTimer, LoadCursorW,
@@ -41,45 +55,75 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCREATE, WM_NCHITTEST, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_CLIPBOARDUPDATE, WM_GETOBJECT,
 };
 
+#[cfg(windows)]
 use std::sync::atomic::{AtomicIsize, Ordering};
 
+#[cfg(windows)]
 use crate::banner::{Gate, Step};
+#[cfg(windows)]
 use crate::gfx::{EAR_HEIGHT_DIP, EAR_WIDTH_DIP, Gfx};
+#[cfg(windows)]
 use crate::glass::GlassLook;
+#[cfg(windows)]
 use crate::greeting::NotchSize;
+#[cfg(windows)]
 use crate::hub::{self, WM_HUB_REQUEST};
+#[cfg(windows)]
 use crate::log;
-use crate::runtime::{Metrics, Overlay, Runtime};
+use crate::runtime::Metrics;
+#[cfg(windows)]
+use crate::runtime::{Overlay, Runtime};
+#[cfg(windows)]
 use crate::settings_ui;
+#[cfg(windows)]
 use crate::tray::{CMD_CHECK_UPDATES, CMD_QUIT, CMD_RESTART, CMD_WHATS_NEW, TRAY_MSG, Tray};
+#[cfg(windows)]
 use crate::wide::wide;
+#[cfg(windows)]
 use crate::widgets::input::{Key, KeyboardRequest, join_utf16};
-use crate::widgets::{self, Shell};
+#[cfg(windows)]
+use crate::widgets::Shell;
+#[cfg(windows)]
+use crate::widgets;
+#[cfg(windows)]
 use crate::{changelog_window, cli, updates};
 
 /// Window class of the shell; also how a second launch finds the running one.
 pub const CLASS_NAME: &str = "VNotchRustShell";
 /// The shell window once created, read by [`request_quit`].
+#[cfg(windows)]
 static SHELL_WINDOW: AtomicIsize = AtomicIsize::new(0);
+#[cfg(windows)]
 const TRAY_ATTEMPTS: u32 = 10;
+#[cfg(windows)]
 const TRAY_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+#[cfg(windows)]
 const WM_FRAME: u32 = WM_APP + 2;
+#[cfg(windows)]
 const TIMER_HOVER: usize = 1;
+#[cfg(windows)]
 const TIMER_CLOCK: usize = 2;
+#[cfg(windows)]
 const TIMER_GLASS: usize = 3;
 /// Ambient frame pacing: re-arms the next frame while only the visualizer animates.
+#[cfg(windows)]
 const TIMER_FRAME: usize = 4;
 /// Fullscreen poll: hides the notch while a fullscreen window covers its monitor.
+#[cfg(windows)]
 const TIMER_FULLSCREEN: usize = 5;
 /// Idle poll: hides the notch once it has been empty and idle for the configured delay.
+#[cfg(windows)]
 const TIMER_IDLE: usize = 6;
 /// `MK_LBUTTON` in the wheel/move `wParam`.
+#[cfg(windows)]
 const MK_LBUTTON: usize = 0x0001;
 /// `WA_INACTIVE` in the activation `wParam`.
+#[cfg(windows)]
 const WA_INACTIVE: usize = 0;
 
 pub(crate) mod autohide;
@@ -90,8 +134,10 @@ pub(crate) mod hover;
 pub(crate) mod pill_flow;
 pub(crate) mod pin;
 pub(crate) mod status;
+#[cfg(windows)]
 mod uia;
 
+#[cfg(windows)]
 struct State {
     metrics: Cell<Metrics>,
     /// Whether the notch is wanted on screen (the tray's Hide Notch toggle).
@@ -124,6 +170,7 @@ struct State {
 ///
 /// # Errors
 /// Returns a message when the window, the GPU chain or the tray icon cannot be set up.
+#[cfg(windows)]
 pub fn create(metrics: &Metrics, shell: Shell, exe_dir: &Path) -> Result<HWND, String> {
     let taskbar_msg = wide("TaskbarCreated");
     let page_size = widgets::page_size(shell.view(), metrics.island);
@@ -170,6 +217,7 @@ pub fn create(metrics: &Metrics, shell: Shell, exe_dir: &Path) -> Result<HWND, S
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 unsafe fn sync_capture(hwnd: HWND, st: &State) {
     let excluded = st.metrics.get().glass.is_some() || st.invisible.get();
     let affinity = if excluded {
@@ -191,6 +239,7 @@ unsafe fn sync_capture(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 unsafe fn sync_invisible(hwnd: HWND, st: &State, invisible: bool) {
     if st.invisible.replace(invisible) == invisible {
         return;
@@ -211,6 +260,7 @@ unsafe fn sync_invisible(hwnd: HWND, st: &State, invisible: bool) {
 /// Places the window, shows it and registers the tray icon; any failure aborts startup.
 ///
 /// The shell may still be starting at logon, so the tray registration is retried briefly.
+#[cfg(windows)]
 fn show(hwnd: HWND) -> Result<(), String> {
     // SAFETY: `hwnd` is a live window created by `create_window`; state was attached in WM_NCCREATE.
     unsafe {
@@ -249,6 +299,7 @@ fn show(hwnd: HWND) -> Result<(), String> {
 }
 
 /// Registers the clipboard drop target and the format listener that follows copies.
+#[cfg(windows)]
 fn register_clipboard(hwnd: HWND, st: &State) {
     if crate::clipboard_drop::register(hwnd.cast(), st.shell.drop_sink()).is_err() {
         log::error(
@@ -267,6 +318,7 @@ fn register_clipboard(hwnd: HWND, st: &State) {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module.
+#[cfg(windows)]
 unsafe fn start_timers(hwnd: HWND, st: &State) {
     // SAFETY: forwarded caller contract; timers are killed with the window.
     unsafe {
@@ -278,6 +330,7 @@ unsafe fn start_timers(hwnd: HWND, st: &State) {
     }
 }
 
+#[cfg(windows)]
 fn register_class(class: &[u16]) -> Option<HINSTANCE> {
     // SAFETY: `class` is NUL-terminated and outlives the call; the struct is fully initialized.
     unsafe {
@@ -300,6 +353,7 @@ fn register_class(class: &[u16]) -> Option<HINSTANCE> {
     }
 }
 
+#[cfg(windows)]
 fn create_window(state: Box<State>) -> Result<HWND, String> {
     let class = wide(CLASS_NAME);
     let title = wide(vnotch_core::branding::DISPLAY_NAME);
@@ -330,6 +384,7 @@ fn create_window(state: Box<State>) -> Result<HWND, String> {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn state_ref<'a>(hwnd: HWND) -> Option<&'a State> {
     // SAFETY: the caller guarantees `hwnd` is live; GWLP_USERDATA holds our Box<State> or 0.
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const State;
@@ -338,11 +393,13 @@ unsafe fn state_ref<'a>(hwnd: HWND) -> Option<&'a State> {
 }
 
 /// The DPI scale of the primary monitor (physical pixels per DIP).
+#[cfg(windows)]
 pub fn primary_scale() -> f64 {
     f64::from(primary_monitor().1) / 96.0
 }
 
 /// The primary monitor's rectangle in screen pixels and its effective DPI (at least 96).
+#[cfg(windows)]
 pub(crate) fn primary_monitor() -> (RECT, u32) {
     // SAFETY: Win32 monitor queries with valid out-pointers; MONITORINFO is plain data.
     unsafe {
@@ -358,6 +415,7 @@ pub(crate) fn primary_monitor() -> (RECT, u32) {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn place(hwnd: HWND) -> Result<(), String> {
     // SAFETY: forwarded caller contract.
     let st = unsafe { state_ref(hwnd) }.ok_or_else(|| "window state missing".to_owned())?;
@@ -400,6 +458,7 @@ unsafe fn place(hwnd: HWND) -> Result<(), String> {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn move_window(hwnd: HWND, origin: (i32, i32), size: (i32, i32)) {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -416,6 +475,7 @@ unsafe fn move_window(hwnd: HWND, origin: (i32, i32), size: (i32, i32)) {
 }
 
 /// Logs the collapsed notch and ear geometry in window pixels, for the smoke test's click probes.
+#[cfg(windows)]
 fn log_geometry(rt: &Runtime, metrics: &Metrics) {
     let collapsed = metrics.width * rt.scale;
     let left = ((f64::from(rt.window_width) - collapsed) / 2.0).floor() as i32;
@@ -427,6 +487,7 @@ fn log_geometry(rt: &Runtime, metrics: &Metrics) {
     );
 }
 
+#[cfg(windows)]
 fn ensure_gfx(hwnd: HWND, rt: &mut Runtime, size: (u32, u32), dpi: u32) -> Result<(), String> {
     if rt.gfx.as_ref().map(Gfx::size) == Some(size) {
         return Ok(());
@@ -447,6 +508,7 @@ fn ensure_gfx(hwnd: HWND, rt: &mut Runtime, size: (u32, u32), dpi: u32) -> Resul
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn start_greeting(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -469,6 +531,7 @@ unsafe fn start_greeting(hwnd: HWND) {
 }
 
 /// The outline the greeting imposes at `now`, if it is playing.
+#[cfg(windows)]
 fn greeting_overlay(st: &State, now: f64) -> Option<Overlay> {
     st.shell.greeting_outline(now).map(|g| Overlay {
         width: g.width_dip,
@@ -481,6 +544,7 @@ fn greeting_overlay(st: &State, now: f64) -> Option<Overlay> {
 
 /// The collapsed pill grown into the volume HUD at `now`, while it shows or morphs. The HUD draws its own
 /// content, so the outline's content opacity is zero.
+#[cfg(windows)]
 fn volume_overlay(st: &State, now: f64) -> Option<Overlay> {
     let metrics = st.metrics.get();
     let (width, height, radius) = st.shell.volume_outline(
@@ -498,6 +562,7 @@ fn volume_overlay(st: &State, now: f64) -> Option<Overlay> {
 }
 
 /// Applies what a banner step asks of the outline.
+#[cfg(windows)]
 fn apply_step(rt: &mut Runtime, step: Step) {
     match step {
         Step::Morph(morph) => rt.morph_banner(morph),
@@ -506,6 +571,7 @@ fn apply_step(rt: &mut Runtime, step: Step) {
 }
 
 /// Whether the pointer is over the outline drawn now, in screen pixels.
+#[cfg(windows)]
 fn pointer_over_outline(rt: &Runtime, metrics: &Metrics) -> bool {
     let mut cursor = POINT { x: 0, y: 0 };
     // SAFETY: `cursor` is a valid out-pointer.
@@ -521,6 +587,7 @@ fn pointer_over_outline(rt: &Runtime, metrics: &Metrics) -> bool {
 }
 
 /// The pointer in window pixels.
+#[cfg(windows)]
 fn pointer_in_window(rt: &Runtime) -> (f32, f32) {
     let mut cursor = POINT { x: 0, y: 0 };
     // SAFETY: `cursor` is a valid out-pointer.
@@ -534,6 +601,7 @@ fn pointer_in_window(rt: &Runtime) -> (f32, f32) {
 }
 
 /// The folded pill's liquid motion for the frame at `now`.
+#[cfg(windows)]
 fn pill_motion(st: &State, rt: &Runtime, now: f64) -> crate::gfx::PillMotion {
     let metrics = st.metrics.get();
     let mut cursor = POINT { x: 0, y: 0 };
@@ -566,6 +634,7 @@ fn pill_motion(st: &State, rt: &Runtime, now: f64) -> crate::gfx::PillMotion {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn request_frame(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -582,6 +651,7 @@ unsafe fn request_frame(hwnd: HWND) {
 }
 
 /// The scene to draw at `now` in `look`, with the folded pill's liquid motion applied to it and to the shell.
+#[cfg(windows)]
 fn frame_scene(
     st: &State,
     rt: &Runtime,
@@ -600,6 +670,7 @@ fn frame_scene(
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn render_frame(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -638,6 +709,7 @@ unsafe fn render_frame(hwnd: HWND) {
 }
 
 /// Paints the scene on the HUD, logging the first failure only.
+#[cfg(windows)]
 fn draw_hud(st: &State, rt: &mut Runtime, scene: &crate::gfx::Scene) {
     if let Some(gfx) = rt.gfx.as_ref()
         && let Err(e) = st.hud.render(gfx, scene, &st.shell)
@@ -649,6 +721,7 @@ fn draw_hud(st: &State, rt: &mut Runtime, scene: &crate::gfx::Scene) {
 }
 
 /// Whether the next frame is smooth or ambient, and the timer delay that paces it: `(keep going, ambient ms)`.
+#[cfg(windows)]
 fn frame_pacing(st: &State, rt: &Runtime, now: f64) -> (bool, Option<u32>) {
     let smooth = rt.animating()
         || st.shell.greeting_busy(now)
@@ -666,6 +739,7 @@ fn frame_pacing(st: &State, rt: &Runtime, now: f64) -> (bool, Option<u32>) {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn set_expanded(hwnd: HWND, expanded: bool) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -692,6 +766,7 @@ unsafe fn set_expanded(hwnd: HWND, expanded: bool) {
 }
 
 /// Pixels of room the window region leaves below the folded pill for its edge reaching toward the cursor.
+#[cfg(windows)]
 fn reach_pad(rt: &Runtime, ears: bool) -> i32 {
     if ears && !rt.is_expanded() {
         (f64::from(crate::gfx::EDGE_ROOM_DIP) * rt.scale).ceil() as i32
@@ -706,6 +781,7 @@ fn reach_pad(rt: &Runtime, ears: bool) -> i32 {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn apply_region(hwnd: HWND, rt: &mut Runtime, scene: &crate::gfx::Scene, capsule: bool) {
     let left = ((f64::from(rt.window_width) - f64::from(scene.width)) / 2.0
         + f64::from(scene.offset.0))
@@ -734,6 +810,7 @@ unsafe fn apply_region(hwnd: HWND, rt: &mut Runtime, scene: &crate::gfx::Scene, 
 
 /// The region of the flared notch: the body rectangles and the ears, with the rounded bottom corners and the room the
 /// edge reaches toward the cursor. Returns the rectangles, the corner radius and the round rectangle.
+#[cfg(windows)]
 fn flared_region(
     rt: &Runtime,
     scene: &crate::gfx::Scene,
@@ -763,6 +840,7 @@ fn flared_region(
 ///
 /// # Safety
 /// The caller takes ownership of the returned region and must hand it to the window or delete it.
+#[cfg(windows)]
 unsafe fn union_region(
     rects: &[(i32, i32, i32, i32); 3],
     round: (i32, i32, i32, i32, i32),
@@ -787,6 +865,7 @@ unsafe fn union_region(
 
 /// The page-space point (DIPs from the notch's top-left) of a client pixel, and whether the notch is
 /// expanded.
+#[cfg(windows)]
 fn page_screen_origin(hwnd: HWND, st: &State) -> (f32, f32) {
     let rt = st.rt.borrow();
     let (width, _) = rt.shape_px(&st.metrics.get());
@@ -804,6 +883,7 @@ fn page_screen_origin(hwnd: HWND, st: &State) -> (f32, f32) {
     )
 }
 
+#[cfg(windows)]
 fn dip_point(st: &State, client_x: f64, client_y: f64) -> (bool, f32, f32) {
     let rt = st.rt.borrow();
     let (width, _) = rt.shape_px(&st.metrics.get());
@@ -816,6 +896,7 @@ fn dip_point(st: &State, client_x: f64, client_y: f64) -> (bool, f32, f32) {
 }
 
 /// The page-space point of a `WM_LBUTTON*` `lParam` (client pixels, signed 16-bit).
+#[cfg(windows)]
 fn dip_from_lparam(st: &State, lp: LPARAM) -> (bool, f32, f32) {
     let client_x = f64::from((lp & 0xffff) as u16 as i16);
     let client_y = f64::from(((lp >> 16) & 0xffff) as u16 as i16);
@@ -823,12 +904,14 @@ fn dip_from_lparam(st: &State, lp: LPARAM) -> (bool, f32, f32) {
 }
 
 /// The collapsed pill's size in DIPs.
+#[cfg(windows)]
 fn pill_size(st: &State) -> (f32, f32) {
     let m = st.metrics.get();
     (st.rt.borrow().outline(&m).width as f32, m.height as f32)
 }
 
 /// Client pixels of a `WM_LBUTTON*` / `WM_MOUSEMOVE` `lParam` in window DIPs.
+#[cfg(windows)]
 fn window_dip_from_lparam(st: &State, lp: LPARAM) -> (f64, f64) {
     let client_x = f64::from((lp & 0xffff) as u16 as i16);
     let client_y = f64::from(((lp >> 16) & 0xffff) as u16 as i16);
@@ -841,6 +924,7 @@ fn window_dip_from_lparam(st: &State, lp: LPARAM) -> (f64, f64) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_click(hwnd: HWND, lp: LPARAM) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -891,6 +975,7 @@ unsafe fn on_click(hwnd: HWND, lp: LPARAM) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn click_page(hwnd: HWND, st: &State, x: f32, y: f32) {
     st.shell.set_clipboard_origin(page_screen_origin(hwnd, st));
     // The tab strip is checked before the page: the clipboard page claims the whole header band as its own surface,
@@ -922,6 +1007,7 @@ unsafe fn click_page(hwnd: HWND, st: &State, x: f32, y: f32) {
 
 /// A window message on the input path, bundled to keep the handlers' signatures short.
 #[derive(Clone, Copy)]
+#[cfg(windows)]
 struct Msg {
     id: u32,
     wp: WPARAM,
@@ -932,6 +1018,7 @@ struct Msg {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_input(hwnd: HWND, msg: Msg) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -954,6 +1041,7 @@ unsafe fn on_input(hwnd: HWND, msg: Msg) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn track_leave(hwnd: HWND) {
     // SAFETY: `tme` is a plain value filled before the call.
     unsafe {
@@ -971,6 +1059,7 @@ unsafe fn track_leave(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn pointer_move(hwnd: HWND, st: &State, msg: Msg) -> bool {
     // SAFETY: arms the leave notification for this window on its UI thread.
     unsafe { track_leave(hwnd) };
@@ -1006,6 +1095,7 @@ unsafe fn pointer_move(hwnd: HWND, st: &State, msg: Msg) -> bool {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn banner_down(hwnd: HWND, st: &State, lp: LPARAM) -> bool {
     let now = st.rt.borrow().now_ms();
     if st.shell.greeting_active(now) || !st.shell.banner_interactive() {
@@ -1022,6 +1112,7 @@ unsafe fn banner_down(hwnd: HWND, st: &State, lp: LPARAM) -> bool {
 
 /// # Safety
 /// Must be called on the notch window's UI thread.
+#[cfg(windows)]
 unsafe fn banner_up(st: &State, lp: LPARAM) -> bool {
     if !st.shell.banner_pointer_down_active() {
         return false;
@@ -1037,6 +1128,7 @@ unsafe fn banner_up(st: &State, lp: LPARAM) -> bool {
     true
 }
 
+#[cfg(windows)]
 fn banner_capture_lost(st: &State) -> bool {
     if !st.shell.banner_pointer_down_active() {
         return false;
@@ -1050,6 +1142,7 @@ fn banner_capture_lost(st: &State) -> bool {
 
 /// Ends a tab-reorder press and a window drag at release (C# `NavIcon_PreviewMouseLeftButtonUp`,
 /// `NotchWrapper_MouseLeftButtonUp`). Returns whether the press was a drag rather than a click.
+#[cfg(windows)]
 fn end_press(st: &State) -> bool {
     let now = st.rt.borrow().now_ms();
     let mut dragged = false;
@@ -1064,6 +1157,7 @@ fn end_press(st: &State) -> bool {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn lbutton_down(hwnd: HWND, st: &State, lp: LPARAM) -> bool {
     // SAFETY: forwarded caller contract.
     if unsafe { banner_down(hwnd, st, lp) } {
@@ -1092,6 +1186,7 @@ unsafe fn lbutton_down(hwnd: HWND, st: &State, lp: LPARAM) -> bool {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn lbutton_up(hwnd: HWND, st: &State, lp: LPARAM) -> bool {
     // SAFETY: forwarded caller contract.
     if unsafe { banner_up(st, lp) } {
@@ -1120,6 +1215,7 @@ unsafe fn lbutton_up(hwnd: HWND, st: &State, lp: LPARAM) -> bool {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn pointer_input(hwnd: HWND, st: &State, msg: Msg) -> bool {
     match msg.id {
         // SAFETY: forwarded caller contract.
@@ -1150,6 +1246,7 @@ unsafe fn pointer_input(hwnd: HWND, st: &State, msg: Msg) -> bool {
 
 /// Key messages: printable characters (UTF-16 units joined into characters), the editing keys, and
 /// window activation.
+#[cfg(windows)]
 fn key_input(st: &State, msg: Msg) -> bool {
     match msg.id {
         WM_KEYDOWN => key_down(st, msg.wp),
@@ -1172,6 +1269,7 @@ fn key_input(st: &State, msg: Msg) -> bool {
 
 /// A virtual key: Ctrl+V pastes the clipboard text into the focused field, other keys map through
 /// [`key_from_vk`].
+#[cfg(windows)]
 fn key_down(st: &State, vk: WPARAM) -> bool {
     if vk == usize::from(b'V') && control_down() {
         return crate::window_kit::clipboard::get_text().is_some_and(|text| {
@@ -1190,12 +1288,14 @@ fn key_down(st: &State, vk: WPARAM) -> bool {
     key_from_vk(vk, control_down()).is_some_and(|key| st.shell.key(key))
 }
 
+#[cfg(windows)]
 fn control_down() -> bool {
     // SAFETY: plain query with no pointers; the high bit is set while the key is down.
     let state = unsafe { GetKeyState(i32::from(VK_CONTROL)) };
     state < 0
 }
 
+#[cfg(windows)]
 fn shift_down() -> bool {
     // SAFETY: plain query with no pointers; the high bit is set while the key is down.
     let state = unsafe { GetKeyState(i32::from(VK_SHIFT)) };
@@ -1206,6 +1306,7 @@ fn shift_down() -> bool {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_wheel(hwnd: HWND, st: &State, wp: WPARAM, lp: LPARAM) -> bool {
     let mut point = POINT {
         x: i32::from((lp & 0xffff) as u16 as i16),
@@ -1225,6 +1326,7 @@ unsafe fn on_wheel(hwnd: HWND, st: &State, wp: WPARAM, lp: LPARAM) -> bool {
 /// Maps the editing keys delivered as virtual keys (`ctrl` held for the shortcuts); printable keys
 /// come through `WM_CHAR`. The Clipboard page steps its cards with Up and Down as with Left and Right
 /// (`ClipboardCardListBox`); the Notes editor moves between lines with them.
+#[cfg(windows)]
 fn key_from_vk(vk: WPARAM, ctrl: bool) -> Option<Key> {
     match vk as u16 {
         VK_RETURN => Some(Key::Enter),
@@ -1248,6 +1350,7 @@ fn key_from_vk(vk: WPARAM, ctrl: bool) -> Option<Key> {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn apply_requests(hwnd: HWND, st: &State) {
     if st.shell.take_collapse() {
         // SAFETY: forwarded caller contract.
@@ -1266,6 +1369,7 @@ unsafe fn apply_requests(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn set_keyboard(hwnd: HWND, on: bool) {
     let flag = WS_EX_NOACTIVATE as isize;
     // SAFETY: the window is live; the extended style is read and written back on its UI thread.
@@ -1282,6 +1386,7 @@ unsafe fn set_keyboard(hwnd: HWND, on: bool) {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn glass_tick(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -1298,6 +1403,7 @@ unsafe fn glass_tick(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_right_click(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -1316,6 +1422,7 @@ unsafe fn on_right_click(hwnd: HWND) {
 
 /// Whether a press on the compact artwork keeps the notch collapsed: gesture controls are on and media plays
 /// (C# `CompactThumbnailBorder_MouseLeftButtonDown`).
+#[cfg(windows)]
 fn artwork_keeps_collapsed(st: &State, x: f32, y: f32) -> bool {
     settings_ui::live::current().enable_gesture_controls
         && st.shell.compact_thumb_at(x, y, pill_size(st))
@@ -1327,6 +1434,7 @@ fn artwork_keeps_collapsed(st: &State, x: f32, y: f32) -> bool {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_middle_click(hwnd: HWND) {
     use std::sync::atomic::AtomicU64;
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -1349,11 +1457,13 @@ unsafe fn on_middle_click(hwnd: HWND) {
 }
 
 /// Whether the notch rests collapsed with no animation running.
+#[cfg(windows)]
 fn is_resting(rt: &Runtime) -> bool {
     !rt.is_expanded() && !rt.animating()
 }
 
 /// Steps the banners and keeps the page size current; returns whether the notch needs another frame.
+#[cfg(windows)]
 fn banner_tick(st: &State) -> bool {
     let mut rt = st.rt.borrow_mut();
     let now = rt.now_ms();
@@ -1384,6 +1494,7 @@ fn banner_tick(st: &State) -> bool {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn clock_tick(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -1432,6 +1543,7 @@ unsafe fn clock_tick(hwnd: HWND) {
 /// How much the notch is doing: moving or showing something, resting but still animating the
 /// visualizer, or fully idle.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg(windows)]
 enum Rest {
     Active,
     Quiet,
@@ -1439,9 +1551,12 @@ enum Rest {
 }
 
 /// Clock period while something is moving, and while the notch rests with nothing to show.
+#[cfg(windows)]
 const CLOCK_ACTIVE_MS: u32 = 33;
+#[cfg(windows)]
 const CLOCK_IDLE_MS: u32 = 100;
 /// How long the notch must rest before its working set is trimmed.
+#[cfg(windows)]
 const TRIM_AFTER_MS: u64 = 15_000;
 
 /// Slows the clock timer while idle and trims the working set once after the notch has rested
@@ -1449,6 +1564,7 @@ const TRIM_AFTER_MS: u64 = 15_000;
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn pace_clock(hwnd: HWND, rest: Rest) {
     use std::sync::atomic::{AtomicU32, AtomicU64};
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -1484,6 +1600,7 @@ unsafe fn pace_clock(hwnd: HWND, rest: Rest) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn frame_timer(hwnd: HWND) {
     // SAFETY: killing our own timer, then forwarded caller contract.
     unsafe {
@@ -1494,6 +1611,7 @@ unsafe fn frame_timer(hwnd: HWND) {
 
 /// Ticks the notch now, so a coding agent's status or request shows without waiting for the idle timer. Safe from any
 /// thread: it only posts a timer message to the shell window.
+#[cfg(windows)]
 pub fn wake() {
     let hwnd = SHELL_WINDOW.load(Ordering::Acquire) as HWND;
     if hwnd.is_null() {
@@ -1507,6 +1625,7 @@ pub fn wake() {
 
 /// Asks the shell to close, ending the message loop. Used once an accepted update's installer
 /// has been started, so the installer can replace the running files.
+#[cfg(windows)]
 pub fn request_quit() {
     let hwnd = SHELL_WINDOW.load(Ordering::Acquire) as HWND;
     if hwnd.is_null() {
@@ -1520,6 +1639,7 @@ pub fn request_quit() {
 }
 
 /// Starts an update check with the live prerelease preference.
+#[cfg(windows)]
 pub(crate) fn check_for_updates() {
     match updates::init() {
         Ok(service) => service.check(settings_ui::live::current().include_prerelease_updates),
@@ -1529,6 +1649,7 @@ pub(crate) fn check_for_updates() {
 
 /// The metrics after a settings change: the fresh values, except that an island change waits
 /// for a restart, because it rebuilds the window's clip geometry.
+#[cfg(windows)]
 fn live_metrics(before: &Metrics, fresh: &Metrics) -> Metrics {
     if fresh.island == before.island {
         return *fresh;
@@ -1547,6 +1668,7 @@ fn live_metrics(before: &Metrics, fresh: &Metrics) -> Metrics {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module on its UI thread.
+#[cfg(windows)]
 unsafe fn sync_glass_live(hwnd: HWND, st: &State, before: Option<GlassLook>) {
     let after = st.metrics.get().glass;
     if after.is_some() != before.is_some() {
@@ -1574,6 +1696,7 @@ unsafe fn sync_glass_live(hwnd: HWND, st: &State, before: Option<GlassLook>) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn apply_live(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -1617,6 +1740,7 @@ unsafe fn apply_live(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module on its UI thread, and `st` its state.
+#[cfg(windows)]
 unsafe fn apply_behaviour(hwnd: HWND, st: &State, cfg: &NotchSettings) {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -1638,6 +1762,7 @@ unsafe fn apply_behaviour(hwnd: HWND, st: &State, cfg: &NotchSettings) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_command(hwnd: HWND, wp: WPARAM) -> LRESULT {
     match wp & 0xffff {
         CMD_QUIT => {
@@ -1660,6 +1785,7 @@ unsafe fn on_command(hwnd: HWND, wp: WPARAM) -> LRESULT {
 }
 
 /// Runs the Win32 message loop until `WM_QUIT`.
+#[cfg(windows)]
 pub fn run_message_loop() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DispatchMessageW, GetMessageW, MSG, PM_QS_INPUT, PM_REMOVE, PeekMessageW, TranslateMessage,
@@ -1700,6 +1826,7 @@ pub fn run_message_loop() {
 ///
 /// # Safety
 /// Called by Win32 on the window's UI thread with `lp` a valid `CREATESTRUCTW`.
+#[cfg(windows)]
 unsafe fn on_nc_create(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: the pointer is released in WM_DESTROY.
     unsafe {
@@ -1713,6 +1840,7 @@ unsafe fn on_nc_create(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT 
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_right_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -1733,6 +1861,7 @@ unsafe fn on_right_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
 
 /// # Safety
 /// Called by Win32 on the window's UI thread with a valid `hwnd`.
+#[cfg(windows)]
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: Win32 invokes this on the window's UI thread with a valid `hwnd`; the per-window
     // state pointer is attached in WM_NCCREATE and released in WM_DESTROY.
@@ -1770,6 +1899,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 ///
 /// # Safety
 /// `lp` must be the `COPYDATASTRUCT` pointer Win32 passed with `WM_COPYDATA` on this thread.
+#[cfg(windows)]
 unsafe fn on_forwarded(lp: LPARAM) -> LRESULT {
     // SAFETY: forwarded caller contract.
     unsafe { cli::handle_forwarded(lp) };
@@ -1778,6 +1908,7 @@ unsafe fn on_forwarded(lp: LPARAM) -> LRESULT {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_non_hot_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -1819,6 +1950,7 @@ unsafe fn on_non_hot_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -1836,6 +1968,7 @@ unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_shell_restart(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -1854,6 +1987,7 @@ unsafe fn on_shell_restart(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_destroy(hwnd: HWND) {
     // SAFETY: forwarded caller contract; the pointer is the Box leaked in `create_window`,
     // reclaimed once.
@@ -1880,6 +2014,7 @@ unsafe fn on_destroy(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by this module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn on_hub_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_HUB_REQUEST => hub::drain(),
@@ -1888,3 +2023,58 @@ unsafe fn on_hub_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
     }
     0
 }
+
+#[cfg(not(windows))]
+type HWND = *mut core::ffi::c_void;
+
+/// Monitor rectangle of the Win32 placement; only the fields the placement reads.
+#[cfg(not(windows))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RECT {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Screen point in pixels, the Linux stand-in for the `windows_sys` `POINT`.
+#[cfg(not(windows))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct POINT {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// The notch window is Win32-only; without it there is no shell window to create.
+#[cfg(not(windows))]
+pub fn create(_metrics: &Metrics, _exe_dir: &Path) -> Result<HWND, String> {
+    Err("unsupported on this platform".to_string())
+}
+
+/// The notch is not drawn on this platform, so the scale is 100%.
+#[cfg(not(windows))]
+pub fn primary_scale() -> f64 {
+    1.0
+}
+
+/// No notch monitor exists on this platform: a zero rectangle at the default 96 DPI.
+#[cfg(not(windows))]
+pub(crate) fn primary_monitor() -> (RECT, u32) {
+    (RECT::default(), 96)
+}
+
+/// Wakes the notch window; there is none on this platform.
+#[cfg(not(windows))]
+pub fn wake() {}
+
+/// Asks the notch to quit; there is no notch window on this platform.
+#[cfg(not(windows))]
+pub fn request_quit() {}
+
+/// Update checks are started from the Windows tray menu only.
+#[cfg(not(windows))]
+pub(crate) fn check_for_updates() {}
+
+/// There is no Win32 message loop on this platform.
+#[cfg(not(windows))]
+pub fn run_message_loop() {}

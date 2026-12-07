@@ -1,16 +1,24 @@
 //! WPF bitmap effects on a group of drawings: `DropShadowEffect` and `BlurEffect`, applied with Direct2D
 //! effects on a command list the group is recorded into.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COMPOSITE_MODE_SOURCE_OVER;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1GaussianBlur, CLSID_D2D1Shadow, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
     D2D1_INTERPOLATION_MODE_LINEAR, D2D1_PROPERTY_TYPE_UNKNOWN,
     D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, D2D1_SHADOW_PROP_COLOR, ID2D1Effect, ID2D1Image,
 };
+#[cfg(windows)]
 use windows::core::{Interface, Result};
+#[cfg(windows)]
 use windows_numerics::{Vector2, Vector4};
 
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::theme;
 
 /// A WPF `DropShadowEffect` offset by `depth` DIPs; a negative `depth` casts it up, as `Direction="270"` does.
@@ -33,6 +41,7 @@ pub(super) struct Effects {
     pub blur: f32,
 }
 
+#[cfg(windows)]
 /// Draws what `f` draws with `effects`. Without effects `f` draws directly.
 ///
 /// # Errors
@@ -60,6 +69,7 @@ pub(super) fn draw_with(
     Ok(())
 }
 
+#[cfg(windows)]
 /// Draws only the drop shadow of what `f` draws; the caller draws the group itself.
 ///
 /// # Errors
@@ -73,6 +83,7 @@ pub(crate) fn shadow_only(
     draw_shadow(cx, &image, shadow)
 }
 
+#[cfg(windows)]
 /// Records what `f` draws into a closed command list.
 fn record(cx: &DrawCx<'_>, f: impl FnOnce(&DrawCx<'_>) -> Result<()>) -> Result<ID2D1Image> {
     // SAFETY: the target is swapped for a fresh command list and always restored before returning.
@@ -93,6 +104,7 @@ fn deviation(radius_px: f32) -> f32 {
     radius_px / 3.0
 }
 
+#[cfg(windows)]
 fn blur_effect(cx: &DrawCx<'_>, input: &ID2D1Image, radius_px: f32) -> Result<ID2D1Effect> {
     // SAFETY: plain COM calls on live objects; the property bytes outlive the call.
     unsafe {
@@ -107,6 +119,7 @@ fn blur_effect(cx: &DrawCx<'_>, input: &ID2D1Image, radius_px: f32) -> Result<ID
     }
 }
 
+#[cfg(windows)]
 fn draw_shadow(cx: &DrawCx<'_>, input: &ID2D1Image, shadow: Shadow) -> Result<()> {
     let color = Vector4 {
         X: 0.0,
@@ -138,6 +151,7 @@ fn draw_shadow(cx: &DrawCx<'_>, input: &ID2D1Image, shadow: Shadow) -> Result<()
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_image(cx: &DrawCx<'_>, image: &ID2D1Image, offset: (f32, f32)) {
     let at = Vector2 {
         X: offset.0,
@@ -166,6 +180,7 @@ pub(crate) struct PillLine {
     pub color: Color,
 }
 
+#[cfg(windows)]
 /// Strokes the thin line inside the folded pill's bottom edge: it follows the silhouette's wave, and the music
 /// ripple that rides on the edge.
 ///
@@ -234,5 +249,5 @@ pub(crate) fn pill_line_path(cx: &dyn super::canvas::Canvas, line: &PillLine) ->
             round_join: true,
         }),
     };
-    cx.path(&data, windows_numerics::Matrix3x2::identity(), &paint)
+    cx.path(&data, super::canvas::shim::Matrix3x2::identity(), &paint)
 }

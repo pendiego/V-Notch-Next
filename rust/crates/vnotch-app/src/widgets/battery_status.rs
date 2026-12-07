@@ -5,14 +5,21 @@
 //! over 200 ms, the fill eases over 300 ms, the bolt fades and grows over 250 ms, and the fill pulses
 //! `1 -> 0.85` (sine, 1 s each way) while charging.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 
 use vnotch_core::power::battery::BatterySnapshot;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_numerics::Matrix3x2;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use super::canvas::Canvas;
@@ -306,6 +313,7 @@ fn description(battery: &BatterySnapshot) -> String {
     format!("{name}, {}", battery.percentage_text())
 }
 
+#[cfg(windows)]
 /// Opens Windows' battery saver page, or Bluetooth when the indicator shows a linked device (C# `Battery_Click`).
 pub(super) fn open_page(battery: &BatterySnapshot) {
     let page = if battery.device_id.is_empty() {
@@ -330,6 +338,10 @@ pub(super) fn open_page(battery: &BatterySnapshot) {
         log::error("BATTERY", &format!("Failed to open {page}"));
     }
 }
+
+/// Linux has no Windows settings page to open, so clicking the battery indicator does nothing there.
+#[cfg(not(windows))]
+pub(super) fn open_page(_battery: &BatterySnapshot) {}
 
 /// The charging pulse's opacity `elapsed` ms after it started: `1 -> 0.85 -> 1` every 2 s.
 fn pulse(elapsed: f64) -> f64 {

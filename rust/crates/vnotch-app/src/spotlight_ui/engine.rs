@@ -3,19 +3,31 @@
 //!
 //! [`Stale`] keeps only the newest result batch and [`Debounce`] waits for typing to pause; both are pure and tested.
 
+#[cfg(windows)]
 use std::sync::Arc;
+#[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender};
+#[cfg(windows)]
 use std::thread;
 
+#[cfg(windows)]
 use serde_json::json;
+#[cfg(windows)]
 use vnotch_core::spotlight::SpotlightSearchItem;
+#[cfg(windows)]
 use vnotch_rust::events::EventQueue;
+#[cfg(windows)]
 use vnotch_rust::sys::m09::engine::SpotlightSearchEngine;
+#[cfg(windows)]
 use vnotch_rust::sys::m09::events::SpotlightEvent;
+#[cfg(windows)]
 use vnotch_rust::sys::m09::shell_launcher::open_web_url;
 
+#[cfg(windows)]
 use crate::log;
+#[cfg(windows)]
 use crate::settings::local_dir;
+#[cfg(windows)]
 use crate::window_kit::mailbox::Mailbox;
 
 /// Most results one query returns.
@@ -31,6 +43,7 @@ pub enum Outcome {
 }
 
 /// A request for the engine thread.
+#[cfg(windows)]
 enum Job {
     /// Search for this text.
     Query(String),
@@ -46,10 +59,12 @@ enum Job {
 }
 
 /// The handle the window uses to talk to the engine thread.
+#[cfg(windows)]
 pub struct Engine {
     jobs: Sender<Job>,
 }
 
+#[cfg(windows)]
 impl Engine {
     /// Starts the engine thread. Its results go to `queue` and its outcomes to `outcomes`.
     ///
@@ -97,6 +112,7 @@ impl Engine {
     }
 }
 
+#[cfg(windows)]
 fn serve(
     inbox: &Receiver<Job>,
     queue: Arc<EventQueue<SpotlightEvent>>,
@@ -115,6 +131,7 @@ fn serve(
     }
 }
 
+#[cfg(windows)]
 fn handle(engine: &Arc<SpotlightSearchEngine>, job: Job, outcomes: &Mailbox<Outcome>) {
     match job {
         Job::Query(text) => {
@@ -138,6 +155,7 @@ fn handle(engine: &Arc<SpotlightSearchEngine>, job: Job, outcomes: &Mailbox<Outc
     }
 }
 
+#[cfg(windows)]
 fn launch(
     engine: &SpotlightSearchEngine,
     item: &SpotlightSearchItem,
@@ -159,6 +177,7 @@ fn launch(
 }
 
 /// Counts the launch for ranking and saves the usage file, so frequent items rank first next time.
+#[cfg(windows)]
 fn record(engine: &SpotlightSearchEngine, item: &SpotlightSearchItem, query: &str) {
     let launch = json!({ "item": item, "query": query }).to_string();
     if let Err(e) = engine.record_launch(&launch) {
@@ -170,12 +189,43 @@ fn record(engine: &SpotlightSearchEngine, item: &SpotlightSearchItem, query: &st
 }
 
 /// The engine's JSON configuration: the usage file under `%LOCALAPPDATA%\V-Notch`, and the default number format.
+#[cfg(windows)]
 fn config_json() -> String {
     let mut config = json!({ "decimalSeparator": ".", "negativeSign": "-" });
     if let Some(dir) = local_dir() {
         config["usagePath"] = json!(dir.join("spotlight-usage.json").display().to_string());
     }
     config.to_string()
+}
+
+/// The Linux stand-in for the Windows search engine, which is not ported: it never starts.
+#[cfg(not(windows))]
+pub struct Engine;
+
+#[cfg(not(windows))]
+impl Engine {
+    /// Starts nothing on this platform.
+    ///
+    /// # Errors
+    /// Always: the search engine is unavailable on this platform.
+    pub fn start(_outcomes: crate::window_kit::mailbox::Mailbox<Outcome>) -> Result<Self, String> {
+        Err("the spotlight engine is unavailable on this platform".to_owned())
+    }
+
+    /// Searches for `text`; nothing is searched on this platform.
+    pub fn query(&self, _text: &str) {}
+
+    /// Opens or reveals `item`; nothing is opened on this platform.
+    pub fn run(
+        &self,
+        _item: vnotch_core::spotlight::SpotlightSearchItem,
+        _reveal: bool,
+        _query: (&str, &str),
+    ) {
+    }
+
+    /// Opens the web address `url`; nothing is opened on this platform.
+    pub fn open(&self, _url: String, _label: &str) {}
 }
 
 /// Latest-wins filter for result batches: a batch is kept only when its generation is not older than the newest one

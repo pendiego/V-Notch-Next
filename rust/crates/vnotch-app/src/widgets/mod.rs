@@ -54,15 +54,24 @@ pub(crate) mod weather_glance;
 mod weather_widget;
 pub(crate) mod word_clock;
 
+#[cfg(windows)]
 pub use analog_clock::AnalogClock;
+#[cfg(windows)]
 pub use digital_clock::DigitalClock;
-pub use shell::{MAX_PAGE_SIZE, Shell, animation_rate, page_size, view_for_key};
+pub use shell::{MAX_PAGE_SIZE, animation_rate, page_size};
+#[cfg(windows)]
+pub use shell::Shell;
+#[cfg(windows)]
+pub use shell::view_for_key;
+#[cfg(windows)]
 pub use word_clock::WordClock;
 
+#[cfg(windows)]
 use crate::draw::Widget;
 
 /// Clock face chosen by the `ClockPageStyle` setting (`analog`, `digital`, `wordclock`);
 /// `show_date` puts the day of the month on the analog face.
+#[cfg(windows)]
 #[must_use]
 pub fn clock_for_style(style: &str, show_date: bool) -> Box<dyn Widget> {
     match style.to_ascii_lowercase().as_str() {

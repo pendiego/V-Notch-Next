@@ -4,41 +4,58 @@
 //! (C# `ScreenCaptureActivity`); an open Clipboard page keeps fullscreen hiding off (C# `isAutoHideSuppressed`).
 
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
 use std::path::Path;
 
+use vnotch_core::platform::{FullscreenAutoHideState, FullscreenType, IdleAutoHideState};
+#[cfg(windows)]
 use vnotch_core::platform::{
-    FullscreenAutoHideState, FullscreenEvalParams, FullscreenHidePolicy, FullscreenType,
-    IdleAutoHideState, IdleHideStepFlags, NotchView,
+    FullscreenEvalParams, FullscreenHidePolicy, IdleHideStepFlags, NotchView,
 };
-use vnotch_core::privacy::indicator::{
-    ScreenCaptureActivityGate, is_capture_overlay, is_capture_process_name,
-};
+use vnotch_core::privacy::indicator::ScreenCaptureActivityGate;
+#[cfg(windows)]
+use vnotch_core::privacy::indicator::{is_capture_overlay, is_capture_process_name};
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::{
     fullscreen_classify_for_hwnd, fullscreen_detect_type, fullscreen_get_window_monitor,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT};
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, KillTimer, SW_HIDE,
     SW_SHOWNOACTIVATE, SetTimer, ShowWindow, WindowFromPoint,
 };
+#[cfg(not(windows))]
+use super::HWND;
 
+#[cfg(windows)]
 use super::{State, TIMER_FULLSCREEN, TIMER_IDLE, request_frame, set_expanded, state_ref};
+#[cfg(windows)]
 use crate::log;
+#[cfg(windows)]
 use crate::settings_ui::live;
 
 /// Fullscreen poll period, in ms (C# `FullscreenAutoHideController.PollIntervalMs`).
+#[cfg(windows)]
 const FULLSCREEN_POLL_MS: u32 = 300;
 /// Idle poll period, in ms (C# `IdleAutoHideController.IdleHidePollIntervalMs`).
+#[cfg(windows)]
 const IDLE_POLL_MS: u32 = 100;
 /// Longest class name read from a window.
+#[cfg(windows)]
 const CLASS_CAP: usize = 128;
 /// Longest executable path read from a process.
+#[cfg(windows)]
 const PATH_CAP: usize = 512;
 
 /// The auto-hide state that the timers keep between ticks.
@@ -53,6 +70,7 @@ pub struct AutoHide {
 }
 
 /// Whether the notch should be on screen: shown by the user and not hidden by fullscreen or idle.
+#[cfg(windows)]
 fn wanted_shown(st: &State) -> bool {
     st.visible.get() && !st.auto.fullscreen.borrow().hidden && !st.auto.idle.get().hidden
 }
@@ -62,6 +80,7 @@ fn wanted_shown(st: &State) -> bool {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn apply_visibility(hwnd: HWND, st: &State) {
     let want = wanted_shown(st);
     if st.shown.replace(want) == want {
@@ -81,6 +100,7 @@ pub(super) unsafe fn apply_visibility(hwnd: HWND, st: &State) {
 }
 
 /// Monotonic milliseconds, as the auto-hide state machines take them.
+#[cfg(windows)]
 fn now_ms() -> i64 {
     // SAFETY: a plain monotonic clock read.
     let ms = unsafe { GetTickCount64() };
@@ -88,6 +108,7 @@ fn now_ms() -> i64 {
 }
 
 /// The fullscreen class of the foreground window on the notch's monitor (C# `FullscreenDetector`).
+#[cfg(windows)]
 pub(crate) fn foreground_kind(notch: HWND) -> FullscreenType {
     // SAFETY: a plain query for the foreground window handle.
     let fg = unsafe { GetForegroundWindow() };
@@ -99,6 +120,7 @@ pub(crate) fn foreground_kind(notch: HWND) -> FullscreenType {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn fullscreen_tick(hwnd: HWND, st: &State, force: bool) {
     let cfg = live::current();
     let policy = FullscreenHidePolicy {
@@ -132,6 +154,7 @@ pub(super) unsafe fn fullscreen_tick(hwnd: HWND, st: &State, force: bool) {
 
 /// Whether the notch is empty and idle: collapsed, with nothing playing, timing or on a banner (C#
 /// `IsNotchEmptyAndIdle`, without the pointer, which the caller checks).
+#[cfg(windows)]
 fn is_empty(st: &State) -> bool {
     let rt = st.rt.borrow();
     let now = rt.now_ms();
@@ -146,6 +169,7 @@ fn is_empty(st: &State) -> bool {
 
 /// Whether the pointer is over the collapsed notch or in the strip between the screen top and it (C#
 /// `IsPointInIdleRevealZone`).
+#[cfg(windows)]
 fn pointer_in_reveal_zone(st: &State) -> bool {
     let mut cursor = POINT { x: 0, y: 0 };
     // SAFETY: `cursor` is a valid out-pointer.
@@ -166,6 +190,7 @@ fn pointer_in_reveal_zone(st: &State) -> bool {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn idle_tick(hwnd: HWND, st: &State) {
     let cfg = live::current();
     let now = now_ms();
@@ -193,6 +218,7 @@ pub(super) unsafe fn idle_tick(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn sync(hwnd: HWND, st: &State) {
     let cfg = live::current();
     let fullscreen = fullscreen_wanted(&cfg);
@@ -212,6 +238,7 @@ pub(super) unsafe fn sync(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be a live window on the calling UI thread.
+#[cfg(windows)]
 unsafe fn set_timer(hwnd: HWND, id: usize, period: u32, on: bool) {
     // SAFETY: forwarded caller contract.
     unsafe {
@@ -227,6 +254,7 @@ unsafe fn set_timer(hwnd: HWND, id: usize, period: u32, on: bool) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn on_fullscreen_timer(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -240,6 +268,7 @@ pub(super) unsafe fn on_fullscreen_timer(hwnd: HWND) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn on_idle_timer(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -251,6 +280,7 @@ pub(super) unsafe fn on_idle_timer(hwnd: HWND) {
 
 /// Whether a screen-capture tool holds the foreground, the pointer or the capture keys, with the one-second
 /// handoff after it lets go (C# `ScreenCaptureActivity.IsActive`).
+#[cfg(windows)]
 fn capture_protected(st: &State, now: i64) -> bool {
     let observed = capture_observed();
     let mut gate = st.auto.capture.get();
@@ -261,6 +291,7 @@ fn capture_protected(st: &State, now: i64) -> bool {
 
 /// Whether a screen-capture tool holds the foreground, the pointer or the capture keys right now, before the
 /// handoff gate.
+#[cfg(windows)]
 pub(crate) fn capture_observed() -> bool {
     let mut cursor = POINT { x: 0, y: 0 };
     // SAFETY: plain queries; `cursor` is a valid out-pointer.
@@ -272,6 +303,7 @@ pub(crate) fn capture_observed() -> bool {
 }
 
 /// `PrintScreen`, or Win+Shift+S (C# `IsCaptureKeyDown`).
+#[cfg(windows)]
 fn capture_key_down() -> bool {
     let down = |vk: i32| -> bool {
         // SAFETY: a plain key-state query; the high bit is set while the key is down.
@@ -281,6 +313,7 @@ fn capture_key_down() -> bool {
 }
 
 /// Whether `hwnd` belongs to a screen-capture tool (C# `ScreenCaptureActivity.IsCaptureWindow`).
+#[cfg(windows)]
 fn capture_window(hwnd: HWND) -> bool {
     if hwnd.is_null() {
         return false;
@@ -298,6 +331,7 @@ fn capture_window(hwnd: HWND) -> bool {
 }
 
 /// The Win32 class name of `hwnd`, empty when it has none.
+#[cfg(windows)]
 fn class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; CLASS_CAP];
     let cap = i32::try_from(CLASS_CAP).unwrap_or(0);
@@ -309,6 +343,7 @@ fn class_name(hwnd: HWND) -> String {
 
 /// The executable file stem of the process that owns `hwnd` (`snippingtool` for `SnippingTool.exe`), or
 /// empty when the process cannot be read.
+#[cfg(windows)]
 fn process_stem(hwnd: HWND) -> String {
     let mut pid = 0u32;
     // SAFETY: `pid` is a valid out-pointer for the owning process id.
@@ -338,4 +373,16 @@ fn process_stem(hwnd: HWND) -> String {
 #[must_use]
 pub fn fullscreen_wanted(cfg: &NotchSettings) -> bool {
     cfg.hide_on_exclusive_fullscreen || cfg.hide_on_windowed_fullscreen
+}
+
+/// The foreground window's fullscreen class relative to `notch`; this platform has no probe yet.
+#[cfg(not(windows))]
+pub(crate) fn foreground_kind(_notch: HWND) -> FullscreenType {
+    FullscreenType::None
+}
+
+/// Whether the screen-capture guard sees a capture tool; this platform has no capture probe yet.
+#[cfg(not(windows))]
+pub(crate) fn capture_observed() -> bool {
+    false
 }

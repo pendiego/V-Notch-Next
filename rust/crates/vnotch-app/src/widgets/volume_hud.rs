@@ -19,19 +19,34 @@ use vnotch_core::foundation::math::{
     volume_overscroll_spring,
 };
 use vnotch_core::platform::{VolumeWheelState, step_volume_wheel};
+#[cfg(windows)]
 use vnotch_rust::sys::m07::mixer_sessions::{
     audio_mixer_create, audio_mixer_destroy, audio_mixer_snapshot, set_session_volume,
     toggle_session_mute,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m10::resolve_source_process_ids;
+#[cfg(not(windows))]
+use platform_stub::{
+    audio_mixer_create, audio_mixer_destroy, audio_mixer_snapshot, resolve_source_process_ids,
+    set_session_volume, toggle_session_mute,
+};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, Weight};
+use crate::draw::{Color, FitText, Weight};
+#[cfg(windows)]
+use crate::draw::{Anchor};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{APPLE_OUT, Ease, Motion};
 use crate::theme;
 use crate::ticks::now_ticks;
-use crate::{icon_data, log};
+use crate::{log};
+#[cfg(windows)]
+use crate::{icon_data};
 
 /// Volume change per wheel notch (C# `VolumeScrollStep`).
 const SCROLL_STEP: f32 = 0.05;
@@ -203,6 +218,36 @@ fn perform(mixer: &mut Option<i64>, job: &Job) -> Done {
         Job::ToggleMute { source } => Done::Mute {
             ok: toggle_mute(source),
         },
+    }
+}
+
+/// Linux stand-in for the Windows audio mixer and process lookups: no audio session is reachable, so the HUD stays idle.
+#[cfg(not(windows))]
+mod platform_stub {
+    use vnotch_core::audio::mixer::AudioMixerSnapshot;
+
+    pub fn audio_mixer_create(_queue: Option<()>) -> Result<i64, ()> {
+        Err(())
+    }
+
+    pub fn audio_mixer_destroy(_handle: i64) -> bool {
+        false
+    }
+
+    pub fn audio_mixer_snapshot(_handle: i64) -> Result<AudioMixerSnapshot, ()> {
+        Err(())
+    }
+
+    pub fn set_session_volume(_process_id: u32, _scalar: f32) -> i32 {
+        -1
+    }
+
+    pub fn toggle_session_mute(_process_id: u32) -> (bool, i32) {
+        (false, -1)
+    }
+
+    pub fn resolve_source_process_ids(_source_app_id: &str) -> Vec<u32> {
+        Vec::new()
     }
 }
 
@@ -495,6 +540,7 @@ impl VolumeHud {
     ///
     /// # Errors
     /// Returns the failing Direct2D or `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<()> {
         let alpha = self.fade.borrow().value(now).clamp(0.0, 1.0) as f32;
         if alpha <= 0.0 {
@@ -750,6 +796,7 @@ impl VolumeHud {
     }
 
     /// The HUD's content: the speaker, the percentage and the level bar, in DIPs relative to the pill.
+    #[cfg(windows)]
     fn draw_content(cx: &DrawCx<'_>, f: Frame) -> Result<()> {
         let text = percent_text(f.volume, f.muted);
         let measured = cx.text_width(&label(&text, cx.scale))? / cx.scale;
@@ -932,6 +979,7 @@ impl Board {
 }
 
 /// Draws the level bar: one tick per segment, lit or dimmed and scaled by the core's palette.
+#[cfg(windows)]
 fn draw_ticks(cx: &DrawCx<'_>, f: Frame, argb: &[u32; TICKS], scale: &[f64; TICKS]) -> Result<()> {
     let pitch = f.track() / TICK_COUNT as f32;
     let y = f.tick_y();

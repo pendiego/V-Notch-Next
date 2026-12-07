@@ -3,30 +3,46 @@
 
 use std::cell::RefCell;
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_INTERPOLATION_MODE_LINEAR,
     D2D1_ROUNDED_RECT, ID2D1Bitmap1, ID2D1StrokeStyle,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING,
     DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_WRAP, IDWriteTextLayout,
 };
+#[cfg(windows)]
 use windows::core::{Result, w};
+#[cfg(windows)]
 use windows_numerics::Vector2;
 
+#[cfg(windows)]
 use super::super::shell::{NotchSpace, text};
-use super::layout::{Hit, Rect, Region};
-use crate::draw::{Anchor, Color, DrawCx};
+use super::layout::Region;
+use crate::draw::Color;
+#[cfg(windows)]
+use super::layout::{Hit, Rect};
+#[cfg(windows)]
+use crate::draw::Anchor;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 
 /// Drawing context for one frame: the Direct2D context, the notch coordinate space and the hit
 /// regions the frame records.
 pub struct Canvas<'a, 'b> {
+    #[cfg(windows)]
     pub cx: &'a DrawCx<'b>,
+    #[cfg(windows)]
     pub space: &'a NotchSpace,
     pub regions: &'a RefCell<Vec<Region>>,
+    #[cfg(not(windows))]
+    _draw: std::marker::PhantomData<&'b ()>,
 }
 
 /// A line of text in one style.
@@ -52,6 +68,7 @@ pub struct Edge {
     pub color: Color,
 }
 
+#[cfg(windows)]
 impl Canvas<'_, '_> {
     /// Records `rect` as the target `hit`; later regions win.
     pub fn region(&self, rect: Rect, hit: Hit) {

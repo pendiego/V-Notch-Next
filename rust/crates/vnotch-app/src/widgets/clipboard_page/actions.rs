@@ -1,11 +1,14 @@
 //! What presses on the page do: header buttons, chips, cards and their menu, dialogs, panels, the
 //! Private lock and approvals.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use std::time::Instant;
 
 use vnotch_core::clipboard::model::{
     ClipboardCapture, ClipboardLabel, ClipboardUnlockResult, ClipboardUnlockStatus, EntryId,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
 use super::super::input::KeyboardRequest;
@@ -20,13 +23,18 @@ use crate::clipboard_feed::{Job, LabelFailure, Prepared};
 use crate::qr_encode;
 use crate::{i18n, log, settings_ui};
 
+#[cfg(windows)]
 const VK_SHIFT: i32 = 0x10;
+#[cfg(windows)]
 const VK_CONTROL: i32 = 0x11;
+#[cfg(windows)]
 const VK_MENU: i32 = 0x12;
+#[cfg(windows)]
 const VK_LBUTTON: i32 = 0x01;
 /// Width of the card menu (`MinWidth="220"`).
 pub const MENU_WIDTH: f32 = 220.0;
 
+#[cfg(windows)]
 /// Modifier keys held right now.
 pub fn modifiers() -> Mods {
     // SAFETY: plain query with no pointers; the high bit is set while the key is down.
@@ -37,6 +45,25 @@ pub fn modifiers() -> Mods {
         shift,
         any: control || shift || alt,
     }
+}
+
+/// The Slint notch reports no modifier keys, so a click off Windows is always plain.
+#[cfg(not(windows))]
+pub fn modifiers() -> Mods {
+    Mods::default()
+}
+
+/// Whether the left button is held right now.
+#[cfg(windows)]
+fn left_button_held() -> bool {
+    // SAFETY: plain query with no pointers.
+    unsafe { GetAsyncKeyState(VK_LBUTTON) < 0 }
+}
+
+/// The Slint notch reports no button state and starts no OLE drag, so no drag is ever held.
+#[cfg(not(windows))]
+fn left_button_held() -> bool {
+    false
 }
 
 /// The digits of a valid six-digit PIN (`IsSixDigitPin`).
@@ -83,7 +110,11 @@ impl ClipboardPage {
             Hit::Chip(index) => self.select_chip_at(index),
             Hit::Card(id) => self.click_card(id),
             Hit::Pin(id) => self.toggle_pin(id),
+            #[cfg(windows)]
             Hit::More(id) => self.toggle_menu(id),
+            // The Slint notch opens card menus through `slint_open_menu`; `More` is never pressed there.
+            #[cfg(not(windows))]
+            Hit::More(_) => {}
             Hit::Group(index) => self.toggle_group(index),
             Hit::Button(button) => self.press_button(button),
             Hit::Backdrop => self.dismiss_dialog(),
@@ -257,6 +288,7 @@ impl ClipboardPage {
         self.feed.send(Job::Pin(vec![id], !pinned));
     }
 
+    #[cfg(windows)]
     /// Opens or closes the popup menu of card `id`; it acts on the selection when the card is part
     /// of it (`PopulateCardMenu`).
     fn toggle_menu(&self, id: EntryId) {
@@ -374,6 +406,7 @@ impl ClipboardPage {
             ticket,
             text: String::new(),
             image: None,
+            #[cfg(windows)]
             bitmap: None,
             sensitive,
             scroll: 0.0,
@@ -678,8 +711,7 @@ impl ClipboardPage {
     /// Runs the OLE drag of prepared data while the button is still held, then releases its exports
     /// (`DragManyAsync`).
     pub(super) fn run_drag(&self, prepared: Prepared) {
-        // SAFETY: plain query with no pointers.
-        let held = unsafe { GetAsyncKeyState(VK_LBUTTON) } < 0;
+        let held = left_button_held();
         if held
             && (!prepared.personal || self.feed.is_unlocked())
             && let Err(e) = clipboard_drop::drag_out(&prepared.payload)

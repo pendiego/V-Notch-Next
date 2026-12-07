@@ -1,9 +1,7 @@
 //! The shelf's count: a translucent capsule with a tray icon and the number of files, between the weather glyph and
 //! the clock. It is left out when there is no room beside the clock.
 
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
-use windows_numerics::Matrix3x2;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
 
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::widgets::canvas::Canvas;

@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
 use vnotch_core::platform::shell_state::NotchView;
-use vnotch_rust::sys::m10::smtc::TransportAction;
+use crate::media_feed::TransportAction;
 
 use self::face::{Analog, MonthRoll, Slot};
 use self::measure::Measure;
@@ -44,7 +44,6 @@ use crate::widgets::media_page::{engine_frame, media_of, ticks_of, title_row};
 use crate::widgets::media_progress::ProgressView;
 use crate::widgets::media_transport::{Button, Transport};
 use crate::widgets::media_volume::{MediaVolume, bar_value};
-use crate::widgets::shell::Shell;
 use crate::widgets::volume_hud::VolumeHud;
 use crate::{i18n, icon_data};
 
@@ -821,7 +820,7 @@ impl State {
         press.moved |= dx.abs() >= WIDGET_TAP_DIP || dy.abs() >= WIDGET_TAP_DIP;
         if !press.switched && dx.abs() >= WIDGET_SWIPE_DIP {
             press.switched = true;
-            Shell::cycle_expanded_widget(dx < 0.0);
+            crate::widgets::shell::cycle_expanded_widget(dx < 0.0);
         }
     }
 

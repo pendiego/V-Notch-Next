@@ -2,10 +2,14 @@
 //! status ("Charging", "Fully charged", "On battery"), the percentage, the power draw and a small
 //! battery for three seconds (C# `MainWindow.Battery` `ShowChargingGlance`).
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::power::battery::BatterySnapshot;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;

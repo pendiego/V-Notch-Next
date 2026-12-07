@@ -1,14 +1,19 @@
 //! Paired Bluetooth devices through `Windows.Devices.Enumeration`. The query blocks on a WinRT async operation, so it runs
 //! on the feed's worker thread. The Bluetooth radio itself is switched through [`super::radio`].
 
+#[cfg(windows)]
 use windows::Devices::Enumeration::DeviceInformation;
+#[cfg(windows)]
 use windows::Foundation::IPropertyValue;
+#[cfg(windows)]
 use windows::core::{HSTRING, Interface};
 
 /// Devices of the Bluetooth protocol that Windows has paired with this PC.
+#[cfg(windows)]
 const PAIRED: &str = "System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\" AND \
                       System.Devices.Aep.IsPaired:=System.StructuredQueryType.Boolean#True";
 /// Whether the device is connected right now.
+#[cfg(windows)]
 const CONNECTED: &str = "System.Devices.Aep.IsConnected";
 
 /// A paired device as the list shows it.
@@ -42,6 +47,7 @@ pub fn paired_devices() -> Vec<Device> {
 ///
 /// # Errors
 /// Returns the WinRT error when the query or a device read fails.
+#[cfg(windows)]
 pub fn query() -> windows::core::Result<Vec<Device>> {
     let filter = HSTRING::from(PAIRED);
     let found = DeviceInformation::FindAllAsyncAqsFilter(&filter)?.join()?;
@@ -56,7 +62,17 @@ pub fn query() -> windows::core::Result<Vec<Device>> {
     Ok(devices)
 }
 
+/// Linux has no paired-device query, so the list stays empty.
+///
+/// # Errors
+/// Always fails on this platform.
+#[cfg(not(windows))]
+pub fn query() -> Result<Vec<Device>, String> {
+    Err("unsupported on this platform".to_owned())
+}
+
 /// Whether `info` reports itself connected; `false` when the property is missing.
+#[cfg(windows)]
 fn connected(info: &DeviceInformation) -> bool {
     let read = || -> windows::core::Result<bool> {
         let properties = info.Properties()?;

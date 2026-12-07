@@ -13,8 +13,7 @@ use std::time::Duration;
 
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use vnotch_core::settings::model::NotchSettings;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 
 use super::bridge::Wake;
 use super::pill_cx::PillCx;

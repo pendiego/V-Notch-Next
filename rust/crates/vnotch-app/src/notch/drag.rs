@@ -6,29 +6,48 @@
 //! display under the notch, with that display's `MonitorIndex` and `MonitorDeviceId`), and placement puts the notch
 //! back there.
 
+#[cfg(windows)]
 use std::mem::{size_of, zeroed};
+#[cfg(windows)]
 use std::ptr::null_mut;
 
-use vnotch_core::platform::geometry::{NotchPosition as Fraction, PointI32, RectI32};
-use vnotch_core::settings::model::{NotchPosition, NotchSettings};
+use vnotch_core::platform::geometry::{NotchPosition as Fraction, RectI32};
+#[cfg(windows)]
+use vnotch_core::platform::geometry::PointI32;
+use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
+use vnotch_core::settings::model::NotchPosition;
+#[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::monitor_get_device_id_utf8;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
+#[cfg(not(windows))]
+use super::{POINT, RECT};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, MONITORINFOF_PRIMARY, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
 };
+#[cfg(windows)]
 use windows_sys::core::BOOL;
 
+#[cfg(windows)]
 use super::State;
+#[cfg(windows)]
 use crate::log;
+#[cfg(windows)]
 use crate::settings_ui::live;
 
 /// A press on the notch that may still become a window drag.
 #[derive(Clone, Copy)]
+#[cfg(windows)]
 pub(super) struct WindowDrag {
     /// Cursor position when the press began, in screen pixels.
     start: POINT,
@@ -41,6 +60,7 @@ pub(super) struct WindowDrag {
 /// A display: its enumeration index and stable id (`MonitorIndex` and `MonitorDeviceId`), whether it is the primary
 /// one, and its bounds and DPI.
 #[derive(Clone)]
+#[cfg(windows)]
 struct Display {
     index: i32,
     id: String,
@@ -50,6 +70,7 @@ struct Display {
 }
 
 /// Every display, in enumeration order.
+#[cfg(windows)]
 fn displays() -> Vec<Display> {
     let mut found: Vec<Display> = Vec::new();
     // SAFETY: `found` outlives the call, and `on_monitor` reads it through `data` only while `EnumDisplayMonitors` runs.
@@ -68,6 +89,7 @@ fn displays() -> Vec<Display> {
 ///
 /// # Safety
 /// `data` must be the `*mut Vec<Display>` that [`displays`] passed to `EnumDisplayMonitors`.
+#[cfg(windows)]
 unsafe extern "system" fn on_monitor(
     monitor: HMONITOR,
     _dc: HDC,
@@ -84,6 +106,7 @@ unsafe extern "system" fn on_monitor(
 }
 
 /// The monitor's info with its device name, or `None` when Windows refuses it.
+#[cfg(windows)]
 fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFOEXW> {
     // SAFETY: all zeros is valid until `cbSize` is set below.
     let mut info: MONITORINFOEXW = unsafe { zeroed() };
@@ -93,6 +116,7 @@ fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFOEXW> {
 }
 
 /// The [`Display`] of `monitor` at enumeration position `position`.
+#[cfg(windows)]
 fn display_from(monitor: HMONITOR, info: &MONITORINFOEXW, position: usize) -> Display {
     let mut dpi_x: u32 = 96;
     let mut dpi_y: u32 = 96;
@@ -115,6 +139,7 @@ fn display_from(monitor: HMONITOR, info: &MONITORINFOEXW, position: usize) -> Di
     }
 }
 
+#[cfg(windows)]
 fn contains(rect: &RECT, point: PointI32) -> bool {
     (rect.left..rect.right).contains(&point.x) && (rect.top..rect.bottom).contains(&point.y)
 }
@@ -129,6 +154,7 @@ fn screen_rect(rect: &RECT) -> RectI32 {
 }
 
 /// The cursor in screen pixels.
+#[cfg(windows)]
 pub(crate) fn cursor() -> Option<POINT> {
     let mut point = POINT { x: 0, y: 0 };
     // SAFETY: `point` is a live out-parameter.
@@ -137,6 +163,7 @@ pub(crate) fn cursor() -> Option<POINT> {
 
 /// The bounds and DPI of the display a custom spot lives on, when the spot is set and its display is connected.
 /// `None` keeps placement on the primary display, as it is without a custom spot.
+#[cfg(windows)]
 pub(crate) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
     cfg.custom_notch_position.as_ref()?;
     displays()
@@ -177,6 +204,7 @@ pub(crate) fn custom_origin(
 }
 
 /// Starts a window drag at the cursor when `AllowNotchDragging` is on (C# `BeginNotchDrag`).
+#[cfg(windows)]
 pub(super) fn begin(st: &State) -> bool {
     if !live::current().allow_notch_dragging {
         return false;
@@ -195,6 +223,7 @@ pub(super) fn begin(st: &State) -> bool {
 
 /// Moves the window with the cursor once the press has passed 3 DIPs (C# `UpdateNotchDrag`). Returns whether a
 /// window drag is in progress.
+#[cfg(windows)]
 pub(super) fn step(hwnd: HWND, st: &State) -> bool {
     let Some(mut drag) = st.window_drag.get() else {
         return false;
@@ -232,6 +261,7 @@ pub(super) fn step(hwnd: HWND, st: &State) -> bool {
 
 /// Ends the window drag at release or when capture is lost, and stores the spot the window was left at. Returns
 /// whether the window moved, which makes the press a drag rather than a click (C# `NotchWrapper_MouseLeftButtonUp`).
+#[cfg(windows)]
 pub(super) fn finish(st: &State) -> bool {
     let Some(drag) = st.window_drag.take() else {
         return false;
@@ -251,6 +281,7 @@ pub(super) fn finish(st: &State) -> bool {
 
 /// Stores the spot of a window `width` pixels wide left at (`left`, `top`) as the custom position, on the display
 /// under the notch's anchor (the primary one when none is).
+#[cfg(windows)]
 pub(crate) fn store_spot(left: i32, top: i32, width: i32) {
     let anchor = PointI32 {
         x: left + width / 2,
@@ -273,6 +304,7 @@ pub(crate) fn store_spot(left: i32, top: i32, width: i32) {
 
 /// Stores `spot` on `display` as the custom position, with that display as the monitor, and writes the settings
 /// (C# `StoreNotchPosition`).
+#[cfg(windows)]
 fn save(spot: NotchPosition, display: &Display) {
     let mut next = (*live::current()).clone();
     next.custom_notch_position = Some(spot);
@@ -283,3 +315,19 @@ fn save(spot: NotchPosition, display: &Display) {
         log::error("NOTCH", &e);
     }
 }
+
+/// Pointer position in screen coordinates; this platform has no pointer probe yet.
+#[cfg(not(windows))]
+pub(crate) fn cursor() -> Option<POINT> {
+    None
+}
+
+/// Display rect and DPI under the notch; this platform has no monitor probe yet.
+#[cfg(not(windows))]
+pub(crate) fn placement_display(_cfg: &NotchSettings) -> Option<(RECT, u32)> {
+    None
+}
+
+/// Custom-position store is Windows-only until the Linux placement backend exists.
+#[cfg(not(windows))]
+pub(crate) fn store_spot(_left: i32, _top: i32, _width: i32) {}

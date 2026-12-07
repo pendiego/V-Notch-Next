@@ -2,28 +2,38 @@
 //! hover growth, the live (indeterminate) bar, and the elapsed and duration labels. The behaviour lives in
 //! [`crate::media_progress_model`].
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result, Vector2};
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::foundation::math::{ProgressSpringState, progress_spring_step};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BRUSH_PROPERTIES, D2D1_DRAW_TEXT_OPTIONS_NONE,
     D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
     D2D1_ROUNDED_RECT, ID2D1LinearGradientBrush, ID2D1RenderTarget,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_FONT_STRETCH_NORMAL,
     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_EXTRA_BOLD, DWRITE_TEXT_METRICS,
     DWRITE_TEXT_RANGE, IDWriteTextLayout,
 };
+#[cfg(windows)]
 use windows::core::{Result, w};
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::effects::{self, Effects, Shadow};
 use super::media_transport::Look;
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::media_progress_model::{Frame, Media, Model, SpringState};
 use crate::theme;
@@ -286,6 +296,7 @@ impl ProgressView {
         }
     }
 
+    #[cfg(windows)]
     /// Draws the bar and the two labels, tinted with `(accent, dark_end)`.
     pub(crate) fn draw(
         &self,
@@ -320,6 +331,7 @@ impl ProgressView {
         })
     }
 
+    #[cfg(windows)]
     fn draw_bar(
         &self,
         (cx, space): (&DrawCx<'_>, &NotchSpace),
@@ -351,6 +363,7 @@ impl ProgressView {
     }
 }
 
+#[cfg(windows)]
 /// Fills the first `ratio` of the rounded bar `rect` with the `accent -> dark_end` gradient, cut square at
 /// its end (the C# fill is clipped by the bar's rounded clip).
 fn fill_progress(
@@ -378,6 +391,7 @@ fn fill_progress(
     Ok(())
 }
 
+#[cfg(windows)]
 /// The `accent -> dark_end` gradient along the bar from `start` to `end` at height `y`, faded with the context.
 fn progress_brush(
     cx: &DrawCx<'_>,
@@ -428,6 +442,7 @@ struct TimeAt {
     right_aligned: bool,
 }
 
+#[cfg(windows)]
 /// One time label: `ExtraBold` 10.5 DIP with tabular figures at `at`, scaled about its left (or, right-aligned,
 /// right) edge.
 fn draw_time(cx: &DrawCx<'_>, space: &NotchSpace, text: &str, at: TimeAt) -> Result<()> {
@@ -459,6 +474,7 @@ fn draw_time(cx: &DrawCx<'_>, space: &NotchSpace, text: &str, at: TimeAt) -> Res
     Ok(())
 }
 
+#[cfg(windows)]
 /// Draws `layout` at the origin of `matrix`'s space and restores the identity transform.
 fn draw_layout(
     cx: &DrawCx<'_>,
@@ -480,6 +496,7 @@ fn draw_layout(
     }
 }
 
+#[cfg(windows)]
 /// The label's layout and its `(width, height)` in pixels.
 fn time_layout(cx: &DrawCx<'_>, text: &str) -> Result<(IDWriteTextLayout, f32, f32)> {
     let units: Vec<u16> = text.encode_utf16().collect();

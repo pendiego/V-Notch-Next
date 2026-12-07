@@ -11,37 +11,57 @@
 //!   [`BluetoothNotifier::mark_dismissed`] once its exit animation ends. [`icon_path`] gives the
 //!   banner's device icon.
 
+#[cfg(windows)]
 use std::collections::{HashMap, VecDeque};
+#[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender};
+#[cfg(windows)]
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
 use std::thread::{self, Thread};
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use serde::{Deserialize, Serialize};
+use vnotch_core::power::battery::{BluetoothBatteryDevice, BluetoothDeviceType};
+#[cfg(windows)]
 use vnotch_core::power::battery::{
     BT_NOTIFY_FLAG_ANIMATING, BT_NOTIFY_FLAG_CONNECTED, BT_NOTIFY_FLAG_EXPANDED,
-    BT_NOTIFY_FLAG_MUSIC_EXPANDED, BT_NOTIFY_FLAG_NOTCH_VISIBLE, BluetoothBatteryDevice,
-    BluetoothDeviceType, DEFAULT_BT_NOTIFY_DISMISS_MS, compute_bt_restart_delay_ms,
+    BT_NOTIFY_FLAG_MUSIC_EXPANDED, BT_NOTIFY_FLAG_NOTCH_VISIBLE,
+    DEFAULT_BT_NOTIFY_DISMISS_MS, compute_bt_restart_delay_ms,
     detect_bluetooth_device_type, extract_bluetooth_name_start_utf8,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m05::M05Event;
+#[cfg(windows)]
 use vnotch_rust::sys::m05::power::{BtNotifyCommandInput, PowerBtMonitorHost};
+#[cfg(windows)]
 use windows::Devices::Enumeration::{
     DeviceInformation, DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher,
     DeviceWatcherStatus,
 };
+#[cfg(windows)]
 use windows::Foundation::{IPropertyValue, TypedEventHandler};
+#[cfg(windows)]
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+#[cfg(windows)]
 use windows::core::{HSTRING, IInspectable, Interface, Ref};
 
+#[cfg(windows)]
 use crate::log;
 
 /// Device list refresh; the host caches `PnP` results for 10 s, so this matches it.
+#[cfg(windows)]
 const REFRESH_INTERVAL: Duration = Duration::from_secs(10);
 /// Connected Bluetooth association endpoints (`BluetoothMonitorService.Start`).
+#[cfg(windows)]
 const WATCHER_AQS: &str = "System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}\" AND System.Devices.Aep.IsConnected:=System.StructuredQueryType.Boolean#True";
+#[cfg(windows)]
 const PROP_NAME: &str = "System.ItemNameDisplay";
+#[cfg(windows)]
 const PROP_CONNECTED: &str = "System.Devices.Aep.IsConnected";
+#[cfg(windows)]
 const REQUESTED_PROPERTIES: [&str; 4] = [
     PROP_NAME,
     "System.Devices.Aep.DeviceAddress",
@@ -49,22 +69,29 @@ const REQUESTED_PROPERTIES: [&str; 4] = [
     "System.Devices.Aep.Category",
 ];
 /// `MaxConsecutiveRestarts`.
+#[cfg(windows)]
 const MAX_RESTARTS: i32 = 5;
 /// Changes kept while nobody polls; older ones are dropped.
+#[cfg(windows)]
 const PENDING_CAP: usize = 32;
 /// Host events drained per poll.
+#[cfg(windows)]
 const EVENT_BATCH: usize = 64;
 /// Banner-state operations of `PowerBtMonitorHost::notification_command`.
+#[cfg(windows)]
 const OP_TRY_SHOW: u32 = 0;
+#[cfg(windows)]
 const OP_MARK_DISMISSED: u32 = 1;
 
 /// Bluetooth battery devices, refreshed on a worker thread while a Bluetooth battery source is selected.
+#[cfg(windows)]
 pub struct BluetoothFeed {
     devices: Arc<Mutex<Vec<BluetoothBatteryDevice>>>,
     wanted: Arc<Mutex<bool>>,
     worker: Thread,
 }
 
+#[cfg(windows)]
 impl BluetoothFeed {
     /// Starts the worker; it queries `PnP` only while `wanted` (a Bluetooth battery source is selected).
     #[must_use]
@@ -102,6 +129,7 @@ impl BluetoothFeed {
     }
 }
 
+#[cfg(windows)]
 fn run_battery(devices: &Mutex<Vec<BluetoothBatteryDevice>>, wanted: &Mutex<bool>) {
     let host = PowerBtMonitorHost::for_session(0);
     loop {
@@ -117,6 +145,7 @@ fn run_battery(devices: &Mutex<Vec<BluetoothBatteryDevice>>, wanted: &Mutex<bool
     }
 }
 
+#[cfg(windows)]
 fn publish_if_changed(
     devices: &Mutex<Vec<BluetoothBatteryDevice>>,
     list: Vec<BluetoothBatteryDevice>,
@@ -183,6 +212,7 @@ pub struct NotchFlags {
 }
 
 /// `BtNotifyPayload`, serialized by `System.Text.Json` with its `PascalCase` property names.
+#[cfg(windows)]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct BtNotifyPayload {
@@ -193,6 +223,7 @@ struct BtNotifyPayload {
 }
 
 /// The JSON payload handed to the banner state machine for `device` (`TryShow`'s `device_json`).
+#[cfg(windows)]
 #[must_use]
 pub fn device_json(device: &BluetoothDeviceInfo, connected: bool) -> String {
     let payload = BtNotifyPayload {
@@ -205,6 +236,7 @@ pub fn device_json(device: &BluetoothDeviceInfo, connected: bool) -> String {
 }
 
 /// Parses a `btNotificationShow` `device_json` back into the device and its connected flag.
+#[cfg(windows)]
 #[must_use]
 pub fn parse_device_json(json: &str) -> Option<(BluetoothDeviceInfo, bool)> {
     let payload: BtNotifyPayload = serde_json::from_str(json).ok()?;
@@ -216,6 +248,7 @@ pub fn parse_device_json(json: &str) -> Option<(BluetoothDeviceInfo, bool)> {
     Some((device, payload.connected))
 }
 
+#[cfg(windows)]
 const fn device_type_from(raw: i32) -> BluetoothDeviceType {
     match raw {
         1 => BluetoothDeviceType::Headphones,
@@ -266,6 +299,7 @@ pub struct BluetoothConnectionChange {
 }
 
 /// The banner's generation bookkeeping (`_activeGeneration` / `_isVisible` in C#).
+#[cfg(windows)]
 #[derive(Debug, Default)]
 struct BannerState {
     active_generation: u64,
@@ -273,6 +307,7 @@ struct BannerState {
 }
 
 /// Connect / disconnect banners: the watcher plus the shared banner state machine.
+#[cfg(windows)]
 pub struct BluetoothNotifier {
     watch: Arc<WatchState>,
     host: PowerBtMonitorHost,
@@ -280,6 +315,7 @@ pub struct BluetoothNotifier {
     events: Mutex<Vec<M05Event>>,
 }
 
+#[cfg(windows)]
 impl BluetoothNotifier {
     /// Starts the device watcher on its own thread.
     #[must_use]
@@ -359,11 +395,13 @@ impl BluetoothNotifier {
     }
 }
 
+#[cfg(windows)]
 const fn flag_bit(on: bool, bit: u32) -> u32 {
     if on { bit } else { 0 }
 }
 
 /// Applies one host event to the banner bookkeeping (`HandleNativeShow` / `HandleNativeDismiss`).
+#[cfg(windows)]
 fn banner_event(banner: &mut BannerState, event: &M05Event) -> Option<BluetoothBannerEvent> {
     match event {
         M05Event::BtNotificationShow {
@@ -396,11 +434,13 @@ fn banner_event(banner: &mut BannerState, event: &M05Event) -> Option<BluetoothB
 }
 
 /// Watcher bookkeeping shared with the WinRT callbacks.
+#[cfg(windows)]
 #[derive(Default)]
 struct WatchState {
     inner: Mutex<WatchInner>,
 }
 
+#[cfg(windows)]
 #[derive(Default)]
 struct WatchInner {
     /// Generation of the live watcher; callbacks of older watchers are ignored.
@@ -411,6 +451,7 @@ struct WatchInner {
     pending: VecDeque<BluetoothConnectionChange>,
 }
 
+#[cfg(windows)]
 impl WatchState {
     fn take_changes(&self) -> Vec<BluetoothConnectionChange> {
         self.inner.lock().map_or_else(
@@ -429,6 +470,7 @@ impl WatchState {
     }
 }
 
+#[cfg(windows)]
 impl WatchInner {
     /// `AddDevice`: a newly known device is a connection once the initial enumeration completed.
     fn add(&mut self, device: BluetoothDeviceInfo) {
@@ -473,6 +515,7 @@ impl WatchInner {
     }
 }
 
+#[cfg(windows)]
 fn device_info(id: String, name: String) -> BluetoothDeviceInfo {
     let device_type = detect_bluetooth_device_type(&name);
     BluetoothDeviceInfo {
@@ -483,6 +526,7 @@ fn device_info(id: String, name: String) -> BluetoothDeviceInfo {
 }
 
 /// The worker: starts the watcher, and restarts it with backoff when Windows stops it.
+#[cfg(windows)]
 fn run_watcher(watch: &Arc<WatchState>) {
     // SAFETY: joins this worker thread to the multithreaded apartment for the WinRT watcher; the thread
     // keeps it for its whole life.
@@ -516,6 +560,7 @@ fn run_watcher(watch: &Arc<WatchState>) {
 }
 
 /// Retires the previous watcher's callbacks and clears the device set; returns the new generation.
+#[cfg(windows)]
 fn next_generation(watch: &WatchState) -> u64 {
     watch.inner.lock().map_or(0, |mut inner| {
         inner.generation += 1;
@@ -526,6 +571,7 @@ fn next_generation(watch: &WatchState) -> u64 {
 }
 
 /// Blocks until watcher `generation` reports `Stopped`; `false` if the channel closed.
+#[cfg(windows)]
 fn wait_stopped(stopped: &Receiver<u64>, generation: u64) -> bool {
     loop {
         match stopped.recv() {
@@ -536,6 +582,7 @@ fn wait_stopped(stopped: &Receiver<u64>, generation: u64) -> bool {
     }
 }
 
+#[cfg(windows)]
 fn next_restart_delay(watch: &WatchState) -> Option<Duration> {
     let mut inner = watch.inner.lock().ok()?;
     if inner.restarts >= MAX_RESTARTS {
@@ -546,6 +593,7 @@ fn next_restart_delay(watch: &WatchState) -> Option<Duration> {
     Some(Duration::from_millis(delay))
 }
 
+#[cfg(windows)]
 fn stop_watcher(watcher: &DeviceWatcher) {
     let running = watcher.Status().is_ok_and(|status| {
         status == DeviceWatcherStatus::Started
@@ -556,6 +604,7 @@ fn stop_watcher(watcher: &DeviceWatcher) {
     }
 }
 
+#[cfg(windows)]
 fn start_watcher(
     watch: &Arc<WatchState>,
     generation: u64,
@@ -576,6 +625,7 @@ fn start_watcher(
     Ok(watcher)
 }
 
+#[cfg(windows)]
 fn wire_watcher_events(
     watcher: &DeviceWatcher,
     watch: &Arc<WatchState>,
@@ -609,6 +659,7 @@ fn wire_watcher_events(
     wire_lifecycle_events(watcher, watch, generation, stopped)
 }
 
+#[cfg(windows)]
 fn wire_lifecycle_events(
     watcher: &DeviceWatcher,
     watch: &Arc<WatchState>,
@@ -643,6 +694,7 @@ fn wire_lifecycle_events(
 }
 
 /// `Watcher_Added`: devices without a name are skipped (`CreateDeviceInfo`).
+#[cfg(windows)]
 fn on_added(watch: &WatchState, generation: u64, info: &DeviceInformation) {
     let (Ok(id), Ok(name)) = (info.Id(), info.Name()) else {
         return;
@@ -657,6 +709,7 @@ fn on_added(watch: &WatchState, generation: u64, info: &DeviceInformation) {
 
 /// `Watcher_Updated`: a disconnect removes the device; a connect of an unknown device adds it, named
 /// from its properties or, failing that, from its ID.
+#[cfg(windows)]
 fn on_updated(watch: &WatchState, generation: u64, update: &DeviceInformationUpdate) {
     let Ok(id) = update.Id().map(|id| id.to_string_lossy()) else {
         return;
@@ -689,4 +742,59 @@ fn on_updated(watch: &WatchState, generation: u64, update: &DeviceInformationUpd
             inner.add(device_info(id.clone(), name));
         }
     });
+}
+
+/// Bluetooth battery devices; this platform has no Bluetooth battery source, so the list stays empty.
+#[cfg(not(windows))]
+pub struct BluetoothFeed;
+
+#[cfg(not(windows))]
+impl BluetoothFeed {
+    /// No battery source runs here, so `_wanted` has no effect.
+    #[must_use]
+    pub fn start(_wanted: bool) -> Self {
+        Self
+    }
+
+    /// No refresh loop to start or pause here.
+    pub fn set_wanted(&self, _wanted: bool) {}
+
+    /// Always empty: no Bluetooth battery source runs on this platform.
+    #[must_use]
+    pub fn devices(&self) -> Vec<BluetoothBatteryDevice> {
+        Vec::new()
+    }
+}
+
+/// Connect / disconnect banners; this platform has no Bluetooth watcher, so no banner is shown.
+#[cfg(not(windows))]
+pub struct BluetoothNotifier;
+
+#[cfg(not(windows))]
+impl BluetoothNotifier {
+    /// No device watcher to start here.
+    #[must_use]
+    pub fn start() -> Self {
+        Self
+    }
+
+    /// Always empty: no watcher reports connection changes on this platform.
+    #[must_use]
+    pub fn take_changes(&self) -> Vec<BluetoothConnectionChange> {
+        Vec::new()
+    }
+
+    /// Never shows a banner: no watcher reports changes on this platform.
+    pub fn try_show(&self, _change: &BluetoothConnectionChange, _flags: NotchFlags) -> bool {
+        false
+    }
+
+    /// Always empty: no banner events on this platform.
+    #[must_use]
+    pub fn poll(&self) -> Vec<BluetoothBannerEvent> {
+        Vec::new()
+    }
+
+    /// No banner to dismiss here.
+    pub fn mark_dismissed(&self) {}
 }

@@ -1,33 +1,50 @@
 //! Plain-text paste: the clipboard's text is written alone, then Ctrl+V is sent to the window the
 //! user was in before the notch took focus.
 
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::ptr::null_mut;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_CONTROL, VK_MENU,
     VK_SHIFT, VK_V,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
 
 use crate::clipboard_win32::Payload;
+#[cfg(windows)]
 use crate::log;
 
 /// `EVENT_SYSTEM_FOREGROUND`: the foreground window changed.
+#[cfg(windows)]
 const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
 /// `WINEVENT_OUTOFCONTEXT`: the callback runs on the installing thread's message loop.
+#[cfg(windows)]
 const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
 /// `WINEVENT_SKIPOWNPROCESS`: foreground changes made by this process are not reported.
+#[cfg(windows)]
 const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
 
 /// The last foreground window of another process: the window a paste goes to.
+#[cfg(windows)]
 static PASTE_TARGET: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
+/// Paste targets are not tracked on this platform.
+#[cfg(not(windows))]
+pub fn track_paste_target() {}
 
 /// Starts recording the foreground window whenever another process takes it. Call once on the UI
 /// thread, whose message loop delivers the events.
+#[cfg(windows)]
 pub fn track_paste_target() {
     // SAFETY: installs an out-of-context hook with a static callback; it lives until the process exits.
     let hook: HWINEVENTHOOK = unsafe {
@@ -50,6 +67,7 @@ pub fn track_paste_target() {
 }
 
 /// Remembers `hwnd` as the paste target (`EVENT_SYSTEM_FOREGROUND`).
+#[cfg(windows)]
 unsafe extern "system" fn on_foreground(
     _hook: HWINEVENTHOOK,
     _event: u32,
@@ -62,8 +80,16 @@ unsafe extern "system" fn on_foreground(
     PASTE_TARGET.store(hwnd, Ordering::Release);
 }
 
+/// Ctrl+V is not sent on this platform; there is no paste target.
+#[cfg(not(windows))]
+#[must_use]
+pub fn send_paste() -> bool {
+    false
+}
+
 /// Brings the paste target to the front and sends Ctrl+V to it. Returns `false`, sending nothing,
 /// when there is no target or Windows would not activate it.
+#[cfg(windows)]
 #[must_use]
 pub fn send_paste() -> bool {
     let target = PASTE_TARGET.load(Ordering::Acquire);
@@ -95,6 +121,7 @@ pub fn send_paste() -> bool {
 }
 
 /// One key press or release for `SendInput`.
+#[cfg(windows)]
 fn key(vk: u16, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,

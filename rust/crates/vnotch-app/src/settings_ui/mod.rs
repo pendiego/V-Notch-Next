@@ -26,15 +26,30 @@ mod textbuf;
 mod translation_page;
 mod ui;
 mod value;
+#[cfg(windows)]
 mod window;
 
+#[cfg(windows)]
+pub(crate) use windows_sys::Win32::Foundation::HWND;
+#[cfg(not(windows))]
+pub(crate) type HWND = *mut core::ffi::c_void;
+#[cfg(windows)]
 pub(crate) use actions::SHELL_CLASS;
-pub use actions::{open_url, pick_gguf_path, restart_application};
+#[cfg(windows)]
+pub use actions::{open_url, restart_application};
+pub use actions::pick_gguf_path;
 pub use ai_usage_page::{AiUsageSource, set_source as set_ai_source};
-pub use schema::{ActionCx, Notice, Tone};
+pub use schema::{ActionCx, Notice};
+#[cfg(windows)]
+pub use schema::Tone;
+#[cfg(windows)]
 pub use slint::snapshot::run as snapshot_run;
-pub(crate) use slint::{close_for_shutdown as close_slint_for_shutdown, msg_hook};
-pub use window::{open, open_page, register_host};
+pub(crate) use slint::close_for_shutdown as close_slint_for_shutdown;
+#[cfg(windows)]
+pub(crate) use slint::msg_hook;
+pub use window::{open, open_page};
+#[cfg(windows)]
+pub use window::register_host;
 
 /// `key` translated with `{0}`, `{1}`… replaced by `args`, as C# `Loc.Get(key, args)`.
 #[must_use]
@@ -50,4 +65,29 @@ pub fn tr_fmt(key: &str, args: &[&str]) -> String {
 #[must_use]
 pub fn has_tr(key: &str) -> bool {
     crate::i18n::tr(key) != key
+}
+
+/// Linux stand-in for the Win32 host window: there is no host window to open yet, so the window
+/// entry points report failure and the hardware tier stays unknown.
+#[cfg(not(windows))]
+mod window {
+    pub fn open() -> bool {
+        false
+    }
+
+    pub fn open_page(_id: &str) -> bool {
+        false
+    }
+
+    pub fn register_host() -> Result<(), String> {
+        Err("the settings window is not available on this platform".to_owned())
+    }
+
+    pub fn request_repaint() {}
+
+    pub(super) fn recommended_tier() -> i32 {
+        -1
+    }
+
+    pub(super) fn detect_recommended_tier() {}
 }

@@ -4,14 +4,21 @@
 //! session is read and written by the shell's [`VolumeHud`](super::volume_hud::VolumeHud), which the collapsed pill
 //! shares.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use std::cell::{Cell, RefCell};
 
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::Shell;
 use super::input::{Drag, ratio_on_track};
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::icon_data;
 use crate::theme;
@@ -81,6 +88,7 @@ impl VolumeDrag {
 }
 
 impl Drag for VolumeDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, _y: f32) -> bool {
         self.part == Part::Bar && shell.media_volume_drag(x)
     }
@@ -148,6 +156,7 @@ impl MediaVolume {
             .retarget(now, scale, (HOVER_MS, Ease::QuadOut));
     }
 
+    #[cfg(windows)]
     /// Draws the row for `level` (`0..=1`) and `muted`: the track, the fill, and the speaker.
     ///
     /// # Errors
@@ -171,6 +180,7 @@ impl MediaVolume {
         self.draw_icon(cx, space, muted)
     }
 
+    #[cfg(windows)]
     fn draw_icon(&self, cx: &DrawCx<'_>, space: &NotchSpace, muted: bool) -> Result<()> {
         let scale = self.icon.borrow().value(now_ms()) as f32;
         let alpha = if muted { MUTED_ALPHA } else { 1.0 };

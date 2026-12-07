@@ -16,29 +16,51 @@ use std::rc::Rc;
 use vnotch_core::power::countdown::{
     CountdownEngine, CountdownSnapshot, parse_custom_duration_ticks,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONEXCLAMATION;
+#[cfg(not(windows))]
+use super::canvas::shim::D2D_RECT_F;
 
+#[cfg(windows)]
 use super::Shell;
+#[cfg(windows)]
 use super::audio_paint::outline;
 use super::completion_motion::{Button, Exit, Overlay, Part, button_at, button_center};
 use super::input::{Drag, Key, KeyboardRequest, ratio_on_track};
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use super::text_entry::{EntryEvent, TextEntry};
 use super::timer_motion::{
     BORDER_EDITING, BORDER_ERROR, BORDER_FLASH, BORDER_IDLE, DIGITS_REST, Repeat, SWAP_MS,
     SwapLook, Tint, press_scale, shake_offset, swap_in, swap_out,
 };
-use super::timer_paint::{self as paint, Direction, ICON_INK, PillShape, argb};
+use super::timer_paint::{PillShape};
+#[cfg(windows)]
+use super::timer_paint::{self as paint, Direction, ICON_INK, argb};
+#[cfg(windows)]
 use crate::calendar::{days_in_month, first_weekday};
-use crate::draw::{Anchor, Color, DrawCx, LocalTime, Stroke, Widget};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::LocalTime;
+#[cfg(windows)]
+use crate::draw::{Anchor, Stroke};
+#[cfg(windows)]
+use crate::draw::{DrawCx, Widget};
 use crate::easing::{Anim, Ease, Motion, TRAY_OUT, now_ms};
-use crate::flow::{FlowText, Place};
+use crate::flow::{FlowText};
+#[cfg(windows)]
+use crate::flow::{Place};
 use crate::theme;
 use crate::ticks::now_ticks;
-use crate::{i18n, log};
+use crate::{log};
+#[cfg(windows)]
+use crate::{i18n};
 
 const RED: Color = theme::DANGER;
 /// `AccentBrush` (default accent).
@@ -130,6 +152,7 @@ const STEP_GLOW: u8 = 20;
 const STEP_FLASH: u8 = 51;
 
 /// What the page draws from: the wall-clock face and the current time.
+#[cfg(windows)]
 pub(super) struct TimerFrame<'a> {
     pub clock: &'a dyn Widget,
     pub time: &'a LocalTime,
@@ -382,6 +405,7 @@ struct NoiseVolumeDrag {
 }
 
 impl Drag for NoiseVolumeDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, _y: f32) -> bool {
         let ratio = ratio_on_track(x, VOLUME_LEFT, VOLUME_WIDTH);
         let noise = &shell.timer.noise;
@@ -406,6 +430,7 @@ struct StepDrag {
 }
 
 impl Drag for StepDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, _x: f32, _y: f32) -> bool {
         if !std::mem::replace(&mut self.stepped, true) {
             shell.timer.step(self.action);
@@ -635,6 +660,7 @@ impl TimerPage {
         self.completion.set(Some(Overlay::new(now_ms())));
         self.collapse.set(true);
         // SAFETY: MessageBeep takes only a sound id; it has no other preconditions.
+        #[cfg(windows)]
         unsafe {
             MessageBeep(MB_ICONEXCLAMATION);
         }
@@ -740,6 +766,7 @@ impl TimerPage {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
+    #[cfg(windows)]
     pub(super) fn draw(
         &self,
         cx: &DrawCx<'_>,
@@ -764,6 +791,7 @@ impl TimerPage {
     }
 
     /// The control bar, the reset and start buttons and the step capsule.
+    #[cfg(windows)]
     fn draw_bar(
         &self,
         cx: &DrawCx<'_>,
@@ -795,6 +823,7 @@ impl TimerPage {
 
     /// The time well: border, the digits and/or the editor while one swaps for the other, and the
     /// progress track.
+    #[cfg(windows)]
     fn draw_well(
         &self,
         cx: &DrawCx<'_>,
@@ -823,6 +852,7 @@ impl TimerPage {
         draw_progress(cx, space, (&w, snapshot.progress, now))
     }
 
+    #[cfg(windows)]
     fn draw_digits(
         &self,
         cx: &DrawCx<'_>,
@@ -846,6 +876,7 @@ impl TimerPage {
         self.digits_flow.show(&cx, &time, place)
     }
 
+    #[cfg(windows)]
     fn draw_editor(
         &self,
         cx: &DrawCx<'_>,
@@ -889,6 +920,7 @@ impl TimerPage {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn draw_noises(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let r = cx.scale;
         let playing = self.noise.state().playing_kind;
@@ -925,6 +957,7 @@ impl TimerPage {
     }
 
     /// The accent pill under the playing noise, sliding between chips (C# `SyncChipSelection`).
+    #[cfg(windows)]
     fn draw_selection(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         self.follow_selection(now);
         let s = self.strip.borrow();
@@ -967,6 +1000,7 @@ impl TimerPage {
         s.selected = playing;
     }
 
+    #[cfg(windows)]
     fn draw_volume(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let r = cx.scale;
         let state = self.noise.state();
@@ -1003,6 +1037,7 @@ impl TimerPage {
         s.fill.value(now)
     }
 
+    #[cfg(windows)]
     fn draw_sync(&self, cx: &DrawCx<'_>, space: &NotchSpace, (on, now): (bool, f64)) -> Result<()> {
         let r = cx.scale;
         let offset = self.knob_offset(on, now);
@@ -1223,6 +1258,7 @@ impl TimerPage {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw_completion(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
         let Some(overlay) = self.completion.get() else {
             return Ok(());
@@ -1373,6 +1409,7 @@ impl TimerPage {
     }
 }
 
+#[cfg(windows)]
 fn draw_reset(cx: &DrawCx<'_>, space: &NotchSpace, reset: f32) -> Result<()> {
     let r = cx.scale;
     let ring = 20.0 * reset;
@@ -1392,6 +1429,7 @@ fn draw_reset(cx: &DrawCx<'_>, space: &NotchSpace, reset: f32) -> Result<()> {
     cx.rounded_rect(stop, 2.5 * reset * r, Color(255, 255, 255, 0xE8))
 }
 
+#[cfg(windows)]
 fn draw_start(
     cx: &DrawCx<'_>,
     space: &NotchSpace,
@@ -1422,6 +1460,7 @@ fn draw_start(
     draw_start_icon(cx, space, (running, scale))
 }
 
+#[cfg(windows)]
 fn draw_start_icon(
     cx: &DrawCx<'_>,
     space: &NotchSpace,
@@ -1448,6 +1487,7 @@ fn draw_start_icon(
     cx.icon(path, icon, ICON_INK)
 }
 
+#[cfg(windows)]
 fn draw_stepper(cx: &DrawCx<'_>, space: &NotchSpace, (c, now): (&Controls, f64)) -> Result<()> {
     let r = cx.scale;
     let cx = cx.faded(c.stepper.value(now) as f32);
@@ -1473,6 +1513,7 @@ fn draw_stepper(cx: &DrawCx<'_>, space: &NotchSpace, (c, now): (&Controls, f64))
     draw_stepper_signs(&cx, space, middle)
 }
 
+#[cfg(windows)]
 fn draw_stepper_signs(cx: &DrawCx<'_>, space: &NotchSpace, middle: f32) -> Result<()> {
     let stroke = Stroke {
         width: 1.7 * cx.scale,
@@ -1497,6 +1538,7 @@ fn draw_stepper_signs(cx: &DrawCx<'_>, space: &NotchSpace, middle: f32) -> Resul
     )
 }
 
+#[cfg(windows)]
 fn draw_progress(
     cx: &DrawCx<'_>,
     space: &NotchSpace,
@@ -1535,6 +1577,7 @@ fn draw_progress(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_calendar(
     cx: &DrawCx<'_>,
     space: &NotchSpace,

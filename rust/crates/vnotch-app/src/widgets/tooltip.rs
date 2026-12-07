@@ -4,11 +4,15 @@
 
 use std::cell::RefCell;
 
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
+#[cfg(windows)]
 use crate::draw::{Anchor, Color, DrawCx};
 use crate::easing::now_ms;
+#[cfg(windows)]
 use crate::theme;
 
 /// Hover time before a tooltip shows, in milliseconds (C# `ToolTipService.InitialShowDelay`).
@@ -95,6 +99,7 @@ impl Tooltip {
             .is_some_and(|h| !h.dismissed && now < h.since + DELAY_MS)
     }
 
+#[cfg(windows)]
     /// Draws the tooltip, once it is due, centred on its target and kept inside the notch `space`.
     ///
     /// # Errors
