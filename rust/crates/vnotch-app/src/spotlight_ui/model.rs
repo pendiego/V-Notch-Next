@@ -1,75 +1,114 @@
 //! The command bar's model: the query, the result rows and the selection, the engine that answers queries and the
-//! events and outcomes that come back, and the keys and pointer that drive it. Drawing is in `paint`.
+//! events and outcomes that come back, and the keys and pointer that drive it. Drawing is in `ui/spotlight`; the
+//! query text itself is edited by the window's text field and reported through [`Spotlight::edited`].
 
+use std::ops::Range;
+use std::ptr::null_mut;
 use std::sync::Arc;
 
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::spotlight::{Activation, ConfirmGate, SpotlightSearchItem, build_search_url};
 use vnotch_rust::events::{EventQueue, WM_VNOTCH_WAKE};
 use vnotch_rust::sys::m09::events::{SPOTLIGHT_EVENT_QUEUE_CAP, SpotlightEvent};
-use windows::core::Result as ComResult;
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_BACK, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN,
-    VK_RIGHT, VK_TAB, VK_UP,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_COMMAND};
 
 use crate::anim::Tween;
-use crate::draw::DrawCx;
 use crate::easing::now_ms;
 use crate::i18n::{fill, tr};
 use crate::log;
-use crate::settings_ui::{SHELL_CLASS, live};
+use crate::settings_ui::SHELL_CLASS;
 use crate::tray::{CMD_HIDE_FULLSCREEN, CMD_QUIT, CMD_SETTINGS};
 use crate::wide::wide;
 use crate::window_kit::clipboard;
-use crate::window_kit::editor::TextEditor;
-use crate::window_kit::ime::Composition;
-use crate::window_kit::input::{self, Field};
 use crate::window_kit::mailbox::Mailbox;
-use crate::window_kit::popup::{Event, Handler, Host, Modifiers, MouseKind, SizeDip};
-use crate::window_kit::text::Layout;
 
 use super::command::{AppAction, Command, command_for};
 use super::engine::{Debounce, Engine, Outcome, Stale};
 use super::icons::Icons;
 use super::layout;
 use super::list::List;
-use super::paint::{self, Tone, View};
-use super::rows::{Row, chip_label, confirm_key};
+use super::rows::{Icon, Row, chip_label, confirm_key};
 
 /// Quiet time after the last keystroke before a query is sent.
 const DEBOUNCE_MS: f64 = 60.0;
-const DEBOUNCE_TIMER: usize = 1;
-/// How often the debounce is checked while it waits; short, so the query goes out close to the quiet time.
-const DEBOUNCE_POLL_MS: u32 = 15;
-const CARET_TIMER: usize = 2;
-const CARET_BLINK_MS: u32 = 500;
-const ANIM_TIMER: usize = 3;
-const ANIM_FRAME_MS: u32 = 16;
 /// Duration of the open animation.
 const OPEN_MS: f64 = 220.0;
 /// Rows scrolled per wheel notch.
 const WHEEL_ROWS: f32 = 3.0;
-/// Most engine messages taken from the queue per wake.
+/// Most engine messages taken from the queue per tick.
 const DRAIN_MAX: usize = 256;
 
-/// Virtual-key codes of the letters the bar's Ctrl commands use.
-const KEY_A: u16 = 0x41;
-const KEY_C: u16 = 0x43;
-const KEY_V: u16 = 0x56;
-const KEY_X: u16 = 0x58;
+/// Keys the window passes to the model, as the codes of `SpotlightBridge.key` in `spotlight.slint`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    /// Esc.
+    Escape,
+    /// Enter.
+    Enter,
+    /// Up arrow.
+    Up,
+    /// Down arrow.
+    Down,
+    /// Page Up.
+    PageUp,
+    /// Page Down.
+    PageDown,
+    /// Tab.
+    Tab,
+    /// Shift+Tab as the keyboard layer reports it.
+    Backtab,
+    /// Home.
+    Home,
+    /// End.
+    End,
+}
 
-/// The command bar's state. Lives on the notch thread with its window.
+impl Key {
+    /// The key of `code`, or `None` for a code that names no key.
+    #[must_use]
+    pub const fn from_code(code: i32) -> Option<Self> {
+        Some(match code {
+            1 => Self::Escape,
+            2 => Self::Enter,
+            3 => Self::Up,
+            4 => Self::Down,
+            5 => Self::PageUp,
+            6 => Self::PageDown,
+            7 => Self::Tab,
+            8 => Self::Backtab,
+            9 => Self::Home,
+            10 => Self::End,
+            _ => return None,
+        })
+    }
+}
+
+/// The modifier keys held with a key.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mods {
+    /// Ctrl.
+    pub ctrl: bool,
+    /// Shift.
+    pub shift: bool,
+}
+
+/// Colour of the confirmation strip: plain, or a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    /// Neutral text.
+    Normal,
+    /// A failed launch.
+    Danger,
+}
+
+/// The command bar's state. Lives on the Slint thread with its window.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "independent flags: caret blink, focus, pointer drag and a search in flight"
+    reason = "independent flags: a search in flight, focus seen, and a pending hide"
 )]
 pub struct Spotlight {
-    input: TextEditor,
-    composition: Option<Composition>,
-    scroll_x: f32,
+    query: String,
+    max_slots: usize,
     rows: Vec<Row>,
     list: List,
     debounce: Debounce,
@@ -80,9 +119,10 @@ pub struct Spotlight {
     search_url: String,
     chip: Option<String>,
     pending: bool,
-    caret_visible: bool,
     activated: bool,
-    dragging: bool,
+    hide_requested: bool,
+    /// Counts changes of what the rows show besides the selection: new results and arrived icons.
+    rows_rev: u64,
     engine: Option<Engine>,
     queue: Option<Arc<EventQueue<SpotlightEvent>>>,
     outcomes: Option<Mailbox<Outcome>>,
@@ -90,15 +130,14 @@ pub struct Spotlight {
 }
 
 impl Spotlight {
-    /// A closed bar. Its engine starts in `attach`, once the window exists.
+    /// A closed bar with room for `max_slots` rows on screen. Its engine starts in `attach`.
     #[must_use]
-    pub fn new(settings: &NotchSettings) -> Self {
+    pub fn new(settings: &NotchSettings, max_slots: usize) -> Self {
         let mut bar = Self {
-            input: TextEditor::new(),
-            composition: None,
-            scroll_x: 0.0,
+            query: String::new(),
+            max_slots,
             rows: Vec::new(),
-            list: List::new(layout::MAX_VISIBLE),
+            list: List::new(max_slots),
             debounce: Debounce::new(DEBOUNCE_MS),
             stale: Stale::default(),
             gate: ConfirmGate::new(),
@@ -107,9 +146,9 @@ impl Spotlight {
             search_url: String::new(),
             chip: None,
             pending: false,
-            caret_visible: false,
             activated: false,
-            dragging: false,
+            hide_requested: false,
+            rows_rev: 0,
             engine: None,
             queue: None,
             outcomes: None,
@@ -119,12 +158,29 @@ impl Spotlight {
         bar
     }
 
+    /// Starts the engine and the icon loader.
+    ///
+    /// # Errors
+    /// Returns a message when a worker thread cannot be started.
+    pub fn attach(&mut self) -> Result<(), String> {
+        // No window to wake: `tick` takes what the workers post.
+        let queue = Arc::new(EventQueue::new(
+            SPOTLIGHT_EVENT_QUEUE_CAP,
+            0,
+            WM_VNOTCH_WAKE,
+        ));
+        let outcomes = Mailbox::new(null_mut());
+        self.engine = Some(Engine::start(Arc::clone(&queue), outcomes.clone())?);
+        self.icons = Some(Icons::start()?);
+        self.queue = Some(queue);
+        self.outcomes = Some(outcomes);
+        Ok(())
+    }
+
     /// Clears the bar for a new session and starts its open animation. Called before the window is shown.
-    pub fn open(&mut self, settings: &NotchSettings, host: Host) {
+    pub fn open(&mut self, settings: &NotchSettings) {
         self.apply_settings(settings);
-        self.input.set_text("");
-        self.composition = None;
-        self.scroll_x = 0.0;
+        self.query.clear();
         self.rows.clear();
         self.list.reset();
         self.list.set_len(0);
@@ -133,19 +189,15 @@ impl Spotlight {
         self.pending = false;
         self.debounce.cancel();
         self.activated = false;
-        self.dragging = false;
-        self.caret_visible = true;
+        self.hide_requested = false;
+        self.rows_rev += 1;
         self.open_anim = Tween::at(0.0);
         self.open_anim.retarget(now_ms(), 1.0, OPEN_MS);
-        if let Some(icons) = &self.icons {
-            icons.forget_bitmaps();
-        }
         self.send_query("");
-        host.kill_timer(DEBOUNCE_TIMER);
-        host.set_timer(ANIM_TIMER, ANIM_FRAME_MS);
     }
 
-    fn apply_settings(&mut self, settings: &NotchSettings) {
+    /// Takes the settings the bar follows: the web search address and the shortcut chip.
+    pub fn apply_settings(&mut self, settings: &NotchSettings) {
         settings.search_url.clone_into(&mut self.search_url);
         self.chip = chip_label(&settings.spotlight_hotkey);
     }
@@ -156,141 +208,91 @@ impl Spotlight {
         }
     }
 
-    /// Keys: Ctrl and plain keys, each handled in its own method.
-    fn on_key(&mut self, host: Host, key: u16, mods: Modifiers) {
-        if mods.ctrl {
-            self.on_ctrl(host, key, mods.shift);
-        } else {
-            self.on_plain(host, key, mods.shift);
+    /// The query field's text changed to `text`; a real change starts a new search.
+    pub fn edited(&mut self, text: &str) {
+        if self.query == text {
+            return;
         }
-        self.follow_caret();
-    }
-
-    fn on_plain(&mut self, host: Host, key: u16, shift: bool) {
-        match key {
-            VK_ESCAPE => self.escape(host),
-            VK_RETURN => self.activate(host, shift),
-            VK_UP => self.move_list(|list| list.step(-1)),
-            VK_DOWN => self.move_list(|list| list.step(1)),
-            VK_PRIOR => self.move_list(|list| list.page(-1)),
-            VK_NEXT => self.move_list(|list| list.page(1)),
-            VK_TAB => self.move_list(|list| list.step(if shift { -1 } else { 1 })),
-            VK_BACK => self.edit(host, TextEditor::backspace),
-            VK_DELETE => self.edit(host, TextEditor::delete_forward),
-            VK_LEFT => self.input.move_left(shift),
-            VK_RIGHT => self.input.move_right(shift),
-            VK_HOME => self.input.move_home(shift),
-            VK_END => self.input.move_end(shift),
-            _ => {}
-        }
-    }
-
-    fn on_ctrl(&mut self, host: Host, key: u16, shift: bool) {
-        match key {
-            VK_RETURN => self.activate(host, false),
-            VK_HOME => self.move_list(List::select_first),
-            VK_END => self.move_list(List::select_last),
-            VK_BACK => self.edit(host, TextEditor::delete_word_back),
-            VK_LEFT => self.input.move_word_left(shift),
-            VK_RIGHT => self.input.move_word_right(shift),
-            KEY_A => self.input.select_all(),
-            KEY_C => self.copy_selection(),
-            KEY_X => self.cut_selection(host),
-            KEY_V => self.paste(host),
-            _ => {}
-        }
-    }
-
-    /// Esc disarms a pending confirmation first; otherwise it closes the bar.
-    fn escape(&mut self, host: Host) {
-        if self.gate.armed().is_some() {
-            self.disarm();
-        } else {
-            host.hide();
-        }
-    }
-
-    /// Applies `change` to the query; a real change starts a new search.
-    fn edit(&mut self, host: Host, change: impl FnOnce(&mut TextEditor)) {
-        let before = self.input.text().to_owned();
-        change(&mut self.input);
-        if self.input.text() != before {
-            self.query_changed(host);
-        }
-    }
-
-    fn query_changed(&mut self, host: Host) {
+        text.clone_into(&mut self.query);
         self.disarm();
         self.list.reset();
         self.pending = true;
         self.debounce.touch(now_ms());
-        host.set_timer(DEBOUNCE_TIMER, DEBOUNCE_POLL_MS);
     }
 
-    fn on_debounce(&mut self, host: Host) {
-        if self.debounce.poll(now_ms()) {
-            host.kill_timer(DEBOUNCE_TIMER);
-            let text = self.input.text().to_owned();
-            self.send_query(&text);
+    /// A key the text field does not own. Returns whether the bar took it; an untaken key goes to the field.
+    pub fn key(&mut self, key: Key, Mods { ctrl, shift }: Mods) -> bool {
+        if ctrl {
+            return self.on_ctrl(key);
+        }
+        match key {
+            Key::Escape => self.escape(),
+            Key::Enter => self.activate(shift),
+            Key::Up => self.move_list(|list| list.step(-1)),
+            Key::Down => self.move_list(|list| list.step(1)),
+            Key::PageUp => self.move_list(|list| list.page(-1)),
+            Key::PageDown => self.move_list(|list| list.page(1)),
+            Key::Tab => self.move_list(|list| list.step(if shift { -1 } else { 1 })),
+            Key::Backtab => self.move_list(|list| list.step(-1)),
+            Key::Home | Key::End => return false,
+        }
+        true
+    }
+
+    fn on_ctrl(&mut self, key: Key) -> bool {
+        match key {
+            Key::Enter => self.activate(false),
+            Key::Home => self.move_list(List::select_first),
+            Key::End => self.move_list(List::select_last),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Esc disarms a pending confirmation first; otherwise it closes the bar.
+    fn escape(&mut self) {
+        if self.gate.armed().is_some() {
+            self.disarm();
+        } else {
+            self.hide_requested = true;
         }
     }
 
-    fn on_anim(&mut self, host: Host) {
-        if self.open_anim.done(now_ms()) {
-            host.kill_timer(ANIM_TIMER);
+    /// The pointer pressed the row in on-screen `slot`: select it and run it.
+    pub fn press(&mut self, slot: usize) {
+        if slot < self.slots() {
+            self.select_slot(slot);
+            self.activate(false);
         }
     }
 
-    fn on_focus(&mut self, host: Host, focused: bool) {
-        self.caret_visible = focused;
+    /// The pointer entered the row in on-screen `slot`.
+    pub fn hover(&mut self, slot: usize) {
+        if slot < self.slots() {
+            self.select_slot(slot);
+        }
+    }
+
+    /// The wheel moved `lines` notches (positive is away from the user).
+    pub fn wheel(&mut self, lines: f32) {
+        let steps = (lines * WHEEL_ROWS).round() as isize;
+        if steps != 0 {
+            self.list.scroll(-steps);
+        }
+    }
+
+    /// The query field gained or lost the window's focus. Losing it after having had it closes the bar.
+    pub fn focus(&mut self, focused: bool) {
         if focused {
             self.activated = true;
-            host.set_timer(CARET_TIMER, CARET_BLINK_MS);
-        } else {
-            host.kill_timer(CARET_TIMER);
-            if self.activated {
-                host.hide();
-            }
-        }
-    }
-
-    fn on_mouse(&mut self, host: Host, kind: MouseKind, (x, y, shift): (f32, f32, bool)) {
-        match kind {
-            MouseKind::Down => self.on_press(host, (x, y), shift),
-            MouseKind::Move => self.hover(y),
-            MouseKind::Drag if self.dragging => self.place_caret((x, y), true),
-            MouseKind::Drag => {}
-            MouseKind::Up => self.dragging = false,
-        }
-        self.follow_caret();
-    }
-
-    fn on_press(&mut self, host: Host, (x, y): (f32, f32), shift: bool) {
-        if y < layout::SEARCH_H {
-            self.dragging = true;
-            self.place_caret((x, y), shift);
-        } else if let Some(slot) = layout::row_at(y, layout::visible_slots(self.list.len())) {
-            self.select_slot(slot);
-            self.activate(host, false);
-        }
-    }
-
-    fn hover(&mut self, y: f32) {
-        if let Some(slot) = layout::row_at(y, layout::visible_slots(self.list.len())) {
-            self.select_slot(slot);
+        } else if self.activated {
+            self.hide_requested = true;
         }
     }
 
     fn select_slot(&mut self, slot: usize) {
         let index = self.list.range().start + slot;
         self.move_list(|list| list.select(index));
-    }
-
-    fn on_wheel(&mut self, lines: f32) {
-        let steps = (lines * WHEEL_ROWS).round() as isize;
-        if steps != 0 {
-            self.list.scroll(-steps);
-        }
     }
 
     /// Moves the list's selection with `change`, then disarms a confirmation the selection left.
@@ -300,7 +302,7 @@ impl Spotlight {
     }
 
     /// Runs the selected row, or arms its confirmation when the action is destructive.
-    fn activate(&mut self, host: Host, reveal: bool) {
+    fn activate(&mut self, reveal: bool) {
         let Some(row) = self.selected_row().cloned() else {
             return;
         };
@@ -319,30 +321,30 @@ impl Spotlight {
         }
         self.status = None;
         let command = command_for(&row, reveal);
-        self.run(host, command, &row.title);
+        self.run(command, &row.title);
     }
 
-    fn run(&mut self, host: Host, command: Command, label: &str) {
+    fn run(&mut self, command: Command, label: &str) {
         match command {
             Command::Run { item, reveal } => self.run_item(item, reveal, label),
-            Command::Copy(text) => Self::copy_value(host, &text),
+            Command::Copy(text) => self.copy_value(&text),
             Command::Web(query) => self.search_web(&query, label),
             Command::App(action) => {
                 app_action(action);
-                host.hide();
+                self.hide_requested = true;
             }
         }
     }
 
     fn run_item(&self, item: SpotlightSearchItem, reveal: bool, label: &str) {
         if let Some(engine) = &self.engine {
-            engine.run(item, reveal, (self.input.text(), label));
+            engine.run(item, reveal, (&self.query, label));
         }
     }
 
-    fn copy_value(host: Host, text: &str) {
+    fn copy_value(&mut self, text: &str) {
         if clipboard::set_text(text) {
-            host.hide();
+            self.hide_requested = true;
         } else {
             log::error("SPOTLIGHT", "clipboard refused the result");
         }
@@ -358,32 +360,13 @@ impl Spotlight {
         }
     }
 
-    fn copy_selection(&self) {
-        let text = self.input.selected_text();
-        if !text.is_empty() && !clipboard::set_text(text) {
-            log::error("SPOTLIGHT", "clipboard refused the selection");
+    /// One step of the bar's clock, called while it is shown: sends the debounced query and takes the engine's and the
+    /// icon loader's news.
+    pub fn tick(&mut self) {
+        if self.debounce.poll(now_ms()) {
+            let text = self.query.clone();
+            self.send_query(&text);
         }
-    }
-
-    fn cut_selection(&mut self, host: Host) {
-        let text = self.input.selected_text().to_owned();
-        if !text.is_empty() && clipboard::set_text(&text) {
-            self.edit(host, |editor| {
-                editor.take_selection();
-            });
-        }
-    }
-
-    fn paste(&mut self, host: Host) {
-        let Some(text) = clipboard::get_text() else {
-            return;
-        };
-        let single_line = text.replace(['\r', '\n'], " ");
-        self.edit(host, |editor| editor.insert_str(&single_line));
-    }
-
-    /// Takes the engine's and the loaders' news. Runs on the window's wake, never inside a key or pointer event.
-    fn drain(&mut self, host: Host) {
         let mut events = Vec::new();
         if let Some(queue) = &self.queue {
             queue.drain_into(&mut events, DRAIN_MAX);
@@ -400,15 +383,15 @@ impl Spotlight {
         }
         let outcomes = self.outcomes.as_ref().map_or_else(Vec::new, Mailbox::take);
         for outcome in outcomes {
-            self.on_outcome(host, outcome);
+            self.on_outcome(outcome);
         }
-        if let Some(icons) = &self.icons {
-            icons.drain();
+        if self.icons.as_ref().is_some_and(Icons::drain) {
+            self.rows_rev += 1;
         }
     }
 
     fn set_results(&mut self, items: Vec<SpotlightSearchItem>, is_final: bool) {
-        let query = self.input.text().trim().to_owned();
+        let query = self.query.trim().to_owned();
         let mut rows: Vec<Row> = items
             .into_iter()
             .map(|item| Row::from_item(item, tr))
@@ -419,12 +402,13 @@ impl Spotlight {
         self.rows = rows;
         self.list.set_len(self.rows.len());
         self.pending = !is_final;
+        self.rows_rev += 1;
         self.sync_gate();
     }
 
-    fn on_outcome(&mut self, host: Host, outcome: Outcome) {
+    fn on_outcome(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Done => host.hide(),
+            Outcome::Done => self.hide_requested = true,
             Outcome::Failed(label) => {
                 let message = fill(&tr("spotlight.launchFailed"), &[label.as_str()]);
                 self.status = Some((message, Tone::Danger));
@@ -455,9 +439,66 @@ impl Spotlight {
         self.status = None;
     }
 
+    /// Whether the bar asked to be closed since the last call; asking again needs a new event.
+    pub fn take_hide(&mut self) -> bool {
+        std::mem::take(&mut self.hide_requested)
+    }
+
+    /// Rows on screen: at least one, at most the room there is.
+    #[must_use]
+    pub fn slots(&self) -> usize {
+        layout::visible_slots(self.list.len(), self.max_slots)
+    }
+
+    /// The rows on screen and their position in the list.
+    #[must_use]
+    pub fn visible(&self) -> (Range<usize>, &[Row]) {
+        let range = self.list.range();
+        let rows = self.rows.get(range.clone()).unwrap_or_default();
+        (range, rows)
+    }
+
+    /// Changes whenever [`Spotlight::visible`] may show other content for the same range.
+    #[must_use]
+    pub const fn rows_rev(&self) -> u64 {
+        self.rows_rev
+    }
+
+    /// The on-screen slot of the selected row.
+    #[must_use]
+    pub fn selected_slot(&self) -> Option<usize> {
+        self.list
+            .selected()
+            .and_then(|index| index.checked_sub(self.list.range().start))
+    }
+
+    /// The image of the shell icon of a row, once it has loaded.
+    #[must_use]
+    pub fn icon_image(&self, icon: &Icon) -> Option<slint::Image> {
+        match icon {
+            Icon::Shell { path, .. } => self.icons.as_ref().and_then(|icons| icons.image(path)),
+            Icon::Glyph(_) => None,
+        }
+    }
+
+    /// The shortcut chip's text, when the shortcut is on.
+    #[must_use]
+    pub fn chip(&self) -> Option<&str> {
+        self.chip.as_deref()
+    }
+
+    /// The line under the list: a confirmation or a message.
+    #[must_use]
+    pub fn strip(&self) -> Option<(&str, Tone)> {
+        self.status
+            .as_ref()
+            .map(|(text, tone)| (text.as_str(), *tone))
+    }
+
     /// What the list shows when it has no rows: a search in flight, or nothing for an empty query.
-    fn empty_message(&self) -> Option<String> {
-        if !self.list.is_empty() || self.input.is_empty() {
+    #[must_use]
+    pub fn empty_message(&self) -> Option<String> {
+        if !self.list.is_empty() || self.query.is_empty() {
             None
         } else if self.pending {
             Some(tr("spotlight.searching"))
@@ -466,112 +507,16 @@ impl Spotlight {
         }
     }
 
-    /// Keeps the query's caret in view: moves the horizontal scroll when the caret leaves the field.
-    fn follow_caret(&mut self) {
-        let index = self.input.utf16_index(self.input.caret());
-        let Ok(text) = Layout::new(self.input.text(), paint::field_face(), None) else {
-            return;
-        };
-        let Ok((caret_x, _, _)) = text.caret(index) else {
-            return;
-        };
-        self.scroll_x = layout::scroll_for_caret(caret_x, self.scroll_x, self.field_width());
+    /// Progress of the open animation, `0.0` to `1.0`.
+    #[must_use]
+    pub fn open_progress(&self) -> f32 {
+        self.open_anim.value(now_ms()) as f32
     }
 
-    fn field_width(&self) -> f32 {
-        let chip = self
-            .chip
-            .as_deref()
-            .and_then(|label| paint::chip_width(label).ok())
-            .unwrap_or(0.0);
-        layout::field_width(chip)
-    }
-
-    fn place_caret(&mut self, (x, y): (f32, f32), extend: bool) {
-        let style = paint::field_style();
-        let field = Field {
-            editor: &self.input,
-            placeholder: "",
-            style: &style,
-            wrap_width: None,
-            caret_visible: false,
-            composition: None,
-        };
-        let origin = (layout::FIELD_X - self.scroll_x, paint::field_top());
-        let at = input::hit(&field, origin, x, y).ok();
-        if let Some(at) = at {
-            self.input.place_caret(at, extend);
-        }
-    }
-}
-
-impl Handler for Spotlight {
-    fn attach(&mut self, hwnd: HWND) -> Result<(), String> {
-        let queue = Arc::new(EventQueue::new(
-            SPOTLIGHT_EVENT_QUEUE_CAP,
-            hwnd as isize,
-            WM_VNOTCH_WAKE,
-        ));
-        let outcomes = Mailbox::new(hwnd);
-        self.engine = Some(Engine::start(Arc::clone(&queue), outcomes.clone())?);
-        self.icons = Some(Icons::start(hwnd)?);
-        self.queue = Some(queue);
-        self.outcomes = Some(outcomes);
-        Ok(())
-    }
-
-    fn paint(&mut self, cx: &DrawCx<'_>, _size: SizeDip, host: Host) -> ComResult<()> {
-        let Some(icons) = self.icons.as_ref() else {
-            return Ok(());
-        };
-        let slots = layout::visible_slots(self.list.len());
-        host.set_shape(
-            (0.0, 0.0, layout::WIDTH, layout::panel_height(slots)),
-            layout::CORNER,
-        );
-        let placeholder = tr("spotlight.placeholder");
-        let empty = self.empty_message();
-        let view = View {
-            editor: &self.input,
-            composition: self.composition.as_ref(),
-            caret_visible: self.caret_visible,
-            scroll_x: self.scroll_x,
-            placeholder: &placeholder,
-            chip: self.chip.as_deref(),
-            rows: &self.rows,
-            list: &self.list,
-            strip: self
-                .status
-                .as_ref()
-                .map(|(text, tone)| (text.as_str(), *tone)),
-            empty: empty.as_deref(),
-            progress: self.open_anim.value(now_ms()) as f32,
-            icons,
-        };
-        let caret = paint::paint(cx, &view)?;
-        host.set_ime_caret(caret);
-        Ok(())
-    }
-
-    fn event(&mut self, host: Host, event: Event) {
-        match event {
-            Event::Key { key, mods } => self.on_key(host, key, mods),
-            Event::Char(c) => {
-                let text = c.to_string();
-                self.edit(host, |editor| editor.insert_str(&text));
-            }
-            Event::Text(text) => self.edit(host, |editor| editor.insert_str(&text)),
-            Event::Composition(composition) => self.composition = composition,
-            Event::Mouse { kind, x, y, mods } => self.on_mouse(host, kind, (x, y, mods.shift)),
-            Event::Wheel { lines } => self.on_wheel(lines),
-            Event::Timer(DEBOUNCE_TIMER) => self.on_debounce(host),
-            Event::Timer(CARET_TIMER) => self.caret_visible = !self.caret_visible,
-            Event::Timer(ANIM_TIMER) => self.on_anim(host),
-            Event::Timer(_) | Event::Leave => {}
-            Event::Wake => self.drain(host),
-            Event::Focus(focused) => self.on_focus(host, focused),
-            Event::Settings => self.apply_settings(&live::current()),
-        }
+    /// Whether the open animation has reached its end.
+    #[must_use]
+    pub fn open_done(&self) -> bool {
+        self.open_anim.done(now_ms())
     }
 }
 
@@ -592,4 +537,76 @@ fn app_action(action: AppAction) {
     }
     // SAFETY: posts a plain command to a window of this process; no pointers are passed.
     unsafe { PostMessageW(shell, WM_COMMAND, command, 0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL: Mods = Mods {
+        ctrl: true,
+        shift: false,
+    };
+
+    fn bar() -> Spotlight {
+        Spotlight::new(&NotchSettings::default(), 8)
+    }
+
+    #[test]
+    fn key_codes_map_to_keys_and_unknown_codes_to_none() {
+        assert_eq!(Key::from_code(1), Some(Key::Escape));
+        assert_eq!(Key::from_code(10), Some(Key::End));
+        assert_eq!(Key::from_code(0), None);
+        assert_eq!(Key::from_code(11), None);
+    }
+
+    #[test]
+    fn escape_asks_to_hide_once_and_other_keys_do_not() {
+        let mut b = bar();
+        assert!(b.key(Key::Down, Mods::default()));
+        assert!(!b.take_hide());
+        assert!(b.key(Key::Escape, Mods::default()));
+        assert!(b.take_hide());
+        assert!(!b.take_hide());
+    }
+
+    #[test]
+    fn home_and_end_belong_to_the_field_unless_ctrl_is_held() {
+        let mut b = bar();
+        assert!(!b.key(Key::Home, Mods::default()));
+        assert!(!b.key(Key::End, Mods::default()));
+        assert!(b.key(Key::Home, CTRL));
+        assert!(b.key(Key::End, CTRL));
+        assert!(!b.key(Key::Up, CTRL));
+    }
+
+    #[test]
+    fn losing_focus_hides_only_after_it_was_gained() {
+        let mut b = bar();
+        b.focus(false);
+        assert!(!b.take_hide());
+        b.focus(true);
+        b.focus(false);
+        assert!(b.take_hide());
+    }
+
+    #[test]
+    fn an_unchanged_query_starts_no_new_search() {
+        let mut b = bar();
+        b.edited("calc");
+        assert!(b.pending);
+        b.pending = false;
+        b.edited("calc");
+        assert!(!b.pending);
+    }
+
+    #[test]
+    fn an_empty_list_shows_a_searching_message_only_for_a_non_empty_query() {
+        let mut b = bar();
+        assert_eq!(b.empty_message(), None);
+        b.edited("x");
+        assert!(b.empty_message().is_some());
+        assert_eq!(b.slots(), 1);
+        assert_eq!(b.selected_slot(), None);
+    }
 }

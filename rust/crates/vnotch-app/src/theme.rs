@@ -64,8 +64,6 @@ pub const RADIUS_TILE: f32 = 16.0;
 pub const WAVE_AMPLITUDE: f32 = 2.2;
 /// Wavelength of the wavy edge in DIPs.
 pub const WAVE_LENGTH: f32 = 30.0;
-/// Stroke width of the wavy edge in DIPs.
-pub const WAVE_STROKE: f32 = 1.6;
 /// The thin line inside the folded pill's bottom edge while nothing tints it.
 pub const PILL_LINE: Color = Color(0x2A, 0x2A, 0x2A, 255);
 /// Stroke width of that line in DIPs.

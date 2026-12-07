@@ -1,14 +1,14 @@
-//! Shell icons of result rows. A loader thread reads each file's icon and posts it to the window's mailbox; the window
-//! uploads it to Direct2D when a row first paints it and keeps the bitmap until the bar is shown again.
+//! Shell icons of result rows. A loader thread reads each file's icon; the window turns it into a Slint image the first
+//! time a row asks for it and keeps it for the next sessions.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
-use windows::Win32::Graphics::Direct2D::{ID2D1Bitmap1, ID2D1DeviceContext};
-use windows::core::Interface;
-use windows_sys::Win32::Foundation::HWND;
+
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::app_icon::{self, RgbaIcon};
 use crate::window_kit::mailbox::Mailbox;
@@ -16,7 +16,7 @@ use crate::window_kit::mailbox::Mailbox;
 /// An icon the loader read (`None` when the file has none) for the path it was asked for.
 type Loaded = (String, Option<Arc<RgbaIcon>>);
 
-/// Shell icons by file path, loaded off the UI thread and uploaded to Direct2D on first use.
+/// Shell icons by file path, loaded off the UI thread and converted to images on first use.
 pub struct Icons {
     requests: Sender<String>,
     loaded: Mailbox<Loaded>,
@@ -26,19 +26,18 @@ pub struct Icons {
 #[derive(Default)]
 struct Cache {
     requested: HashSet<String>,
-    ready: HashMap<String, Arc<RgbaIcon>>,
-    bitmaps: HashMap<String, ID2D1Bitmap1>,
-    device: usize,
+    ready: HashMap<String, Image>,
 }
 
 impl Icons {
-    /// Starts the loader thread; its results wake `hwnd`.
+    /// Starts the loader thread.
     ///
     /// # Errors
     /// Returns a message when the thread cannot be started.
-    pub fn start(hwnd: HWND) -> Result<Self, String> {
+    pub fn start() -> Result<Self, String> {
         let (requests, inbox) = mpsc::channel::<String>();
-        let loaded = Mailbox::new(hwnd);
+        // No window to wake: the bar's tick takes the results.
+        let loaded = Mailbox::new(null_mut());
         let out = loaded.clone();
         thread::Builder::new()
             .name("spotlight-icons".to_owned())
@@ -56,41 +55,62 @@ impl Icons {
         })
     }
 
-    /// Takes the icons the loader finished since the last call.
-    pub fn drain(&self) {
+    /// Takes the icons the loader finished since the last call; `true` when a new one arrived.
+    pub fn drain(&self) -> bool {
         let mut cache = self.cache.borrow_mut();
+        let mut arrived = false;
         for (path, icon) in self.loaded.take() {
-            if let Some(icon) = icon {
-                cache.ready.insert(path, icon);
+            if let Some(image) = icon.as_deref().and_then(to_image) {
+                cache.ready.insert(path, image);
+                arrived = true;
             }
         }
+        arrived
     }
 
-    /// Forgets the uploaded bitmaps: they belong to a Direct2D device that the next show replaces.
-    pub fn forget_bitmaps(&self) {
-        self.cache.borrow_mut().bitmaps.clear();
-    }
-
-    /// The bitmap of the icon of `path` on the device of `dc`, or `None` while it loads (the first call asks the
-    /// loader) or when the file has no icon.
-    pub fn bitmap(&self, dc: &ID2D1DeviceContext, path: &str) -> Option<ID2D1Bitmap1> {
+    /// The image of the icon of `path`, or `None` while it loads (the first call asks the loader) or when the file
+    /// has no icon.
+    pub fn image(&self, path: &str) -> Option<Image> {
         let mut cache = self.cache.borrow_mut();
-        let device = dc.as_raw() as usize;
-        if cache.device != device {
-            cache.device = device;
-            cache.bitmaps.clear();
+        if let Some(image) = cache.ready.get(path) {
+            return Some(image.clone());
         }
-        if let Some(bitmap) = cache.bitmaps.get(path) {
-            return Some(bitmap.clone());
+        if cache.requested.insert(path.to_owned()) {
+            let _ = self.requests.send(path.to_owned());
         }
-        let Some(icon) = cache.ready.get(path).cloned() else {
-            if cache.requested.insert(path.to_owned()) {
-                let _ = self.requests.send(path.to_owned());
-            }
-            return None;
-        };
-        let bitmap = app_icon::upload(dc, &icon).ok()?;
-        cache.bitmaps.insert(path.to_owned(), bitmap.clone());
-        Some(bitmap)
+        None
+    }
+}
+
+/// The icon as a Slint image; `None` for an empty or inconsistent bitmap.
+fn to_image(icon: &RgbaIcon) -> Option<Image> {
+    let pixels = bgra_to_rgba(&icon.bgra);
+    if pixels.len() != icon.width as usize * icon.height as usize * 4 {
+        return None;
+    }
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(icon.width, icon.height);
+    buffer.make_mut_bytes().copy_from_slice(&pixels);
+    Some(Image::from_rgba8_premultiplied(buffer))
+}
+
+/// `bgra` with the blue and red bytes of every pixel swapped.
+fn bgra_to_rgba(bgra: &[u8]) -> Vec<u8> {
+    bgra.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|px| [px[2], px[1], px[0], px[3]])
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn channels_swap_and_alpha_stays() {
+        assert_eq!(
+            bgra_to_rgba(&[1, 2, 3, 4, 5, 6, 7, 8]),
+            [3, 2, 1, 4, 7, 6, 5, 8]
+        );
     }
 }
