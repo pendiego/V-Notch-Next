@@ -1,3 +1,7 @@
 # The release payload must run on a clean Windows install without the VC++ redistributable.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Keep the kache compiler cache on the same disk as the project (hardlinks need one mount).
+[env]
+KACHE_CACHE_DIR = { value = ".kache-cache", relative = true }

@@ -4,3 +4,6 @@ rust/target/
 .DS_Store
 Thumbs.db
 SLINT_SETTINGS_WINDOW_PLAN.md
+
+# kache compiler cache (kept next to the checkout)
+rust/.kache-cache/
