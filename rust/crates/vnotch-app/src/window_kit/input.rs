@@ -144,18 +144,3 @@ pub fn hit(field: &Field<'_>, origin: (f32, f32), x: f32, y: f32) -> Result<usiz
     let units = layout.hit(x - origin.0, y - origin.1)?;
     Ok(field.editor.byte_from_utf16(units))
 }
-
-/// The byte offset one line above (`direction` = -1) or below (`+1`) the caret, keeping its x position.
-///
-/// # Errors
-/// Returns the failing `DirectWrite` call.
-pub fn vertical_target(field: &Field<'_>, direction: i32) -> Result<usize> {
-    if field.editor.is_empty() {
-        return Ok(0);
-    }
-    let layout = Layout::new(field.editor.text(), field.style.face, field.wrap_width)?;
-    let (x, top, line) = layout.caret(field.editor.utf16_index(field.editor.caret()))?;
-    let target_y = top + line / 2.0 + direction as f32 * line;
-    let units = layout.hit(x, target_y)?;
-    Ok(field.editor.byte_from_utf16(units))
-}

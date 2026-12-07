@@ -57,13 +57,25 @@ pub(crate) fn stop() {
     post(|| {
         crate::settings_ui::close_slint_for_shutdown();
         crate::changelog_window::close_for_shutdown();
+        crate::capture::close_overlay_for_shutdown();
+        crate::translation::close_for_shutdown();
+        crate::spotlight_ui::close_for_shutdown();
         let _ = slint::quit_event_loop();
     });
 }
 
 /// Runs `f` on the Slint loop thread.
 pub(crate) fn post(f: impl FnOnce() + Send + 'static) {
-    if let Err(e) = slint::invoke_from_event_loop(f) {
+    if let Err(e) = try_post(f) {
         log::error("SLINT", &format!("slint post: {e}"));
     }
+}
+
+/// Runs `f` on the Slint loop thread; the error says why it cannot run there, and `f` is then dropped.
+///
+/// # Errors
+///
+/// Returns a message when the loop is not running.
+pub(crate) fn try_post(f: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    slint::invoke_from_event_loop(f).map_err(|e| e.to_string())
 }

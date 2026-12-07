@@ -240,7 +240,6 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
 /// Stops the services that outlive the message loop: the hub, then a recording that is still being saved.
 fn shutdown_services() {
     slint_ui::runtime::stop();
-    spotlight_ui::shutdown();
     hub::shutdown();
     recorder::shutdown();
 }
@@ -411,7 +410,7 @@ fn snapshot_main(args: &[String]) -> ExitCode {
 }
 
 /// `--snapshot-window <window> <png> [--scale <n>] [--page <key>] [--text <text>]`: renders a
-/// window offscreen to a PNG and exits. `setup` and `changelog` are the top-level windows (`--page`
+/// window offscreen to a PNG and exits. `setup`, `changelog` and `capture` are the top-level windows (`--page`
 /// picks the setup page); `translation` is a hub window (`--text` fills the input). Failures are
 /// written next to the PNG as `.err`.
 fn snapshot_window_main(args: &[String]) -> ExitCode {
@@ -427,6 +426,8 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
             flag_value(args, "--page").map(String::as_str),
         ),
         "changelog" => changelog_window::write_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
+        "capture" => capture::write_overlay_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
+        "spotlight" => spotlight_ui::write_snapshot(&path, scale),
         key => match hub::Window::from_key(key) {
             Some(window) => hub_snapshot(window, &path, scale, flag_value(args, "--text")),
             None => Err(format!("unknown window '{key}'")),
@@ -450,17 +451,15 @@ fn hub_snapshot(
     settings_ui::live::init();
     let cfg = settings_ui::live::current();
     i18n::init(&cfg.language);
-    hub::snapshot::render(&hub::Snapshot {
-        window,
-        settings: &cfg,
-        path,
-        scale,
-        text: text.map(String::as_str),
-    })
+    match window {
+        hub::Window::Translation => {
+            translation::write_snapshot(&cfg, path, scale, text.map(String::as_str))
+        }
+    }
 }
 
 fn is_window_snapshot(key: &str) -> bool {
-    matches!(key, "setup" | "changelog") || hub::Window::from_key(key).is_some()
+    matches!(key, "setup" | "changelog" | "capture" | "spotlight") || hub::Window::from_key(key).is_some()
 }
 
 fn main() -> ExitCode {
