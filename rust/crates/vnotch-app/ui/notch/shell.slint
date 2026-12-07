@@ -237,13 +237,17 @@ export component NotchShell {
             border-radius: NotchBridge.radius;
             background: #000000;
         }
+        // The path is in window DIPs; the element only spans the pill and the room its edge reaches below it
+        // (`EDGE_ROOM_DIP`, 6.4), so a moving edge repaints the pill instead of the whole window.
         if NotchBridge.sag: Path {
-            x: 0;
+            x: NotchBridge.notch-x;
             y: 0;
-            width: root.width;
-            height: root.height;
-            viewbox-width: root.width / 1px;
-            viewbox-height: root.height / 1px;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-y + NotchBridge.notch-h + 8px;
+            viewbox-x: NotchBridge.notch-x / 1px;
+            viewbox-y: 0;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
             commands: NotchBridge.sag-path;
             fill: #000000;
         }
