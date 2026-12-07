@@ -57,3 +57,12 @@ Owner: one Opus agent after N1 lands; N3 deletions are blocked on this gate.
 ## Status at pause
 
 N1 page agents (PgTimer, PgMedia, PgControls, PgBattery, PgAi, PgAudio, PgCamera, PgClip, PgPill, PgOverlay) were cancelled after about 2 minutes by the user's request. Their checkouts `O:\pg*` hold partial work; nothing was applied or committed. Restart them from the same briefs.
+
+## Gate addition: Media widget parity (before the default cutover)
+
+`src/notch_ui/pages/media/face.rs` renders System Monitor and AI Usage as `none` and Weather as the analog face, so a Media tab configured with those widgets loses content on the Slint notch. Port the three widget slots (`widgets/system_monitor_widget.rs`, `ai_stat_widget` via the `ai_stat.slint`/`AiStat` components already built in the AI page, and the weather forecast glance) into `ui/notch/pages/media.slint`, with a snapshot for each slot (`VNOTCH_MEDIA_SLOT=sysmon|aiusage|weather`). Also unported on that page: control blur/shadow, tabular time figures, tooltip. The cutover is blocked until each slot renders its configured widget.
+
+## Also open before cutover (from the N1 reports)
+- Notch collapse is not signalled to pages (`shown(false)` only on tab change and content fade); Camera, Media, Controls and Timer use watchdog timers. Prefer one shell call on collapse.
+- AI page: pin overlaps the tab strip with the long label; compare with the Direct2D shell.
+- Pill and Media page run separate media feeds; Notes/clipboard global hotkeys and the compact-pill file shelf are unported.
