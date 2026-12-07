@@ -1,0 +1,314 @@
+// Geometry in DIPs from the window's top-left, as in the former Direct2D painter.
+export global TranslationBridge {
+    // Enter: translate this text.
+    callback submit(string);
+    // The user changed the input text.
+    callback edited(string);
+    // Ctrl+Tab.
+    callback cycle-target();
+    // Ctrl+Shift+C, or a click on the result.
+    callback copy-result();
+    // A button along the bottom edge, by index.
+    callback press(int);
+    // Ctrl+D (0), Ctrl+O (1), Ctrl+P (2).
+    callback shortcut(int);
+    // Esc.
+    callback hide();
+}
+
+export component TranslationWindow inherits Window {
+    in property <string> heading;
+    in property <string> languages;
+    in-out property <string> input-text;
+    in property <bool> has-result;
+    in property <string> result;
+    in property <bool> result-long;
+    // Bumped for every new result: the result scrolls back to the top.
+    in property <int> result-rev;
+    in property <string> status;
+    // 0 normal, 1 warning, 2 error.
+    in property <int> tone;
+    in property <bool> has-card;
+    in property <string> card-title;
+    // -1 while the progress cannot be told.
+    in property <int> card-percent;
+    in property <string> card-detail;
+    in property <[string]> buttons;
+
+    // Gives the input the keyboard focus.
+    public function focus-input() {
+        input.focus();
+    }
+    // Puts the caret at a byte offset of the input text.
+    public function set-caret(offset: int) {
+        input.set-selection-offsets(offset, offset);
+    }
+
+    title: root.heading;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 560px;
+    height: 372px;
+    default-font-family: "Segoe UI Variable Display";
+
+    Rectangle {
+        border-radius: 22px;
+        background: #080808fa;
+    }
+
+    Text {
+        x: 18px;
+        y: 16px;
+        width: parent.width - 36px;
+        height: 18px;
+        text: root.heading;
+        color: #96969e;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    Text {
+        x: 18px;
+        y: 16px;
+        width: parent.width - 36px;
+        height: 18px;
+        text: root.languages;
+        color: #96969e;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+
+    // Input box.
+    Rectangle {
+        x: 18px;
+        y: 46px;
+        width: 524px;
+        height: 80px;
+        border-radius: 12px;
+        background: #141414;
+    }
+
+    Text {
+        x: 28px;
+        y: 54px;
+        visible: root.input-text == "";
+        text: "Enter text to translate";
+        color: #82828a;
+        font-size: 15px;
+        font-weight: 500;
+    }
+
+    Flickable {
+        x: 28px;
+        y: 54px;
+        width: 504px;
+        height: 64px;
+        content-width: self.width;
+        content-height: max(input.preferred-height, self.height);
+
+        input := TextInput {
+            width: parent.content-width;
+            height: parent.content-height;
+            text <=> root.input-text;
+            wrap: word-wrap;
+            color: #eaecef;
+            font-size: 15px;
+            font-weight: 500;
+            selection-background-color: #4a76c88c;
+            selection-foreground-color: #eaecef;
+
+            edited => {
+                TranslationBridge.edited(self.text);
+            }
+
+            // Keeps the caret in view, as the old input did.
+            cursor-position-changed(position) => {
+                if (position.y + parent.content-y < 0px) {
+                    parent.content-y = -position.y;
+                } else if (position.y + 22px + parent.content-y > parent.height) {
+                    parent.content-y = parent.height - position.y - 22px;
+                }
+            }
+
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    TranslationBridge.hide();
+                    return accept;
+                }
+                if (event.text == Key.Return && !event.modifiers.shift) {
+                    TranslationBridge.submit(self.text);
+                    return accept;
+                }
+                if (event.modifiers.control) {
+                    if (event.text == Key.Tab) {
+                        TranslationBridge.cycle-target();
+                        return accept;
+                    }
+                    if (event.modifiers.shift && (event.text == "c" || event.text == "C")) {
+                        TranslationBridge.copy-result();
+                        return accept;
+                    }
+                    if (event.text == "d" || event.text == "D") {
+                        TranslationBridge.shortcut(0);
+                        return accept;
+                    }
+                    if (event.text == "o" || event.text == "O") {
+                        TranslationBridge.shortcut(1);
+                        return accept;
+                    }
+                    if (event.text == "p" || event.text == "P") {
+                        TranslationBridge.shortcut(2);
+                        return accept;
+                    }
+                }
+                reject
+            }
+        }
+    }
+
+    // Result box: a click on it copies the result.
+    if root.has-result : Rectangle {
+        x: 18px;
+        y: 138px;
+        width: 524px;
+        height: 128px;
+        border-radius: 12px;
+        background: #1b1b1b;
+
+        Flickable {
+            // Scrolls back to the top for every new result.
+            property <int> rev: root.result-rev;
+
+            changed rev => {
+                self.content-y = 0px;
+            }
+
+            x: 10px;
+            y: 8px;
+            width: 504px;
+            height: 112px;
+            content-width: self.width;
+            content-height: max(result-text.preferred-height, self.height);
+
+            result-text := Text {
+                width: parent.content-width;
+                text: root.result;
+                wrap: word-wrap;
+                color: #eaecef;
+                font-size: root.result-long ? 15px : 19px;
+                font-weight: 600;
+            }
+
+            TouchArea {
+                width: parent.content-width;
+                height: parent.content-height;
+                clicked => {
+                    TranslationBridge.copy-result();
+                }
+            }
+        }
+    }
+
+    if !root.has-card : Text {
+        x: 18px;
+        y: 276px;
+        width: 524px;
+        height: 36px;
+        text: root.status;
+        wrap: word-wrap;
+        overflow: elide;
+        color: root.tone == 2 ? #f08076 : root.tone == 1 ? #e8ba60 : #96969e;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    // Progress card of a download or an import.
+    if root.has-card : Rectangle {
+        x: 18px;
+        y: 272px;
+        width: 524px;
+        height: 54px;
+        border-radius: 12px;
+        background: #141414;
+
+        percent := Text {
+            x: parent.width - 12px - self.width;
+            y: 7px;
+            text: root.card-percent >= 0 ? root.card-percent + "%" : "";
+            color: #eaecef;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        Text {
+            x: 12px;
+            y: 7px;
+            width: parent.width - 24px - percent.width - 8px;
+            text: root.card-title;
+            color: #eaecef;
+            font-size: 13px;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        Rectangle {
+            x: 12px;
+            y: 27px;
+            width: parent.width - 24px;
+            height: 5px;
+            border-radius: 2.5px;
+            background: #2e2e34;
+
+            if root.card-percent > 0 : Rectangle {
+                width: max(5px, parent.width * min(root.card-percent, 100) / 100);
+                border-radius: 2.5px;
+                background: #4a76c8;
+            }
+        }
+
+        Text {
+            x: 12px;
+            y: 36px;
+            width: parent.width - 24px;
+            text: root.card-detail;
+            color: #96969e;
+            font-size: 11px;
+            font-weight: 500;
+            overflow: elide;
+        }
+    }
+
+    for label[index] in root.buttons : Rectangle {
+        property <length> button-width: (524px - 8px * (root.buttons.length - 1)) / root.buttons.length;
+
+        x: 18px + index * (self.button-width + 8px);
+        y: 334px;
+        width: self.button-width;
+        height: 28px;
+        border-radius: 14px;
+        background: #242429;
+
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: label;
+            color: #eaecef;
+            font-size: 12px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            clicked => {
+                TranslationBridge.press(index);
+            }
+        }
+    }
+}

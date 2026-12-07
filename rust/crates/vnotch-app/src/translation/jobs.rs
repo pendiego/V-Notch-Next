@@ -7,13 +7,11 @@ use vnotch_core::translation::format_text;
 use crate::i18n::tr;
 use crate::log;
 
-use crate::window_kit::popup::Host;
-
 use super::bridge;
 use super::math::percent_of;
 use super::status::{Status, Tone, Transfer};
 use super::wire::{Output, Wire, sync_error_key};
-use super::{ResultFormat, Shown, TICK_MS, TICK_TIMER, Translation, set_download_active};
+use super::{ResultFormat, Shown, Translation, set_download_active};
 
 /// Events fetched from the engine per call.
 const DRAIN_BATCH: usize = 64;
@@ -24,8 +22,8 @@ const SPEED_WARMUP_MS: u128 = 500;
 
 impl Translation {
     /// Translates the input into the target language. Empty input does nothing.
-    pub(super) fn submit(&mut self, host: Host) {
-        let text = self.input.text().to_owned();
+    pub(super) fn submit(&mut self) {
+        let text = self.input.clone();
         if text.trim().is_empty() {
             return;
         }
@@ -43,15 +41,14 @@ impl Translation {
                     log::info("TRANSLATION", "result served from cache");
                     self.apply_output(&json);
                 }
-                None => self.start_job(host, submitted.job_id, text.chars().count()),
+                None => self.start_job(submitted.job_id, text.chars().count()),
             },
             Err(err) => self.fail_translation(sync_error_key(&err), &err.to_string()),
         }
     }
 
-    fn start_job(&mut self, host: Host, job_id: u64, chars: usize) {
+    fn start_job(&mut self, job_id: u64, chars: usize) {
         self.active_job = Some(job_id);
-        host.set_timer(TICK_TIMER, TICK_MS);
         self.status = Status::Working {
             since: Instant::now(),
         };
@@ -64,19 +61,16 @@ impl Translation {
         );
     }
 
-    /// Once a second while translating: refreshes the elapsed time and cancels a translation that
-    /// ran past the timeout setting (the C# `CancelAfter(TranslationTimeoutSeconds)`).
-    pub(super) fn on_tick(&mut self, host: Host) {
+    /// While translating: cancels a translation that ran past the timeout setting (the C#
+    /// `CancelAfter(TranslationTimeoutSeconds)`).
+    fn check_timeout(&mut self) {
         let Status::Working { since } = self.status else {
-            host.kill_timer(TICK_TIMER);
             return;
         };
         if self.active_job.is_none() {
-            host.kill_timer(TICK_TIMER);
             return;
         }
         if since.elapsed() >= Duration::from_millis(u64::from(self.timeout_ms)) {
-            host.kill_timer(TICK_TIMER);
             self.cancel_translation();
             self.preview = None;
             log::error("TRANSLATION", "translation timed out");
@@ -128,11 +122,15 @@ impl Translation {
         );
     }
 
+    /// One turn of the window's poll timer: runs queued requests and import results, applies the
+    /// engine's pending events, and enforces the translation timeout.
+    pub(super) fn poll(&mut self) {
+        self.drain();
+        self.check_timeout();
+    }
+
     /// Takes the engine's pending events and applies them, until none are left.
-    pub(super) fn drain(&mut self, host: Host) {
-        if self.active_job.is_none() {
-            host.kill_timer(TICK_TIMER);
-        }
+    fn drain(&mut self) {
         self.run_requests();
         self.take_imports();
         loop {
@@ -321,7 +319,7 @@ impl Translation {
             display,
         });
         self.preview = None;
-        self.result_scroll = 0.0;
+        self.result_rev += 1;
         self.status = Status::Text { text: note, tone };
     }
 

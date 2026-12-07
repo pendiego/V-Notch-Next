@@ -21,10 +21,11 @@ use crate::log;
 use crate::settings_ui::{self, live};
 use crate::window_kit::mailbox::Mailbox;
 
+use super::Translation;
 use super::math::format_bytes;
 use super::model_status::VERIFIED_MARKER;
+use super::scene::Card;
 use super::status::Tone;
-use super::{Translation, view};
 
 /// Catalog id C# selects once a custom model is removed (`TranslationModelProfile.QwenInstruct`).
 const QWEN_INSTRUCT_ID: &str = "qwen3-4b-instruct-2507-q4km-v1";
@@ -124,11 +125,11 @@ impl Translation {
     }
 
     /// The progress card for a running download or import.
-    pub(super) fn card(&self) -> Option<view::Card> {
+    pub(super) fn card(&self) -> Option<Card> {
         if self.download_job.is_some() {
             let t = self.transfer;
             if t.downloaded == 0 {
-                return Some(view::Card {
+                return Some(Card {
                     title: tr("translation.connecting"),
                     percent: None,
                     detail: String::new(),
@@ -144,32 +145,24 @@ impl Translation {
             } else {
                 size
             };
-            return Some(view::Card {
+            return Some(Card {
                 title: tr("translation.downloadingTitle"),
                 percent: Some(t.percent),
                 detail,
             });
         }
-        self.importing.as_ref().map(|file| view::Card {
+        self.importing.as_ref().map(|file| Card {
             title: tr("translation.verifying"),
             percent: None,
             detail: file.clone(),
         })
     }
 
-    /// Runs the button at `index` of [`Self::actions`] when `(x, y)` is on it.
-    pub(super) fn press_button(&mut self, x: f32, y: f32) -> bool {
-        let actions = self.actions();
-        let count = actions.len();
-        let hit = actions
-            .into_iter()
-            .enumerate()
-            .find(|(i, _)| view::contains(view::button_rect(*i, count), x, y));
-        let Some((_, (action, _))) = hit else {
-            return false;
-        };
-        self.run_action(action);
-        true
+    /// Runs the button at `index` of [`Self::actions`].
+    pub(super) fn press_button(&mut self, index: usize) {
+        if let Some((action, _)) = self.actions().into_iter().nth(index) {
+            self.run_action(action);
+        }
     }
 
     /// Does what `action` names.
