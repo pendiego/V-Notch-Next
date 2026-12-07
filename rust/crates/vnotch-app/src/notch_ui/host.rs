@@ -43,7 +43,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::bridge::{FrameRequest, Pacer, Wake, frame_period};
 use super::geometry::{self, NotchRect, Region};
-use super::pages::PageCx;
+use super::pages::{self, PageCx};
 use super::shell::{FrameIn, Shell};
 use crate::notch::{autohide, commands, drag, hover, pin};
 use crate::settings_ui::{self, live};
@@ -90,6 +90,8 @@ enum Press {
     Tab(usize),
     /// The notch body: a click, or a window drag once it moves.
     Body,
+    /// A banner card: its release is a click, a swipe or an agent button.
+    Card,
 }
 
 /// A press on the body that may become a window drag (`notch::drag::WindowDrag`).
@@ -149,6 +151,8 @@ struct Host {
     stats: Option<RefCell<Stats>>,
     stats_timer: Timer,
     bench_timer: Timer,
+    /// When the middle click last toggled the music (250 ms debounce).
+    middle_at: Cell<Option<Instant>>,
 }
 
 /// Dresses the notch window's winit attributes before it exists: never activated on show, no taskbar button, no
@@ -286,9 +290,11 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         }),
         stats_timer: Timer::default(),
         bench_timer: Timer::default(),
+        middle_at: Cell::new(None),
         view,
     });
     host.shell.borrow_mut().bind(&host.view, &host.frames);
+    host.shell.borrow_mut().start_overlays(&cfg);
     wire(&host);
     NOTCH.with(|n| *n.borrow_mut() = Some(Rc::clone(&host)));
     host.view.show().map_err(|e| e.to_string())?;
@@ -332,9 +338,10 @@ fn wire(host: &Rc<Host>) {
     bridge.on_pointer(|kind, button, x, y| {
         with_host(|h| h.pointer(kind.as_str(), button.as_str(), (f64::from(x), f64::from(y))));
     });
-    bridge.on_wheel(|_dy, _x, _y| {
-        // Wave-N1 hook: the wheel over the folded pill steps the volume HUD (`Shell::compact_wheel`). A page scrolls
-        // with its own `scroll-event`; what reaches here fell outside every page's input areas.
+    bridge.on_wheel(|dy, _x, _y| {
+        // The wheel over the folded pill steps the volume HUD (`Shell::compact_wheel`). A page scrolls with its own
+        // `scroll-event`; what reaches here fell outside every page's input areas.
+        with_host(|h| h.compact_wheel(dy));
     });
     if host.stats.is_some() {
         let notifier = host.view.window().set_rendering_notifier(|state, _| {
@@ -369,6 +376,8 @@ impl Host {
             );
         }
         self.place_window();
+        // Wave-N1 hook (clipboard): the OLE drop target that feeds drops to the Clipboard page's history.
+        pages::clipboard::attach_drop(hwnd.cast());
         let cfg = live::current();
         self.sync_capture(&cfg);
         self.sync_tray(&cfg);
@@ -391,6 +400,8 @@ impl Host {
         self.idle_timer.stop();
         self.pacer.schedule(Wake::Idle);
         if !hwnd.is_null() {
+            // Wave-N1 hook (clipboard): removes the drop target registered in `attach`.
+            pages::clipboard::detach_drop(hwnd.cast());
             // SAFETY: removes the subclass this module installed on its own live window.
             unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) };
         }
@@ -600,15 +611,59 @@ impl Host {
             ("up", "left") => self.left_up(w),
             ("up", "right") => self.right_up(w),
             ("cancel", _) => {
-                self.press.set(None);
+                if let Some(Press::Card) = self.press.take() {
+                    self.shell.borrow_mut().overlay_cancel();
+                    self.pacer.request();
+                }
                 self.end_drag();
             }
-            // Wave-N1 hook: the middle button toggles play/pause with gesture controls on (`on_middle_click`).
+            ("down", "middle") => self.middle_click(),
             _ => {}
         }
     }
 
+    /// The wheel over the folded pill: Slint's logical-pixel delta becomes `WM_MOUSEWHEEL` units (60 px a notch there,
+    /// 120 here).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a wheel delta in logical pixels fits in i32"
+    )]
+    fn compact_wheel(&self, dy: f32) {
+        if live::current().enable_hover_expand {
+            return;
+        }
+        let raw = (dy * 2.0).round() as i32;
+        if raw != 0 && self.shell.borrow_mut().compact_wheel(raw) {
+            self.pacer.request();
+        }
+    }
+
+    /// The middle button toggles play/pause with gesture controls on, at most every 250 ms (C#
+    /// `NotchWrapper_PreviewMouseDown` and the `TogglePlayPauseInstantAsync` debounce).
+    fn middle_click(&self) {
+        const DEBOUNCE: Duration = Duration::from_millis(250);
+        if !live::current().enable_gesture_controls {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .middle_at
+            .get()
+            .is_some_and(|at| now.duration_since(at) < DEBOUNCE)
+        {
+            return;
+        }
+        self.middle_at.set(Some(now));
+        self.shell.borrow().toggle_media_play_pause();
+    }
+
     fn left_down(&self, w: (f64, f64)) {
+        // Wave-N1 overlays: a banner card takes the press (a swipe or a click), and the notch window stays put.
+        if self.shell.borrow_mut().overlay_press(w) {
+            self.press.set(Some(Press::Card));
+            self.pacer.request();
+            return;
+        }
         let (p, expanded) = self.page_point(w);
         if expanded {
             let extra = self.view.global::<NotchBridge<'_>>().get_label_extra();
@@ -640,7 +695,8 @@ impl Host {
                 }
             }
             Some(Press::Body) => self.step_drag(),
-            None => {}
+            Some(Press::Card) if self.shell.borrow_mut().overlay_move(w) => self.pacer.request(),
+            Some(Press::Card) | None => {}
         }
     }
 
@@ -690,6 +746,11 @@ impl Host {
 
     fn left_up(&self, w: (f64, f64)) {
         let press = self.press.take();
+        if let Some(Press::Card) = press {
+            self.shell.borrow_mut().overlay_release(&self.rect.get(), w);
+            self.pacer.request();
+            return;
+        }
         if let Some(Press::Tab(index)) = press {
             if self.shell.borrow_mut().nav_release(index) {
                 self.pacer.request();
@@ -704,17 +765,52 @@ impl Host {
 
     /// A click on the notch: the gear opens settings, the pin toggles, the open body collapses (unless pinned), the
     /// folded pill expands (`notch::on_click`, `click_page`, `status::press`).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the folded pill's presses and each status control stay together"
+    )]
     fn click(&self, w: (f64, f64)) {
+        // Wave-N1 overlays: clicks are ignored while the greeting or a banner plays.
+        if self.shell.borrow().overlay_blocks() {
+            return;
+        }
         let (p, expanded) = self.page_point(w);
         if !expanded {
-            // Wave-N1 hooks: recording glance, timer completion and the artwork press keep the pill folded.
-            self.set_expanded(true);
+            // A press on the folded pill makes the volume wheel pause. The recording Stop button and the artwork press
+            // keep the pill folded.
+            self.shell.borrow().suppress_compact_wheel();
+            let rect = self.rect.get();
+            let local = ((w.0 - rect.x) as f32, (w.1 - rect.y) as f32);
+            let size = (rect.w as f32, rect.h as f32);
+            let gestures = live::current().enable_gesture_controls;
+            let (stopped, keeps) = {
+                let shell = self.shell.borrow();
+                let stopped = Shell::click_recording(local, size);
+                (stopped, shell.artwork_keeps_folded(local, size, gestures))
+            };
+            if stopped {
+                self.pacer.request();
+            } else if !keeps {
+                self.set_expanded(true);
+            }
             return;
         }
         let (gear, pin_hit) = {
             let shell = self.shell.borrow();
             (shell.gear_hit(p), shell.pin_hit(p))
         };
+        let (battery, update) = {
+            let shell = self.shell.borrow();
+            (shell.press_battery(p), shell.update_hit(p))
+        };
+        if battery {
+            return;
+        }
+        if update {
+            crate::notch::status::update_clicked();
+            self.pacer.request();
+            return;
+        }
         if gear {
             log::info("NOTCH", "settings gear pressed (slint)");
             app_settings::open_settings("");
@@ -728,6 +824,11 @@ impl Host {
 
     /// Right button: the gear opens settings too (`status::gear_press`). Wave-N1 hook: a banner on screen is dismissed.
     fn right_up(&self, w: (f64, f64)) {
+        if self.shell.borrow_mut().overlay_dismiss() {
+            log::info("NOTIFY", "dismissed by right click (slint)");
+            self.pacer.request();
+            return;
+        }
         let (p, expanded) = self.page_point(w);
         if expanded && self.shell.borrow().gear_hit(p) {
             app_settings::open_settings("");
@@ -781,7 +882,9 @@ impl Host {
             }
         }
         // Wave-N1 hook: a banner, the greeting or a timer completion on screen also blocks (`hover::blocked`).
-        let blocked = !self.shown.get();
+        let blocked = !self.shown.get()
+            || super::pages::timer::completion_active()
+            || self.shell.borrow().overlay_blocks();
         if due.expand_at.is_some_and(|at| now >= at) {
             due.expand_at = None;
             if !blocked && !expanded {
@@ -876,8 +979,14 @@ impl Host {
         let cfg = live::current();
         let now = Self::ticks();
         let frozen = self.capture_protected(now);
-        // Wave-N1 hook: greeting, banner, completion, media playing and a running timer also keep it from idling.
-        let empty = !frozen && !self.pointer_in_reveal_zone() && self.shell.borrow().is_resting();
+        // Greeting, banner, timer completion, music, a recording and a running timer keep it from idling.
+        let empty = !frozen
+            && !self.pointer_in_reveal_zone()
+            && self.shell.borrow().is_resting()
+            && !super::pages::timer::completion_active()
+            && !super::pages::timer::is_running()
+            && !self.shell.borrow().overlay_blocks()
+            && !self.shell.borrow().keeps_awake();
         let mut idle = self.idle.get();
         let out = idle.step(
             i64::from(cfg.idle_auto_hide_delay),

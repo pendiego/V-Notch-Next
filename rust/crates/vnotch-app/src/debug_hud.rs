@@ -118,10 +118,42 @@ impl DebugHud {
         drawn
     }
 
+    /// One tick of the Slint notch, which draws no `gfx` frame: counts the frame (the Slint notch has no glass skin yet), resamples the OS counters once per
+    /// panel period while the page `visible`, and returns the panel's text. `None` while the HUD is off or nothing
+    /// has been sampled yet.
+    pub fn tick(&self, visible: bool) -> Option<PanelText> {
+        let mut slot = self.session.borrow_mut();
+        let session = slot.as_mut()?;
+        let now = self.clock_ms();
+        session.record_frame(now, false);
+        if visible {
+            session.sample(now);
+        }
+        session.panel.as_ref().map(|p| PanelText {
+            left: p.left.clone(),
+            right: p.right.clone(),
+            badge: p.badge.clone(),
+            badge_rgb: (p.badge_color.0, p.badge_color.1, p.badge_color.2),
+        })
+    }
+
     /// Milliseconds since the HUD was created.
     fn clock_ms(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64() * 1000.0
     }
+}
+
+/// The panel's text as the Slint notch paints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelText {
+    /// The left column.
+    pub left: String,
+    /// The right column below the badge.
+    pub right: String,
+    /// The health badge text.
+    pub badge: String,
+    /// The badge's colour.
+    pub badge_rgb: (u8, u8, u8),
 }
 
 /// Everything the HUD keeps while it is on.

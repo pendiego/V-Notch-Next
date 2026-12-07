@@ -435,6 +435,22 @@ fn snapshot_main(args: &[String]) -> ExitCode {
     }
 }
 
+/// `--snapshot-window notch`: `--expanded`, `--view <key>`, and `--pill <kind>` to force a folded-pill content kind with
+/// fixed sample data.
+fn notch_snapshot(args: &[String], path: &std::path::Path, scale: f32) -> Result<(), String> {
+    if let Some(pill) =
+        flag_value(args, "--pill").and_then(|k| widgets::pill_width::PillContent::parse(k))
+    {
+        debug_samples::set_pill_sample(pill);
+    }
+    notch_ui::write_snapshot(
+        path,
+        scale,
+        args.iter().any(|a| a == "--expanded"),
+        flag_value(args, "--view").and_then(|v| widgets::view_for_key(v)),
+    )
+}
+
 /// `--snapshot-window <window> <png> [--scale <n>] [--page <key>] [--text <text>]`: renders a
 /// window offscreen to a PNG and exits. `setup`, `changelog` and `capture` are the top-level windows (`--page`
 /// picks the setup page); `translation` is a hub window (`--text` fills the input). Failures are
@@ -454,12 +470,7 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
         "changelog" => changelog_window::write_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
         "capture" => capture::write_overlay_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
         "spotlight" => spotlight_ui::write_snapshot(&path, scale),
-        "notch" => notch_ui::write_snapshot(
-            &path,
-            scale,
-            args.iter().any(|a| a == "--expanded"),
-            flag_value(args, "--view").and_then(|v| widgets::view_for_key(v)),
-        ),
+        "notch" => notch_snapshot(args, &path, scale),
         key => match hub::Window::from_key(key) {
             Some(window) => hub_snapshot(window, &path, scale, flag_value(args, "--text")),
             None => Err(format!("unknown window '{key}'")),

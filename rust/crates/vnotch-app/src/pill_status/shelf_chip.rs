@@ -5,7 +5,8 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 use windows_numerics::Matrix3x2;
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, TextOptions, Weight};
+use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
+use crate::widgets::canvas::Canvas;
 use crate::icons::{PathPaint, PathStroke};
 use crate::widgets::pill_layout::{INSET_DIP, clock_chars, mid_y, room_before_clock};
 
@@ -45,8 +46,8 @@ const TRAY_CENTRE_Y: f32 = 12.0;
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, count: usize) -> Result<()> {
-    let s = cx.scale;
+pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, count: usize) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     let label = count_label(count);
     let text = FitText {
@@ -93,8 +94,8 @@ fn count_label(count: usize) -> String {
 }
 
 /// The tray icon, its left edge at `left` and its centre on `mid`.
-fn draw_tray(cx: &DrawCx<'_>, left: f32, mid: f32) -> Result<()> {
-    let k = ICON_UNIT_DIP * cx.scale;
+fn draw_tray(cx: &dyn Canvas, left: f32, mid: f32) -> Result<()> {
+    let k = ICON_UNIT_DIP * cx.scale();
     let matrix = Matrix3x2 {
         M11: k,
         M12: 0.0,

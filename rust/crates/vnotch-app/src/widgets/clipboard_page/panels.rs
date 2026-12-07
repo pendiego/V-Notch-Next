@@ -8,8 +8,8 @@ use windows::core::Result;
 use super::canvas::{Canvas, Edge, Label, Paragraph};
 use super::field::Field;
 use super::layout::{
-    accent, accent_subtle, BODY_INK, BUTTON_FILL, BUTTON_INK, Button, DESTRUCTIVE, HOVER_FILL, Hit,
-    MUTED, OVERLAY_FILL, PAGE_WIDTH, Rect, SECONDARY, ZONE,
+    BODY_INK, BUTTON_FILL, BUTTON_INK, Button, DESTRUCTIVE, HOVER_FILL, Hit, MUTED, OVERLAY_FILL,
+    PAGE_WIDTH, Rect, SECONDARY, ZONE, accent, accent_subtle,
 };
 use super::{ClipboardPage, Panel, State, category_label, dialogs};
 use crate::clipboard_bitmaps::upload;
@@ -469,7 +469,7 @@ fn draw_reset(c: &Canvas<'_, '_>, st: &State, (confirm, busy): (&Field, bool)) -
 }
 
 /// The text of the approval prompt for a capture of `size` bytes.
-fn approval_text(capture: &ClipboardCapture, size: i64) -> String {
+pub(super) fn approval_text(capture: &ClipboardCapture, size: i64) -> String {
     i18n::tr("clipboard.largeFile")
         .replace("{0:N1}", &naming::megabytes(size))
         .replace("{1}", &naming::approval_names(&capture.file_paths))

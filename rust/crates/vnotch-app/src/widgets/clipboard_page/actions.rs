@@ -62,7 +62,7 @@ impl ClipboardPage {
         hit.is_some() || covers(x, y)
     }
 
-    fn act(&self, hit: Hit) {
+    pub(super) fn act(&self, hit: Hit) {
         match hit {
             Hit::Search => self.focus(Focus::Search),
             Hit::ClearSearch => {

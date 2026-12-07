@@ -1,0 +1,212 @@
+// The Clipboard page's data and callbacks (`src/notch_ui/pages/clipboard`). Rust owns every value; the page only draws
+// and reports input. Row indices in callbacks refer to the rows last pushed.
+
+export struct ClipChip {
+    label: string,
+    icon: string,
+    count: string,
+    selected: bool,
+}
+
+export struct ClipCard {
+    // 0 symbol (link, text, code), 1 image, 2 file, 3 colour.
+    kind: int,
+    // The symbol's path (kind 0) and the colour of its glow, or of the colour card's disc.
+    icon: string,
+    tint: color,
+    thumb: image,
+    has-thumb: bool,
+    // A file's extension in capitals; empty draws a folder.
+    ext: string,
+    label: string,
+    subtitle: string,
+    selected: bool,
+    pinned: bool,
+    copied: bool,
+    menu-open: bool,
+    // 1 shows the body as is; less hides a sensitive card's body (the old blur).
+    fade: float,
+}
+
+export struct ClipDot {
+    x: length,
+    y: length,
+    r: length,
+    color: color,
+}
+
+export struct ClipMenuRow {
+    label: string,
+    icon: string,
+    danger: bool,
+    separator: bool,
+}
+
+// One check box of the categories panel; Rust wraps the cells into rows and gives each its place in the page.
+export struct ClipGroup {
+    label: string,
+    checked: bool,
+    // The index `group-toggled` reports.
+    index: int,
+    x: length,
+    y: length,
+    width: length,
+}
+
+// Static symbols (16-unit grid paths) the page draws itself.
+export struct ClipIcons {
+    add: string,
+    select-all: string,
+    delete: string,
+    search: string,
+    pin: string,
+    more: string,
+    lock: string,
+    arrow: string,
+    images: string,
+}
+
+// The translated labels that never change while the page is shown.
+export struct ClipText {
+    search: string,
+    section-title: string,
+    clear: string,
+    empty: string,
+    drop-tile: string,
+    copied: string,
+    forgot-pin: string,
+    pin-back: string,
+    add-label: string,
+    label-hint: string,
+    label-name: string,
+    create-label: string,
+    cancel: string,
+    close: string,
+    copy: string,
+    save-copy: string,
+    skip: string,
+    reset-title: string,
+    type-delete: string,
+    reset: string,
+}
+
+export global ClipboardBridge {
+    in property <color> accent: #8ea2ff;
+    in property <ClipText> t;
+    in property <ClipIcons> icons;
+    // Which text holds the keyboard: 0 none (cards), 1 search, 2 label name, 3 PIN, 4 reset confirmation.
+    in property <int> focus;
+
+    // Header and chips.
+    in property <string> items-text;
+    in property <bool> has-selection;
+    in property <[ClipChip]> chips;
+    in property <length> chip-scroll;
+    in property <length> chip-elastic;
+
+    // The strip.
+    in property <string> no-results;
+    in property <bool> searching;
+    // Only the cards near the viewport are listed: `first-card` is the index of the first one among `card-count`.
+    in property <[ClipCard]> cards;
+    in property <int> first-card;
+    in property <int> card-count;
+    in property <length> card-scroll;
+    // The dashed outline of the drop tile (136x144), as path commands.
+    in property <string> dash-path;
+    in property <[ClipDot]> dust;
+
+    // The four fields: text, caret and anchor (byte offsets) and the push counter Rust bumps to move them.
+    in-out property <string> search;
+    in-out property <int> search-caret;
+    in-out property <int> search-anchor;
+    in property <int> search-rev;
+    in-out property <string> label-field;
+    in-out property <int> label-caret;
+    in-out property <int> label-anchor;
+    in property <int> label-rev;
+    in-out property <string> pin;
+    in-out property <int> pin-caret;
+    in-out property <int> pin-anchor;
+    in property <int> pin-rev;
+    in-out property <string> reset-field;
+    in-out property <int> reset-caret;
+    in-out property <int> reset-anchor;
+    in property <int> reset-rev;
+
+    // The Private lock screen.
+    in property <bool> locked;
+    in property <bool> has-passcode;
+    in property <bool> pin-back;
+    in property <int> pin-count;
+    in property <bool> pin-busy;
+    in property <string> lock-title;
+    in property <string> lock-hint;
+
+    // Dialogs: 0 none, 1 delete, 2 new label.
+    in property <int> dialog;
+    in property <string> delete-text;
+    in property <string> delete-confirm;
+    in property <string> label-error;
+    in property <bool> label-busy;
+
+    // Panels: 0 none, 1 details, 2 categories, 3 reset Private.
+    in property <int> panel;
+    in property <string> details-text;
+    in property <image> details-image;
+    in property <bool> has-details-image;
+    in property <string> details-reveal;
+    in property <length> details-scroll;
+    in property <[ClipGroup]> groups;
+    in property <bool> reset-ready;
+    in property <bool> reset-busy;
+
+    // The approval prompt and the status toast.
+    in property <bool> approval;
+    in property <string> approval-text;
+    in property <string> status;
+
+    // The card menu.
+    in property <bool> menu-open;
+    in property <[ClipMenuRow]> menu-rows;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <length> menu-row-h;
+
+    callback search-edited();
+    callback label-edited();
+    callback pin-edited();
+    callback reset-edited();
+    callback label-accepted();
+    callback pin-accepted();
+    callback reset-accepted();
+    callback focus-gained(int);
+    callback focus-lost(int);
+    callback escape();
+    // 1 select all, 2 copy, 3 delete, 4 previous, 5 next, 6 first, 7 last.
+    callback card-key(int);
+
+    callback clear-search();
+    callback add-label();
+    callback select-all();
+    callback delete-or-empty();
+    // The chip row: a press, the pointer moving while pressed, and the release over chip `index` (-1 for none).
+    callback chip-press(length);
+    callback chip-move(length);
+    callback chip-release(int);
+    callback chips-width(length);
+    // The wheel, in detents (positive up): area 0 the chip row, 1 the strip or a panel, 2 a dialog.
+    callback wheel(int, float);
+    callback card-click(int);
+    callback card-pin(int);
+    callback card-more(int);
+    callback card-drag(int);
+    callback group-toggled(int);
+    // 0 delete cancel, 1 delete confirm, 2 label cancel, 3 label save, 4 reveal, 5 copy, 6 close, 7 approve, 8 skip,
+    // 9 unlock, 10 change PIN, 11 forgot PIN, 12 reset confirm.
+    callback button(int);
+    callback backdrop();
+    callback menu-pick(int);
+    callback menu-dismiss();
+    callback details-extent(length);
+}

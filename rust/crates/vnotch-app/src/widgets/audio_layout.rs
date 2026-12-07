@@ -206,6 +206,26 @@ impl Track {
     }
 }
 
+/// Left edge and width of the slider track of every row.
+pub const SLIDER: Track = Track {
+    left: 238.8,
+    width: 140.0,
+};
+/// Left edge of the device column's pill.
+pub const PILL_LEFT: f32 = 428.0;
+/// Size of a device pill (C# `CreateDeviceCombo`).
+pub const PILL_SIZE: (f32, f32) = (160.0, 28.0);
+/// Scrollbar's left edge and width.
+pub const SCROLLBAR: (f32, f32) = (596.0, 5.0);
+/// Height of one device menu item including its margins.
+pub const MENU_ITEM: f32 = 32.0;
+/// Device menu border plus padding.
+pub const MENU_INSET: f32 = 5.0;
+/// Gap between a pill and its menu.
+pub const MENU_GAP: f32 = 4.0;
+/// Width of the page content.
+pub const PAGE_WIDTH: f32 = 620.0;
+
 /// Row reveal timing (C# `RevealRows`): 280 ms per row, 20 ms apart, the stagger capped at 160 ms.
 pub const REVEAL_MS: f64 = 280.0;
 const REVEAL_STAGGER_MS: f64 = 20.0;

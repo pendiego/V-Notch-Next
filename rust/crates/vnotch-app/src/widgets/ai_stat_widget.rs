@@ -23,6 +23,8 @@ use crate::flow::{FlowText, Place};
 use crate::local_time::dotnet_ticks;
 use crate::{i18n, icon_data};
 
+pub(crate) mod view;
+
 /// Column width in DIPs (C# `ColumnWidth`).
 const COLUMN: f32 = 130.0;
 /// Bar change in ms and its curve: `AiUsageMotion.BindBar` (300 ms, `SnappySpline` 0.16 1 0.30 1).
@@ -214,7 +216,7 @@ impl AiStatWidget {
             return self.draw_row(ctx, account, (true, weekly));
         }
         let track = top + ctx.m.head() + ctx.m.track_gap();
-        self.draw_track(ctx, &account.bar(ctx, false), track)?;
+        self.draw_track(ctx, &account.bar(&ctx.read(), false), track)?;
         let summary = top + ctx.m.head() + ctx.m.bar_block() + ctx.m.summary_gap();
         self.draw_summary(ctx, account, summary)
     }
@@ -241,7 +243,7 @@ impl AiStatWidget {
                 .cx
                 .text_anchored(&plan, ctx.frame.px(COLUMN, center), Anchor::Right);
         }
-        let reading = account.reading(ctx, false);
+        let reading = account.reading(&ctx.read(), false);
         self.draw_allowance(
             ctx,
             Allowance {
@@ -269,7 +271,7 @@ impl AiStatWidget {
         let name = text(&label, ctx.m.label(), LABEL, ctx.cx);
         ctx.cx
             .text_anchored(&name, ctx.frame.px(0.0, center), Anchor::Left)?;
-        let reading = account.reading(ctx, weekly);
+        let reading = account.reading(&ctx.read(), weekly);
         self.draw_allowance(
             ctx,
             Allowance {
@@ -280,21 +282,21 @@ impl AiStatWidget {
             },
         )?;
         let track = top + ctx.m.head() + ctx.m.track_gap();
-        self.draw_track(ctx, &account.bar(ctx, weekly), track)
+        self.draw_track(ctx, &account.bar(&ctx.read(), weekly), track)
     }
 
     /// The summary line: the plan and window duration (or the status) on the left, the weekly percent on the right.
     fn draw_summary(&self, ctx: &Ctx<'_, '_>, account: &Account<'_>, top: f32) -> Result<()> {
         let center = top + Metrics::summary_line() / 2.0;
         let size = ctx.m.summary_size();
-        let line = summary_text(account, ctx);
+        let line = summary_text(account, &ctx.read());
         let left = text(&line, size, LABEL, ctx.cx);
         ctx.cx
             .text_anchored(&left, ctx.frame.px(0.0, center), Anchor::Left)?;
         if !ctx.appearance.show_weekly || account.usage.state != AiUsageState::Ready {
             return Ok(());
         }
-        let weekly = account.reading(ctx, true);
+        let weekly = account.reading(&ctx.read(), true);
         let value = weekly.percent.map_or_else(
             || weekly.placeholder.to_owned(),
             |percent| format!("{}%", percent_number(percent)),
@@ -437,6 +439,26 @@ struct Ctx<'a, 'd> {
     reduce: bool,
 }
 
+impl<'a> Ctx<'a, '_> {
+    /// The inputs a reading needs, without the drawing context.
+    fn read(&self) -> Read<'a> {
+        Read {
+            now: self.now,
+            appearance: self.appearance,
+            setup: self.setup,
+        }
+    }
+}
+
+/// What a reading of a window needs: the time, the appearance and the Claude bridge state. Shared by the Direct2D
+/// drawing and the Slint view (`view.rs`).
+#[derive(Clone, Copy)]
+struct Read<'a> {
+    now: i64,
+    appearance: &'a AiAppearance,
+    setup: ClaudeBridgeSetupStatus,
+}
+
 /// A right-aligned allowance: its slot, what it reads, and where its right edge and centre sit, in DIPs.
 #[derive(Clone, Copy)]
 struct Allowance {
@@ -474,18 +496,18 @@ impl Account<'_> {
         self.index * 2 + usize::from(weekly)
     }
 
-    fn reading(&self, ctx: &Ctx<'_, '_>, weekly: bool) -> Reading {
+    fn reading(&self, read: &Read<'_>, weekly: bool) -> Reading {
         read_window(
             self.usage,
             self.window(weekly),
-            ctx.now,
-            ctx.appearance.show_used,
+            read.now,
+            read.appearance.show_used,
         )
     }
 
     /// The bar of a row: its slot, the percent it shows (none is an empty bar), and the provider's colour.
-    fn bar(&self, ctx: &Ctx<'_, '_>, weekly: bool) -> Bar {
-        let reading = self.reading(ctx, weekly);
+    fn bar(&self, read: &Read<'_>, weekly: bool) -> Bar {
+        let reading = self.reading(read, weekly);
         Bar {
             slot: self.slot(weekly),
             percent: reading.percent.unwrap_or(0.0),
@@ -834,21 +856,21 @@ fn read_window(
 }
 
 /// The summary line of an account (C# `Summary`): the plan and window, or the wait or status it is in.
-fn summary_text(account: &Account<'_>, ctx: &Ctx<'_, '_>) -> String {
+fn summary_text(account: &Account<'_>, read: &Read<'_>) -> String {
     let usage = account.usage;
     if usage.state != AiUsageState::Ready {
-        return i18n::tr(&status_key(usage, ctx.setup));
+        return i18n::tr(&status_key(usage, read.setup));
     }
     let expired = account
         .primary
-        .is_some_and(|window| visual(usage, window, ctx.now).is_expired != 0);
+        .is_some_and(|window| visual(usage, window, read.now).is_expired != 0);
     if expired {
         return i18n::tr("aiUsage.waitingShort");
     }
     if account.primary.is_none() {
         return i18n::tr("aiUsage.chooseProviders");
     }
-    let plan = plan_name(usage, ctx.appearance.show_plan);
+    let plan = plan_name(usage, read.appearance.show_plan);
     let prefix = if plan.is_empty() {
         String::new()
     } else {

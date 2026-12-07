@@ -8,10 +8,10 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;
+use super::canvas::{Canvas, text};
 use super::pill_layout::{INSET_DIP, PRIMARY_DIP, SECONDARY_DIP};
 use super::pill_width::PillContent;
-use super::shell::text;
-use crate::draw::{Anchor, Color, DrawCx, FitText, Weight};
+use crate::draw::{Anchor, Color, FitText, Weight};
 use crate::{debug_samples, recorder};
 
 /// Which recording glance the pill shows.
@@ -126,7 +126,7 @@ fn stop_box(width: f32, row: f32) -> (f32, f32, f32, f32) {
 ///
 /// # Errors
 /// Returns the failing Direct2D or DirectWrite call.
-pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<bool> {
+pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F) -> Result<bool> {
     let Some(glance) = active() else {
         return Ok(false);
     };
@@ -160,8 +160,8 @@ struct Label<'a> {
 }
 
 /// The pill's geometry mapped to window pixels.
-struct Frame<'c, 'a> {
-    cx: &'c DrawCx<'a>,
+struct Frame<'c> {
+    cx: &'c dyn Canvas,
     left: f32,
     top: f32,
     scale: f32,
@@ -169,9 +169,9 @@ struct Frame<'c, 'a> {
     mid: f32,
 }
 
-impl<'c, 'a> Frame<'c, 'a> {
-    fn new(cx: &'c DrawCx<'a>, area: D2D_RECT_F) -> Self {
-        let scale = cx.scale;
+impl<'c> Frame<'c> {
+    fn new(cx: &'c dyn Canvas, area: D2D_RECT_F) -> Self {
+        let scale = cx.scale();
         Self {
             cx,
             left: area.left,
@@ -244,7 +244,7 @@ impl<'c, 'a> Frame<'c, 'a> {
     }
 }
 
-fn draw_screen(f: &Frame<'_, '_>, elapsed: Duration) -> Result<()> {
+fn draw_screen(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     let row = f.mid + SCREEN_ROW;
     let center = (INSET_DIP + DOT_RADIUS, row);
     for (radius, alpha) in DOT_GLOW {
@@ -270,7 +270,7 @@ fn draw_screen(f: &Frame<'_, '_>, elapsed: Duration) -> Result<()> {
 }
 
 /// The region-select icon: a dashed square with a pointer at its corner, centred on `center`.
-fn draw_region_icon(f: &Frame<'_, '_>, center: (f32, f32)) -> Result<()> {
+fn draw_region_icon(f: &Frame<'_>, center: (f32, f32)) -> Result<()> {
     let origin = (center.0 - ICON_SIZE / 2.0, center.1 - ICON_SIZE / 2.0);
     let p = |x: f32, y: f32| (origin.0 + x, origin.1 + y);
     let corners = [p(0.0, 0.0), p(12.0, 0.0), p(12.0, 11.6), p(0.0, 11.6)];
@@ -290,7 +290,7 @@ fn draw_region_icon(f: &Frame<'_, '_>, center: (f32, f32)) -> Result<()> {
     Ok(())
 }
 
-fn draw_stop(f: &Frame<'_, '_>, row: f32) -> Result<()> {
+fn draw_stop(f: &Frame<'_>, row: f32) -> Result<()> {
     let (left, top, width, height) = stop_box(f.width, row);
     f.fill_rect((left, top, width, height), height / 2.0, STOP_FILL)?;
     f.square((left + STOP_SQUARE_LEFT, row), RED)?;
@@ -303,7 +303,7 @@ fn draw_stop(f: &Frame<'_, '_>, row: f32) -> Result<()> {
     })
 }
 
-fn draw_voice(f: &Frame<'_, '_>, elapsed: Duration) -> Result<()> {
+fn draw_voice(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     let row = f.mid + VOICE_ROW;
     draw_mic(f)?;
     for (x, height) in BARS {
@@ -326,7 +326,7 @@ fn draw_voice(f: &Frame<'_, '_>, elapsed: Duration) -> Result<()> {
 }
 
 /// The microphone outline: a capsule, its stand arc and the stem.
-fn draw_mic(f: &Frame<'_, '_>) -> Result<()> {
+fn draw_mic(f: &Frame<'_>) -> Result<()> {
     let (left, top, width, height) = MIC_CAPSULE;
     let (px_left, px_top) = f.at((left, top));
     let stroke = (STROKE * f.scale, RED);
@@ -353,7 +353,7 @@ fn draw_mic(f: &Frame<'_, '_>) -> Result<()> {
 }
 
 /// The cancel cross, centred on `center`.
-fn draw_cross(f: &Frame<'_, '_>, (x, y): (f32, f32)) -> Result<()> {
+fn draw_cross(f: &Frame<'_>, (x, y): (f32, f32)) -> Result<()> {
     f.line(
         (
             (x - CROSS_HALF, y - CROSS_HALF),

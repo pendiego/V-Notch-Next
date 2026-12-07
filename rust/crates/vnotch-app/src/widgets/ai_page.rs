@@ -76,12 +76,13 @@ pub enum AiAction {
     OpenSettings,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Rect {
-    left: f32,
-    top: f32,
-    width: f32,
-    height: f32,
+/// A rectangle in DIPs from the notch's top-left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rect {
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
 }
 
 impl Rect {
@@ -92,37 +93,48 @@ impl Rect {
 }
 
 /// One quota row, positioned inside its pane.
-struct RowLayout {
-    top: f32,
-    line: f32,
-    percent_size: f32,
-    reset_top: f32,
-    bar_top: f32,
-    bar_height: f32,
-    opacity: f32,
-    fill: f32,
-    label: String,
-    reset: Option<String>,
-    percent: String,
+#[derive(Clone, PartialEq)]
+pub(crate) struct RowLayout {
+    pub(crate) top: f32,
+    pub(crate) line: f32,
+    pub(crate) percent_size: f32,
+    pub(crate) reset_top: f32,
+    pub(crate) bar_top: f32,
+    pub(crate) bar_height: f32,
+    pub(crate) opacity: f32,
+    pub(crate) fill: f32,
+    pub(crate) label: String,
+    pub(crate) reset: Option<String>,
+    pub(crate) percent: String,
 }
 
 /// One provider column with everything it shows.
-struct PaneLayout {
-    name: String,
-    plan: Option<String>,
-    logo: &'static str,
-    rgb: [u8; 3],
-    show_logo: bool,
+#[derive(Clone, PartialEq)]
+pub(crate) struct PaneLayout {
+    pub(crate) name: String,
+    pub(crate) plan: Option<String>,
+    pub(crate) logo: &'static str,
+    pub(crate) rgb: [u8; 3],
+    pub(crate) show_logo: bool,
     /// Narrow pane (three providers): smaller type and no plan name.
-    compact: bool,
-    left: f32,
-    width: f32,
-    opens_settings: bool,
-    rows: Vec<RowLayout>,
-    status: Option<String>,
-    button: Option<Rect>,
-    footer: Option<(String, f32)>,
-    bottom: f32,
+    pub(crate) compact: bool,
+    pub(crate) left: f32,
+    pub(crate) width: f32,
+    pub(crate) opens_settings: bool,
+    pub(crate) rows: Vec<RowLayout>,
+    pub(crate) status: Option<String>,
+    pub(crate) button: Option<Rect>,
+    pub(crate) footer: Option<(String, f32)>,
+    pub(crate) bottom: f32,
+}
+
+/// X of the dividers between the cards of `panes` panes.
+pub(crate) const fn divider_xs(panes: usize) -> &'static [f32] {
+    match panes {
+        2 => &[DIVIDER_X],
+        3 => &DIVIDERS_THREE,
+        _ => &[],
+    }
 }
 
 /// The provider slot a pane is built into.
@@ -153,10 +165,12 @@ struct Spot {
 /// Height of the AI page for `model` at `now` (.NET ticks), never below [`MIN_PAGE_HEIGHT`].
 #[must_use]
 pub fn page_height(model: &AiModel, now: i64) -> f64 {
-    let bottom = layout(model, now)
-        .iter()
-        .map(|pane| pane.bottom)
-        .fold(0.0_f32, f32::max);
+    page_height_of(&layout(model, now))
+}
+
+/// Height of the AI page whose panes are `panes`, never below [`MIN_PAGE_HEIGHT`].
+pub(crate) fn page_height_of(panes: &[PaneLayout]) -> f64 {
+    let bottom = panes.iter().map(|pane| pane.bottom).fold(0.0_f32, f32::max);
     MIN_PAGE_HEIGHT.max(f64::from(bottom + PAGE_BOTTOM_PAD))
 }
 
@@ -199,11 +213,7 @@ pub(super) fn draw(cx: &DrawCx<'_>, space: &NotchSpace, model: &AiModel, now: i6
     panes
         .iter()
         .try_for_each(|pane| draw_card(cx, space, pane))?;
-    let dividers: &[f32] = match panes.len() {
-        2 => &[DIVIDER_X],
-        3 => &DIVIDERS_THREE,
-        _ => &[],
-    };
+    let dividers = divider_xs(panes.len());
     let bottom = panes.iter().map(|p| p.bottom).fold(0.0_f32, f32::max);
     for &x in dividers {
         let divider = space.rect((x, DIVIDER_TOP), (1.0, (bottom - DIVIDER_TOP).max(0.0)));
@@ -224,7 +234,8 @@ fn draw_card(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<(
     cx.rounded_rect(rect, theme::RADIUS_CARD * cx.scale, theme::CARD)
 }
 
-fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
+/// The panes of the page for `model` at `now` (.NET ticks), one per shown provider.
+pub(crate) fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
     let shown = shown_providers(model);
     let frames: &[(f32, f32)] = match shown.len() {
         1 => &[(PANE_LEFT_ONE, PANE_WIDTH_ONE)],
@@ -681,7 +692,8 @@ fn draw_refresh(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Resu
 const ARROWHEAD: &str =
     "M20.4,2.7 Q21.5,1.6 21.5,3.2 L21.5,9 Q21.5,10 20.5,10 L14.7,10 Q13.1,10 14.2,8.9 Z";
 
-fn refresh_glyph() -> String {
+/// The refresh glyph's path data on a 24 unit canvas.
+pub(crate) fn refresh_glyph() -> String {
     const CENTER: f32 = 12.0;
     const R_OUTER: f32 = 9.6;
     const R_INNER: f32 = 6.4;

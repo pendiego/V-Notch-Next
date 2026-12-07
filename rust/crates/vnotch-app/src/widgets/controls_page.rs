@@ -278,7 +278,7 @@ fn row_rect(index: usize) -> Rect {
 }
 
 /// Rows the open list shows for `snap`.
-fn row_count(snap: &Snapshot, list: Option<List>) -> usize {
+pub(crate) fn row_count(snap: &Snapshot, list: Option<List>) -> usize {
     let total = match list {
         Some(List::Wifi) => snap.networks.len(),
         Some(List::Bluetooth) => snap.devices.len(),
@@ -692,7 +692,11 @@ impl Painter<'_, '_> {
         };
         let (name, detail, connected) = row_text(view.snap, list, index);
         let center_y = row.top + row.height / 2.0;
-        let color = if connected { theme::accent() } else { theme::INK };
+        let color = if connected {
+            theme::accent()
+        } else {
+            theme::INK
+        };
         let name_width = Some(row.width - 2.0 * INSET - 120.0);
         self.label(
             name,
@@ -755,7 +759,7 @@ impl Painter<'_, '_> {
 }
 
 /// The name, the detail (state or signal) and whether the row is the joined network or a connected device.
-fn row_text(snap: &Snapshot, list: List, index: usize) -> (&str, String, bool) {
+pub(crate) fn row_text(snap: &Snapshot, list: List, index: usize) -> (&str, String, bool) {
     match list {
         List::Wifi => {
             let network = &snap.networks[index];
@@ -783,7 +787,7 @@ fn row_text(snap: &Snapshot, list: List, index: usize) -> (&str, String, bool) {
 const CONFIRM_TEXT: Color = theme::DANGER;
 
 /// The title key, the state text and whether the tile is on.
-fn tile_text(
+pub(crate) fn tile_text(
     tile: Tile,
     snap: &Snapshot,
     battery: &BatterySnapshot,

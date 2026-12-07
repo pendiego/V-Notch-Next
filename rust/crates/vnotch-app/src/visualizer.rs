@@ -34,7 +34,10 @@ use windows_numerics::{Matrix3x2, Vector2};
 use windows_sys::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
+use std::fmt::Write as _;
+
 use crate::draw::{Color, DrawCx};
+use crate::widgets::canvas::Canvas;
 use crate::easing::now_ms;
 use crate::visualizer_math::{
     BAR_PITCH_DIP, BAR_WIDTH_DIP, DeviceEvent, FrameClock, PLAYBACK_FEEDBACK_SECONDS, RunClock,
@@ -606,6 +609,48 @@ impl Visualizer {
         Ok(())
     }
 
+    /// [`Self::draw`] on a [`Canvas`] (the Slint notch): the same bars and morph, the morph's vertical gradient painted
+    /// by [`Canvas::gradient_path`].
+    ///
+    /// # Errors
+    /// Returns the failing canvas call.
+    pub fn draw_canvas(&self, cx: &dyn Canvas, origin: (f32, f32), tint: Color) -> Result<()> {
+        let scale = f64::from(cx.scale());
+        let frame = self.frame(scale);
+        let fade = to_f32(frame.step.frame_opacity);
+        if fade <= 0.0 {
+            return Ok(());
+        }
+        let place = Placement {
+            x: f64::from(origin.0),
+            y: f64::from(origin.1),
+            scale,
+        };
+        if frame.step.morph_opacity > 0.0 {
+            let mut data = String::new();
+            for quad in frame.quads.as_chunks::<8>().0 {
+                for (i, corner) in quad.as_chunks::<2>().0.iter().enumerate() {
+                    let p = place.point((corner[0], corner[1]));
+                    let _ = write!(data, "{}{:.3},{:.3} ", if i == 0 { 'M' } else { 'L' }, p.X, p.Y);
+                }
+                data.push_str("Z ");
+            }
+            let mix = to_f32(frame.icon_mix);
+            let stops = (morph_stop(BASE_COLOR, mix), morph_stop(dark_color(), mix));
+            cx.gradient_path(&data, stops, fade * to_f32(frame.step.morph_opacity))?;
+        }
+        if frame.step.bars_opacity > 0.0 {
+            let color = Color(
+                tint.0,
+                tint.1,
+                tint.2,
+                alpha_byte(fade * to_f32(frame.step.bars_opacity)),
+            );
+            paint_bars(cx, origin, &self.bars.draw, color)?;
+        }
+        Ok(())
+    }
+
     /// Starts rendering (C# `StartRendering`): the stopwatch runs and the frame clock restarts.
     fn start_rendering(&mut self, now: f64) {
         if self.rendering {
@@ -863,8 +908,8 @@ fn vertical_gradient(
 
 /// Paints the compact pill's bars (Island's look): flat, rounded bars in `color` (its alpha is the bars' opacity),
 /// one per leading `heights` entry (a fraction of the visualizer height), centred on the visualizer's middle.
-fn paint_bars(cx: &DrawCx<'_>, origin: (f32, f32), heights: &[f64], color: Color) -> Result<()> {
-    let s = cx.scale;
+fn paint_bars(cx: &dyn Canvas, origin: (f32, f32), heights: &[f64], color: Color) -> Result<()> {
+    let s = cx.scale();
     let width = BAR_WIDTH_DIP * s;
     let middle = origin.1 + VIZ_HEIGHT * s / 2.0;
     for (i, height) in heights.iter().take(COMPACT_BARS).enumerate() {

@@ -377,6 +377,13 @@ impl VolumeHud {
         answered
     }
 
+    /// Shows the HUD at `volume` (`0..=1`) without a session, for the offscreen snapshot only.
+    pub fn show_sample(&self, now: f64, volume: f32) {
+        self.volume.set(volume);
+        *self.display.borrow_mut() = Motion::at(f64::from(volume));
+        self.show(now, true);
+    }
+
     /// Takes the HUD down at once, without its exit morph (C# `DismissVolumeIndicatorImmediate`).
     pub fn dismiss(&self) {
         self.shown.set(false);
@@ -766,6 +773,102 @@ impl VolumeHud {
     }
 }
 
+/// One lit or dimmed tick of the level bar, in DIPs relative to the pill.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HudTick {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub w: f32,
+    /// Height.
+    pub h: f32,
+    /// Fill, `0xAARRGGBB`.
+    pub argb: u32,
+}
+
+/// The HUD of one frame as the Slint notch paints it, in DIPs relative to the pill's top-left corner.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HudScene {
+    /// Content opacity.
+    pub alpha: f32,
+    /// Overscroll pulse: horizontal scale about `origin_x` (`0..=1` of the width).
+    pub pulse_scale: f64,
+    /// Pivot of the pulse, `0..=1` of the pill's width.
+    pub origin_x: f64,
+    /// Speaker icon: left, top and side.
+    pub icon: (f32, f32, f32),
+    /// The percentage as shown, its left edge and the middle of its row, and its font size.
+    pub label: (String, f32, f32, f32),
+    /// The level bar's ticks.
+    pub ticks: Vec<HudTick>,
+}
+
+/// The width of a bold percentage of [`LABEL_SIZE`] in DIPs, estimated from the digit count: the Slint notch has no text
+/// measurer, and the core only needs it to keep the percentage clear of the speaker.
+fn label_width(text: &str) -> f32 {
+    let digits = text.chars().filter(char::is_ascii_digit).count() as f32;
+    LABEL_SIZE * (digits * 0.58 + 0.86)
+}
+
+impl VolumeHud {
+    /// The HUD to paint at `now` in a pill `size` DIPs wide and tall; `None` while it is invisible.
+    #[must_use]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the frame's numbers read best in one sequence"
+    )]
+    pub fn scene(&self, now: f64, size: (f32, f32)) -> Option<HudScene> {
+        let alpha = self.fade.borrow().value(now).clamp(0.0, 1.0) as f32;
+        if alpha <= 0.0 {
+            return None;
+        }
+        let (pulse_scale, pulse_x) = self.pulse(now);
+        let origin_x = self.overscroll.get().map_or(0.5, |(_, over)| over.origin_x);
+        let f = Frame {
+            board: Board {
+                left: 0.0,
+                top: 0.0,
+                scale: 1.0,
+            },
+            width: size.0,
+            height: size.1,
+            dx: pulse_x as f32,
+            volume: self.display.borrow().value(now).clamp(0.0, 1.0) as f32,
+            muted: self.muted.get(),
+        };
+        let text = percent_text(f.volume, f.muted);
+        let hud = layout(f.volume, f.muted, f.track(), label_width(&text))?;
+        let row = f.label_y();
+        let (argb, scale) = palette(hud.active_ticks);
+        let pitch = f.track() / TICK_COUNT as f32;
+        let ticks = argb
+            .iter()
+            .zip(scale.iter())
+            .enumerate()
+            .map(|(i, (argb, sy))| {
+                let h = TICK_HEIGHT * *sy as f32;
+                HudTick {
+                    x: f.left() + (i as f32 + 0.5) * pitch - TICK_WIDTH / 2.0,
+                    y: f.tick_y() - h / 2.0,
+                    w: TICK_WIDTH,
+                    h,
+                    argb: *argb,
+                }
+            })
+            .collect();
+        Some(HudScene {
+            alpha,
+            pulse_scale,
+            origin_x,
+            icon: (f.left(), row - ICON_SIZE / 2.0, ICON_SIZE),
+            label: (text, f.left() + hud.label_offset_x as f32, row, LABEL_SIZE),
+            ticks,
+        })
+    }
+}
+
 /// One frame of the HUD: where it is drawn, the window's scale and the content it shows.
 #[derive(Clone, Copy)]
 struct Frame {
@@ -929,4 +1032,34 @@ fn two_stage(peak: f64, rest: f64, elapsed: f64) -> f64 {
 /// Linear interpolation from `from` to `to` by `t`.
 fn lerp(from: f64, to: f64, t: f64) -> f64 {
     from + (to - from) * t
+}
+
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+
+    #[test]
+    fn the_scene_is_empty_until_the_hud_fades_in_and_then_shows_the_bar() {
+        let hud = VolumeHud::new();
+        assert!(hud.scene(0.0, (200.0, 60.0)).is_none());
+        hud.show_sample(0.0, 0.5);
+        let scene = hud.scene(5_000.0, (200.0, 60.0)).expect("faded in");
+        assert_eq!(scene.ticks.len(), TICKS);
+        assert_eq!(scene.label.0, "50%");
+        let lit = scene
+            .ticks
+            .iter()
+            .filter(|t| t.argb != scene.ticks[TICKS - 1].argb)
+            .count();
+        assert!(lit > 0 && lit < TICKS);
+        assert!((scene.pulse_scale - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_percentage_keeps_clear_of_the_speaker() {
+        let hud = VolumeHud::new();
+        hud.show_sample(0.0, 0.0);
+        let scene = hud.scene(5_000.0, (200.0, 60.0)).expect("faded in");
+        assert!(scene.label.1 >= scene.icon.0 + scene.icon.2);
+    }
 }

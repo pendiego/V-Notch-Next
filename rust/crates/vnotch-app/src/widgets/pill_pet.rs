@@ -6,10 +6,12 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 use windows_numerics::Matrix3x2;
 
+use super::canvas::Canvas;
+use super::idle_pill;
 use super::pill_layout::{CLOCK_CHAR_DIP, INSET_DIP, clock_chars};
-use super::shell::Shell;
+use super::pill_readout::clock_text;
 use super::weather_glance;
-use crate::draw::{Color, DrawCx, LocalTime};
+use crate::draw::{Color, LocalTime};
 use crate::gfx::Scene;
 use crate::icons::{PathPaint, PathStroke};
 
@@ -85,8 +87,8 @@ fn gaze(centre: (f32, f32), pointer: (f32, f32), scale: f32) -> (f32, f32) {
 }
 
 /// Draws the dot at the left end of the pet pill `area`, looking at `pointer` (window pixels).
-fn draw_dot(cx: &DrawCx<'_>, area: D2D_RECT_F, pointer: (f32, f32)) -> Result<()> {
-    let s = cx.scale;
+fn draw_dot(cx: &dyn Canvas, area: D2D_RECT_F, pointer: (f32, f32)) -> Result<()> {
+    let s = cx.scale();
     let (bx, by, radius) = BODY;
     let body = at(area, s, bx, by);
     let (gx, gy) = gaze(body, pointer, s);
@@ -164,19 +166,19 @@ fn temp_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
 pub fn draw_face(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     time: &LocalTime,
     pointer: (f32, f32),
 ) -> Result<()> {
-    let back = clock_shift_dip(&crate::settings_ui::live::current()) * cx.scale;
+    let back = clock_shift_dip(&crate::settings_ui::live::current()) * cx.scale();
     let dot_area = D2D_RECT_F {
         left: area.left - back,
         right: area.right - back,
         ..area
     };
     draw_dot(cx, dot_area, pointer)?;
-    Shell::draw_idle_clock(cx, clock_area(area, cx.scale), time, None)
+    idle_pill::draw_clock(cx, clock_area(area, cx.scale()), &clock_text(time), None)
 }
 
 /// Draws the weather of `forecast` beside the clock of the pet pill `area`; placeholders while it `loading`.
@@ -184,19 +186,19 @@ pub fn draw_face(
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
 pub fn draw_weather(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     forecast: Option<&WeatherForecast>,
     loading: bool,
 ) -> Result<()> {
     let Some(forecast) = forecast else {
         if loading {
-            weather_glance::draw_glyph_skeleton(cx, glyph_area(area, cx.scale))?;
-            weather_glance::draw_temp_skeleton(cx, temp_area(area, cx.scale))?;
+            weather_glance::draw_glyph_skeleton(cx, glyph_area(area, cx.scale()))?;
+            weather_glance::draw_temp_skeleton(cx, temp_area(area, cx.scale()))?;
         }
         return Ok(());
     };
-    let s = cx.scale;
+    let s = cx.scale();
     let temp_left =
         (weather_glance::temp_left(cx, temp_area(area, s), forecast)? - centre_x(area)) / s;
     let cfg = crate::settings_ui::live::current();
@@ -228,12 +230,12 @@ fn glyph_left_dip(temp_left: f32, clock_right: f32, usual_left: f32) -> f32 {
 /// # Errors
 /// Returns the failing `DirectWrite` call.
 pub fn temp_left(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     forecast: Option<&WeatherForecast>,
 ) -> Result<Option<f32>> {
     forecast
-        .map(|forecast| weather_glance::temp_left(cx, temp_area(area, cx.scale), forecast))
+        .map(|forecast| weather_glance::temp_left(cx, temp_area(area, cx.scale()), forecast))
         .transpose()
 }
 

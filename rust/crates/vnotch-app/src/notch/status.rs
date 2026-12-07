@@ -54,7 +54,7 @@ pub(super) fn gear_press(st: &State, x: f32, y: f32) -> bool {
 
 /// Installs the update a click started, once its download is verified, and reports a failed download.
 /// Called from the clock, which checks the download only every few ticks.
-pub(super) fn poll_install() {
+pub(crate) fn poll_install() {
     if !INSTALL_PENDING.load(Ordering::Acquire) {
         return;
     }
@@ -103,7 +103,7 @@ fn open_if_gear(st: &State, x: f32, y: f32, width: f32) -> bool {
 
 /// Starts the download of the offered update, or launches the installer when it is already verified. A
 /// running download is left alone.
-fn update_clicked() {
+pub(crate) fn update_clicked() {
     let Some(service) = updates::service() else {
         return;
     };

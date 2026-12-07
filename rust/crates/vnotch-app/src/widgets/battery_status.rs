@@ -10,15 +10,16 @@ use std::ptr::{null, null_mut};
 
 use vnotch_core::power::battery::BatterySnapshot;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
 use windows::core::Result;
 use windows_numerics::Matrix3x2;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-use super::shell::{NotchSpace, text};
+use super::canvas::Canvas;
+use super::canvas::{Faded, text};
+use super::shell::NotchSpace;
 use super::tooltip::Tip;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Anchor, Color};
 use crate::easing::{Ease, Motion};
 use crate::i18n::tr;
 use crate::icon_data;
@@ -215,9 +216,9 @@ impl BatteryIndicator {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub(super) fn draw(
+    pub(crate) fn draw(
         &self,
-        cx: &DrawCx<'_>,
+        cx: &dyn Canvas,
         space: &NotchSpace,
         battery: &BatterySnapshot,
     ) -> Result<()> {
@@ -234,7 +235,7 @@ impl BatteryIndicator {
         cx.text_anchored(&label, (label_right, space.y(ROW_CENTER)), Anchor::Right)?;
         let label_px = cx.text_width(&label)?;
         let linked = !battery.device_id.is_empty();
-        self.span.set(Some(hit_span(label_px / cx.scale, linked)));
+        self.span.set(Some(hit_span(label_px / cx.scale(), linked)));
         if linked {
             draw_linked_icon(cx, space, label_right - label_px)?;
         }
@@ -244,7 +245,7 @@ impl BatteryIndicator {
         if bolt_opacity > 0.004 {
             let center = (body_left + BODY_W / 2.0 + 0.5, ROW_CENTER);
             let scale = look.bolt_scale.value(now) as f32;
-            draw_bolt(&cx.faded(bolt_opacity), space, center, scale)?;
+            draw_bolt(&Faded::new(cx, bolt_opacity), space, center, scale)?;
         }
         Ok(())
     }
@@ -338,10 +339,10 @@ fn pulse(elapsed: f64) -> f64 {
 }
 
 /// The Bluetooth glyph left of the percentage, 4 DIPs clear of it (`LinkedDeviceBatteryIconView`).
-fn draw_linked_icon(cx: &DrawCx<'_>, space: &NotchSpace, label_left: f32) -> Result<()> {
-    let size = LINKED_SIZE * cx.scale;
+fn draw_linked_icon(cx: &dyn Canvas, space: &NotchSpace, label_left: f32) -> Result<()> {
+    let size = LINKED_SIZE * cx.scale();
     let top = space.y(ROW_CENTER + 0.75) - size / 2.0;
-    let left = label_left - LINKED_GAP * cx.scale - size;
+    let left = label_left - LINKED_GAP * cx.scale() - size;
     let view = Viewbox {
         canvas: (24.0, 24.0),
         dest: (left, top, size, size),
@@ -351,7 +352,7 @@ fn draw_linked_icon(cx: &DrawCx<'_>, space: &NotchSpace, label_left: f32) -> Res
 
 /// The outlined body, the fill scaled from its left edge, and the terminal outside the right edge.
 fn draw_body(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     space: &NotchSpace,
     look: &Look,
     (left, now): (f32, f64),
@@ -365,8 +366,8 @@ fn draw_body(
     stroke_rounded_rect(
         cx,
         outline,
-        (BODY_CORNER - half) * cx.scale,
-        (BORDER * cx.scale, RIM),
+        (BODY_CORNER - half) * cx.scale(),
+        (BORDER * cx.scale(), RIM),
     )?;
     let fill_w = (BODY_W - 2.0 * (BORDER + FILL_MARGIN.0)) * look.fill_ratio.value(now) as f32;
     if fill_w > 0.01 {
@@ -377,8 +378,8 @@ fn draw_body(
             (left + BORDER + FILL_MARGIN.0, top + BORDER + FILL_MARGIN.1),
             (fill_w, BODY_H - 2.0 * (BORDER + FILL_MARGIN.1)),
         );
-        let radius = FILL_CORNER.min(fill_w / 2.0) * cx.scale;
-        cx.faded(fill_opacity as f32).rounded_rect(
+        let radius = FILL_CORNER.min(fill_w / 2.0) * cx.scale();
+        Faded::new(cx, fill_opacity as f32).rounded_rect(
             rect,
             radius,
             ink(look.fill_color.value(now)),
@@ -388,15 +389,15 @@ fn draw_body(
 }
 
 /// The terminal nub outside the body's right edge.
-fn draw_terminal(cx: &DrawCx<'_>, space: &NotchSpace, left: f32) -> Result<()> {
+fn draw_terminal(cx: &dyn Canvas, space: &NotchSpace, left: f32) -> Result<()> {
     let terminal_left = space.x(left + BODY_W);
     let clip = D2D_RECT_F {
         left: terminal_left,
         top: space.y(ROW_CENTER - TERMINAL.1 / 2.0),
-        right: terminal_left + TERMINAL.0 * cx.scale,
+        right: terminal_left + TERMINAL.0 * cx.scale(),
         bottom: space.y(ROW_CENTER + TERMINAL.1 / 2.0),
     };
-    cx.clipped(clip, || {
+    cx.clipped(clip, &mut || {
         let rect = space.rect(
             (
                 left + BODY_W - TERMINAL_CORNER,
@@ -404,39 +405,23 @@ fn draw_terminal(cx: &DrawCx<'_>, space: &NotchSpace, left: f32) -> Result<()> {
             ),
             (TERMINAL.0 + TERMINAL_CORNER, TERMINAL.1),
         );
-        cx.rounded_rect(rect, TERMINAL_CORNER * cx.scale, RIM)
+        cx.rounded_rect(rect, TERMINAL_CORNER * cx.scale(), RIM)
     })
 }
 
 /// Strokes a rounded rectangle `(left, top, width, height)` centred on its edge with `width` pixels.
 pub(super) fn stroke_rounded_rect(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     rect: (f32, f32, f32, f32),
     radius: f32,
     (width, color): (f32, Color),
 ) -> Result<()> {
-    let brush = cx.brush(color)?;
-    let shape = D2D1_ROUNDED_RECT {
-        rect: D2D_RECT_F {
-            left: rect.0,
-            top: rect.1,
-            right: rect.0 + rect.2,
-            bottom: rect.1 + rect.3,
-        },
-        radiusX: radius,
-        radiusY: radius,
-    };
-    // SAFETY: drawing between BeginDraw/EndDraw on a live context; `shape` outlives the call.
-    unsafe {
-        cx.dc
-            .DrawRoundedRectangle(&raw const shape, &brush, width, None);
-    }
-    Ok(())
+    cx.stroke_rounded_rect(rect, radius, (width, color))
 }
 
 /// `ChargingBolt`: a `Viewbox` over a grid holding the bolt outlined in black (5.5-DIP round-joined
 /// stroke) and, stretched uniformly into the same grid, the white bolt; `scale` is `ChargingBoltScale`.
-fn draw_bolt(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32), scale: f32) -> Result<()> {
+fn draw_bolt(cx: &dyn Canvas, space: &NotchSpace, center: (f32, f32), scale: f32) -> Result<()> {
     let Some((gx, gy, gx1, gy1)) = cx.path_bounds(icon_data::CHARGING_BOLT) else {
         return Ok(());
     };
@@ -447,7 +432,7 @@ fn draw_bolt(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32), scale: f32
         (grid_w - gw * fill_scale) / 2.0,
         (grid_h - gh * fill_scale) / 2.0,
     );
-    let unit = (BOLT_BOX.0 / grid_w).min(BOLT_BOX.1 / grid_h) * scale * cx.scale;
+    let unit = (BOLT_BOX.0 / grid_w).min(BOLT_BOX.1 / grid_h) * scale * cx.scale();
     let origin = (
         space.x(center.0) - grid_w * unit / 2.0,
         space.y(center.1) - grid_h * unit / 2.0,
@@ -466,7 +451,7 @@ fn draw_bolt(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32), scale: f32
 }
 
 /// The black outlined bolt (`outline`) or the white fill bolt, under `matrix`.
-fn paint_bolt(cx: &DrawCx<'_>, matrix: Matrix3x2, outline: bool) -> Result<()> {
+fn paint_bolt(cx: &dyn Canvas, matrix: Matrix3x2, outline: bool) -> Result<()> {
     let paint = if outline {
         PathPaint {
             fill: Some(BLACK),

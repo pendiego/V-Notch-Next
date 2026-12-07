@@ -17,6 +17,7 @@ mod lock;
 mod menu;
 mod panels;
 mod selection;
+pub(crate) mod slint_api;
 mod thumbs;
 mod view;
 
@@ -68,7 +69,7 @@ const MAX_PENDING_BYTES: u64 = 192 * 1024 * 1024;
 
 /// Which field takes typed characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Focus {
+pub(crate) enum Focus {
     None,
     Search,
     Label,
@@ -667,7 +668,7 @@ impl ClipboardPage {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
+    pub(in crate::widgets) fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
         self.dirty.set(false);
         self.prepare_frame();
         self.thumbs.borrow_mut().begin(cx.dc);

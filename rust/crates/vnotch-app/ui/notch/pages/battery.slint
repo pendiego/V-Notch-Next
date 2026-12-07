@@ -1,0 +1,189 @@
+// The Battery Hub page (`src/notch_ui/pages/battery.rs`, ported from `widgets/battery_page.rs`): this PC's battery and
+// the connected devices that report a level, three rows a column, two columns, the wheel turning the page.
+// Rust computes the rows (text, inks, icons, fill) and the column layout; this file only draws them.
+
+export struct BatteryRowData {
+    name: string,
+    percent: string,
+    state: string,
+    name-ink: color,
+    percent-ink: color,
+    state-ink: color,
+    level-ink: color,
+    tile-ink: color,
+    fill-ink: color,
+    // Share of the bar that is filled, 0..1.
+    fill: float,
+    device-icon: string,
+    level-icon: string,
+}
+
+export global BatteryBridge {
+    // The rows of the shown page only.
+    in property <[BatteryRowData]> rows;
+    // Few rows share one wide column, centred from `first-top`.
+    in property <bool> wide;
+    in property <length> first-top: 38px;
+    in property <string> empty-text;
+    in property <string> empty-icon;
+    // The `n/N` mark; empty when the rows fit one page.
+    in property <string> mark;
+    // The wheel moved: positive is up (previous page).
+    callback wheel(float);
+}
+
+component Glyph inherits Path {
+    in property <string> d;
+    viewbox-width: 256;
+    viewbox-height: 256;
+    commands: d;
+}
+
+component Row {
+    in property <BatteryRowData> data;
+    in property <length> col-width;
+    property <length> text-left: 40px;
+    property <length> text-width: col-width - text-left;
+    property <length> mid: 8px;
+
+    // Device tile.
+    Rectangle {
+        x: 0;
+        y: 14px - 15px;
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        background: #ffffff14;
+    }
+    Glyph {
+        x: 15px - 8.5px;
+        y: 14px - 8.5px;
+        width: 17px;
+        height: 17px;
+        d: data.device-icon;
+        fill: data.tile-ink;
+    }
+
+    name := Text {
+        x: text-left;
+        y: mid - 10px;
+        height: 20px;
+        width: min(self.preferred-width, text-width - 88px);
+        text: data.name;
+        font-size: 13px;
+        font-weight: 700;
+        color: data.name-ink;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    percent := Text {
+        x: col-width - self.preferred-width;
+        y: mid - 10px;
+        height: 20px;
+        width: self.preferred-width;
+        text: data.percent;
+        font-size: 13px;
+        font-weight: 700;
+        color: data.percent-ink;
+        vertical-alignment: center;
+    }
+    property <length> glyph-left: percent.x - 5px - 16px;
+    Glyph {
+        x: glyph-left;
+        y: mid - 8px;
+        width: 16px;
+        height: 16px;
+        d: data.level-icon;
+        fill: data.level-ink;
+    }
+    // The state word, left out when it would not fit before the level glyph.
+    if data.state != "": Text {
+        property <length> at: name.x + name.width + 8px;
+        x: at;
+        y: mid - 10px;
+        height: 20px;
+        width: self.preferred-width;
+        text: data.state;
+        font-size: 11px;
+        font-weight: 700;
+        color: data.state-ink;
+        vertical-alignment: center;
+        visible: at + self.preferred-width + 8px <= glyph-left;
+    }
+
+    // The level bar.
+    Rectangle {
+        x: text-left;
+        y: 22px;
+        width: text-width;
+        height: 6px;
+        border-radius: 3px;
+        background: #ffffff1c;
+    }
+    if data.fill > 0: Rectangle {
+        x: text-left;
+        y: 22px;
+        width: text-width * data.fill;
+        height: 6px;
+        border-radius: 3px;
+        background: data.fill-ink;
+    }
+}
+
+export component BatteryPage {
+    // The wheel anywhere on the page. A non-interactive Flickable takes only the wheel and lets presses fall through
+    // to the shell (window drag); each wheel move is read as a direction and the viewport put back to the middle.
+    Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: root.height * 3;
+        content-y: -root.height;
+        changed content-y => {
+            if self.content-y != -root.height {
+                BatteryBridge.wheel(self.content-y > -root.height ? 1 : -1);
+                self.content-y = -root.height;
+            }
+        }
+    }
+
+    for r[i] in BatteryBridge.rows: Row {
+        x: BatteryBridge.wide ? 24px : (i < 3 ? 24px : 24px + 208px + 16px);
+        y: BatteryBridge.first-top + mod(i, 3) * 46px;
+        data: r;
+        col-width: BatteryBridge.wide ? 432px : 208px;
+    }
+
+    if BatteryBridge.rows.length == 0: Glyph {
+        x: root.width / 2 - 15px;
+        y: root.height / 2 - 14px - 15px;
+        width: 30px;
+        height: 30px;
+        d: BatteryBridge.empty-icon;
+        fill: #ffffff66;
+    }
+    if BatteryBridge.rows.length == 0: Text {
+        y: root.height / 2 + 20px - 10px;
+        width: root.width;
+        height: 20px;
+        text: BatteryBridge.empty-text;
+        font-size: 13px;
+        font-weight: 700;
+        color: #ffffff99;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if BatteryBridge.mark != "": Text {
+        x: root.width - 24px - 100px;
+        y: root.height - 10px - 8px;
+        width: 100px;
+        height: 16px;
+        text: BatteryBridge.mark;
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffffff99;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}

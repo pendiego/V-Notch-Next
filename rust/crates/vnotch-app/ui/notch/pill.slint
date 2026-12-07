@@ -1,0 +1,151 @@
+// The folded pill's content and the status row's battery and update glyphs. Rust (`src/notch_ui/pill.rs`) runs the
+// painters of `widgets/` against a recording canvas (`pill_cx.rs`) and pushes the result as rows; this file only draws
+// them. Every length is in DIPs from the top-left of the box the scene is placed in.
+
+// One recorded primitive. `kind`: 0 rectangle, 1 text, 2 path, 3 gradient path.
+export struct PillItem {
+    kind: int,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    radius: length,
+    color: color,
+    color2: color,
+    has-fill: bool,
+    has-stroke: bool,
+    stroke-width: length,
+    round-join: bool,
+    round-cap: bool,
+    even-odd: bool,
+    alpha: float,
+    text: string,
+    size: length,
+    weight: int,
+    pill-font: bool,
+    align: int,
+    elide: bool,
+    commands: string,
+    clip: bool,
+    clip-x: length,
+    clip-y: length,
+    clip-w: length,
+    clip-h: length,
+}
+
+export global PillBridge {
+    // The folded pill's content.
+    in property <[PillItem]> items;
+    // The status row's battery and update glyphs, in notch-local DIPs.
+    in property <[PillItem]> status-items;
+    // The music pill's artwork thumbnail, in pill DIPs.
+    in property <image> thumb;
+    in property <bool> thumb-visible;
+    in property <length> thumb-x;
+    in property <length> thumb-y;
+    in property <length> thumb-size: 25px;
+    in property <length> thumb-radius: 7px;
+}
+
+global Margin {
+    out property <length> room: 120px;
+}
+
+component PillShape {
+    in property <PillItem> item;
+    in property <length> box-w;
+    in property <length> box-h;
+
+    if item.kind == 0: Rectangle {
+        x: item.x;
+        y: item.y;
+        width: item.w;
+        height: item.h;
+        border-radius: item.radius;
+        background: item.color;
+    }
+    if item.kind == 1: Text {
+        x: item.x;
+        y: item.y;
+        width: item.w;
+        height: item.h;
+        text: item.text;
+        color: item.color;
+        font-size: item.size;
+        font-weight: item.weight;
+        font-family: item.pill-font ? "Segoe UI" : "Segoe UI Variable Display";
+        horizontal-alignment: item.align == 0 ? TextHorizontalAlignment.left : item.align == 1 ? TextHorizontalAlignment.center : TextHorizontalAlignment.right;
+        vertical-alignment: center;
+        overflow: item.elide ? TextOverflow.elide : TextOverflow.clip;
+        wrap: no-wrap;
+    }
+    // A path is drawn only inside its own box, so the box reaches `Margin.room` past the pill on every side (the
+    // garland's lights hang outside it) and the viewbox keeps the pill's coordinates.
+    if item.kind == 2: Path {
+        x: -Margin.room;
+        y: -Margin.room;
+        width: root.box-w + 2 * Margin.room;
+        height: root.box-h + 2 * Margin.room;
+        viewbox-x: -Margin.room / 1px;
+        viewbox-y: -Margin.room / 1px;
+        viewbox-width: (root.box-w + 2 * Margin.room) / 1px;
+        viewbox-height: (root.box-h + 2 * Margin.room) / 1px;
+        commands: item.commands;
+        fill: item.has-fill ? item.color : transparent;
+        fill-rule: item.even-odd ? FillRule.evenodd : FillRule.nonzero;
+        stroke: item.has-stroke ? item.color2 : transparent;
+        stroke-width: item.has-stroke ? item.stroke-width : 0px;
+        stroke-line-join: item.round-join ? LineJoin.round : LineJoin.miter;
+        stroke-line-cap: item.round-cap ? LineCap.round : LineCap.butt;
+    }
+    if item.kind == 3: Path {
+        x: item.x;
+        y: item.y;
+        width: item.w;
+        height: item.h;
+        viewbox-width: item.w / 1px;
+        viewbox-height: item.h / 1px;
+        commands: item.commands;
+        fill: @linear-gradient(180deg, item.color, item.color2);
+        fill-rule: FillRule.nonzero;
+        opacity: item.alpha;
+    }
+}
+
+// The artwork thumbnail in its rounded square.
+export component PillThumb {
+    if PillBridge.thumb-visible: Rectangle {
+        x: PillBridge.thumb-x;
+        y: PillBridge.thumb-y;
+        width: PillBridge.thumb-size;
+        height: PillBridge.thumb-size;
+        border-radius: PillBridge.thumb-radius;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: PillBridge.thumb;
+            image-fit: cover;
+        }
+    }
+}
+
+// Draws `items` in a box of `width` x `height` DIPs; a clipped row sits in its own clipping rectangle.
+export component PillScene {
+    in property <[PillItem]> items;
+
+    for item in root.items: Rectangle {
+        x: item.clip ? item.clip-x : 0px;
+        y: item.clip ? item.clip-y : 0px;
+        width: item.clip ? item.clip-w : root.width;
+        height: item.clip ? item.clip-h : root.height;
+        clip: item.clip;
+        PillShape {
+            x: item.clip ? -item.clip-x : 0px;
+            y: item.clip ? -item.clip-y : 0px;
+            item: item;
+            box-w: root.width;
+            box-h: root.height;
+        }
+    }
+}

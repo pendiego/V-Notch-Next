@@ -42,7 +42,7 @@ const GLOW_OPACITY: f32 = 0.5;
 
 /// Adaptive UI colours derived from the active album art.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct MediaColors {
+pub(crate) struct MediaColors {
     pub title: Color,
     pub artist: Color,
     pub accent: Color,
@@ -62,7 +62,7 @@ impl Default for MediaColors {
 
 /// Cached blurred artwork and extracted palette for the expanded media page.
 #[derive(Default)]
-pub(super) struct MediaBackground {
+pub(crate) struct MediaBackground {
     generation: Option<u64>,
     blurred: Option<Artwork>,
     cache: ArtCache,
@@ -75,7 +75,7 @@ pub(super) struct MediaBackground {
 
 impl MediaBackground {
     /// Updates cached palette and blurred backdrop when the artwork generation changes.
-    pub(super) fn sync(&mut self, art: Option<&Artwork>) {
+    pub(crate) fn sync(&mut self, art: Option<&Artwork>) {
         let next_gen = art.map(|a| a.generation);
         if self.generation == next_gen {
             return;
@@ -111,7 +111,27 @@ impl MediaBackground {
         self.blurred = blur_artwork(art, &straight);
     }
 
-    pub(super) fn colors(&self) -> MediaColors {
+    /// The blurred backdrop artwork, when the artwork has one.
+    pub(crate) fn blurred(&self) -> Option<&Artwork> {
+        self.blurred.as_ref()
+    }
+
+    /// The cover's soft halo bitmap.
+    pub(crate) fn glow(&self) -> Option<&Artwork> {
+        self.glow.as_ref()
+    }
+
+    /// Opacity of the two backdrop layers' base.
+    pub(crate) fn backdrop_opacity(&self) -> f32 {
+        self.backdrop_opacity
+    }
+
+    /// Opacity of the black dim over the backdrop.
+    pub(crate) fn dim_opacity(&self) -> f32 {
+        self.dim_opacity
+    }
+
+    pub(crate) fn colors(&self) -> MediaColors {
         // Without artwork the palette is the live accent, which can change while the generation does not.
         if self.generation.is_none() {
             return MediaColors::default();
@@ -120,7 +140,7 @@ impl MediaBackground {
     }
 
     /// The cover's soft halo, filling `bounds` (pixels) behind the cover.
-    pub(super) fn draw_glow(&self, cx: &DrawCx<'_>, bounds: (f32, f32, f32, f32)) -> Result<()> {
+    pub(crate) fn draw_glow(&self, cx: &DrawCx<'_>, bounds: (f32, f32, f32, f32)) -> Result<()> {
         let Some(glow) = self.glow.as_ref() else {
             return Ok(());
         };
@@ -139,7 +159,7 @@ impl MediaBackground {
     }
 
     /// Draws the two radial-masked blurred layers and brightness dim overlay behind the Media page.
-    pub(super) fn draw(
+    pub(crate) fn draw(
         &self,
         cx: &DrawCx<'_>,
         space: &NotchSpace,

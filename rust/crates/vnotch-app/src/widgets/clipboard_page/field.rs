@@ -32,6 +32,22 @@ impl Field {
         self.text.chars().count()
     }
 
+    /// Replaces the text with `text` cut to the field's rules: control characters dropped, at most `max_chars`
+    /// characters. Returns whether the text changed. The old bytes are overwritten.
+    pub fn set_text(&mut self, text: &str) -> bool {
+        let next: String = text
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(self.max_chars)
+            .collect();
+        if next == self.text {
+            return false;
+        }
+        drop(self.take_bytes());
+        self.text = next;
+        true
+    }
+
     /// Appends a printable character within the limit; returns whether the text changed.
     pub fn push(&mut self, c: char) -> bool {
         if c.is_control() || self.chars() >= self.max_chars {

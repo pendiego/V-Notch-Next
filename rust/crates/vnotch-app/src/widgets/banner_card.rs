@@ -25,14 +25,14 @@ use crate::icon_data;
 use crate::theme;
 
 const CHARS_PER_EM: f64 = 0.55;
-const QUOTA_TRACK: Color = Color(255, 255, 255, 0x1F);
+pub(crate) const QUOTA_TRACK: Color = Color(255, 255, 255, 0x1F);
 /// Side of the brand glyph inside a provider badge.
-const QUOTA_GLYPH: f32 = 16.0;
-const QUOTA_WARN: Color = Color(0xF5, 0xB8, 0x4B, 255);
-const QUOTA_CRITICAL: Color = Color(0xF0, 0x7C, 0x7C, 255);
+pub(crate) const QUOTA_GLYPH: f32 = 16.0;
+pub(crate) const QUOTA_WARN: Color = Color(0xF5, 0xB8, 0x4B, 255);
+pub(crate) const QUOTA_CRITICAL: Color = Color(0xF0, 0x7C, 0x7C, 255);
 
 /// `DirectWrite` text measurer for banner wrapping (`AppNotificationBodyText` / `aiUsage.remaining`).
-pub(super) struct TextMeasure(Option<(IDWriteFactory, Fonts)>);
+pub(crate) struct TextMeasure(Option<(IDWriteFactory, Fonts)>);
 
 impl TextMeasure {
     /// Creates a measurer backed by `DirectWrite` and the bundled SF Pro font collection.
@@ -162,14 +162,14 @@ fn with_transform(
 }
 
 /// Animated per-row values matching `Controls/AiQuotaBanner.cs`.
-struct RowAnim {
-    opacity: f32,
-    slide_y: f32,
-    logo_scale: f32,
-    fill: f32,
+pub(crate) struct RowAnim {
+    pub(crate) opacity: f32,
+    pub(crate) slide_y: f32,
+    pub(crate) logo_scale: f32,
+    pub(crate) fill: f32,
 }
 
-fn quota_row_anim(index: usize, remaining: f64, view: &View<'_>) -> RowAnim {
+pub(crate) fn quota_row_anim(index: usize, remaining: f64, view: &View<'_>) -> RowAnim {
     let delay = 50.0 + (index.min(5) as f64) * 30.0;
     let target_fill = (remaining / 100.0).clamp(0.0, 1.0);
     let mut logo_scale = Motion::at(0.92);
@@ -352,7 +352,7 @@ fn draw_quota_track(env: &Env<'_>, origin: (f32, f32), style: (f32, f32, Color))
     Ok(())
 }
 
-fn format_percent(remaining: f64) -> String {
+pub(crate) fn format_percent(remaining: f64) -> String {
     let clamped = remaining.clamp(0.0, 100.0);
     let rounded = (clamped * 10.0).round() / 10.0;
     if (rounded - rounded.round()).abs() < 0.05 {
@@ -371,10 +371,10 @@ const BADGE_TINTS: [Color; 5] = [
     Color(0xBF, 0x5A, 0xF2, 255),
 ];
 /// Opacity of the unfilled part of a progress line.
-const NOTICE_TRACK_ALPHA: u8 = 0x4D;
+pub(crate) const NOTICE_TRACK_ALPHA: u8 = 0x4D;
 
 /// The tint of the badge of `key` (an app id or a provider name).
-fn badge_tint(key: &str) -> Color {
+pub(crate) fn badge_tint(key: &str) -> Color {
     let slot = key.bytes().fold(0usize, |h, b| {
         h.wrapping_mul(31).wrapping_add(usize::from(b))
     });
@@ -382,15 +382,15 @@ fn badge_tint(key: &str) -> Color {
 }
 
 /// The 18% fill of a badge tinted `tint`.
-const fn badge_fill(tint: Color) -> Color {
+pub(crate) const fn badge_fill(tint: Color) -> Color {
     Color(tint.0, tint.1, tint.2, 0x2E)
 }
 
-const NOTICE_TITLE_FONT: f32 = layout::NOTICE_TITLE_SIZE as f32;
-const NOTICE_BODY_FONT: f32 = layout::NOTICE_BODY_SIZE as f32;
-const NOTICE_TIME_FONT: f32 = 11.5;
-const NOTICE_INITIALS_FONT: f32 = 14.0;
-const NOTICE_LOGO_SIZE: f32 = 22.0;
+pub(crate) const NOTICE_TITLE_FONT: f32 = layout::NOTICE_TITLE_SIZE as f32;
+pub(crate) const NOTICE_BODY_FONT: f32 = layout::NOTICE_BODY_SIZE as f32;
+pub(crate) const NOTICE_TIME_FONT: f32 = 11.5;
+pub(crate) const NOTICE_INITIALS_FONT: f32 = 14.0;
+pub(crate) const NOTICE_LOGO_SIZE: f32 = 22.0;
 
 /// Draws a system notification card: the circular badge, the title and body, and the progress line.
 fn draw_app(env: &Env<'_>, shape: Shape, app: &AppCard, view: &View<'_>) -> Result<()> {
@@ -457,7 +457,7 @@ fn draw_logo(env: &Env<'_>, centre: (f32, f32), logo: &RgbaIcon) -> Result<()> {
 }
 
 /// Height of the title line with its padding (`AppNotificationTitleText`).
-fn title_height() -> f32 {
+pub(crate) fn title_height() -> f32 {
     layout::line(layout::NOTICE_TITLE_SIZE) as f32 + layout::NOTICE_TITLE_PAD as f32
 }
 

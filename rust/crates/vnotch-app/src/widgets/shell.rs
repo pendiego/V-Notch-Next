@@ -56,7 +56,7 @@ use super::volume_hud::{Pill, VolumeHud, Wheel};
 use super::{AnalogClock, DigitalClock, WordClock};
 use super::{pill_garland, pill_pet};
 
-const UPDATE_GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
+pub(crate) const UPDATE_GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
 /// The keyboard focus ring around the focused navigation control.
 const FOCUS_RING: Color = Color(255, 255, 255, 0xE6);
 /// Label size of the active navigation tab, in DIPs.
@@ -71,14 +71,14 @@ pub(crate) const GEAR_RIGHT: f32 = 25.6;
 /// Centre of the status row's pin, in DIPs from the right edge: left of the gear.
 pub(crate) const PIN_RIGHT: f32 = 81.2;
 /// The pin's centre while the battery indicator shows: left of the battery's label and icon.
-const PIN_RIGHT_BATTERY: f32 = 57.0;
+pub(crate) const PIN_RIGHT_BATTERY: f32 = 57.0;
 /// Left of the battery: while the update icon shows (it sits at `UPDATE_RIGHT`, where the pin would overlap it) and on
 /// the Clipboard tray, whose own header icons fill the space right of the tabs.
-const PIN_RIGHT_TRAY: f32 = 178.0;
+pub(crate) const PIN_RIGHT_TRAY: f32 = 178.0;
 /// Centre of the update icon, in DIPs from the right edge.
-const UPDATE_RIGHT: f32 = 53.4;
+pub(crate) const UPDATE_RIGHT: f32 = 53.4;
 /// Centre height of the status row's icons, in DIPs from the top.
-const STATUS_TOP: f32 = 14.3;
+pub(crate) const STATUS_TOP: f32 = 14.3;
 /// Pointer target around a status icon, in DIPs: larger than the 16 DIP glyph so it is easy to hit.
 const STATUS_TARGET: f32 = 24.0;
 
@@ -455,7 +455,7 @@ pub fn page_size(view: NotchView, island: bool) -> (f64, f64) {
 pub const MAX_PAGE_SIZE: (f64, f64) = (620.0, 378.0);
 
 /// A visualizer on the settings' capture device, capped to the animation rate.
-fn visualizer_for(cfg: &NotchSettings) -> Visualizer {
+pub(crate) fn visualizer_for(cfg: &NotchSettings) -> Visualizer {
     configure_audio_device(&cfg.visualizer_audio_device_id);
     let mut visualizer = Visualizer::new();
     visualizer.set_target_fps(animation_rate(cfg));
@@ -705,7 +705,10 @@ impl Shell {
 
     /// Applies the tab order, tab visibility, clock faces and device settings of `cfg` to the running shell.
     /// A hidden camera tab stops the camera at once (`StopCameraPreviewForViewExit`).
-    #[allow(clippy::too_many_lines, reason = "one flat list of setting-to-service hand-offs")]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one flat list of setting-to-service hand-offs"
+    )]
     pub fn apply_settings(&self, cfg: &NotchSettings) {
         let tabs = visible_tabs(
             &cfg.nav_tab_order,
@@ -720,8 +723,7 @@ impl Shell {
         }
         *self.tabs.borrow_mut() = tabs;
         self.slot.set(Slot::of(&cfg.expanded_widget));
-        self.clock_face
-            .set(Slot::clock_face(&cfg.clock_page_style));
+        self.clock_face.set(Slot::clock_face(&cfg.clock_page_style));
         self.ai_compact.set(cfg.ai_usage_compact);
         self.pill.sync(cfg);
         *self.timer_clock.borrow_mut() = super::clock_for_style(&cfg.clock_page_style, false);
@@ -1612,27 +1614,7 @@ impl Shell {
         time: &LocalTime,
         charge: Option<&super::idle_pill::Charge>,
     ) -> Result<()> {
-        let cfg = crate::settings_ui::live::current();
-        let (hour, suffix) = if cfg.pill_clock_24h {
-            (time.hour, "")
-        } else {
-            let h = time.hour % 12;
-            (
-                if h == 0 { 12 } else { h },
-                if time.hour < 12 { " AM" } else { " PM" },
-            )
-        };
-        let seconds = if cfg.pill_clock_seconds {
-            format!(":{:02}", time.second)
-        } else {
-            String::new()
-        };
-        let text = if cfg.pill_clock_24h {
-            format!("{hour:02}:{:02}{seconds}", time.minute)
-        } else {
-            format!("{hour}:{:02}{seconds}{suffix}", time.minute)
-        };
-        super::idle_pill::draw_clock(cx, area, &text, charge)
+        super::idle_pill::draw_clock(cx, area, &pill_readout::clock_text(time), charge)
     }
 
     /// Whether the expanded notch shows the Media page, whose widget slot is drawn.
@@ -2044,15 +2026,15 @@ impl Shell {
     }
 }
 
-pub(super) struct NotchSpace {
+pub(crate) struct NotchSpace {
     left: f32,
     scale: f32,
-    pub(super) width: f32,
+    pub(crate) width: f32,
     height: f32,
 }
 
 impl NotchSpace {
-    pub(super) const fn for_popup(scale: f32, width: f32, height: f32) -> Self {
+    pub(crate) const fn for_popup(scale: f32, width: f32, height: f32) -> Self {
         Self {
             left: 0.0,
             scale,
@@ -2061,19 +2043,19 @@ impl NotchSpace {
         }
     }
 
-    pub(super) fn x(&self, dip: f32) -> f32 {
+    pub(crate) fn x(&self, dip: f32) -> f32 {
         self.left + dip * self.scale
     }
 
-    pub(super) fn y(&self, dip: f32) -> f32 {
+    pub(crate) fn y(&self, dip: f32) -> f32 {
         dip * self.scale
     }
 
-    pub(super) fn height(&self) -> f32 {
+    pub(crate) fn height(&self) -> f32 {
         self.height
     }
 
-    pub(super) fn rect(&self, left_top: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
+    pub(crate) fn rect(&self, left_top: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
         (
             self.x(left_top.0),
             self.y(left_top.1),
@@ -2082,7 +2064,7 @@ impl NotchSpace {
         )
     }
 
-    pub(super) fn centered(&self, center: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
+    pub(crate) fn centered(&self, center: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
         self.rect((center.0 - size.0 / 2.0, center.1 - size.1 / 2.0), size)
     }
 }
@@ -2296,7 +2278,7 @@ fn label_width(cx: &DrawCx<'_>, name: &str) -> Result<f32> {
 
 /// Whether an update is on offer: a newer release exists, or its installer is downloading or ready (C#
 /// `UpdateNotificationButton` is shown only then).
-fn update_offered() -> bool {
+pub(crate) fn update_offered() -> bool {
     updates::service().is_some_and(|service| {
         let (check, download) = service.status();
         matches!(check, updates::CheckState::Available(_))
@@ -2309,7 +2291,7 @@ fn update_offered() -> bool {
 
 /// The text beside the update icon while the installer downloads: the percent once the size is known (C#
 /// `UpdateNotificationButton` tooltip), else `Preparing...` or `Downloading...`.
-fn update_progress_label() -> Option<String> {
+pub(crate) fn update_progress_label() -> Option<String> {
     let (_, DownloadState::Running { downloaded, total }) = updates::service()?.status() else {
         return None;
     };
@@ -2827,14 +2809,14 @@ impl Shell {
 }
 
 /// The Width setting's default, the width at which each content keeps its own resting width.
-const DEFAULT_PILL_SETTING_WIDTH: f64 = 230.0;
+pub(crate) const DEFAULT_PILL_SETTING_WIDTH: f64 = 230.0;
 
 /// The Dynamic Island width setting's default.
-const ISLAND_DEFAULT_SETTING_WIDTH: f64 = 220.0;
+pub(crate) const ISLAND_DEFAULT_SETTING_WIDTH: f64 = 220.0;
 
 /// `base` moved by the active width setting's distance from its `default`, never below `floor` times `base` and never
 /// wider than the window the notch draws in (`MAX_PAGE_SIZE.0`; the swap chain would cut the rest).
-fn pill_width_for_setting(base: f64, setting: f64, default: f64, floor: f64) -> f64 {
+pub(crate) fn pill_width_for_setting(base: f64, setting: f64, default: f64, floor: f64) -> f64 {
     (base + setting - default)
         .max(base * floor)
         .min(MAX_PAGE_SIZE.0)

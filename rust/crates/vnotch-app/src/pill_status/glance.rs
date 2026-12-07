@@ -5,7 +5,8 @@ use vnotch_core::pill_status::{Chip, format_elapsed};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, TextOptions, Weight};
+use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
+use crate::widgets::canvas::Canvas;
 use crate::icons::Viewbox;
 use crate::widgets::pill_layout::{
     GAP_DIP, SECONDARY_DIP, clock_chars, left_edge, mid_y, room_before_clock,
@@ -39,8 +40,8 @@ pub fn label(chip: &Chip) -> String {
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, chip: &Chip) -> Result<()> {
-    let s = cx.scale;
+pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, chip: &Chip) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     let glyph_x = left_edge(area, s) + ICON_DIP / 2.0 * s;
     match chip {
@@ -69,8 +70,8 @@ pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, chip: &Chip) -> Result<()> {
     cx.text_with(&block, (x, mid), options).map(|_| ())
 }
 
-fn icon(cx: &DrawCx<'_>, path: &str, center_x: f32, mid: f32) -> Result<()> {
-    let size = ICON_DIP * cx.scale;
+fn icon(cx: &dyn Canvas, path: &str, center_x: f32, mid: f32) -> Result<()> {
+    let size = ICON_DIP * cx.scale();
     let view = Viewbox {
         canvas: (24.0, 24.0),
         dest: (center_x - size / 2.0, mid - size / 2.0, size, size),

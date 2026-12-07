@@ -10,12 +10,12 @@ use windows::core::Result;
 
 use super::canvas::{Canvas, Edge, Label, Paragraph};
 use super::layout::{
-    accent, ACTION_SIZE, ADD_LABEL_X, BODY_INK, CARD_FILL_HOVER, CARD_HEIGHT, CARD_LEFT,
-    CARD_RADIUS, CARD_TOP, CARD_WIDTH, CHIP_GAP, CHIP_HEIGHT, CHIP_ICON, CHIP_LEFT, CHIP_PAD,
-    CHIP_ROW, CHIP_TEXT, CHIP_TOP, CYAN, DELETE_X, DROP_EDGE, FAINT, GOLD, GREEN, HEADER_CENTER_Y,
+    ACTION_SIZE, ADD_LABEL_X, BODY_INK, CARD_FILL_HOVER, CARD_HEIGHT, CARD_LEFT, CARD_RADIUS,
+    CARD_TOP, CARD_WIDTH, CHIP_GAP, CHIP_HEIGHT, CHIP_ICON, CHIP_LEFT, CHIP_PAD, CHIP_ROW,
+    CHIP_TEXT, CHIP_TOP, CYAN, DELETE_X, DROP_EDGE, FAINT, GOLD, GREEN, HEADER_CENTER_Y,
     HEADER_HIT, HEADER_INK, Hit, LABEL_Y, PAGE_WIDTH, Rect, SEARCH, SEARCH_TEXT_LEFT, SECONDARY,
-    SECTION_CENTER_Y, SELECT_ALL_X, selected_edge, SETTINGS_X, SUBTITLE_Y, ZONE, card_left, square,
-    stage,
+    SECTION_CENTER_Y, SELECT_ALL_X, SETTINGS_X, SUBTITLE_Y, ZONE, accent, card_left, selected_edge,
+    square, stage,
 };
 use super::{Chip, ClipboardPage, Focus, State, thumb_pixels};
 use super::{lock, panels};
@@ -275,11 +275,7 @@ impl ClipboardPage {
     }
 
     /// File tiles: a document badge in the type's colour with its extension, or a folder, over a matching glow.
-    fn draw_file_body(
-        c: &Canvas<'_, '_>,
-        card: &ClipboardSearchCard,
-        well: Rect,
-    ) -> Result<()> {
+    fn draw_file_body(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, well: Rect) -> Result<()> {
         let ext = card.presentation.file_extension.trim_start_matches('.');
         let color = ext_color(ext);
         glow(c, well, color)?;
@@ -299,7 +295,7 @@ impl ClipboardPage {
 }
 
 /// The tile's name: a file or image title, the first line of other text, masked while sensitive.
-fn label_text<'a>(st: &'a State, card: &'a ClipboardSearchCard) -> &'a str {
+pub(super) fn label_text<'a>(st: &'a State, card: &'a ClipboardSearchCard) -> &'a str {
     let entry = &card.entry;
     let text: &str = if entry.is_sensitive {
         st.revealed.get(&entry.id).map_or(MASK, String::as_str)
@@ -358,7 +354,7 @@ fn draw_folder(c: &Canvas<'_, '_>, (x, y): (f32, f32), color: Color) -> Result<(
 }
 
 /// The colour of a file type's badge: images cyan, PDFs red, archives and the rest gold.
-fn ext_color(ext: &str) -> Color {
+pub(super) fn ext_color(ext: &str) -> Color {
     match ext.to_ascii_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => Color(0x2F, 0xB6, 0xD0, 255),
         "pdf" => Color(0xFF, 0x5F, 0x57, 255),
@@ -383,7 +379,7 @@ fn glow(c: &Canvas<'_, '_>, well: Rect, color: Color) -> Result<()> {
 }
 
 /// The colour of a kind's glow and symbol.
-fn kind_color(kind: ClipboardKind) -> Color {
+pub(super) fn kind_color(kind: ClipboardKind) -> Color {
     match kind {
         ClipboardKind::Link => CYAN,
         ClipboardKind::Code => GREEN,
@@ -491,7 +487,7 @@ fn draw_empty_note(c: &Canvas<'_, '_>) -> Result<()> {
 }
 
 /// The card's age in words: `0` just now, `1` minutes, `2` hours, `3` days.
-fn age_label(bucket: i32, value: i32) -> String {
+pub(super) fn age_label(bucket: i32, value: i32) -> String {
     let key = match bucket {
         1 => "clipboard.minutesAgo",
         2 => "clipboard.hoursAgo",
@@ -501,7 +497,7 @@ fn age_label(bucket: i32, value: i32) -> String {
     i18n::tr(key).replace("{0}", &value.to_string())
 }
 
-fn kind_glyph(kind: ClipboardKind) -> &'static str {
+pub(super) fn kind_glyph(kind: ClipboardKind) -> &'static str {
     match kind {
         ClipboardKind::Image => glyph::IMAGES,
         ClipboardKind::File => glyph::FILES,

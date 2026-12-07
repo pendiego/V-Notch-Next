@@ -1,0 +1,601 @@
+// Audio mixer page (`src/notch_ui/pages/audio.rs`): the System and Applications sections in one scrolling viewport,
+// the device menu, the loading badge and the scrollbar, with the colours, sizes and positions of the C# `AudioMixerView`.
+// Rust lays every element out (page coordinates in DIPs, per-element opacity, hover emphasis) and hit-tests the pointer;
+// this file only draws. The page box is 620 DIPs wide; the navigation row covers its top 34 DIPs.
+
+export struct AudioRowData {
+    // Row centre, page coordinates.
+    y: length,
+    alpha: float,
+    // 0 output, 1 input, 2 application.
+    kind: int,
+    label: string,
+    label-max: length,
+    percent: string,
+    muted: bool,
+    fill-w: length,
+    thumb-x: length,
+    // Slider emphasis, 0..1.
+    hover: float,
+    icon: image,
+    has-icon: bool,
+    pill-label: string,
+    pill-interactive: bool,
+    pill-hovered: bool,
+}
+
+export struct AudioHeaderData {
+    y: length,
+    alpha: float,
+    title: string,
+    // The chevron path (16 x 16, centred on the 8 x 5 triangle), already turned by how far the section is open.
+    chevron: string,
+    // The Volume column title; empty for the Applications header.
+    volume: string,
+    device: string,
+    // How far the section is open, 0..1: turns the chevron and fades the column titles.
+    open: float,
+}
+
+export struct AudioMenuItem {
+    name: string,
+    current: bool,
+    hovered: bool,
+}
+
+export global AudioBridge {
+    in property <color> accent: #8ea2ff;
+    in property <string> output-icon;
+    in property <string> input-icon;
+    // Content (shown once the first poll arrived).
+    in property <bool> content-visible;
+    in property <length> viewport-top: 48.5px;
+    in property <length> viewport-h;
+    in property <AudioHeaderData> system-header;
+    in property <AudioHeaderData> apps-header;
+    in property <length> system-top;
+    in property <length> system-h;
+    in property <length> apps-top;
+    in property <length> apps-h;
+    in property <[AudioRowData]> system-rows;
+    in property <[AudioRowData]> app-rows;
+    // Opacity of the viewport's top and bottom edges (they fade while content is hidden past them).
+    in property <float> edge-top: 1;
+    in property <float> edge-bottom: 1;
+    in property <bool> has-thumb;
+    in property <length> thumb-top;
+    in property <length> thumb-h;
+    // Loading badge.
+    in property <bool> loading-visible;
+    in property <float> loading-alpha: 1;
+    in property <length> loading-rise;
+    in property <float> loading-phase;
+    in property <string> loading-label;
+    // Device menu.
+    in property <bool> menu-visible;
+    in property <length> menu-top;
+    in property <float> menu-open;
+    in property <[AudioMenuItem]> menu-items;
+    // Pointer events in page DIPs: kind is down, up, move, cancel or leave; button is left, right, middle or other.
+    callback pointer(string, string, float, float);
+    // The wheel (vertical delta in logical pixels) at a page point; true when the page scrolled.
+    callback wheel(float, float, float) -> bool;
+}
+
+// A path icon fitted uniformly into a square box and centred in it, as a XAML `Viewbox` does: `bx..bh` are the path's
+// own bounds.
+component FitPath {
+    in property <string> commands;
+    in property <float> bx;
+    in property <float> by;
+    in property <float> bw;
+    in property <float> bh;
+    in property <length> box-size;
+    in property <color> ink;
+    property <float> unit: min(box-size / 1px / bw, box-size / 1px / bh);
+    width: box-size;
+    height: box-size;
+    Path {
+        x: (box-size - bw * unit * 1px) / 2;
+        y: (box-size - bh * unit * 1px) / 2;
+        width: bw * unit * 1px;
+        height: bh * unit * 1px;
+        viewbox-x: bx;
+        viewbox-y: by;
+        viewbox-width: bw;
+        viewbox-height: bh;
+        commands: root.commands;
+        fill: root.ink;
+        fill-rule: FillRule.evenodd;
+    }
+}
+
+// A Segoe Fluent Icons glyph centred on its own box.
+component Glyph {
+    in property <string> glyph;
+    in property <length> size;
+    in property <color> ink;
+    width: size * 1.4;
+    height: size * 1.4;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.glyph;
+        font-family: "Segoe Fluent Icons";
+        font-size: root.size;
+        color: root.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// A rounded rectangle with a one-DIP border drawn inside its bounds (WPF borders), over whatever is behind it.
+component Bordered {
+    in property <color> fill;
+    in property <length> radius;
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: root.radius - 1px;
+        background: root.fill;
+    }
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: #ffffff0f;
+    }
+}
+
+// The device pill at the right of a row (C# `CreateDeviceCombo`), centred on the row.
+component Pill {
+    in property <AudioRowData> rd;
+    x: 428px;
+    y: -14px;
+    width: 160px;
+    height: 28px;
+    Bordered {
+        width: parent.width;
+        height: parent.height;
+        fill: rd.pill-hovered && rd.pill-interactive ? #ffffff26 : #1c1c1e;
+        radius: 6px;
+    }
+    if rd.kind < 2: FitPath {
+        x: 9px;
+        y: 7.5px;
+        box-size: 13px;
+        commands: rd.kind == 0 ? AudioBridge.output-icon : AudioBridge.input-icon;
+        bx: rd.kind == 0 ? 32 : 1.335;
+        by: rd.kind == 0 ? 32 : 1.757;
+        bw: rd.kind == 0 ? 448 : 10.33;
+        bh: rd.kind == 0 ? 448 : 15.679;
+        ink: #ffffff99;
+    }
+    if rd.kind == 2: Glyph {
+        x: 15.5px - self.width / 2;
+        y: 14px - self.height / 2;
+        glyph: "\u{E898}";
+        size: 13px;
+        ink: #ffffff99;
+    }
+    Text {
+        x: 28px;
+        y: 4px;
+        width: rd.pill-interactive ? 98px : 120px;
+        height: 20px;
+        text: rd.pill-label;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: rd.pill-interactive ? #ffffff : #ffffff99;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if rd.pill-interactive: Path {
+        x: 160px - 11px - 4px;
+        y: 11px;
+        width: 8px;
+        height: 6px;
+        viewbox-width: 8;
+        viewbox-height: 6;
+        commands: "M0,0 L4,4 L8,0 M0,6 L4,2 L8,6";
+        stroke: #ffffff99;
+        stroke-width: 1.3px;
+    }
+}
+
+// One volume row: icon, label, speaker, slider, percentage and device pill. Its origin is the row centre.
+component RowView {
+    in property <AudioRowData> rd;
+    // Page y of the panel's top; the row sits at `rd.y` in page coordinates.
+    in property <length> origin;
+    property <length> bar: 4px * (1 + 0.75 * rd.hover);
+    property <length> knob: 7.5px * (1 + 0.18 * rd.hover);
+    x: 0;
+    y: rd.y - origin;
+    width: 620px;
+    height: 0px;
+    opacity: rd.alpha;
+
+    if rd.kind < 2: FitPath {
+        x: 27px - 9px;
+        y: -9px;
+        box-size: 18px;
+        commands: rd.kind == 0 ? AudioBridge.output-icon : AudioBridge.input-icon;
+        bx: rd.kind == 0 ? 32 : 1.335;
+        by: rd.kind == 0 ? 32 : 1.757;
+        bw: rd.kind == 0 ? 448 : 10.33;
+        bh: rd.kind == 0 ? 448 : 15.679;
+        ink: #ffffff;
+    }
+    if rd.kind == 2 && rd.has-icon: Image {
+        x: 28px - 9px;
+        y: -9px;
+        width: 18px;
+        height: 18px;
+        source: rd.icon;
+    }
+    if rd.kind == 2 && !rd.has-icon: Glyph {
+        x: 28px - self.width / 2;
+        y: -self.height / 2;
+        glyph: "\u{E71D}";
+        size: 15px;
+        ink: #ffffff;
+    }
+    Text {
+        x: 45px;
+        y: -12px;
+        width: rd.label-max;
+        height: 24px;
+        text: rd.label;
+        font-size: 15px;
+        font-weight: 700;
+        color: #ffffff;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Glyph {
+        x: 222px - self.width / 2;
+        y: -self.height / 2;
+        glyph: rd.muted ? "\u{E74F}" : "\u{E767}";
+        size: 14px;
+        ink: #ffffff99;
+    }
+    // The slider: track and fill grow to 1.75x their height and the thumb to 1.18x while hovered.
+    Rectangle {
+        x: 238.8px;
+        y: -bar / 2;
+        width: 140px;
+        height: bar;
+        border-radius: bar / 2;
+        background: #ffffff26;
+    }
+    Rectangle {
+        x: 238.8px;
+        y: -bar / 2;
+        width: rd.fill-w;
+        height: bar;
+        border-radius: bar / 2;
+        background: AudioBridge.accent;
+    }
+    Rectangle {
+        x: rd.thumb-x - knob;
+        y: -knob;
+        width: knob * 2;
+        height: knob * 2;
+        border-radius: knob;
+        background: #ffffff;
+    }
+    Text {
+        x: 423.7px - 60px;
+        y: -12px;
+        width: 60px;
+        height: 24px;
+        text: rd.percent;
+        font-size: 14px;
+        font-weight: 700;
+        color: #ffffff99;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Pill {
+        rd: rd;
+    }
+}
+
+// A section's rows, clipped to the panel the fold animation opens and closes.
+component Panel inherits Rectangle {
+    in property <length> top;
+    in property <length> panel-h;
+    in property <[AudioRowData]> rows;
+    in property <length> viewport-top;
+    x: 0;
+    y: top - viewport-top;
+    width: 620px;
+    height: panel-h;
+    clip: true;
+    for row in rows: RowView {
+        rd: row;
+        origin: root.top;
+    }
+}
+
+// A section header: chevron, title and the column titles.
+component Header {
+    in property <AudioHeaderData> data;
+    in property <length> viewport-top;
+    x: 0;
+    y: data.y - viewport-top;
+    width: 620px;
+    height: 0px;
+    opacity: data.alpha;
+    Path {
+        x: 23px - 8px;
+        y: -8px;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: data.chevron;
+        fill: #ffffff99;
+    }
+    Text {
+        x: 34.7px;
+        y: -12px;
+        width: 220px;
+        height: 24px;
+        text: data.title;
+        font-size: 17px;
+        font-weight: 700;
+        color: #ffffff;
+        vertical-alignment: center;
+    }
+    if data.open > 0.001: Text {
+        x: 508px - 80px;
+        y: -12px;
+        width: 160px;
+        height: 24px;
+        text: data.device;
+        font-size: 13px;
+        font-weight: 700;
+        color: #ffffff99;
+        opacity: data.open;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if data.open > 0.001 && data.volume != "": Text {
+        x: 296px - 60px;
+        y: -12px;
+        width: 120px;
+        height: 24px;
+        text: data.volume;
+        font-size: 13px;
+        font-weight: 700;
+        color: #ffffff99;
+        opacity: data.open;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// The loading badge and its shimmering line (C# `AudioLoadingPanel`), centred on (310, 202 + rise).
+component Loading {
+    in property <float> alpha;
+    in property <length> rise;
+    in property <float> phase;
+    in property <string> label;
+    x: 0;
+    y: 0;
+    width: 620px;
+    height: 300px;
+    opacity: alpha;
+    property <length> centre-y: 202px + rise;
+    measure := Text {
+        visible: false;
+        text: label;
+        font-size: 12px;
+        font-weight: 700;
+    }
+    property <length> text-w: measure.preferred-width;
+    property <float> peak: -0.2 + 1.5 * phase;
+
+    Rectangle {
+        x: 310px - 17px;
+        y: centre-y - 13px - 17px;
+        width: 34px;
+        height: 34px;
+        border-radius: 17px;
+        background: #ffffff12;
+    }
+    Rectangle {
+        x: 310px - 18px;
+        y: centre-y - 13px - 18px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        border-width: 1px;
+        border-color: #ffffff18;
+    }
+    Glyph {
+        x: 310px - self.width / 2;
+        y: centre-y - 13px - self.height / 2;
+        glyph: "\u{E995}";
+        size: 17px;
+        ink: #ffffffb3;
+    }
+    // The line is drawn as 12 vertical slices whose opacity follows the shimmer gradient sweeping left to right.
+    for slice in 12: Rectangle {
+        x: 310px - text-w / 2 + text-w * slice / 12;
+        y: centre-y + 23px - 10px;
+        width: text-w / 12;
+        height: 20px;
+        clip: true;
+        property <float> t: max(0, min(1, 1 - abs((slice + 0.5) / 12 - peak) / 0.25));
+        Text {
+            x: -text-w * slice / 12;
+            width: text-w;
+            height: 20px;
+            text: label;
+            font-size: 12px;
+            font-weight: 700;
+            color: Colors.white.with-alpha((105 + 140 * parent.t) / 255);
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The device menu (C# `ShowDeviceMenu`) with its drop shadow, opening from the pill's bottom edge.
+component Menu {
+    in property <length> top;
+    in property <float> open;
+    in property <[AudioMenuItem]> items;
+    property <length> y0: top - 8px * (1 - open);
+    property <length> menu-h: 10px + 32px * items.length;
+    x: 0;
+    y: 0;
+    width: 620px;
+    height: 378px;
+    opacity: open;
+
+    // A soft shadow built from six stacked translucent rounded rectangles: blur 18, 4 down, 50 % black.
+    for step in 6: Rectangle {
+        property <length> spread: 9px * (6 - step) / 6;
+        x: 428px - spread;
+        y: y0 + 4px - spread;
+        width: 160px + 2 * spread;
+        height: menu-h + 2 * spread;
+        border-radius: 9px + spread;
+        background: Colors.black.with-alpha(0.5 / 6 * (1 - (5 - step) / 6));
+    }
+    Bordered {
+        x: 428px;
+        y: y0;
+        width: 160px;
+        height: menu-h;
+        fill: #1c1c1f;
+        radius: 18px;
+    }
+    for item[i] in items: Rectangle {
+        x: 428px;
+        y: y0 + 5px + 32px * i;
+        width: 160px;
+        height: 32px;
+        if item.current || item.hovered: Rectangle {
+            x: 5px;
+            y: 1px;
+            width: 150px;
+            height: 30px;
+            border-radius: 6px;
+            background: #ffffff26;
+        }
+        Text {
+            x: 13px;
+            width: 114px;
+            height: 32px;
+            text: item.name;
+            font-size: 12px;
+            font-weight: 700;
+            color: #ffffff;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if item.current: Glyph {
+            x: 160px - 19px - self.width / 2;
+            y: 16px - self.height / 2;
+            glyph: "\u{E73E}";
+            size: 12px;
+            ink: #e4e6eb;
+        }
+    }
+}
+
+export component AudioPage {
+    // All pointer input goes to Rust, which hit-tests the layout it drew; a press that lands on nothing of the page is
+    // handed back to the shell (`NotchBridge.pointer`) so it expands, collapses or drags the notch as before.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        pointer-event(event) => {
+            AudioBridge.pointer(
+                event.kind == PointerEventKind.down ? "down" : event.kind == PointerEventKind.up ? "up" : event.kind == PointerEventKind.cancel ? "cancel" : "move",
+                event.button == PointerEventButton.left ? "left" : event.button == PointerEventButton.right ? "right" : event.button == PointerEventButton.middle ? "middle" : "other",
+                self.mouse-x / 1px,
+                self.mouse-y / 1px);
+        }
+        scroll-event(event) => {
+            AudioBridge.wheel(event.delta-y / 1px, self.mouse-x / 1px, self.mouse-y / 1px) ? EventResult.accept : EventResult.reject
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                AudioBridge.pointer("leave", "", 0, 0);
+            }
+        }
+    }
+
+    if AudioBridge.loading-visible: Loading {
+        alpha: AudioBridge.loading-alpha;
+        rise: AudioBridge.loading-rise;
+        phase: AudioBridge.loading-phase;
+        label: AudioBridge.loading-label;
+    }
+
+    if AudioBridge.content-visible: Rectangle {
+        x: 0;
+        y: AudioBridge.viewport-top;
+        width: 620px;
+        height: AudioBridge.viewport-h;
+        clip: true;
+        Header {
+            data: AudioBridge.system-header;
+            viewport-top: AudioBridge.viewport-top;
+        }
+        Panel {
+            top: AudioBridge.system-top;
+            panel-h: AudioBridge.system-h;
+            rows: AudioBridge.system-rows;
+            viewport-top: AudioBridge.viewport-top;
+        }
+        Header {
+            data: AudioBridge.apps-header;
+            viewport-top: AudioBridge.viewport-top;
+        }
+        Panel {
+            top: AudioBridge.apps-top;
+            panel-h: AudioBridge.apps-h;
+            rows: AudioBridge.app-rows;
+            viewport-top: AudioBridge.viewport-top;
+        }
+        // The edges fade over 6 % of the viewport while content is hidden past them (the notch is black behind it).
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height * 0.06;
+            background: @linear-gradient(180deg, Colors.black.with-alpha(1 - AudioBridge.edge-top) 0%, #00000000 100%);
+        }
+        Rectangle {
+            x: 0;
+            y: parent.height * 0.94;
+            width: parent.width;
+            height: parent.height * 0.06;
+            background: @linear-gradient(180deg, #00000000 0%, Colors.black.with-alpha(1 - AudioBridge.edge-bottom) 100%);
+        }
+    }
+    if AudioBridge.content-visible && AudioBridge.has-thumb: Rectangle {
+        x: 596px;
+        y: AudioBridge.viewport-top + AudioBridge.thumb-top;
+        width: 5px;
+        height: AudioBridge.thumb-h;
+        border-radius: 2.5px;
+        background: #ffffff59;
+    }
+    if AudioBridge.content-visible && AudioBridge.menu-visible: Menu {
+        top: AudioBridge.menu-top;
+        open: AudioBridge.menu-open;
+        items: AudioBridge.menu-items;
+    }
+}

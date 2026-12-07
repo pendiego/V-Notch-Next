@@ -1,0 +1,661 @@
+// What the Clipboard page shows over the strip: the Private lock screen, the details, categories and reset panels, the
+// approval prompt, the status toast, the delete and label dialogs, and the card menu (`panels.rs`, `dialogs.rs`,
+// `lock.rs`, `menu.rs`). Positions are DIPs from the notch's top-left.
+
+import { ClipboardBridge } from "bridge.slint";
+import { T, Glyph, Btn, ClipField } from "parts.slint";
+
+// A panel's surface: it takes presses (and the wheel, in detent units) so they do not reach the cards below.
+component Surface inherits Rectangle {
+    in property <int> wheel-area: 1;
+    border-radius: 18px;
+    border-width: 1px;
+    TouchArea {
+        scroll-event(e) => {
+            ClipboardBridge.wheel(root.wheel-area, e.delta-y / 60px);
+            accept
+        }
+    }
+}
+
+// The Private lock screen (`LockPanel`): the PIN row with its dots, the hint, Change PIN and Forgot PIN.
+export component LockScreen inherits Rectangle {
+    property <bool> forgot: ClipboardBridge.has-passcode;
+    property <bool> back: ClipboardBridge.pin-back;
+    // The stack's height, centred in the 168 DIP strip.
+    property <length> stack: 151px + (back ? 34px : 0px) + (forgot ? 29px : 0px);
+    property <length> ptop: 90px + (168px - stack) / 2;
+    property <length> pin-y: ptop + 14px + 20px + 14px + 10px + 21px + 12px;
+    property <length> hint-y: pin-y + 36px + 8px;
+    property <length> back-y: hint-y + 16px + 6px;
+    property <length> forgot-y: hint-y + 16px + (back ? 6px + 28px : 0px) + 6px;
+    TouchArea {
+        y: 90px;
+        height: 168px;
+        scroll-event(e) => {
+            ClipboardBridge.wheel(1, e.delta-y / 60px);
+            accept
+        }
+    }
+    Glyph {
+        x: 310px - 10px;
+        y: root.ptop + 14px;
+        width: 20px;
+        height: 20px;
+        d: ClipboardBridge.icons.lock;
+        ink: #ffffffe5;
+    }
+    T {
+        y: root.ptop + 14px + 20px + 14px + 10px - 10.5px;
+        width: 620px;
+        height: 21px;
+        text: ClipboardBridge.lock-title;
+        font-size: 17px;
+        color: #ffffff;
+        horizontal-alignment: center;
+    }
+    // The PIN box: dots for what was typed; the text itself is typed into a field that shows nothing.
+    Rectangle {
+        x: 310px - 110px;
+        y: root.pin-y;
+        width: 220px;
+        height: 36px;
+        border-radius: 18px;
+        background: #1c1c1e;
+        border-width: 1px;
+        border-color: #ffffff0f;
+        pin-field := ClipField {
+            width: parent.width;
+            height: parent.height;
+            ghost: true;
+            password: true;
+            boxed: false;
+            want-focus: ClipboardBridge.focus == 3;
+            text <=> ClipboardBridge.pin;
+            caret <=> ClipboardBridge.pin-caret;
+            anchor <=> ClipboardBridge.pin-anchor;
+            rev: ClipboardBridge.pin-rev;
+            edited => {
+                ClipboardBridge.pin-edited();
+            }
+            accepted => {
+                ClipboardBridge.pin-accepted();
+            }
+            focus-changed(on) => {
+                if on {
+                    ClipboardBridge.focus-gained(3);
+                } else {
+                    ClipboardBridge.focus-lost(3);
+                }
+            }
+        }
+        for n in ClipboardBridge.pin-count: Rectangle {
+            x: 57.5px + 19px * n;
+            y: 13px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: #ffffff;
+        }
+        if ClipboardBridge.focus == 3 && !ClipboardBridge.pin-busy: Rectangle {
+            x: 53px + 19px * ClipboardBridge.pin-count;
+            y: 7px;
+            width: 1.5px;
+            height: 22px;
+            border-radius: 0.75px;
+            background: ClipboardBridge.accent;
+        }
+    }
+    Rectangle {
+        x: 310px - 110px + 220px + 8px;
+        y: root.pin-y;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: unlock-ta.has-hover ? #e5e5ea : #ffffff;
+        unlock-ta := TouchArea {
+            clicked => {
+                ClipboardBridge.button(9);
+            }
+        }
+        Glyph {
+            x: 18px - 8px;
+            y: 18px - 8px;
+            width: 16px;
+            height: 16px;
+            d: ClipboardBridge.icons.arrow;
+            ink: ClipboardBridge.pin-busy ? #ffffff66 : #121216;
+        }
+    }
+    T {
+        x: 310px - 220px;
+        y: root.hint-y;
+        width: 440px;
+        height: 16px;
+        text: ClipboardBridge.lock-hint;
+        font-size: 12px;
+        color: #ffffff99;
+        horizontal-alignment: center;
+    }
+    if root.back: Btn {
+        x: 310px - self.width / 2;
+        y: root.back-y;
+        pill: 28px;
+        text: ClipboardBridge.t.pin-back;
+        clicked => {
+            ClipboardBridge.button(10);
+        }
+    }
+    if root.forgot: Rectangle {
+        x: 310px - forgot-t.preferred-width / 2 - 6px;
+        y: root.forgot-y;
+        width: forgot-t.preferred-width + 12px;
+        height: 23px;
+        forgot-ta := TouchArea {
+            clicked => {
+                ClipboardBridge.button(11);
+            }
+        }
+        forgot-t := T {
+            x: 6px;
+            width: self.preferred-width;
+            height: parent.height;
+            text: ClipboardBridge.t.forgot-pin;
+            font-size: 11px;
+            color: forgot-ta.has-hover ? #ffffff99 : #ffffff99;
+        }
+    }
+}
+
+// The details of one entry: its text or picture, then Show password, Copy and Close.
+export component DetailsPanel inherits Surface {
+    background: #1c1c1f;
+    border-color: #ffffff0f;
+    property <length> extent: max(0px, body.preferred-height - 96px);
+    changed extent => {
+        ClipboardBridge.details-extent(self.extent);
+    }
+    Rectangle {
+        x: 16px;
+        y: 16px;
+        width: 588px;
+        height: 96px;
+        clip: true;
+        body := T {
+            visible: !ClipboardBridge.has-details-image;
+            y: -ClipboardBridge.details-scroll;
+            width: parent.width;
+            text: ClipboardBridge.details-text;
+            font-size: 13px;
+            color: #ffffff;
+            wrap: word-wrap;
+            height: self.preferred-height;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+        if ClipboardBridge.has-details-image: Image {
+            width: parent.width;
+            height: parent.height;
+            source: ClipboardBridge.details-image;
+            image-fit: contain;
+        }
+    }
+    HorizontalLayout {
+        x: 16px;
+        y: root.height - 16px - 30px;
+        width: 588px;
+        height: 30px;
+        spacing: 8px;
+        alignment: end;
+        if ClipboardBridge.details-reveal != "": Btn {
+            text: ClipboardBridge.details-reveal;
+            clicked => {
+                ClipboardBridge.button(4);
+            }
+        }
+        Btn {
+            text: ClipboardBridge.t.copy;
+            clicked => {
+                ClipboardBridge.button(5);
+            }
+        }
+        Btn {
+            text: ClipboardBridge.t.close;
+            clicked => {
+                ClipboardBridge.button(6);
+            }
+        }
+    }
+}
+
+// The category choices of an entry: one check box per group, wrapped by Rust.
+export component GroupsPanel inherits Surface {
+    background: #1c1c1f;
+    border-color: #ffffff0f;
+    for g in ClipboardBridge.groups: Rectangle {
+        x: g.x;
+        y: g.y - 90px;
+        width: g.width;
+        height: 38px;
+        property <bool> hov: g-ta.has-hover;
+        Rectangle {
+            x: 10px;
+            y: 10px;
+            width: 18px;
+            height: 18px;
+            border-radius: 5px;
+            background: g.checked ? #ffffff : #ffffff18;
+            border-width: 1px;
+            border-color: #ffffff40;
+            if g.checked: T {
+                width: parent.width;
+                height: parent.height;
+                text: "✓";
+                font-size: 11px;
+                color: #121216;
+                horizontal-alignment: center;
+                overflow: clip;
+            }
+        }
+        T {
+            x: 36px;
+            height: parent.height;
+            width: parent.width - 36px;
+            text: g.label;
+            font-size: 13px;
+            color: parent.hov ? #ffffff : #ffffffe0;
+        }
+        g-ta := TouchArea {
+            clicked => {
+                ClipboardBridge.group-toggled(g.index);
+            }
+        }
+    }
+    Btn {
+        x: 604px - self.width;
+        y: root.height - 16px - 30px;
+        text: ClipboardBridge.t.close;
+        clicked => {
+            ClipboardBridge.button(6);
+        }
+    }
+}
+
+// Reset Private: type DELETE, then delete the Private items and the PIN.
+export component ResetPanel inherits Rectangle {
+    property <length> left: 78px;
+    property <length> total: 21px + 2px + hint.preferred-height + 6px + 36px + 32px;
+    property <length> ptop: 90px + (168px - total) / 2;
+    Surface {
+        x: root.left - 18px;
+        y: root.ptop - 6px;
+        width: 500px;
+        height: root.total + 12px;
+        background: #111113;
+        border-color: #ffffff30;
+    }
+    T {
+        x: root.left;
+        y: root.ptop;
+        height: 21px;
+        text: ClipboardBridge.t.reset-title;
+        font-size: 16px;
+        color: #ffffff;
+        overflow: clip;
+    }
+    hint := T {
+        x: root.left;
+        y: root.ptop + 23px;
+        width: 464px;
+        text: ClipboardBridge.t.type-delete;
+        font-size: 12.5px;
+        color: #ffffff99;
+        wrap: word-wrap;
+        height: self.preferred-height;
+        overflow: clip;
+        vertical-alignment: top;
+    }
+    ClipField {
+        x: root.left;
+        y: root.ptop + 23px + hint.preferred-height + 6px;
+        width: 464px;
+        height: 30px;
+        hint: "DELETE";
+        want-focus: ClipboardBridge.focus == 4;
+        text <=> ClipboardBridge.reset-field;
+        caret <=> ClipboardBridge.reset-caret;
+        anchor <=> ClipboardBridge.reset-anchor;
+        rev: ClipboardBridge.reset-rev;
+        edited => {
+            ClipboardBridge.reset-edited();
+        }
+        accepted => {
+            ClipboardBridge.reset-accepted();
+        }
+        focus-changed(on) => {
+            if on {
+                ClipboardBridge.focus-gained(4);
+            } else {
+                ClipboardBridge.focus-lost(4);
+            }
+        }
+    }
+    Btn {
+        x: root.left;
+        y: root.ptop + 23px + hint.preferred-height + 6px + 36px;
+        width: 111px;
+        pill: 32px;
+        text: ClipboardBridge.t.cancel;
+        clicked => {
+            ClipboardBridge.button(6);
+        }
+    }
+    Btn {
+        x: root.left + 116px + 5px;
+        y: root.ptop + 23px + hint.preferred-height + 6px + 36px;
+        width: 343px;
+        pill: 32px;
+        tone: ClipboardBridge.reset-ready && !ClipboardBridge.reset-busy ? 2 : 4;
+        text: ClipboardBridge.t.reset;
+        clicked => {
+            ClipboardBridge.button(12);
+        }
+    }
+}
+
+// The prompt for a copy over the size threshold (`ApprovalPanel`).
+export component ApprovalPanel inherits Surface {
+    background: #1c1c1f;
+    border-color: #ffffff35;
+    VerticalLayout {
+        x: 80px;
+        width: 460px;
+        height: root.height;
+        alignment: center;
+        spacing: 16px;
+        T {
+            text: ClipboardBridge.approval-text;
+            font-size: 13.5px;
+            color: #ffffff;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            height: self.preferred-height;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+        HorizontalLayout {
+            height: 30px;
+            alignment: center;
+            spacing: 8px;
+            Btn {
+                tone: 1;
+                text: ClipboardBridge.t.save-copy;
+                clicked => {
+                    ClipboardBridge.button(7);
+                }
+            }
+            Btn {
+                text: ClipboardBridge.t.skip;
+                clicked => {
+                    ClipboardBridge.button(8);
+                }
+            }
+        }
+    }
+}
+
+// The status toast at the bottom of the strip.
+export component StatusToast inherits Rectangle {
+    property <length> w: min(msg.preferred-width + 22px, 420px);
+    x: (620px - w) / 2;
+    width: w;
+    height: msg.preferred-height + 12px;
+    y: 258px - 8px - self.height;
+    border-radius: 18px;
+    background: #1c1c1f;
+    border-width: 1px;
+    border-color: #ffffff0f;
+    msg := T {
+        x: 11px;
+        y: 6px;
+        width: root.w - 22px;
+        text: ClipboardBridge.status;
+        font-size: 12px;
+        color: #ffffff;
+        wrap: word-wrap;
+        height: self.preferred-height;
+        overflow: clip;
+        vertical-alignment: top;
+    }
+}
+
+// The dim backdrop of a dialog: it takes every press (a press cancels the dialog) and the wheel.
+component Backdrop inherits Rectangle {
+    TouchArea {
+        clicked => {
+            ClipboardBridge.backdrop();
+        }
+        scroll-event(e) => {
+            ClipboardBridge.wheel(2, e.delta-y / 60px);
+            accept
+        }
+    }
+}
+
+// Delete or Empty tray confirmation (`DeleteConfirmationPanel`).
+export component DeleteDialog inherits Rectangle {
+    Backdrop {
+        background: #0000008a;
+    }
+    Surface {
+        property <length> text-h: msg.preferred-height;
+        x: 90px;
+        width: 440px;
+        height: 16px + self.text-h + 14px + 30px + 16px;
+        y: (302px - self.height) / 2;
+        background: #1c1c1f;
+        border-color: #ff453a55;
+        border-width: 1.8px;
+        msg := T {
+            x: 18px;
+            y: 16px;
+            width: 404px;
+            text: ClipboardBridge.delete-text;
+            font-size: 13px;
+            color: #ffffff;
+            wrap: word-wrap;
+            height: self.preferred-height;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+        HorizontalLayout {
+            x: 18px;
+            y: 16px + parent.text-h + 14px;
+            width: 404px;
+            height: 30px;
+            spacing: 8px;
+            alignment: end;
+            Btn {
+                text: ClipboardBridge.t.cancel;
+                clicked => {
+                    ClipboardBridge.button(0);
+                }
+            }
+            Btn {
+                tone: 2;
+                text: ClipboardBridge.delete-confirm;
+                clicked => {
+                    ClipboardBridge.button(1);
+                }
+            }
+        }
+    }
+}
+
+// The editor of a new label (`LabelEditorPanel`).
+export component LabelDialog inherits Rectangle {
+    property <length> hint-h: hint.preferred-height;
+    property <length> error-h: ClipboardBridge.label-error != "" ? 8px + err.preferred-height : 0px;
+    Backdrop {
+        background: #000000b0;
+    }
+    Surface {
+        x: 100px;
+        width: 420px;
+        height: 16px + 20px + 6px + root.hint-h + 14px + 34px + root.error-h + 14px + 32px + 16px;
+        y: (302px - self.height) / 2;
+        background: #1c1c1f;
+        border-color: #ffffff30;
+        T {
+            x: 18px;
+            y: 16px;
+            height: 20px;
+            text: ClipboardBridge.t.add-label;
+            font-size: 15px;
+            color: #ffffff;
+            overflow: clip;
+        }
+        hint := T {
+            x: 18px;
+            y: 16px + 26px;
+            width: 384px;
+            text: ClipboardBridge.t.label-hint;
+            font-size: 12px;
+            color: #ffffff99;
+            wrap: word-wrap;
+            height: self.preferred-height;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+        ClipField {
+            x: 18px;
+            y: 16px + 26px + root.hint-h + 14px;
+            width: 384px;
+            height: 34px;
+            hint: ClipboardBridge.t.label-name;
+            want-focus: ClipboardBridge.focus == 2;
+            text <=> ClipboardBridge.label-field;
+            caret <=> ClipboardBridge.label-caret;
+            anchor <=> ClipboardBridge.label-anchor;
+            rev: ClipboardBridge.label-rev;
+            edited => {
+                ClipboardBridge.label-edited();
+            }
+            accepted => {
+                ClipboardBridge.label-accepted();
+            }
+            focus-changed(on) => {
+                if on {
+                    ClipboardBridge.focus-gained(2);
+                } else {
+                    ClipboardBridge.focus-lost(2);
+                }
+            }
+        }
+        err := T {
+            x: 18px;
+            y: 16px + 26px + root.hint-h + 14px + 34px + 8px;
+            width: 384px;
+            text: ClipboardBridge.label-error;
+            font-size: 12px;
+            color: #ff5a52;
+            wrap: word-wrap;
+            height: self.preferred-height;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+        HorizontalLayout {
+            x: 18px;
+            y: 16px + 26px + root.hint-h + 14px + 34px + root.error-h + 14px;
+            width: 384px;
+            height: 32px;
+            spacing: 8px;
+            alignment: end;
+            Btn {
+                tone: 3;
+                pill: 32px;
+                text: ClipboardBridge.t.cancel;
+                clicked => {
+                    ClipboardBridge.button(2);
+                }
+            }
+            Btn {
+                tone: ClipboardBridge.label-busy ? 4 : 1;
+                pill: 32px;
+                text: ClipboardBridge.t.create-label;
+                clicked => {
+                    ClipboardBridge.button(3);
+                }
+            }
+        }
+    }
+}
+
+// The card menu (`PopulateCardMenu`): a rounded list; a press outside it closes it.
+export component CardMenu inherits Rectangle {
+    TouchArea {
+        clicked => {
+            ClipboardBridge.menu-dismiss();
+        }
+        scroll-event(e) => {
+            ClipboardBridge.menu-dismiss();
+            accept
+        }
+    }
+    Rectangle {
+        x: ClipboardBridge.menu-x;
+        y: ClipboardBridge.menu-y;
+        width: 220px;
+        border-radius: 18px;
+        background: #1c1c1f;
+        border-width: 1px;
+        border-color: #ffffff0f;
+        height: 10px + menu-col.preferred-height;
+        TouchArea { }
+        menu-col := VerticalLayout {
+            x: 5px;
+            y: 5px;
+            width: 210px;
+            for row[i] in ClipboardBridge.menu-rows: row-box := Rectangle {
+                height: row.separator ? 11px : ClipboardBridge.menu-row-h;
+                property <bool> hov: row-ta.has-hover && !row.separator;
+                if row.separator: Rectangle {
+                    x: 9px;
+                    y: 5px;
+                    width: parent.width - 18px;
+                    height: 1px;
+                    background: #ffffff12;
+                }
+                if !row.separator: Rectangle {
+                    y: 1px;
+                    height: parent.height - 2px;
+                    border-radius: 8px;
+                    background: row-box.hov ? #ffffff26 : transparent;
+                    Glyph {
+                        x: 18px - 7px;
+                        y: (parent.height - 14px) / 2;
+                        width: 14px;
+                        height: 14px;
+                        d: row.icon;
+                        ink: row.danger ? #ff5a52 : (row-box.hov ? #ffffff : #ffffffb8);
+                    }
+                    T {
+                        x: 36px;
+                        width: parent.width - 36px;
+                        height: parent.height;
+                        text: row.label;
+                        font-size: 13px;
+                        color: row.danger ? #ff5a52 : (row-box.hov ? #ffffff : #ffffffb8);
+                    }
+                }
+                row-ta := TouchArea {
+                    clicked => {
+                        if !row.separator {
+                            ClipboardBridge.menu-pick(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

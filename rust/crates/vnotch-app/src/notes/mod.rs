@@ -5,13 +5,15 @@
 //! below for messages, the undo of a delete and the delete button. Text fields and the editor take keys only while
 //! they hold the focus, and the page asks the notch for keyboard focus then.
 
-mod buffer;
+pub(crate) mod buffer;
 mod editor;
 mod input;
 
 pub use input::EditorDrag;
 mod paint;
-mod store;
+pub(crate) mod store;
+
+pub(crate) use paint::reminder_error;
 
 use std::cell::{Cell, RefCell};
 use std::time::{SystemTime, UNIX_EPOCH};

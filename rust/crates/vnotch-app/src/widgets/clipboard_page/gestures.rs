@@ -96,7 +96,7 @@ impl ClipboardPage {
     }
 
     /// Scrolls the chip row to `requested`; past either end the row stretches elastically.
-    fn drag_chips(&self, requested: f32) {
+    pub(super) fn drag_chips(&self, requested: f32) {
         let mut st = self.state.borrow_mut();
         let scroll = &mut st.chip_scroll;
         let clamped = requested.clamp(0.0, scroll.max);
@@ -232,7 +232,7 @@ impl ClipboardPage {
 
     /// Card shortcuts (`Cards_KeyDown`, `Tray_PreviewKeyDown`): Ctrl+A, Enter and Ctrl+C, Delete,
     /// and list navigation with the arrows, Home and End.
-    fn card_key(&self, key: Key) -> bool {
+    pub(super) fn card_key(&self, key: Key) -> bool {
         {
             let st = self.state.borrow();
             if st.dialog.is_some() {
@@ -291,7 +291,7 @@ impl ClipboardPage {
 
     /// Escape closes, in order, the menu, the label editor, the delete dialog, a panel, the
     /// approval prompt and the search text; otherwise it collapses the notch (`TryDismissOverlay`).
-    fn escape(&self) -> bool {
+    pub(super) fn escape(&self) -> bool {
         if self.menu_popup.borrow().is_open() {
             self.menu_popup.borrow().close();
             return true;

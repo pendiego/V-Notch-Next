@@ -1,0 +1,770 @@
+//! The folded pill on Slint: what it shows, how wide it is, its outline look, and its content as `PillItem` rows.
+//!
+//! [`PillModel`] owns the feeds the old shell kept for the pill (sensors, status chips, Bluetooth, the music
+//! visualizer and its media session, the AI usage rings) and runs the painters of `widgets/` against a [`PillCx`]
+//! recording. `shell.rs` calls [`PillModel::tick`] and [`PillModel::frame`]; `ui/notch/pill.slint` draws the rows.
+//!
+//! Cross-slice seams: the countdown's text comes from the Timer page through [`publish_timer`]; the volume HUD, the
+//! greeting and banners (`overlay`) hide the pill while they cover it, which the shell decides.
+
+use std::cell::{Cell, RefCell};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use vnotch_core::settings::model::NotchSettings;
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::core::Result;
+
+use super::bridge::Wake;
+use super::pill_cx::PillCx;
+use crate::ai_feed::AiUsageFeed;
+use crate::debug_samples;
+use crate::draw::{Color, LocalTime};
+use crate::gfx::{PillEdge, PillMotion};
+use crate::media_art::Artwork;
+use crate::media_feed::MediaConfig;
+use crate::pill_status::PillStatus;
+use crate::slint_ui::generated::PillItem;
+use crate::theme;
+use crate::visualizer::Visualizer;
+use crate::visualizer_math::{ExitDebounce, THUMB_RADIUS, THUMB_SIZE, compact_placement};
+use crate::widgets::bluetooth_pill::BluetoothPill;
+use crate::widgets::canvas::Canvas;
+use crate::widgets::effects::{PillLine, pill_line_path};
+use crate::widgets::media_page::{MediaPage, draw_pin_badge};
+use crate::widgets::pill_look::PillLook;
+use crate::widgets::pill_readout::{self, PillReadout};
+use crate::widgets::pill_width::PillContent;
+use crate::widgets::sensors::Sensors;
+use crate::widgets::shell::{
+    DEFAULT_PILL_SETTING_WIDTH, ISLAND_DEFAULT_SETTING_WIDTH, pill_width_for_setting,
+    visualizer_for,
+};
+use crate::widgets::{
+    agents_glance, idle_pill, music_pill, pill_garland, pill_pet, privacy_dot, recording_glance,
+};
+use crate::{icon_data, local_time, recorder};
+
+/// The countdown's text while the Timer page's timer runs, for the pill's timer row.
+static TIMER_TEXT: Mutex<Option<String>> = Mutex::new(None);
+
+/// The Timer page publishes its running countdown (`24:59`) here, or `None` when it stops; the pill reads it.
+pub(crate) fn publish_timer(text: Option<String>) {
+    *TIMER_TEXT.lock().unwrap_or_else(PoisonError::into_inner) = text;
+}
+
+fn timer_text() -> Option<String> {
+    TIMER_TEXT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// How often the pill polls its feeds while it rests folded.
+const POLL: Duration = Duration::from_millis(250);
+
+/// The compact artwork as Slint draws it: an image in a rounded square.
+#[derive(Clone)]
+pub(crate) struct Thumb {
+    /// The decoded artwork.
+    pub image: Image,
+    /// Left and top in pill DIPs.
+    pub at: (f32, f32),
+}
+
+/// One frame of the pill: its rows, the artwork thumbnail when it shows one, and what the shell must schedule.
+pub(crate) struct PillFrame {
+    /// Primitives for `PillScene`.
+    pub rows: Vec<PillItem>,
+    /// The artwork thumbnail of the music pill.
+    pub thumb: Option<Thumb>,
+    /// When the next frame is due.
+    pub wake: Wake,
+}
+
+/// What one frame draws with, so the painters' helpers take one argument.
+#[derive(Clone, Copy)]
+struct Scene<'a> {
+    cx: &'a PillCx,
+    /// The pill in pixels.
+    area: D2D_RECT_F,
+    time: &'a LocalTime,
+    input: &'a PillIn,
+    now: f64,
+}
+
+/// What the shell hands the pill each frame.
+pub(crate) struct PillIn {
+    /// Pill size in DIPs.
+    pub size: (f32, f32),
+    /// Pixels per DIP: the painters draw in pixels.
+    pub scale: f32,
+    /// The pointer in pill DIPs (the pet's eyes follow it).
+    pub pointer: (f32, f32),
+    /// The liquid edge's motion, ripple excluded.
+    pub motion: PillMotion,
+    /// Reduced motion (the battery saver).
+    pub reduce_motion: bool,
+    /// Whether the animated liquid edge runs.
+    pub liquid: bool,
+    /// The privacy dot's opacity: hidden while the greeting plays, fading in after it.
+    pub privacy_alpha: f32,
+}
+
+/// The folded pill's feeds and state.
+pub(crate) struct PillModel {
+    sensors: Sensors,
+    readout: PillReadout,
+    status: PillStatus,
+    bluetooth: RefCell<BluetoothPill>,
+    visualizer: RefCell<Visualizer>,
+    media: MediaPage,
+    /// The AI usage monitor the AI page, the quota banners and the settings window share.
+    ai: &'static AiUsageFeed,
+    exit: RefCell<ExitDebounce>,
+    compact_shown: Cell<bool>,
+    art: RefCell<Option<(u64, Image)>>,
+    pointer: Cell<(f32, f32)>,
+    last_minute: Cell<i64>,
+}
+
+impl PillModel {
+    /// Starts the feeds the settings ask for.
+    pub(crate) fn new(cfg: &NotchSettings) -> Self {
+        Self {
+            sensors: Sensors::new(cfg),
+            readout: PillReadout::default(),
+            status: PillStatus::start(cfg),
+            bluetooth: RefCell::new(BluetoothPill::new()),
+            visualizer: RefCell::new(visualizer_for(cfg)),
+            media: MediaPage::new(MediaConfig::from_settings(cfg), cfg.enable_blur_effects),
+            ai: super::pages::ai_usage::shared_feed(),
+            exit: RefCell::new(ExitDebounce::default()),
+            compact_shown: Cell::new(false),
+            art: RefCell::new(None),
+            pointer: Cell::new((-1e4, -1e4)),
+            last_minute: Cell::new(0),
+        }
+    }
+
+    /// Applies changed settings to the feeds.
+    pub(crate) fn apply_settings(&self, cfg: &NotchSettings) {
+        self.status.sync(cfg);
+        self.sensors.apply_settings(cfg);
+        self.ai
+            .apply_settings(cfg, &crate::settings_ui::live::baseline());
+        crate::agents::apply_settings(cfg);
+        self.media.set_blur_effects(cfg.enable_blur_effects);
+        crate::visualizer::configure_audio_device(&cfg.visualizer_audio_device_id);
+        self.visualizer
+            .borrow_mut()
+            .set_target_fps(crate::widgets::animation_rate(cfg));
+        self.media.configure(MediaConfig::from_settings(cfg));
+    }
+
+    /// The notch opens: the privacy dot hides, glances end.
+    pub(crate) fn on_expanded(&self) {
+        self.visualizer.borrow_mut().set_visible(false);
+        self.sensors.set_compact(false);
+        self.sensors.cancel_glance();
+        self.bluetooth.borrow_mut().cancel_immediate();
+        self.media.hidden();
+    }
+
+    /// The notch rests folded (`compact`) and nothing covers it: the dot may show, the shelf takes drops, a plug may
+    /// glance.
+    pub(crate) fn set_compact(&self, compact: bool) {
+        self.sensors.set_compact(compact);
+        self.status.shelf().set_open(compact);
+        self.sensors.set_can_glance(compact);
+    }
+
+    /// Whether the battery saver is on (reduced motion).
+    pub(crate) fn battery_saver(&self) -> bool {
+        self.sensors.battery_saver()
+    }
+
+    /// The sensors, for the status row's battery.
+    pub(crate) fn sensors(&self) -> &Sensors {
+        &self.sensors
+    }
+
+    /// The media session's app id, which the volume HUD steps.
+    pub(crate) fn media_source(&self) -> String {
+        self.media.session_source()
+    }
+
+    /// Whether the folded pill shows the music layout.
+    pub(crate) fn compact_shown(&self) -> bool {
+        self.compact_shown.get()
+    }
+
+    /// Whether the media session plays, as the pill shows it.
+    pub(crate) fn media_playing(&self) -> bool {
+        if debug_samples::pill_sample() == Some(PillContent::Music) {
+            return true;
+        }
+        self.media.compact_state().1
+    }
+
+    /// Plays or pauses the media session (the middle click).
+    pub(crate) fn toggle_play_pause(&self) {
+        self.media.toggle_play_pause();
+    }
+
+    /// Whether a recording, the music or a timer keeps the pill from idling away (`autohide`).
+    pub(crate) fn keeps_awake(&self) -> bool {
+        self.media_playing() || timer_text().is_some() || recorder::elapsed().is_some()
+    }
+
+    /// Whether `(x, y)` (pill DIPs) is on the compact artwork while the music pill shows.
+    pub(crate) fn thumb_at(&self, x: f32, y: f32, size: (f32, f32)) -> bool {
+        if !self.compact_shown.get() {
+            return false;
+        }
+        let place = compact_placement(size.1);
+        (place.thumb_left..=place.thumb_left + THUMB_SIZE).contains(&x)
+            && (place.thumb_top..=place.thumb_top + THUMB_SIZE).contains(&y)
+    }
+
+    /// The pointer-driven part of the pill's frame: the content kind sets its width.
+    pub(crate) fn content(&self) -> PillContent {
+        if let Some(sample) = debug_samples::pill_sample() {
+            return sample;
+        }
+        if self.bluetooth.borrow().is_visible() || self.sensors.glance_visible() {
+            return PillContent::Charging;
+        }
+        if recorder::elapsed().is_some() {
+            return PillContent::Recording;
+        }
+        let resting = self.resting_content();
+        if self.compact_shown.get() {
+            let rings = resting == PillContent::Ai
+                && crate::settings_ui::live::current().pill_ai_over_music;
+            return if rings {
+                PillContent::Ai
+            } else {
+                PillContent::Music
+            };
+        }
+        resting
+    }
+
+    fn ai_pill_on(&self, cfg: &NotchSettings) -> bool {
+        cfg.pill_show_ai
+            && cfg.enable_ai_usage_monitoring
+            && !crate::widgets::ai_stat_widget::pill_rings(&self.ai.model(), 0, false).is_empty()
+    }
+
+    fn resting_content(&self) -> PillContent {
+        if timer_text().is_some() {
+            return PillContent::Timer;
+        }
+        if self.download().is_some() {
+            return PillContent::Download;
+        }
+        let cfg = crate::settings_ui::live::current();
+        let characterless = !cfg.pill_pet && !cfg.pill_garland;
+        if characterless && self.ai_pill_on(&cfg) {
+            return PillContent::Ai;
+        }
+        if cfg.pill_show_sensors && characterless {
+            return PillContent::Sensors;
+        }
+        if self.sensors.battery_snapshot().is_power_connected() {
+            return PillContent::Charging;
+        }
+        if self
+            .sensors
+            .privacy_state()
+            .is_some_and(|s| s.microphone_in_use || s.camera_in_use)
+        {
+            return PillContent::Privacy;
+        }
+        if self.shelf_count() > 0 {
+            return PillContent::Shelf;
+        }
+        if cfg.pill_garland {
+            return PillContent::Garland;
+        }
+        if cfg.pill_pet {
+            return PillContent::Pet;
+        }
+        PillContent::Idle
+    }
+
+    fn pill_yields(&self) -> bool {
+        recorder::elapsed().is_some() || self.compact_shown.get()
+    }
+
+    fn download(&self) -> Option<vnotch_core::pill_status::Transfer> {
+        match debug_samples::pill_sample() {
+            Some(PillContent::Download) => Some(debug_samples::pill_transfer()),
+            Some(_) => None,
+            None if self.pill_yields() => None,
+            None => self.status.download(),
+        }
+    }
+
+    fn shelf_count(&self) -> usize {
+        match debug_samples::pill_sample() {
+            Some(PillContent::Shelf) => debug_samples::PILL_SHELF_COUNT,
+            Some(_) => 0,
+            None if self.pill_yields() => 0,
+            None => self.status.shelf().count(),
+        }
+    }
+
+    /// The width the folded pill heads to, in DIPs (`Shell::pill_target_width`).
+    pub(crate) fn target_width(&self, cfg: &NotchSettings) -> f64 {
+        let content = self.content();
+        let mut base = if content == PillContent::Idle && !cfg.pill_show_weather {
+            120.0
+        } else {
+            content.width_dip()
+        };
+        if content == PillContent::Pet {
+            base += 2.0 * f64::from(pill_pet::clock_shift_dip(cfg));
+        }
+        let (setting, default) = if cfg.enable_dynamic_island_mode {
+            (cfg.dynamic_island_width, ISLAND_DEFAULT_SETTING_WIDTH)
+        } else {
+            (cfg.width, DEFAULT_PILL_SETTING_WIDTH)
+        };
+        pill_width_for_setting(base, f64::from(setting), default, content.shrink_floor())
+    }
+
+    /// The outline the pill is drawn with while folded and uncovered.
+    pub(crate) fn look(&self) -> PillLook {
+        match self.content() {
+            PillContent::Garland => PillLook::Garland,
+            PillContent::Pet => PillLook::Pet,
+            _ => PillLook::Notch,
+        }
+    }
+
+    /// Phase of the music ripple on the liquid edge, `None` unless music plays.
+    pub(crate) fn ripple(&self, now_ms: f64) -> Option<f32> {
+        if debug_samples::pill_sample() == Some(PillContent::Music) {
+            return Some(music_pill::SAMPLE_RIPPLE_PHASE);
+        }
+        (self.compact_shown.get() && self.media_playing()).then(|| music_pill::ripple_phase(now_ms))
+    }
+
+    /// Advances the feeds; returns whether something new must be drawn. `banner_active`: a banner card covers the
+    /// pill, so glances end instead of starting.
+    pub(crate) fn tick(
+        &self,
+        now_ms: f64,
+        flags: crate::bluetooth_feed::NotchFlags,
+        banner_active: bool,
+    ) -> bool {
+        self.sensors.tick();
+        let mut changed = self.status.take_changed() | self.status.counting();
+        {
+            let mut v = self.visualizer.borrow_mut();
+            v.set_buffering(false);
+            v.tick();
+        }
+        changed |= crate::agents::take_changed();
+        let content = self.content();
+        let ai = content == PillContent::Ai;
+        changed |= self.readout.tick(content)
+            || self.readout.ai_edge(ai)
+            || (ai && self.readout.ai_changed(&self.ai.model()));
+        if banner_active {
+            self.sensors.cancel_glance();
+            self.bluetooth.borrow_mut().cancel_immediate();
+        } else {
+            self.bluetooth.borrow_mut().tick(now_ms, flags);
+        }
+        let unit = if crate::settings_ui::live::current().pill_clock_seconds {
+            1
+        } else {
+            60
+        };
+        let stamp = local_time::now_unix_sec() / unit;
+        changed |= self.last_minute.replace(stamp) != stamp;
+        changed
+    }
+
+    /// Whether the folded pill needs frames at the display's rate (fades, glances, a recording).
+    fn wants_smooth(&self, now_ms: f64) -> bool {
+        self.sensors.wants_frames()
+            || self.sensors.glance_visible()
+            || recorder::is_recording()
+            || self.bluetooth.borrow().wants_frames(now_ms)
+            || self.exit.borrow().is_armed()
+    }
+
+    fn weather_on(&self) -> bool {
+        recorder::elapsed().is_none()
+            && !self.compact_shown.get()
+            && crate::settings_ui::live::current().pill_show_weather
+            && self.status.chips().is_empty()
+    }
+
+    fn charge_row(&self, recording: bool) -> Option<idle_pill::Charge> {
+        if recording || self.compact_shown.get() {
+            return None;
+        }
+        idle_pill::charge_for(
+            &self.sensors.battery_snapshot(),
+            debug_samples::pill_sample(),
+        )
+    }
+
+    fn music_clock(&self) -> bool {
+        self.compact_shown.get() && recorder::elapsed().is_none()
+    }
+
+    fn music_playing(&self) -> bool {
+        debug_samples::pill_sample() == Some(PillContent::Music) || self.media_playing()
+    }
+
+    /// One frame of the folded pill at `now_ms`.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the scene, the painters and the next wake read best in one sequence"
+    )]
+    pub(crate) fn frame(&self, input: &PillIn, now_ms: f64) -> PillFrame {
+        let s = input.scale;
+        self.pointer.set(input.pointer);
+        let cx = PillCx::new(s);
+        let sampled =
+            debug_samples::pill_sample().map(|_| debug_samples::pill_time(LocalTime::now()));
+        let time = sampled.unwrap_or_else(LocalTime::now);
+        let scene = Scene {
+            cx: &cx,
+            area: D2D_RECT_F {
+                left: 0.0,
+                top: 0.0,
+                right: input.size.0 * s,
+                bottom: input.size.1 * s,
+            },
+            time: &time,
+            input,
+            now: now_ms,
+        };
+        let mut thumb = None;
+        if let Err(e) = self.collapsed(&scene, &mut thumb) {
+            crate::log::error("PILL", &format!("pill frame failed: {e}"));
+        }
+        let mut wake = Wake::After(POLL);
+        if self.wants_smooth(now_ms) {
+            wake = Wake::Frame;
+        } else if self.visualizer.borrow().wants_frames()
+            || (input.liquid && !input.reduce_motion)
+            || self.content() == PillContent::Garland
+            || self.pet_gaze_live(input)
+        {
+            wake = wake.min(Wake::After(Duration::from_millis(33)));
+        }
+        PillFrame {
+            rows: cx.rows(),
+            thumb,
+            wake,
+        }
+    }
+
+    fn pet_gaze_live(&self, input: &PillIn) -> bool {
+        self.content() == PillContent::Pet && !input.reduce_motion
+    }
+
+    /// `Widget::draw_collapsed`: what the folded pill draws, in the old order.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the old `draw_collapsed` sequence, kept flat so its order can be compared"
+    )]
+    fn collapsed(&self, scene: &Scene<'_>, thumb: &mut Option<Thumb>) -> Result<()> {
+        let Scene {
+            cx,
+            area,
+            time,
+            input,
+            now,
+        } = *scene;
+        if self.takeover(scene)? {
+            return Ok(());
+        }
+        let recording = recorder::elapsed().is_some();
+        let weather_on = self.weather_on();
+        let pet = self.content() == PillContent::Pet;
+        if self.content() == PillContent::Garland {
+            pill_garland::draw(cx, area, now)?;
+        }
+        let temp_left = if weather_on {
+            if pet {
+                pill_pet::temp_left(cx, area, self.sensors.pill_forecast().as_ref())?
+            } else {
+                self.sensors.weather_temp_left(cx, area)?
+            }
+        } else {
+            None
+        };
+        self.privacy_dot(scene, temp_left)?;
+        let recording_drawn = recording_glance::draw(cx, area)?;
+        let charge = self.charge_row(recording);
+        *thumb = self.compact(scene)?;
+        if pet {
+            let pointer = (input.pointer.0 * input.scale, input.pointer.1 * input.scale);
+            pill_pet::draw_face(cx, area, time, pointer)?;
+        } else if !recording_drawn || self.music_clock() {
+            self.draw_clock(scene, charge.as_ref())?;
+        }
+        self.pill_line(scene)?;
+        if !self.compact_shown.get()
+            && !recording_drawn
+            && !self.status.draw_first(cx, area)?
+            && weather_on
+        {
+            if pet {
+                pill_pet::draw_weather(
+                    cx,
+                    area,
+                    self.sensors.pill_forecast().as_ref(),
+                    self.sensors.pill_weather_loading(),
+                )?;
+            } else {
+                self.sensors.draw_weather_glance(cx, area)?;
+            }
+        }
+        match self.shelf_count() {
+            0 => Ok(()),
+            count => crate::pill_status::draw_shelf(cx, area, count),
+        }
+    }
+
+    /// The content that fills the whole folded pill (a glance, the timer or sensors row, a download); returns whether
+    /// one did.
+    fn takeover(&self, scene: &Scene<'_>) -> Result<bool> {
+        let (cx, area) = (scene.cx, scene.area);
+        if self.bluetooth.borrow().is_visible() {
+            self.bluetooth.borrow().draw(cx, area, scene.now)?;
+        } else if self.sensors.glance_visible() {
+            self.sensors.draw_glance(cx, area)?;
+        } else if let Some(glance) = crate::agents::glance::current() {
+            agents_glance::draw(cx, area, &glance)?;
+        } else if matches!(
+            self.content(),
+            PillContent::Timer | PillContent::Sensors | PillContent::Ai
+        ) {
+            self.readout_row(scene)?;
+        } else if let Some(transfer) = self.download() {
+            crate::pill_status::draw_download(cx, area, &transfer)?;
+            self.pill_line(scene)?;
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn readout_row(&self, scene: &Scene<'_>) -> Result<()> {
+        let (cx, area) = (scene.cx, scene.area);
+        let cfg = crate::settings_ui::live::current();
+        let live = pill_readout::Live {
+            clock: pill_readout::clock_text(scene.time),
+            weather: self
+                .sensors
+                .pill_forecast()
+                .filter(|_| cfg.pill_show_weather),
+            headphones: self.sensors.headphones_battery(),
+            timer: timer_text(),
+            rings: crate::widgets::ai_stat_widget::pill_rings(
+                &self.ai.model(),
+                local_time::now_dotnet_ticks(),
+                cfg.pill_ai_weekly,
+            ),
+            ring_percent: cfg.pill_ai_percent,
+        };
+        let feed = self.readout.feed(live);
+        let dot_dip = self
+            .sensors
+            .privacy_state()
+            .as_ref()
+            .map_or(0.0, privacy_dot::reserved_dip);
+        let temp_left = pill_readout::draw(cx, (area, dot_dip), self.content(), &feed)?;
+        self.privacy_dot(scene, temp_left)?;
+        self.pill_line(scene)
+    }
+
+    /// The privacy dot, faded by the greeting (`Shell::draw_privacy_dot`); left of the temperature at `temp_left`.
+    fn privacy_dot(&self, scene: &Scene<'_>, temp_left: Option<f32>) -> Result<()> {
+        let alpha = scene.input.privacy_alpha;
+        if alpha <= 0.0 {
+            return Ok(());
+        }
+        let faded = crate::widgets::canvas::Faded::new(scene.cx, alpha);
+        self.sensors.draw_collapsed(&faded, scene.area, temp_left)
+    }
+
+    fn draw_clock(&self, scene: &Scene<'_>, charge: Option<&idle_pill::Charge>) -> Result<()> {
+        let (cx, area) = (scene.cx, scene.area);
+        let text = pill_readout::clock_text(scene.time);
+        if !self.music_clock() {
+            return idle_pill::draw_clock(cx, area, &text, charge);
+        }
+        let cfg = crate::settings_ui::live::current();
+        idle_pill::draw_clock(
+            cx,
+            music_pill::shift_x(area, music_pill::CLOCK_DX_DIP * cx.scale()),
+            &text,
+            None,
+        )?;
+        if cfg.pill_show_weather && self.status.chips().is_empty() {
+            self.sensors.draw_music_weather(cx, area)?;
+        }
+        Ok(())
+    }
+
+    /// The thin line inside the pill's bottom edge, which carries the music ripple and its tint.
+    fn pill_line(&self, scene: &Scene<'_>) -> Result<()> {
+        let area = scene.area;
+        let cfg = crate::settings_ui::live::current();
+        if !cfg.pill_show_line || self.content() == PillContent::Pet {
+            return Ok(());
+        }
+        let playing = self.music_playing();
+        let tint = playing.then(|| self.media.wave_tint()).flatten();
+        let motion = PillMotion {
+            ripple: self.ripple(scene.now),
+            ..scene.input.motion
+        };
+        let height = area.bottom - area.top;
+        let line = PillLine {
+            edge: PillEdge {
+                left: area.left,
+                width: area.right - area.left,
+                radius: cfg.pill_radius_percent as f32 / 100.0 * height,
+                scale: scene.input.scale,
+                motion,
+            },
+            bottom: area.bottom,
+            color: tint.map_or(
+                if playing {
+                    theme::WAVE
+                } else {
+                    theme::PILL_LINE
+                },
+                music_pill::edge_ink,
+            ),
+        };
+        pill_line_path(scene.cx, &line)
+    }
+
+    /// The compact artwork and visualizer while a track shows; returns the artwork image when one is decoded.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the artwork or its placeholder, the pin badge and the bars read best in one sequence"
+    )]
+    fn compact(&self, scene: &Scene<'_>) -> Result<Option<Thumb>> {
+        let (cx, area) = (scene.cx, scene.area);
+        if !self.update_compact(scene.now) {
+            return Ok(None);
+        }
+        let s = cx.scale();
+        let place = compact_placement((area.bottom - area.top) / s);
+        let at = (
+            area.left + place.thumb_left * s,
+            area.top + place.thumb_top * s,
+        );
+        let size = THUMB_SIZE * s;
+        let mut thumb = None;
+        if let Some(art) = self.media.pill_art() {
+            draw_pin_badge(
+                cx,
+                (at.0 + size, at.1 + size),
+                THUMB_SIZE,
+                self.media.pill_pin_reveal(),
+            )?;
+            thumb = Some(Thumb {
+                image: self.image(&art),
+                at: (at.0 / s, at.1 / s),
+            });
+        } else {
+            // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.
+            cx.rounded_rect(
+                (at.0, at.1, size, size),
+                THUMB_RADIUS * s,
+                Color(255, 255, 255, 0x1F),
+            )?;
+            let glyph = size * 0.55;
+            let inset = (size - glyph) / 2.0;
+            cx.icon(
+                icon_data::THUMBNAIL_FALLBACK,
+                (at.0 + inset, at.1 + inset, glyph, glyph),
+                Color(255, 255, 255, 0x99),
+            )?;
+        }
+        let origin = (
+            area.right - place.viz_inset * s,
+            area.top + place.viz_top * s,
+        );
+        let tint = self.media.wave_tint().unwrap_or(theme::WAVE);
+        self.visualizer.borrow().draw_canvas(cx, origin, tint)?;
+        Ok(thumb)
+    }
+
+    /// `art` as a Slint image, decoded once per generation.
+    fn image(&self, art: &Artwork) -> Image {
+        if let Some((generation, image)) = self.art.borrow().as_ref()
+            && *generation == art.generation
+        {
+            return image.clone();
+        }
+        let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(art.width, art.height);
+        for (dst, src) in buffer
+            .make_mut_slice()
+            .iter_mut()
+            .zip(art.bgra.as_chunks::<4>().0)
+        {
+            *dst = Rgba8Pixel {
+                r: src[2],
+                g: src[1],
+                b: src[0],
+                a: src[3],
+            };
+        }
+        // `Artwork` is premultiplied BGRA; the pixel buffer type is straight RGBA, so a premultiplied image is
+        // built from it explicitly.
+        let image = Image::from_rgba8_premultiplied(buffer);
+        *self.art.borrow_mut() = Some((art.generation, image.clone()));
+        image
+    }
+
+    /// Keeps the compact content up a moment after the media stops; returns whether it shows
+    /// (`Shell::update_compact`).
+    fn update_compact(&self, now: f64) -> bool {
+        if let Some(sample) = debug_samples::pill_sample() {
+            let music = sample == PillContent::Music;
+            self.compact_shown.set(music);
+            if music {
+                self.visualizer
+                    .borrow_mut()
+                    .set_sample_pose(&music_pill::SAMPLE_BAR_HEIGHTS);
+            }
+            return music;
+        }
+        let (track, playing) = self.media.compact_state();
+        let mut visualizer = self.visualizer.borrow_mut();
+        let mut exit = self.exit.borrow_mut();
+        if !track.is_empty() {
+            exit.cancel();
+            self.compact_shown.set(true);
+            visualizer.set_track_id(&track);
+            visualizer.set_playing(playing);
+        } else if self.compact_shown.get() {
+            exit.arm(now);
+            visualizer.set_playing(false);
+            if exit.take_due(now) {
+                self.compact_shown.set(false);
+                visualizer.set_track_id("");
+            }
+        }
+        let music_drawn = self.content() == PillContent::Music;
+        visualizer.set_visible(music_drawn);
+        self.compact_shown.get()
+    }
+}

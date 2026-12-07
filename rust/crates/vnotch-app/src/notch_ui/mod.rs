@@ -46,8 +46,8 @@
 //!    `mod <name>;` and `Box::new(<name>::<Name>::default())` in [`pages::all`]. Merges of parallel pages only
 //!    conflict on these three lists.
 //!
-//! A page never touches the window, the region, the timers or frame pacing. `pages/clock_stub.rs` with
-//! `ui/notch/pages/clock_stub.slint` is the worked example (a 1 s wake, a callback that requests a frame).
+//! A page never touches the window, the region, the timers or frame pacing. `pages/timer.rs` with
+//! `ui/notch/pages/timer.slint` is a worked example (a clock wake, callbacks that request a frame).
 //!
 //! # Hooks left for wave N1
 //!
@@ -60,7 +60,10 @@
 pub(crate) mod bridge;
 mod geometry;
 mod host;
+pub(crate) mod overlay;
 pub(crate) mod pages;
+pub(crate) mod pill;
+mod pill_cx;
 mod shell;
 
 use std::path::Path;
@@ -127,6 +130,7 @@ pub(crate) fn write_snapshot(
     ui.set_snapshot(true);
     let metrics = crate::metrics_from(&cfg, f64::from(scale));
     let mut shell = shell::Shell::new(&metrics, &cfg);
+    shell.set_scale(scale);
     let frames = bridge::FrameRequest::new(|| {});
     shell.bind(&ui, &frames);
     shell.set_reduce_motion(true);
@@ -138,6 +142,9 @@ pub(crate) fn write_snapshot(
         }
         shell.set_expanded(true, &next);
     }
+    // Wave-N1 overlays: `VNOTCH_OVERLAY=quota|app|agent|volume|debug|greeting:<ms>` forces one, and the frame is
+    // taken after its first one so the card has been presented and has settled.
+    let forced = std::env::var("VNOTCH_OVERLAY").is_ok_and(|spec| shell.fixture_overlay(&spec));
     let (w, h) = geometry::window_size_dip(&metrics);
     let input = shell::FrameIn {
         window_w: w,
@@ -147,6 +154,14 @@ pub(crate) fn write_snapshot(
         ui: &ui,
         frames: &frames,
     };
+    // Timer fixture (wave N1): `VNOTCH_TIMER=running|edit|complete` puts the countdown in that state.
+    pages::timer::snapshot_fixture(std::env::var("VNOTCH_TIMER").ok().as_deref());
+    if forced {
+        shell.frame(&cx, input, &cfg);
+        std::thread::sleep(Duration::from_millis(900));
+    }
+    // A page's size can follow its content, which its first sync only learns: the second frame is the settled one.
+    shell.frame(&cx, input, &cfg);
     let out = shell.frame(&cx, input, &cfg);
     log::info(
         "NOTCH",

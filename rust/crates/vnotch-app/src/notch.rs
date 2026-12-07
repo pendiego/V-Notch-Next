@@ -89,7 +89,7 @@ pub(crate) mod hotkey;
 pub(crate) mod hover;
 pub(crate) mod pill_flow;
 pub(crate) mod pin;
-mod status;
+pub(crate) mod status;
 mod uia;
 
 struct State {

@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::core::{Interface, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 
-use super::audio_layout::{THUMB, Track};
+use super::audio_layout::THUMB;
 use super::shell::{NotchSpace, text};
 use crate::draw::{Anchor, Color, DrawCx, Stroke, TextStyle};
 use crate::theme;
@@ -57,29 +57,14 @@ pub const ICON_X: f32 = 27.0;
 const SPEAKER_X: f32 = 222.0;
 /// Right edge of a row's percentage.
 const PERCENT_RIGHT: f32 = 423.7;
-/// The slider track of every row.
-pub const SLIDER: Track = Track {
-    left: 238.8,
-    width: 140.0,
+/// The geometry the page's hit tests and the Slint page share lives in `audio_layout`.
+pub use super::audio_layout::{
+    MENU_GAP, MENU_INSET, MENU_ITEM, PAGE_WIDTH, PILL_LEFT, PILL_SIZE, SCROLLBAR, SLIDER,
 };
-/// Left edge of the device column's pill.
-pub const PILL_LEFT: f32 = 428.0;
-/// Size of a device pill (C# `CreateDeviceCombo`).
-pub const PILL_SIZE: (f32, f32) = (160.0, 28.0);
 /// Center of the Device / Redirect column title.
 const DEVICE_COLUMN_X: f32 = 508.0;
 /// Center of the Volume column title.
 const VOLUME_COLUMN_X: f32 = 296.0;
-/// Scrollbar's left edge and width.
-pub const SCROLLBAR: (f32, f32) = (596.0, 5.0);
-/// Height of one device menu item including its margins.
-pub const MENU_ITEM: f32 = 32.0;
-/// Device menu border plus padding.
-pub const MENU_INSET: f32 = 5.0;
-/// Gap between a pill and its menu.
-pub const MENU_GAP: f32 = 4.0;
-/// Width of the page content.
-pub const PAGE_WIDTH: f32 = 620.0;
 
 /// A section header as drawn.
 pub struct HeaderPaint<'a> {

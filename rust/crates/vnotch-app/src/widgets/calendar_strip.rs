@@ -42,8 +42,28 @@ const NAME: Color = theme::INK_DIM;
 /// The centred day's number (C# `BrushBlack`).
 const BLACK: Color = Color(0, 0, 0, 255);
 
+/// The strip at one moment, for a page drawn with Slint (the Direct2D [`CalendarStrip::draw`] draws the same numbers).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StripView {
+    /// The strip's offset in the clip, in DIPs.
+    pub strip: f32,
+    /// The disc's left edge in the clip (strip offset included), in DIPs.
+    pub disc: f32,
+    /// The disc's squash scale `(x, y)`.
+    pub squash: (f32, f32),
+    /// The centred day's index.
+    pub center: i32,
+    /// Whether a glide or the squash still runs.
+    pub animating: bool,
+}
+
+/// Number of days the strip holds.
+pub(crate) const DAYS: i32 = CALENDAR_TOTAL_DAYS;
+/// The centred day's index while the strip rests on today.
+pub(crate) const TODAY_INDEX: i32 = TODAY;
+
 /// `time` moved by `days`, keeping its clock.
-fn shifted(time: &LocalTime, days: i32) -> LocalTime {
+pub(crate) fn shifted(time: &LocalTime, days: i32) -> LocalTime {
     let (year, month, day) = add_days(time.year, time.month, time.day, days);
     LocalTime {
         day,
@@ -150,6 +170,19 @@ impl CalendarStrip {
             .borrow_mut()
             .retarget(now, calendar_highlight_x_for_index(idx), (ms, GLIDE));
         self.pulse.set(pulse.then_some((now, ms)));
+    }
+
+    /// The strip, the disc and the squash at `now`.
+    pub(crate) fn view(&self, now: f64) -> StripView {
+        let strip = self.strip_at(now);
+        let (sx, sy) = self.squash(now);
+        StripView {
+            strip,
+            disc: strip + self.disc.borrow().value(now) as f32,
+            squash: (sx as f32, sy as f32),
+            center: self.center.get(),
+            animating: self.animating(now),
+        }
     }
 
     /// The strip offset in DIPs at `now`.

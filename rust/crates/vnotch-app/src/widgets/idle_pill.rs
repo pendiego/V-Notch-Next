@@ -6,8 +6,9 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;
+use super::canvas::Canvas;
 use super::pill_layout::{PRIMARY_DIP, mid_y};
-use crate::draw::{Anchor, Color, DrawCx, FitText, Weight};
+use crate::draw::{Anchor, Color, FitText, Weight};
 use crate::widgets::pill_width::PillContent;
 
 /// Upward offset of the battery percentage from the pill's centre, in DIPs.
@@ -63,16 +64,16 @@ pub fn charge_for(battery: &BatterySnapshot, sample: Option<PillContent>) -> Opt
 }
 
 /// A figure of the folded pill (clock, temperature, battery percentage): semibold, left-aligned.
-pub(super) fn figure<'a>(
+pub(crate) fn figure<'a>(
     text: &'a str,
     size_dip: f32,
     color: Color,
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
 ) -> FitText<'a> {
     FitText {
         text,
-        size: size_dip * cx.scale,
-        line_height: size_dip * 1.3 * cx.scale,
+        size: size_dip * cx.scale(),
+        line_height: size_dip * 1.3 * cx.scale(),
         weight: Weight::PillText,
         color,
         centered: false,
@@ -85,12 +86,12 @@ pub(super) fn figure<'a>(
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
 pub fn draw_clock(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     text: &str,
     charge: Option<&Charge>,
 ) -> Result<()> {
-    let s = cx.scale;
+    let s = cx.scale();
     let center = (
         f32::midpoint(area.left, area.right) + ROW_SHIFT_DIP * s,
         mid_y(area),
@@ -100,8 +101,8 @@ pub fn draw_clock(
         return cx.text_anchored(&clock, center, Anchor::Center);
     };
     let percent = figure(&charge.percent, PERCENT_DIP, Color::WHITE, cx);
-    let (_, clock_w, _) = cx.layout_text(&clock, None)?;
-    let (_, percent_w, _) = cx.layout_text(&percent, None)?;
+    let clock_w = cx.text_width(&clock)?;
+    let percent_w = cx.text_width(&percent)?;
     let body_w = BODY_DIP.0 * s;
     let nub_w = NUB_DIP.0 * s;
     let row_w = clock_w + CLOCK_GAP_DIP * s + body_w + nub_w + PERCENT_GAP_DIP * s + percent_w;
@@ -123,8 +124,8 @@ pub fn draw_clock(
 
 /// The battery glyph with its left edge at `left` and vertical centre at `mid`: a grey rim, the charge fill scaled
 /// to `ratio` of the usable width, and the terminal nub on the right.
-fn draw_battery(cx: &DrawCx<'_>, (left, mid): (f32, f32), ratio: f32) -> Result<()> {
-    let s = cx.scale;
+fn draw_battery(cx: &dyn Canvas, (left, mid): (f32, f32), ratio: f32) -> Result<()> {
+    let s = cx.scale();
     let (w, h) = (BODY_DIP.0 * s, BODY_DIP.1 * s);
     let top = mid - h / 2.0;
     let half_rim = RIM_DIP * s / 2.0;

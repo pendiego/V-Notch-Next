@@ -43,7 +43,7 @@ const ART_RADIUS: f32 = 14.0;
 const ART_CENTER: (f32, f32) = (63.0, 83.0);
 /// The cover's glow reaches this far past the cover's edge; `GLOW_INNER` is the cover's share of the glow box.
 const GLOW_MARGIN: f32 = 14.0;
-pub(super) const GLOW_INNER: f32 = ART_SIZE / (ART_SIZE + 2.0 * GLOW_MARGIN);
+pub(crate) const GLOW_INNER: f32 = ART_SIZE / (ART_SIZE + 2.0 * GLOW_MARGIN);
 
 const TEXT_LEFT: f32 = 122.0;
 const TEXT_WIDTH: f32 = 179.0;
@@ -443,6 +443,20 @@ impl MediaPage {
         true
     }
 
+    /// The artwork the folded pill's thumbnail shows (the Slint notch draws it as an image), if any.
+    pub(crate) fn pill_art(&self) -> Option<Arc<Artwork>> {
+        self.compact_art()
+    }
+
+    /// How far the thumbnail's pin badge has revealed, `0..=1`: it follows the session's pinned state.
+    pub(crate) fn pill_pin_reveal(&self) -> f32 {
+        let pinned = self
+            .feed
+            .with_state(|st| st.snapshot.as_ref().is_some_and(|s| s.is_pinned));
+        self.sync_pin(pinned);
+        self.pin_reveal()
+    }
+
     /// Plays or pauses the session shown (middle click on the notch, C# `TogglePlayPauseInstantAsync`).
     pub fn toggle_play_pause(&self) {
         self.feed.send(TransportAction::TogglePlayPause);
@@ -534,8 +548,8 @@ fn settled(st: &MediaState) -> bool {
     st.polled && !st.artwork_pending && !st.lyrics.searching
 }
 
-fn draw_pin_badge(
-    cx: &DrawCx<'_>,
+pub(crate) fn draw_pin_badge(
+    cx: &dyn super::canvas::Canvas,
     (right, bottom): (f32, f32),
     edge_dip: f32,
     reveal: f32,
@@ -543,7 +557,7 @@ fn draw_pin_badge(
     if reveal <= 0.001 || edge_dip < 12.0 {
         return Ok(());
     }
-    let s = cx.scale;
+    let s = cx.scale();
     let t = ((edge_dip - 22.0) / 80.0).clamp(0.0, 1.0);
     let diameter = 12.0 + 6.0 * t;
     let offset = (2.0 + t) * s;
@@ -562,7 +576,7 @@ fn draw_pin_badge(
 
 /// The title row: the lyric line sung now, the searching notice, or the track title; the flag is set
 /// for the dimmed notice.
-fn title_row(st: &MediaState, frame: Option<&UiProgressFrame>) -> (String, bool) {
+pub(crate) fn title_row(st: &MediaState, frame: Option<&UiProgressFrame>) -> (String, bool) {
     let lyrics = &st.lyrics;
     if let Some(parsed) = lyrics.lines.as_deref() {
         let position = frame.map_or(0, |f| f.position_ticks);
@@ -630,7 +644,7 @@ fn draw_row(cx: &DrawCx<'_>, space: &NotchSpace, row: &Row, style: RowStyle) -> 
 }
 
 /// The bar model's media update for the state on screen.
-fn media_of(st: &MediaState) -> Media<'_> {
+pub(crate) fn media_of(st: &MediaState) -> Media<'_> {
     let Some(s) = st.snapshot.as_deref() else {
         return Media {
             source_app: "",
@@ -679,7 +693,7 @@ fn is_browser_source(s: &EngineSnapshot, platform: MediaPlatform) -> bool {
 }
 
 /// The bar model's view of the engine's progress frame.
-fn engine_frame(frame: &UiProgressFrame) -> Frame {
+pub(crate) fn engine_frame(frame: &UiProgressFrame) -> Frame {
     Frame {
         position: seconds(frame.position_ticks),
         duration: seconds(frame.duration_ticks),
@@ -705,7 +719,7 @@ fn seconds(ticks: i64) -> f64 {
     clippy::cast_possible_truncation,
     reason = "A position in seconds times the tick rate fits an i64 for any track length"
 )]
-fn ticks_of(seconds: f64) -> i64 {
+pub(crate) fn ticks_of(seconds: f64) -> i64 {
     (seconds * TICKS_PER_SECOND as f64) as i64
 }
 

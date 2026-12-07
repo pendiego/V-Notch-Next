@@ -6,7 +6,8 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 use windows_numerics::Matrix3x2;
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, TextOptions, Weight};
+use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
+use crate::widgets::canvas::Canvas;
 use crate::icons::{PathPaint, PathStroke};
 use crate::widgets::pill_layout::mid_y;
 
@@ -51,8 +52,8 @@ const ARROW_STROKE: f32 = 1.6;
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, transfer: &Transfer) -> Result<()> {
-    let s = cx.scale;
+pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, transfer: &Transfer) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     let text_y = mid + TEXT_DY_DIP * s;
     let ring = (area.left + RING_X_DIP * s, mid + RING_DY_DIP * s);
@@ -66,11 +67,11 @@ pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, transfer: &Transfer) -> Result<()
 }
 
 /// The size and rate, right-aligned at `right`. Returns its width so the name can keep clear of it.
-fn draw_size(cx: &DrawCx<'_>, right: f32, y: f32, line: &str) -> Result<f32> {
+fn draw_size(cx: &dyn Canvas, right: f32, y: f32, line: &str) -> Result<f32> {
     let size = FitText {
         text: line,
-        size: SIZE_DIP * cx.scale,
-        line_height: SIZE_DIP * 1.3 * cx.scale,
+        size: SIZE_DIP * cx.scale(),
+        line_height: SIZE_DIP * 1.3 * cx.scale(),
         weight: Weight::Regular,
         color: MUTED,
         centered: false,
@@ -86,11 +87,11 @@ fn draw_size(cx: &DrawCx<'_>, right: f32, y: f32, line: &str) -> Result<f32> {
 }
 
 /// The file name, left-aligned at `origin` and cut short to `room` pixels.
-fn draw_name(cx: &DrawCx<'_>, origin: (f32, f32), room: f32, name: &str) -> Result<()> {
+fn draw_name(cx: &dyn Canvas, origin: (f32, f32), room: f32, name: &str) -> Result<()> {
     let name = FitText {
         text: name,
-        size: NAME_DIP * cx.scale,
-        line_height: NAME_DIP * 1.3 * cx.scale,
+        size: NAME_DIP * cx.scale(),
+        line_height: NAME_DIP * 1.3 * cx.scale(),
         weight: Weight::Bold,
         color: WHITE,
         centered: false,
@@ -133,8 +134,8 @@ fn full_circle(r: f32) -> String {
 }
 
 /// The track ring, and the arc of the progress when it is known.
-fn draw_ring(cx: &DrawCx<'_>, (x, y): (f32, f32), fraction: Option<f32>) -> Result<()> {
-    let s = cx.scale;
+fn draw_ring(cx: &dyn Canvas, (x, y): (f32, f32), fraction: Option<f32>) -> Result<()> {
+    let s = cx.scale();
     let r = RING_R_DIP;
     let matrix = Matrix3x2 {
         M11: s,
@@ -156,12 +157,12 @@ fn draw_ring(cx: &DrawCx<'_>, (x, y): (f32, f32), fraction: Option<f32>) -> Resu
 
 /// The progress arc clockwise from the top of the ring by `fraction`, with a round cap at each end.
 fn draw_progress(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     (x, y): (f32, f32),
     matrix: Matrix3x2,
     fraction: f32,
 ) -> Result<()> {
-    let s = cx.scale;
+    let s = cx.scale();
     let r = RING_R_DIP;
     let angle = fraction * std::f32::consts::TAU;
     let (end_x, end_y) = (r * angle.sin(), -r * angle.cos());
@@ -177,8 +178,8 @@ fn draw_progress(
 }
 
 /// The down arrow in the middle of the ring.
-fn draw_arrow(cx: &DrawCx<'_>, (x, y): (f32, f32)) -> Result<()> {
-    let k = ARROW_UNIT_DIP * cx.scale;
+fn draw_arrow(cx: &dyn Canvas, (x, y): (f32, f32)) -> Result<()> {
+    let k = ARROW_UNIT_DIP * cx.scale();
     let matrix = Matrix3x2 {
         M11: k,
         M12: 0.0,

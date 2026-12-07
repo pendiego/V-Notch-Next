@@ -333,56 +333,6 @@ impl DrawCx<'_> {
         Ok(())
     }
 
-    /// Strokes the arc of a ring `(center, radius, width)` in pixels, `fraction` (0 to 1) of the circle
-    /// from the top, clockwise. The geometry is a 100 unit circle in 0.5% steps, so the path cache stays small.
-    ///
-    /// # Errors
-    /// Returns the failing brush or stroke-style creation.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the step count is clamped to 0..=200"
-    )]
-    pub fn ring_arc(
-        &self,
-        (center, radius, width): ((f32, f32), f32, f32),
-        fraction: f32,
-        color: Color,
-    ) -> Result<()> {
-        let steps = (fraction.clamp(0.0, 1.0) * 200.0).round() as u32;
-        if steps == 0 {
-            return Ok(());
-        }
-        let data = if steps >= 200 {
-            "M0,-100 A100,100 0 1 1 0,100 A100,100 0 1 1 0,-100 Z".to_owned()
-        } else {
-            let angle = f64::from(steps) / 200.0 * std::f64::consts::TAU;
-            format!(
-                "M0,-100 A100,100 0 {} 1 {:.3},{:.3}",
-                u8::from(steps > 100),
-                100.0 * angle.sin(),
-                -100.0 * angle.cos()
-            )
-        };
-        let scale = radius / 100.0;
-        let matrix = Matrix3x2 {
-            M11: scale,
-            M22: scale,
-            M31: center.0,
-            M32: center.1,
-            ..Matrix3x2::identity()
-        };
-        let paint = PathPaint {
-            fill: None,
-            stroke: Some(PathStroke {
-                width: width / scale,
-                color,
-                round_join: false,
-            }),
-        };
-        self.path(&data, matrix, &paint)
-    }
-
     /// Fills the path `data` stretched to exactly fill `dest` `(left, top, width, height)`, like a XAML
     /// `Path` with `Stretch="Fill"`.
     ///

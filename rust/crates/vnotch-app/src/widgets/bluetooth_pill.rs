@@ -3,10 +3,11 @@
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 
+use super::canvas::{Canvas, Faded};
 use crate::bluetooth_feed::{
     BluetoothBannerEvent, BluetoothDeviceInfo, BluetoothNotifier, NotchFlags, icon_path,
 };
-use crate::draw::{Anchor, Color, DrawCx, FitText, Weight};
+use crate::draw::{Anchor, Color, FitText, Weight};
 use crate::easing::Ease;
 use crate::icons::Viewbox;
 use crate::theme;
@@ -132,7 +133,7 @@ impl BluetoothPill {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, now_ms: f64) -> Result<()> {
+    pub fn draw(&self, cx: &dyn Canvas, area: D2D_RECT_F, now_ms: f64) -> Result<()> {
         let Some(active) = &self.active else {
             return Ok(());
         };
@@ -140,15 +141,16 @@ impl BluetoothPill {
         if alpha <= 0.001 {
             return Ok(());
         }
-        let cx = cx.faded(alpha);
-        let s = cx.scale;
+        let faded = Faded::new(cx, alpha);
+        let cx: &dyn Canvas = &faded;
+        let s = cx.scale();
         let status_str = i18n::tr(if active.connected {
             "bluetooth.connected"
         } else {
             "bluetooth.disconnected"
         });
-        let name_text = label(&active.device.name, Color::WHITE, &cx);
-        let status_text = label(&status_str, STATUS_INK, &cx);
+        let name_text = label(&active.device.name, Color::WHITE, cx);
+        let status_text = label(&status_str, STATUS_INK, cx);
         let name_w = cx.text_width(&name_text)?.min(MAX_NAME_DIP * s);
         let total_w = (ICON_SIZE_DIP + 6.0 + DOT_RADIUS_DIP * 2.0 + 10.0) * s
             + name_w
@@ -156,35 +158,35 @@ impl BluetoothPill {
         let mut x = f32::midpoint(area.left, area.right) - total_w / 2.0;
         let cy = f32::midpoint(area.top, area.bottom) + (dy - 3.0) * s;
 
-        draw_icon(&cx, active, (x, cy), now_ms)?;
+        draw_icon(cx, active, (x, cy), now_ms)?;
         x += (ICON_SIZE_DIP + 6.0) * s;
-        draw_dot(&cx, active.connected, (x, cy))?;
+        draw_dot(cx, active.connected, (x, cy))?;
         x += (DOT_RADIUS_DIP * 2.0 + 5.0) * s;
-        draw_labels(&cx, (&name_text, &status_text), (x, cy, name_w), area)
+        draw_labels(cx, (&name_text, &status_text), (x, cy, name_w), area)
     }
 }
 
 fn draw_labels(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     (name, status): (&FitText<'_>, &FitText<'_>),
     (x, cy, name_w): (f32, f32, f32),
     area: D2D_RECT_F,
 ) -> Result<()> {
-    let s = cx.scale;
+    let s = cx.scale();
     let name_rect = D2D_RECT_F {
         left: x,
         top: area.top,
         right: x + name_w + 1.0,
         bottom: area.bottom,
     };
-    cx.clipped(name_rect, || {
+    cx.clipped(name_rect, &mut || {
         cx.text_anchored(name, (x, cy + 1.0 * s), Anchor::Left)
     })?;
     cx.text_anchored(status, (x + name_w + 5.0 * s, cy + 1.0 * s), Anchor::Left)
 }
 
-fn draw_dot(cx: &DrawCx<'_>, connected: bool, (x, cy): (f32, f32)) -> Result<()> {
-    let s = cx.scale;
+fn draw_dot(cx: &dyn Canvas, connected: bool, (x, cy): (f32, f32)) -> Result<()> {
+    let s = cx.scale();
     let color = if connected {
         DOT_CONNECTED
     } else {
@@ -210,12 +212,12 @@ fn motion(active: &ActivePill, now_ms: f64) -> (f32, f32) {
 }
 
 fn draw_icon(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     active: &ActivePill,
     (left, cy): (f32, f32),
     now_ms: f64,
 ) -> Result<()> {
-    let s = cx.scale;
+    let s = cx.scale();
     let t = ((now_ms - active.entered_at - ICON_DELAY_MS) / ICON_SCALE_MS).clamp(0.0, 1.0);
     let scale = (0.8 + 0.2 * Ease::Spring.apply(t)) as f32;
     let side = ICON_SIZE_DIP * s * scale;
@@ -233,11 +235,11 @@ fn draw_icon(
     cx.icon_canvas(icon_path(active.device.device_type), &view, ICON_BLUE)
 }
 
-fn label<'a>(text: &'a str, color: Color, cx: &DrawCx<'_>) -> FitText<'a> {
+fn label<'a>(text: &'a str, color: Color, cx: &dyn Canvas) -> FitText<'a> {
     FitText {
         text,
-        size: FONT_DIP * cx.scale,
-        line_height: FONT_DIP * 1.3 * cx.scale,
+        size: FONT_DIP * cx.scale(),
+        line_height: FONT_DIP * 1.3 * cx.scale(),
         weight: Weight::Bold,
         color,
         centered: false,

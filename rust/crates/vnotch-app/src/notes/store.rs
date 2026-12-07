@@ -79,6 +79,13 @@ impl NotesFile {
         self.write();
     }
 
+    /// Milliseconds from `now_ms` until a waiting change is due to be written; `None` when nothing waits.
+    #[must_use]
+    pub fn next_save_in(&self, now_ms: f64) -> Option<f64> {
+        let (since, last) = self.dirty?;
+        Some(((last + QUIET_MS).min(since + MAX_WAIT_MS) - now_ms).max(0.0))
+    }
+
     fn write(&self) {
         let Some(path) = self.path.as_deref() else {
             return;
@@ -89,5 +96,32 @@ impl NotesFile {
         if let Err(err) = json_store::save(path, &self.doc) {
             log::error("NOTES", &err.to_string());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file() -> NotesFile {
+        NotesFile {
+            path: None,
+            doc: NotesDoc::default(),
+            read_only: true,
+            dirty: None,
+        }
+    }
+
+    #[test]
+    fn the_next_save_waits_for_quiet_but_not_past_the_longest_wait() {
+        let mut f = file();
+        assert_eq!(f.next_save_in(0.0), None);
+        f.changed(1_000.0);
+        assert_eq!(f.next_save_in(1_200.0), Some(600.0));
+        f.changed(5_500.0);
+        f.changed(5_900.0);
+        // Quiet would be due at 6700, but the first change at 1000 must be written by 6000.
+        assert_eq!(f.next_save_in(5_950.0), Some(50.0));
+        assert_eq!(f.next_save_in(9_000.0), Some(0.0));
     }
 }

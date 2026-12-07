@@ -193,7 +193,7 @@ impl PillStatus {
     /// Returns the failing Direct2D / `DirectWrite` call.
     pub fn draw_first(
         &self,
-        cx: &crate::draw::DrawCx<'_>,
+        cx: &dyn crate::widgets::canvas::Canvas,
         area: windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F,
     ) -> windows::core::Result<bool> {
         let chips = self.chips();

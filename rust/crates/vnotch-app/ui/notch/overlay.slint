@@ -1,0 +1,198 @@
+// The notch overlays: the startup greeting, banner cards, the compact volume HUD and the debug panel. Rust
+// (`src/notch_ui/overlay`) lays every one of them out in notch DIPs and pushes display lists of `OverlayItem`s; this file
+// only paints them. All coordinates are DIPs from the notch's top-left corner.
+
+// One primitive of a display list. `kind`: 0 rounded rectangle, 1 text, 2 filled path, 3 stroked path, 4 image.
+export struct OverlayItem {
+    kind: int,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    radius: length,
+    color: color,
+    // Font size of a text, stroke width of a stroked path.
+    size: length,
+    bold: bool,
+    // Text: 0 left, 1 centre, 2 right.
+    align: int,
+    // Text: wrap and clip to the box instead of eliding one line.
+    wrap: bool,
+    text: string,
+    path: string,
+    // A stroked path's viewbox, the box it is drawn in; a filled path fits its own bounds.
+    vbw: float,
+    vbh: float,
+    evenodd: bool,
+    image: image,
+}
+
+export global OverlayBridge {
+    // The greeting or a banner is on screen: the page, tabs and status row give way.
+    in property <bool> covers;
+    // Hover tint over the notch while a banner is hovered or pressed, 0..1.
+    in property <float> hover: 0;
+    in property <length> hover-radius: 0px;
+    // Banner card: its items, opacity, scale about the top centre `card-pivot`, and offset.
+    in property <[OverlayItem]> card;
+    in property <float> card-opacity: 1;
+    in property <float> card-scale-x: 1;
+    in property <float> card-scale-y: 1;
+    in property <length> card-pivot: 0px;
+    in property <length> card-dx: 0px;
+    in property <length> card-dy: 0px;
+    // The greeting's handwriting and its opacity.
+    in property <[OverlayItem]> greeting;
+    in property <float> greeting-opacity: 1;
+    // The volume HUD's content, its opacity, and the overscroll pulse's scale about `hud-pivot` (x) and the middle.
+    in property <[OverlayItem]> hud;
+    in property <float> hud-opacity: 1;
+    in property <float> hud-scale: 1;
+    in property <length> hud-pivot: 0px;
+    // The debug panel over the open page, and its opacity (the page's).
+    in property <[OverlayItem]> debug;
+    in property <float> debug-opacity: 1;
+    // A notification card holds the keyboard (it takes Escape and Enter or Space).
+    in property <bool> keys;
+    // Key from that card: "escape" or "activate".
+    callback key(string);
+}
+
+component Items {
+    in property <[OverlayItem]> items;
+
+    for item in root.items: Rectangle {
+        x: item.x;
+        y: item.y;
+        width: item.w;
+        height: item.h;
+        clip: item.kind == 1 && item.wrap;
+
+        if item.kind == 0: Rectangle {
+            border-radius: item.radius;
+            background: item.color;
+        }
+        if item.kind == 1: Text {
+            width: parent.width;
+            height: parent.height;
+            text: item.text;
+            color: item.color;
+            font-size: item.size;
+            font-weight: item.bold ? 700 : 400;
+            horizontal-alignment: item.align == 1 ? center : item.align == 2 ? right : left;
+            vertical-alignment: item.wrap ? top : center;
+            wrap: item.wrap ? word-wrap : no-wrap;
+            overflow: item.wrap ? clip : elide;
+        }
+        if item.kind == 2: Path {
+            width: parent.width;
+            height: parent.height;
+            commands: item.path;
+            fill: item.color;
+            fill-rule: item.evenodd ? FillRule.evenodd : FillRule.nonzero;
+        }
+        if item.kind == 3: Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: item.vbw;
+            viewbox-height: item.vbh;
+            commands: item.path;
+            stroke: item.color;
+            stroke-width: item.size;
+            stroke-line-join: miter;
+            stroke-line-cap: butt;
+        }
+        if item.kind == 4: Image {
+            width: parent.width;
+            height: parent.height;
+            source: item.image;
+        }
+    }
+}
+
+// The overlay layers of the notch, in the notch's own coordinates. Rust positions it over the notch rectangle.
+export component NotchOverlay {
+    // The notch's bottom corner radius: the layers are clipped to it.
+    in property <length> radius;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        border-radius: root.radius;
+
+        if OverlayBridge.hover > 0.001: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: OverlayBridge.hover-radius;
+            background: #ffffff.with-alpha(OverlayBridge.hover);
+        }
+        Rectangle {
+            x: OverlayBridge.card-dx;
+            y: OverlayBridge.card-dy;
+            width: parent.width;
+            height: parent.height;
+            opacity: OverlayBridge.card-opacity;
+            transform-scale-x: OverlayBridge.card-scale-x;
+            transform-scale-y: OverlayBridge.card-scale-y;
+            transform-origin: { x: OverlayBridge.card-pivot, y: 0px };
+            Items {
+                width: parent.width;
+                height: parent.height;
+                items: OverlayBridge.card;
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            opacity: OverlayBridge.greeting-opacity;
+            Items {
+                width: parent.width;
+                height: parent.height;
+                items: OverlayBridge.greeting;
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            opacity: OverlayBridge.hud-opacity;
+            transform-scale-x: OverlayBridge.hud-scale;
+            transform-scale-y: OverlayBridge.hud-scale;
+            transform-origin: { x: OverlayBridge.hud-pivot, y: parent.height / 2 };
+            Items {
+                width: parent.width;
+                height: parent.height;
+                items: OverlayBridge.hud;
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            opacity: OverlayBridge.debug-opacity;
+            Items {
+                width: parent.width;
+                height: parent.height;
+                items: OverlayBridge.debug;
+            }
+        }
+        // Keys while a notification card holds the keyboard.
+        if OverlayBridge.keys: FocusScope {
+            width: 0px;
+            height: 0px;
+            init => {
+                self.focus();
+            }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    OverlayBridge.key("escape");
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == " " {
+                    OverlayBridge.key("activate");
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}

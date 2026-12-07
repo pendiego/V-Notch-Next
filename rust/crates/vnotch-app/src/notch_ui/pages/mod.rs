@@ -7,7 +7,17 @@ use vnotch_core::platform::shell_state::NotchView;
 use super::bridge::{FrameRequest, Wake};
 use crate::slint_ui::generated::NotchWindow;
 
-mod clock_stub;
+mod agents;
+pub(crate) mod ai_usage;
+mod audio;
+mod battery;
+mod camera;
+pub(crate) mod clipboard;
+mod controls;
+mod media;
+mod notes;
+pub(crate) mod svg;
+pub(crate) mod timer;
 
 /// What a page gets from the shell: the window (to reach its `<Name>Bridge` global), the frame request and the look.
 pub(crate) struct PageCx<'a> {
@@ -55,5 +65,15 @@ pub(crate) trait NotchPage {
 
 /// Every page ported to Slint. A wave-N1 page adds its constructor here.
 pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
-    vec![Box::new(clock_stub::ClockStub::default())]
+    vec![
+        Box::new(media::Media::default()),
+        Box::new(timer::Timer::default()),
+        Box::new(controls::Controls::default()),
+        Box::new(battery::Battery::default()),
+        Box::new(ai_usage::AiUsage::default()),
+        Box::new(audio::Audio::default()),
+        Box::new(camera::Camera::default()),
+        Box::new(notes::Notes::default()),
+        Box::new(clipboard::Clipboard::default()),
+    ]
 }

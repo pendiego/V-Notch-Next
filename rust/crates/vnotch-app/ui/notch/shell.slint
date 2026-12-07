@@ -3,6 +3,9 @@
 // Every length is in window DIPs; Rust (`src/notch_ui/shell.rs`) owns the geometry and pushes it here.
 
 import { NotchPages } from "pages/pages.slint";
+import { TimerCompletionPill } from "pages/timer.slint";
+import { NotchOverlay, OverlayBridge } from "overlay.slint";
+import { PillBridge, PillScene, PillThumb } from "pill.slint";
 
 // One navigation tab. `dx`, `dy` and `scale` are the reorder glide of its icon.
 export struct NotchTab {
@@ -162,6 +165,14 @@ component NavRow {
 
 // The pin and the settings gear at the right of the status row.
 component StatusRow {
+    // The battery and the update glyph, recorded by `src/notch_ui/pill.rs`.
+    PillScene {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        items: PillBridge.status-items;
+    }
     Path {
         x: NotchBridge.notch-w - NotchBridge.pin-right - Nav.icon / 2;
         y: Nav.status-top - Nav.icon / 2;
@@ -258,8 +269,34 @@ export component NotchShell {
             fill: #000000;
         }
 
+        // The folded pill's content (rows pushed by `src/notch_ui/pill.rs` only while the pill shows).
+        PillScene {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+            items: PillBridge.items;
+        }
+        PillThumb {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+        }
+
+        // Timer completion overlay on the folded pill (wave N1, `notch_ui/pages/timer.rs`).
+        TimerCompletionPill {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+            radius: NotchBridge.radius;
+            round-top: NotchBridge.round-top;
+        }
+
         // The open notch's content: the page, then the navigation and status rows over it.
-        if NotchBridge.content-alpha > 0.01: Rectangle {
+        // Wave-N1 overlays: the greeting and banner cards cover the page, tabs and status row.
+        if NotchBridge.content-alpha > 0.01 && !OverlayBridge.covers: Rectangle {
             x: NotchBridge.notch-x;
             y: NotchBridge.notch-y;
             width: NotchBridge.notch-w;
@@ -299,6 +336,15 @@ export component NotchShell {
                 width: parent.width;
                 height: parent.height;
             }
+        }
+
+        // The greeting, banner cards, volume HUD and debug panel, over everything inside the notch.
+        NotchOverlay {
+            radius: NotchBridge.radius;
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
         }
     }
 }

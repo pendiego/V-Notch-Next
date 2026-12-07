@@ -8,8 +8,9 @@ use std::cell::{Cell, RefCell};
 use vnotch_core::privacy::PrivacyIndicatorState;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 
+use super::canvas::Canvas;
 use super::dot_motion::DotMotion;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
 use crate::ticks::now_ticks;
 
 const DIAMETER: f32 = 8.0;
@@ -112,7 +113,7 @@ impl DotAnimation {
     /// Returns the failing Direct2D call.
     pub fn draw(
         &self,
-        cx: &DrawCx<'_>,
+        cx: &dyn Canvas,
         place: (D2D_RECT_F, Option<f32>),
         state: &PrivacyIndicatorState,
     ) -> windows::core::Result<()> {
@@ -126,8 +127,8 @@ impl DotAnimation {
         };
         let [r, g, b] = frame.rgb.map(|c| c.round().clamp(0.0, 255.0) as u8);
         let alpha = (frame.opacity * 255.0).round().clamp(0.0, 255.0) as u8;
-        let radius = DIAMETER / 2.0 * frame.scale as f32 * cx.scale;
-        let center = dot_center(cx.scale, area, keep_left_of, GAP);
+        let radius = DIAMETER / 2.0 * frame.scale as f32 * cx.scale();
+        let center = dot_center(cx.scale(), area, keep_left_of, GAP);
         glow(cx, center, radius, (frame.rgb, frame.opacity as f32))?;
         cx.circle(center, radius, Color(r, g, b, alpha))
     }
@@ -135,7 +136,7 @@ impl DotAnimation {
 
 /// Draws the soft coloured halo of a dot centred on `center`, fading out over [`GLOW_RINGS`].
 fn glow(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     center: (f32, f32),
     radius: f32,
     (rgb, opacity): ([f64; 3], f32),
@@ -143,7 +144,7 @@ fn glow(
     let [r, g, b] = rgb.map(|c| c.round().clamp(0.0, 255.0) as u8);
     for (outset, alpha) in GLOW_RINGS {
         let a = (alpha * opacity * 255.0).round().clamp(0.0, 255.0) as u8;
-        cx.circle(center, radius + outset * cx.scale, Color(r, g, b, a))?;
+        cx.circle(center, radius + outset * cx.scale(), Color(r, g, b, a))?;
     }
     Ok(())
 }
@@ -159,21 +160,21 @@ fn dot_center(scale: f32, area: D2D_RECT_F, keep_left_of: Option<f32>, gap: f32)
 
 /// Draws the microphone (green) and camera (orange) dots side by side, as Island's pill does when both are in use.
 fn draw_pair(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     keep_left_of: Option<f32>,
 ) -> windows::core::Result<()> {
-    let radius = DIAMETER / 2.0 * cx.scale;
-    let (right, y) = dot_center(cx.scale, area, keep_left_of, PAIR_GAP);
-    let y = y + PAIR_DROP_DIP * cx.scale;
+    let radius = DIAMETER / 2.0 * cx.scale();
+    let (right, y) = dot_center(cx.scale(), area, keep_left_of, PAIR_GAP);
+    let y = y + PAIR_DROP_DIP * cx.scale();
     glow(
         cx,
-        (right - PAIR_SPACING * cx.scale, y),
+        (right - PAIR_SPACING * cx.scale(), y),
         radius,
         (MICROPHONE, 1.0),
     )?;
     cx.circle(
-        (right - PAIR_SPACING * cx.scale, y),
+        (right - PAIR_SPACING * cx.scale(), y),
         radius,
         solid(MICROPHONE),
     )?;

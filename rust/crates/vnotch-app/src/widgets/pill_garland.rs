@@ -1,16 +1,13 @@
 //! The garland: a string of coloured lights around the folded pill and snow falling past it (Island's "Snow and a
 //! garland"). The pill keeps the idle layout, drawn as a detached capsule hung below the screen edge with no flares.
 
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    ID2D1RadialGradientBrush, ID2D1RenderTarget,
-};
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
-use windows_numerics::{Matrix3x2, Vector2};
+use windows_numerics::Matrix3x2;
 
+use super::canvas::{Canvas, Glow};
 use crate::debug_samples;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
 use crate::gfx::Scene;
 use crate::icons::{PathPaint, PathStroke};
 
@@ -113,14 +110,14 @@ pub fn region(rect: (i32, i32, i32, i32), scale: f64) -> Region {
 ///
 /// # Errors
 /// Returns the failing Direct2D call.
-pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<()> {
+pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, now: f64) -> Result<()> {
     // Snapshots freeze the snow at rest, so their comparison is deterministic.
     let t = if debug_samples::pill_sample().is_some() {
         0.0
     } else {
         (now / 1000.0) as f32
     };
-    let s = cx.scale;
+    let s = cx.scale();
     let centre = (
         f32::midpoint(area.left, area.right),
         f32::midpoint(area.top, area.bottom),
@@ -136,7 +133,7 @@ fn at(centre: (f32, f32), s: f32, dx: f32, dy: f32) -> (f32, f32) {
 }
 
 /// Draws the falling snow flakes at time `t` seconds.
-fn draw_snow(cx: &DrawCx<'_>, centre: (f32, f32), s: f32, t: f32) -> Result<()> {
+fn draw_snow(cx: &dyn Canvas, centre: (f32, f32), s: f32, t: f32) -> Result<()> {
     for (i, &(x, y, r)) in FLAKES.iter().enumerate() {
         let phase = i as f32 * 1.7;
         let dx = x + SNOW_SWAY_DIP * ((t * 0.9 + phase).sin() - phase.sin());
@@ -148,7 +145,7 @@ fn draw_snow(cx: &DrawCx<'_>, centre: (f32, f32), s: f32, t: f32) -> Result<()> 
 }
 
 /// Draws the wire that carries the lights.
-fn draw_wire(cx: &DrawCx<'_>, centre: (f32, f32), s: f32) -> Result<()> {
+fn draw_wire(cx: &dyn Canvas, centre: (f32, f32), s: f32) -> Result<()> {
     let view = Matrix3x2 {
         M11: s,
         M12: 0.0,
@@ -173,72 +170,16 @@ fn draw_wire(cx: &DrawCx<'_>, centre: (f32, f32), s: f32) -> Result<()> {
 }
 
 /// Draws each bulb's glow and core.
-fn draw_bulbs(cx: &DrawCx<'_>, centre: (f32, f32), s: f32) -> Result<()> {
+fn draw_bulbs(cx: &dyn Canvas, centre: (f32, f32), s: f32) -> Result<()> {
     for (x, y, rgb) in BULBS {
         let p = at(centre, s, x, y);
-        glow(cx, p, GLOW_DIP * s, rgb)?;
+        cx.glow(Glow {
+            center: p,
+            radius: GLOW_DIP * s,
+            rgb,
+            alpha: GLOW_ALPHA,
+        })?;
         cx.circle(p, CORE_DIP * s, Color(rgb[0], rgb[1], rgb[2], 255))?;
     }
     Ok(())
-}
-
-/// Paints the soft halo of a bulb of colour `rgb` at `centre`, fading out at `radius` pixels.
-fn glow(cx: &DrawCx<'_>, centre: (f32, f32), radius: f32, rgb: [u8; 3]) -> Result<()> {
-    let brush = radial_brush(cx, centre, radius, rgb)?;
-    let ellipse = D2D1_ELLIPSE {
-        point: Vector2 {
-            X: centre.0,
-            Y: centre.1,
-        },
-        radiusX: radius,
-        radiusY: radius,
-    };
-    // SAFETY: drawing between BeginDraw/EndDraw on a live context; the brush outlives the call.
-    unsafe { cx.dc.FillEllipse(&raw const ellipse, &brush) };
-    Ok(())
-}
-
-/// A radial brush of colour `rgb` that fades from the bulb at `centre` out to `radius` pixels.
-fn radial_brush(
-    cx: &DrawCx<'_>,
-    centre: (f32, f32),
-    radius: f32,
-    rgb: [u8; 3],
-) -> Result<ID2D1RadialGradientBrush> {
-    let colour = |alpha: f32| D2D1_COLOR_F {
-        r: f32::from(rgb[0]) / 255.0,
-        g: f32::from(rgb[1]) / 255.0,
-        b: f32::from(rgb[2]) / 255.0,
-        a: alpha * cx.alpha,
-    };
-    let stops = [
-        D2D1_GRADIENT_STOP {
-            position: 0.0,
-            color: colour(GLOW_ALPHA),
-        },
-        D2D1_GRADIENT_STOP {
-            position: 0.4,
-            color: colour(GLOW_ALPHA * 0.7),
-        },
-        D2D1_GRADIENT_STOP {
-            position: 1.0,
-            color: colour(0.0),
-        },
-    ];
-    let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-        center: Vector2 {
-            X: centre.0,
-            Y: centre.1,
-        },
-        gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
-        radiusX: radius,
-        radiusY: radius,
-    };
-    let target: &ID2D1RenderTarget = cx.dc;
-    // SAFETY: plain COM calls on the live render target; `stops` and `props` outlive the calls.
-    unsafe {
-        let collection =
-            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-        target.CreateRadialGradientBrush(&raw const props, None, &collection)
-    }
 }

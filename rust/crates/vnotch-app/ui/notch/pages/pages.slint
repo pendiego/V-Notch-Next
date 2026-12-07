@@ -1,11 +1,51 @@
 // The page host: one `if` line per page ported to Slint, keyed by the id its Rust `NotchPage::id` returns.
 // A wave-N1 page adds its import and its line here, and its `export { <Name>Bridge }` to `ui/app.slint`.
 
-import { ClockStubPage } from "clock_stub.slint";
+import { MediaPage } from "media.slint";
+import { TimerPage } from "timer.slint";
+import { ControlsPage } from "controls.slint";
+import { BatteryPage } from "battery.slint";
+import { AiUsagePage } from "ai_usage.slint";
+import { AudioPage } from "audio.slint";
+import { CameraPage } from "camera.slint";
+import { NotesPage } from "notes.slint";
+import { ClipboardPage } from "clipboard.slint";
 
 export component NotchPages {
     in property <string> page;
-    if page == "clock-stub": ClockStubPage {
+    if page == "media": MediaPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "timer": TimerPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "controls": ControlsPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "battery": BatteryPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "ai-usage": AiUsagePage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "audio": AudioPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "camera": CameraPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "notes": NotesPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "secondary": ClipboardPage {
         width: root.width;
         height: root.height;
     }

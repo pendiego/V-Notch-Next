@@ -6,10 +6,10 @@ use windows::core::Result;
 
 use vnotch_core::agents::board::Status;
 
+use super::canvas::{Canvas, text};
 use super::pill_layout::{GAP_DIP, SECONDARY_DIP, left_edge, mid_y, right_edge};
-use super::shell::text;
 use crate::agents::glance::Glance;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Anchor, Color};
 use crate::i18n;
 use crate::theme;
 
@@ -21,8 +21,8 @@ const GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
-pub(super) fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, glance: &Glance) -> Result<()> {
-    let s = cx.scale;
+pub(crate) fn draw(cx: &dyn Canvas, area: D2D_RECT_F, glance: &Glance) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     let (dot, key) = match glance.status {
         Status::NeedsAttention => (AMBER, "agents.needsYou"),

@@ -1,0 +1,276 @@
+// The AI usage stat in the media page's widget column (`src/widgets/ai_stat_widget/view.rs`): one block per provider with
+// its logo, name, allowance, bar and summary, or, for a lone provider with its weekly window, two quota rows. Rust
+// lays the blocks out and runs the motions (bars easing, flashes, reveal, rolling numbers); this file draws the
+// primitives it pushes in `StatData`. The component is 130 DIPs wide (C# `ColumnWidth`) and centres the content
+// vertically in the height its parent gives it. The Media page mounts it; every length is in DIPs.
+
+// One character of a rolling text (`NumberFlow`): kind 0 is still, 1 is a digit that rolls from `from-n` to `to-n`,
+// 2 fades from `from` (empty: nothing was there) to `ch`.
+export struct FlowCell {
+    ch: string,
+    from: string,
+    kind: int,
+    from-n: int,
+    to-n: int,
+}
+
+// A text; `x` is its left edge, or its right edge when `right`; `y` is its vertical centre. `cells` is empty unless
+// the text is rolling, then `progress` (0 to 1) is the eased roll position.
+export struct StatText {
+    x: length,
+    y: length,
+    size: length,
+    text: string,
+    color: color,
+    right: bool,
+    opacity: float,
+    cells: [FlowCell],
+    progress: float,
+}
+
+// The percentage of a row: `lead` and `tail` in the small size around the large rolling number; right edge `right`.
+export struct StatAllowance {
+    right: length,
+    y: length,
+    big: length,
+    small: length,
+    lead: string,
+    tail: string,
+    text: string,
+    cells: [FlowCell],
+    progress: float,
+    opacity: float,
+}
+
+// A bar across the column: `fill` in percent, and the white `flash` over it.
+export struct StatBar {
+    y: length,
+    height: length,
+    fill: float,
+    color: color,
+    flash: float,
+    opacity: float,
+}
+
+// A provider mark at the column's left edge, `size` square; `logo` is SVG path data, `vx`, `vy`, `vs` its square viewbox.
+export struct StatLogo {
+    y: length,
+    size: length,
+    opacity: float,
+    logo: string,
+    evenodd: bool,
+    vx: float,
+    vy: float,
+    vs: float,
+}
+
+export struct StatData {
+    content-height: length,
+    // Shown when no provider is.
+    empty: string,
+    texts: [StatText],
+    allowances: [StatAllowance],
+    bars: [StatBar],
+    logos: [StatLogo],
+}
+
+// One character cell of a rolling text.
+component FlowCellView inherits Rectangle {
+    in property <FlowCell> cell;
+    in property <length> size;
+    in property <color> ink;
+    in property <float> progress;
+    property <length> line: root.size * 1.3;
+    // The cell is as wide as the glyph it ends on.
+    measure := Text {
+        visible: false;
+        text: root.cell.ch;
+        font-size: root.size;
+        font-weight: 700;
+    }
+    preferred-width: measure.preferred-width;
+    min-width: measure.preferred-width;
+    horizontal-stretch: 0;
+    if root.cell.kind == 1: Rectangle {
+        property <float> value: root.cell.from-n + (root.cell.to-n - root.cell.from-n) * root.progress;
+        property <int> whole: floor(self.value);
+        property <float> frac: self.value - self.whole;
+        // The digit rolls inside one text line, centred in the cell.
+        y: (parent.height - root.line) / 2;
+        width: parent.width;
+        height: root.line;
+        clip: true;
+        Text {
+            y: -parent.frac * root.line;
+            height: root.line;
+            text: "\{mod(parent.whole, 10)}";
+            vertical-alignment: center;
+            font-size: root.size;
+            font-weight: 700;
+            color: root.ink;
+        }
+        Text {
+            y: (1 - parent.frac) * root.line;
+            height: root.line;
+            text: "\{mod(parent.whole + 1, 10)}";
+            vertical-alignment: center;
+            font-size: root.size;
+            font-weight: 700;
+            color: root.ink;
+        }
+    }
+    if root.cell.kind == 0: Text {
+        text: root.cell.ch;
+        vertical-alignment: center;
+        font-size: root.size;
+        font-weight: 700;
+        color: root.ink;
+    }
+    if root.cell.kind == 2: Rectangle {
+        Text {
+            text: root.cell.from;
+            opacity: 1 - root.progress;
+            vertical-alignment: center;
+            font-size: root.size;
+            font-weight: 700;
+            color: root.ink;
+        }
+        Text {
+            text: root.cell.ch;
+            opacity: root.progress;
+            vertical-alignment: center;
+            font-size: root.size;
+            font-weight: 700;
+            color: root.ink;
+        }
+    }
+}
+
+// Bold text whose characters roll when it changes (`flow.rs`): digits like an odometer, other glyphs crossfade.
+export component FlowText inherits Rectangle {
+    in property <string> text;
+    in property <[FlowCell]> cells;
+    in property <float> progress: 1;
+    in property <length> size;
+    in property <color> ink;
+    preferred-width: row.preferred-width;
+    min-width: row.preferred-width;
+    horizontal-stretch: 0;
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: 0;
+        if root.cells.length == 0: Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: root.size;
+            font-weight: 700;
+            color: root.ink;
+        }
+        for cell in root.cells: FlowCellView {
+            cell: cell;
+            size: root.size;
+            ink: root.ink;
+            progress: root.progress;
+        }
+    }
+}
+
+component Allowance inherits Rectangle {
+    in property <StatAllowance> a;
+    width: row.preferred-width;
+    height: 40px;
+    opacity: root.a.opacity;
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: 0;
+        Text {
+            text: root.a.lead;
+            vertical-alignment: center;
+            font-size: root.a.small;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        FlowText {
+            text: root.a.text;
+            cells: root.a.cells;
+            progress: root.a.progress;
+            size: root.a.big;
+            ink: #ffffff;
+        }
+        Text {
+            text: root.a.tail;
+            vertical-alignment: center;
+            font-size: root.a.small;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+}
+
+export component AiStatView inherits Rectangle {
+    in property <StatData> data;
+    width: 130px;
+    property <length> top: (root.height - root.data.content-height) / 2;
+    if root.data.empty != "": Text {
+        x: 0;
+        y: root.top;
+        width: 130px;
+        text: root.data.empty;
+        wrap: word-wrap;
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffffffb3;
+    }
+    for logo in root.data.logos: Path {
+        x: 0;
+        y: root.top + logo.y;
+        width: logo.size;
+        height: logo.size;
+        viewbox-x: logo.vx;
+        viewbox-y: logo.vy;
+        viewbox-width: logo.vs;
+        viewbox-height: logo.vs;
+        commands: logo.logo;
+        fill: #ffffff;
+        fill-rule: logo.evenodd ? FillRule.evenodd : FillRule.nonzero;
+        opacity: logo.opacity;
+    }
+    for bar in root.data.bars: Rectangle {
+        x: 0;
+        y: root.top + bar.y;
+        width: 130px;
+        height: bar.height;
+        border-radius: self.height / 2;
+        background: #ffffff1c;
+        opacity: bar.opacity;
+        if bar.fill > 0: Rectangle {
+            x: 0;
+            width: parent.width * bar.fill / 100;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: bar.color;
+            Rectangle {
+                border-radius: parent.border-radius;
+                background: #ffffff;
+                opacity: bar.flash;
+            }
+        }
+    }
+    for t in root.data.texts: FlowText {
+        x: t.right ? t.x - self.preferred-width : t.x;
+        y: root.top + t.y - 20px;
+        width: self.preferred-width;
+        height: 40px;
+        text: t.text;
+        cells: t.cells;
+        progress: t.progress;
+        size: t.size;
+        ink: t.color;
+        opacity: t.opacity;
+    }
+    for a in root.data.allowances: Allowance {
+        x: a.right - self.width;
+        y: root.top + a.y - 20px;
+        a: a;
+    }
+}

@@ -27,6 +27,7 @@ use crate::draw::{Color, DrawCx};
 use crate::pathdata::{self, Seg};
 
 mod timeline;
+mod trace;
 
 use timeline::{Outline, Timeline};
 
@@ -179,6 +180,17 @@ pub struct GreetingShape {
     pub notch_alpha: f32,
 }
 
+/// The handwriting of one frame in DIPs: polylines per stroke, the stroke width and the Vietnamese dot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trace {
+    /// Per stroke, the written figures as points.
+    pub strokes: Vec<Vec<Vec<(f32, f32)>>>,
+    /// Stroke width in DIPs.
+    pub stroke_width: f32,
+    /// The dot's centre, radius and opacity, while it shows.
+    pub dot: Option<((f32, f32), f32, f32)>,
+}
+
 /// A greeting in progress; all times are monotonic milliseconds.
 pub struct Greeting {
     start_ms: f64,
@@ -186,6 +198,8 @@ pub struct Greeting {
     timeline: Timeline,
     /// Stroke geometry, built on the first draw; `None` for a path that failed to parse.
     glyphs: OnceCell<Vec<Option<Glyph>>>,
+    /// The strokes flattened for the Slint notch, built on the first [`Greeting::trace`].
+    figures: OnceCell<Vec<Vec<trace::Polyline>>>,
 }
 
 /// A stroke's path geometry and its length in canvas units.
@@ -214,6 +228,7 @@ impl Greeting {
                 script.last_stroke_end_ms(),
             ),
             glyphs: OnceCell::new(),
+            figures: OnceCell::new(),
         }
     }
 
@@ -246,6 +261,59 @@ impl Greeting {
             radius_dip: outline.radius,
             content_alpha: self.timeline.content_alpha(elapsed),
             notch_alpha: self.timeline.notch_alpha(elapsed),
+        })
+    }
+
+    /// The handwriting at `now_ms` as polylines in DIPs inside an `area` (width, height) DIPs, for the Slint notch:
+    /// every stroke cut to the part written so far, the stroke width, and the Vietnamese dot. `None` outside the
+    /// time the strokes show.
+    #[must_use]
+    pub fn trace(&self, now_ms: f64, area: (f32, f32)) -> Option<Trace> {
+        let since = self.timeline.strokes_since(now_ms - self.start_ms)?;
+        let canvas = Canvas::fit(
+            1.0,
+            D2D_RECT_F {
+                left: 0.0,
+                top: 0.0,
+                right: area.0,
+                bottom: area.1,
+            },
+            self.script.canvas_width(),
+        )?;
+        let figures = self.flattened();
+        let strokes = self
+            .script
+            .strokes()
+            .iter()
+            .zip(figures)
+            .map(|(spec, figs)| {
+                let written = timeline::stroke_reveal(spec.begin_ms, spec.duration_ms, since);
+                trace::trim(figs, written)
+                    .into_iter()
+                    .map(|fig| fig.into_iter().map(|p| canvas.point(p)).collect())
+                    .collect()
+            })
+            .collect();
+        let dot = matches!(self.script, Script::Vietnamese)
+            .then(|| (canvas.point(DOT_CENTER), DOT_RADIUS * canvas.scale, timeline::dot_alpha(since)))
+            .filter(|(_, _, alpha)| *alpha > 0.0);
+        Some(Trace {
+            strokes,
+            stroke_width: STROKE_WIDTH * canvas.scale,
+            dot,
+        })
+    }
+
+    /// The strokes flattened to polylines in canvas units, built once.
+    fn flattened(&self) -> &[Vec<trace::Polyline>] {
+        self.figures.get_or_init(|| {
+            self.script
+                .strokes()
+                .iter()
+                .map(|spec| {
+                    pathdata::parse(spec.data).map_or_else(Vec::new, |path| trace::flatten(&path))
+                })
+                .collect()
         })
     }
 
@@ -501,5 +569,49 @@ fn arc_segment(arc: pathdata::Arc) -> D2D1_ARC_SEGMENT {
         } else {
             D2D1_ARC_SIZE_SMALL
         },
+    }
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    fn greeting() -> Greeting {
+        let size = NotchSize {
+            width_dip: 200.0,
+            height_dip: 32.0,
+            radius_dip: 10.0,
+        };
+        let open = NotchSize {
+            width_dip: 480.0,
+            height_dip: 147.0,
+            radius_dip: 40.0,
+        };
+        Greeting::start(0.0, "en", size, open)
+    }
+
+    fn points(trace: &Trace) -> usize {
+        trace.strokes.iter().flatten().map(Vec::len).sum()
+    }
+
+    #[test]
+    fn the_handwriting_is_written_on_over_time_and_fits_the_area() {
+        let g = greeting();
+        let (early, late) = (g.trace(1200.0, (480.0, 147.0)), g.trace(3300.0, (480.0, 147.0)));
+        let (early, late) = (early.expect("strokes show at 1.2 s"), late.expect("strokes show at 3.3 s"));
+        assert!(points(&late) > points(&early));
+        assert!(late.dot.is_none(), "the dot belongs to the Vietnamese script");
+        let (w, h) = (480.0, 147.0);
+        assert!(late
+            .strokes
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|&(x, y)| (0.0..=w).contains(&x) && (0.0..=h).contains(&y)));
+    }
+
+    #[test]
+    fn nothing_is_written_before_the_notch_has_appeared() {
+        assert!(greeting().trace(0.0, (480.0, 147.0)).is_none());
     }
 }

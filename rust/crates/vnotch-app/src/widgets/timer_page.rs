@@ -6,6 +6,10 @@
 //! DIPs from the notch's top-left corner. The countdown advances from [`TimerPage::tick`], which the
 //! notch calls even while collapsed, so completion sounds and the overlay happen on time.
 
+mod look;
+
+pub(crate) use look::{ButtonLook, CompletionLook, Look, NOISE_KEYS};
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -19,7 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONEXCLAMATION;
 
 use super::Shell;
 use super::audio_paint::outline;
-use super::completion_motion::{Button, Exit, Overlay, button_at};
+use super::completion_motion::{Button, Exit, Overlay, Part, button_at, button_center};
 use super::input::{Drag, Key, KeyboardRequest, ratio_on_track};
 use super::shell::{NotchSpace, text};
 use super::text_entry::{EntryEvent, TextEntry};
@@ -1001,18 +1005,13 @@ impl TimerPage {
 
     fn draw_sync(&self, cx: &DrawCx<'_>, space: &NotchSpace, (on, now): (bool, f64)) -> Result<()> {
         let r = cx.scale;
-        let offset = {
-            let mut s = self.strip.borrow_mut();
-            match s.sync {
-                None => s.knob.set(if on { 12.0 } else { 0.0 }),
-                Some(was) if was != on => s.knob.to(now, if on { 12.0 } else { 0.0 }, KNOB_SLIDE),
-                Some(_) => {}
-            }
-            s.sync = Some(on);
-            s.knob.value(now) as f32
-        };
+        let offset = self.knob_offset(on, now);
         let track = space.rect((SYNC_LEFT, VOLUME_Y - SYNC_SIZE.1 / 2.0), SYNC_SIZE);
-        cx.rounded_rect(track, 8.0 * r, if on { theme::accent() } else { TOGGLE_OFF })?;
+        cx.rounded_rect(
+            track,
+            8.0 * r,
+            if on { theme::accent() } else { TOGGLE_OFF },
+        )?;
         cx.circle(
             (space.x(SYNC_LEFT + 8.0 + offset), space.y(VOLUME_Y)),
             6.0 * r,

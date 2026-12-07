@@ -74,6 +74,8 @@ pub(crate) enum Flares {
     Open,
     /// Flares on the folded pill, whose liquid edge reaches below it.
     Folded,
+    /// The garland's detached capsule: a rounded rectangle wide enough for the lights and the snow.
+    Capsule,
 }
 
 /// The region of the notch drawn at `rect` (DIPs) in a window `window.0` pixels wide at scale `window.1`, as the
@@ -90,6 +92,11 @@ pub(crate) fn region((window_w_px, scale): (i32, f64), rect: &NotchRect, flares:
     let right = left + px(width.ceil());
     let bottom = top + px(height.ceil());
     let radius = px((rect.radius * scale).round());
+    if flares == Flares::Capsule {
+        let (rects, _, round) =
+            crate::widgets::pill_garland::region((left, top, right, bottom), scale);
+        return Region { rects, round };
+    }
     let body = (left, top, right, bottom - radius);
     let (left_ear, right_ear) = if flares == Flares::None {
         ((0, 0, 0, 0), (0, 0, 0, 0))
@@ -270,5 +277,19 @@ mod tests {
             assert!((227.0..=427.0).contains(&xy[0]), "{pair}");
             assert!((-10.0..=36.0).contains(&xy[1]), "{pair}");
         }
+    }
+
+    #[test]
+    fn the_garland_capsule_region_reaches_past_the_body_for_its_lights_and_snow() {
+        let r = notch_rect(654.0, &outline(171.0, 32.0, 16.0), 0.0);
+        let body = region((654, 1.0), &r, Flares::None);
+        let capsule = region((654, 1.0), &r, Flares::Capsule);
+        // No flares, wider and taller than the plain body's round rectangle.
+        assert_eq!(capsule.rects[1], (0, 0, 0, 0));
+        assert!(capsule.round.0 < body.round.0 && capsule.round.2 > body.round.2);
+        assert!(capsule.round.3 > body.round.3);
+        // The lights hang outside the body, inside the region; far away is still click-through.
+        assert!(region_contains(&capsule, (r.x as i32 - 10, 16)));
+        assert!(!region_contains(&capsule, (5, 16)));
     }
 }

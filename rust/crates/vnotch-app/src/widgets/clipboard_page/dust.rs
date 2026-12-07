@@ -14,7 +14,7 @@ use crate::draw::{Color, DrawCx};
 
 const DISSOLVE_MS: f64 = 360.0;
 const REFORM_MS: f64 = 240.0;
-const TINTS: [[u8; 3]; 3] = [[255, 255, 255], [220, 230, 242], [184, 200, 220]];
+pub(super) const TINTS: [[u8; 3]; 3] = [[255, 255, 255], [220, 230, 242], [184, 200, 220]];
 
 struct CardDust {
     particles: [DustParticle; MAX_PARTICLES],
@@ -115,17 +115,32 @@ impl DustOverlay {
         id: EntryId,
         (rect_dip, revealed, now_ms): ((f32, f32, f32, f32), bool, f64),
     ) -> windows::core::Result<()> {
+        let (left_px, top_px, _, _) = c
+            .space
+            .rect((rect_dip.0, rect_dip.1), (rect_dip.2, rect_dip.3));
+        match self.step(id, ((rect_dip.2, rect_dip.3), revealed, now_ms)) {
+            Some(particles) => draw_particles(c.cx, particles, (left_px, top_px)),
+            None => Ok(()),
+        }
+    }
+
+    /// Steps the dust of card `id` over a body of `size` DIPs and returns the particles to draw, if any.
+    pub(super) fn step(
+        &mut self,
+        id: EntryId,
+        (size, revealed, now_ms): ((f32, f32), bool, f64),
+    ) -> Option<&[DustParticle]> {
         let card = self
             .cards
             .entry(id)
             .or_insert_with(|| CardDust::new(id, now_ms));
         if revealed && card.dissolve_start.is_none() && card.reform_start.is_none() {
             card.dissolved = true;
-            return Ok(());
+            return None;
         }
-        let (w, h) = (f64::from(rect_dip.2), f64::from(rect_dip.3));
+        let (w, h) = (f64::from(size.0), f64::from(size.1));
         if w <= 4.0 || h <= 4.0 {
-            return Ok(());
+            return None;
         }
         if !card.initialized {
             card.count =
@@ -144,10 +159,7 @@ impl DustOverlay {
             reform_progress: reform_p,
         };
         dust_particles_step(&mut card.particles[..card.count], &input, &mut card.spawn);
-        let (left_px, top_px, _, _) = c
-            .space
-            .rect((rect_dip.0, rect_dip.1), (rect_dip.2, rect_dip.3));
-        draw_particles(c.cx, &card.particles[..card.count], (left_px, top_px))
+        Some(&card.particles[..card.count])
     }
 }
 

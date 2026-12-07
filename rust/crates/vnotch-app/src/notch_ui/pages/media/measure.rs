@@ -1,0 +1,54 @@
+//! Text widths for the title and artist rows. The rows scroll when their text is wider than the row, so the page needs
+//! the width Slint will lay the text out at: `DirectWrite` with the notch window's font (`Segoe UI Variable Display`)
+//! and the rows' bold weight gives the same advances without a round trip through the renderer.
+
+use windows::Win32::Graphics::DirectWrite::{
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+    DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
+};
+use windows::core::w;
+
+/// Average advance of a glyph in em, for the estimate used when `DirectWrite` is unavailable.
+const ESTIMATE_EM: f64 = 0.56;
+
+/// A `DirectWrite` factory; widths fall back to a character-count estimate when it cannot be made.
+pub(super) struct Measure(Option<IDWriteFactory>);
+
+impl Measure {
+    /// Creates the measurer.
+    pub(super) fn new() -> Self {
+        // SAFETY: standard COM factory creation; a failure selects the estimate.
+        Self(unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }.ok())
+    }
+
+    /// Width in DIPs of `text` drawn bold at `size` DIPs.
+    pub(super) fn width(&self, text: &str, size: f32) -> f64 {
+        self.layout_width(text, size)
+            .unwrap_or_else(|| text.chars().count() as f64 * f64::from(size) * ESTIMATE_EM)
+    }
+
+    fn layout_width(&self, text: &str, size: f32) -> Option<f64> {
+        let factory = self.0.as_ref()?;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: plain COM calls on a live factory; every argument outlives its call.
+        unsafe {
+            let format = factory
+                .CreateTextFormat(
+                    w!("Segoe UI Variable Display"),
+                    None,
+                    DWRITE_FONT_WEIGHT_BOLD,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size,
+                    w!("en-us"),
+                )
+                .ok()?;
+            let layout = factory
+                .CreateTextLayout(&units, &format, 4096.0, 4096.0)
+                .ok()?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&raw mut metrics).ok()?;
+            Some(f64::from(metrics.widthIncludingTrailingWhitespace))
+        }
+    }
+}

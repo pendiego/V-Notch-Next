@@ -9,8 +9,8 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;
-use super::shell::text;
-use crate::draw::{Anchor, Color, DrawCx};
+use super::canvas::{Canvas, Faded, text};
+use crate::draw::{Anchor, Color};
 use crate::easing::Ease;
 use crate::i18n;
 use crate::theme;
@@ -113,7 +113,7 @@ impl ChargingGlance {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
+    pub fn draw(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
         let now_ms = now_ms();
         let active = self.active.borrow();
         let Some(glance) = active
@@ -126,24 +126,25 @@ impl ChargingGlance {
         if alpha <= 0.001 {
             return Ok(());
         }
-        let cx = cx.faded(alpha);
-        let s = cx.scale;
+        let faded = Faded::new(cx, alpha);
+        let cx: &dyn Canvas = &faded;
+        let s = cx.scale();
         let cy = f32::midpoint(area.top, area.bottom) + (dy - LIFT) * s;
         let icon_left = area.right - (MARGIN_RIGHT + ICON_GRID) * s;
         let scale = icon_scale(glance.started, now_ms);
-        draw_icon(&cx, glance, (icon_left, cy), scale)?;
-        draw_texts(&cx, glance, area, (icon_left, cy))
+        draw_icon(cx, glance, (icon_left, cy), scale)?;
+        draw_texts(cx, glance, area, (icon_left, cy))
     }
 }
 
 /// The status on the left and the power draw and percentage left of the battery glyph.
 fn draw_texts(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     glance: &Glance,
     area: D2D_RECT_F,
     (icon_left, cy): (f32, f32),
 ) -> Result<()> {
-    let s = cx.scale;
+    let s = cx.scale();
     let mut right = icon_left;
     if let Some(watts) = &glance.watts {
         right -= 6.0 * s;
@@ -164,7 +165,9 @@ fn draw_texts(
         left,
         ..area
     };
-    cx.clipped(clip, || cx.text_anchored(&block, (left, cy), Anchor::Left))
+    cx.clipped(clip, &mut || {
+        cx.text_anchored(&block, (left, cy), Anchor::Left)
+    })
 }
 
 /// The glance's opacity and vertical offset in DIPs: it slides up in, and fades out after [`SHOWN_MS`].
@@ -186,9 +189,9 @@ fn icon_scale(started: f64, now: f64) -> f32 {
 }
 
 /// The 22x12 battery glyph centred on `(left + 11, cy)`, scaled by `k` about its centre.
-fn draw_icon(cx: &DrawCx<'_>, glance: &Glance, (left, cy): (f32, f32), k: f32) -> Result<()> {
-    let u = cx.scale * k;
-    let center = left + ICON_GRID * cx.scale / 2.0;
+fn draw_icon(cx: &dyn Canvas, glance: &Glance, (left, cy): (f32, f32), k: f32) -> Result<()> {
+    let u = cx.scale() * k;
+    let center = left + ICON_GRID * cx.scale() / 2.0;
     let x = |dip: f32| center + (dip - ICON_GRID / 2.0) * u;
     let y = |dip: f32| cy + dip * u;
     let (body_left, body_top) = (x(0.5), y(-BODY.1 / 2.0 + 0.5));

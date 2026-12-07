@@ -10,15 +10,15 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::core::Result;
 
 use super::ai_stat_widget::PillRing;
+use super::canvas::{Canvas, text};
 use super::pill_layout::{INSET_DIP, mid_y, right_edge};
 use super::pill_width::PillContent;
 use super::privacy_dot::MARGIN_RESERVED_DIP;
-use super::shell::text;
 use super::weather_glance::{self, GLYPH_DIP};
 use crate::ai_feed::AiModel;
 use crate::controls::stats::{Metrics, Sampler};
 use crate::debug_samples;
-use crate::draw::{Anchor, Color, DrawCx, FitText, LocalTime, Weight};
+use crate::draw::{Anchor, Color, FitText, LocalTime, Weight};
 use crate::easing::now_ms;
 use crate::icons::Viewbox;
 use crate::local_time::now_unix_sec;
@@ -152,14 +152,14 @@ enum Piece<'a> {
 type Row<'a> = Vec<(Piece<'a>, f32)>;
 
 /// Text of a row in Segoe UI Semibold, the reference's face for the pill text.
-fn row_text<'a>(value: &'a str, dip: f32, color: Color, cx: &DrawCx<'_>) -> FitText<'a> {
+fn row_text<'a>(value: &'a str, dip: f32, color: Color, cx: &dyn Canvas) -> FitText<'a> {
     FitText {
         weight: Weight::PillText,
         ..text(value, dip, color, cx)
     }
 }
 
-fn readout<'a>(cx: &DrawCx<'_>, value: &'a str) -> Piece<'a> {
+fn readout<'a>(cx: &dyn Canvas, value: &'a str) -> Piece<'a> {
     Piece::Text(row_text(value, READOUT_DIP, READOUT, cx))
 }
 
@@ -214,8 +214,8 @@ fn temp_label(forecast: &WeatherForecast) -> String {
 }
 
 /// Width of one part in pixels.
-fn width(cx: &DrawCx<'_>, piece: &Piece<'_>) -> Result<f32> {
-    let s = cx.scale;
+fn width(cx: &dyn Canvas, piece: &Piece<'_>) -> Result<f32> {
+    let s = cx.scale();
     match piece {
         Piece::Glyph(_) => Ok(GLYPH_DIP * s),
         Piece::Text(block) => cx.text_width(block),
@@ -226,12 +226,12 @@ fn width(cx: &DrawCx<'_>, piece: &Piece<'_>) -> Result<f32> {
 }
 
 /// Width of a whole row in pixels, without the gap after its last part.
-fn extent(cx: &DrawCx<'_>, row: &[(Piece<'_>, f32)]) -> Result<f32> {
+fn extent(cx: &dyn Canvas, row: &[(Piece<'_>, f32)]) -> Result<f32> {
     let mut total = 0.0;
     for (i, (piece, gap)) in row.iter().enumerate() {
         total += width(cx, piece)?;
         if i + 1 < row.len() {
-            total += gap * cx.scale;
+            total += gap * cx.scale();
         }
     }
     Ok(total)
@@ -246,8 +246,8 @@ fn area_from(area: D2D_RECT_F, x: f32, scale: f32) -> D2D_RECT_F {
 }
 
 /// An AI usage ring starting at `x` on the line `mid`: its track, its fill and the provider's logo.
-fn draw_usage(cx: &DrawCx<'_>, ring: &PillRing, (x, mid): (f32, f32)) -> Result<()> {
-    let s = cx.scale;
+fn draw_usage(cx: &dyn Canvas, ring: &PillRing, (x, mid): (f32, f32)) -> Result<()> {
+    let s = cx.scale();
     let d = USAGE_DIP * s;
     let center = (x + d / 2.0, mid);
     let stroke = USAGE_STROKE_DIP * s;
@@ -265,8 +265,8 @@ fn draw_usage(cx: &DrawCx<'_>, ring: &PillRing, (x, mid): (f32, f32)) -> Result<
     )
 }
 
-fn draw_piece(cx: &DrawCx<'_>, area: D2D_RECT_F, piece: &Piece<'_>, x: f32) -> Result<()> {
-    let s = cx.scale;
+fn draw_piece(cx: &dyn Canvas, area: D2D_RECT_F, piece: &Piece<'_>, x: f32) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     match piece {
         Piece::Glyph(forecast) => weather_glance::draw_glyph(cx, area_from(area, x, s), forecast),
@@ -293,7 +293,7 @@ fn draw_piece(cx: &DrawCx<'_>, area: D2D_RECT_F, piece: &Piece<'_>, x: f32) -> R
 
 /// Draws `row` in a line from `x`; returns where its last part starts.
 fn draw_line(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     row: &[(Piece<'_>, f32)],
     mut x: f32,
@@ -302,7 +302,7 @@ fn draw_line(
     for (piece, gap) in row {
         draw_piece(cx, area, piece, x)?;
         last = x;
-        x += width(cx, piece)? + gap * cx.scale;
+        x += width(cx, piece)? + gap * cx.scale();
     }
     Ok(last)
 }
@@ -416,7 +416,7 @@ impl PillReadout {
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
 pub fn draw(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     place: (D2D_RECT_F, f32),
     shown: PillContent,
     feed: &Feed,
@@ -439,15 +439,15 @@ const MAX_DROPPED: usize = 4;
 /// charge, and the temperature, in one line centred in the pill. When everything does not fit between the
 /// pill's insets it gives up readouts (see [`MAX_DROPPED`]) instead of spilling over the pill's ends.
 fn draw_sensors(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     area: D2D_RECT_F,
     feed: &Feed,
     dot_dip: f32,
 ) -> Result<Option<f32>> {
-    let mut room = (area.right - area.left) - 2.0 * INSET_DIP * cx.scale;
+    let mut room = (area.right - area.left) - 2.0 * INSET_DIP * cx.scale();
     if dot_dip > 0.0 && feed.weather.is_none() {
         // No temperature to keep clear of: the dot sits at the pill's right margin, over the row's end.
-        room -= 2.0 * (MARGIN_RESERVED_DIP - INSET_DIP).max(0.0) * cx.scale;
+        room -= 2.0 * (MARGIN_RESERVED_DIP - INSET_DIP).max(0.0) * cx.scale();
     }
     let m = feed.metrics;
     let texts = SensorTexts {
@@ -494,7 +494,7 @@ fn fraction(percent: f64) -> f32 {
 
 /// The AI usage row: the weather, the clock, one ring (with its percentage when the setting is on) per provider, and
 /// the temperature, in one line centred in the pill.
-fn draw_ai(cx: &DrawCx<'_>, area: D2D_RECT_F, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
+fn draw_ai(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
     let labels: Vec<String> = feed
         .rings
         .iter()
@@ -539,7 +539,7 @@ struct SensorTexts {
 
 /// The sensors row with its `dropped` least important readouts left out.
 fn sensors_row<'a>(
-    cx: &DrawCx<'_>,
+    cx: &dyn Canvas,
     feed: &'a Feed,
     t: &'a SensorTexts,
     fit: (usize, f32),
@@ -585,7 +585,7 @@ fn sensors_row<'a>(
 
 /// The timer row: the weather at the left end, the temperature at the right, and between them the label (when
 /// the timer has one), the ring, the countdown and the clock, centred in the pill.
-fn draw_timer(cx: &DrawCx<'_>, area: D2D_RECT_F, feed: &Feed) -> Result<Option<f32>> {
+fn draw_timer(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed) -> Result<Option<f32>> {
     if let Some(f) = &feed.weather {
         weather_glance::draw_glyph(cx, area, f)?;
     }
@@ -611,20 +611,20 @@ fn draw_timer(cx: &DrawCx<'_>, area: D2D_RECT_F, feed: &Feed) -> Result<Option<f
         Piece::Text(row_text(&feed.clock, TIMER_CLOCK_DIP, INK, cx)),
         0.0,
     ));
-    let start =
-        f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0 + TIMER_SHIFT_DIP * cx.scale;
+    let start = f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0
+        + TIMER_SHIFT_DIP * cx.scale();
     draw_line(cx, area, &row, start)?;
     Ok(temp_left)
 }
 
 /// The temperature at the right end of the pill, in the row's face; returns its left edge in pixels.
-fn draw_temp(cx: &DrawCx<'_>, area: D2D_RECT_F, forecast: &WeatherForecast) -> Result<f32> {
+fn draw_temp(cx: &dyn Canvas, area: D2D_RECT_F, forecast: &WeatherForecast) -> Result<f32> {
     let label = temp_label(forecast);
     let block = row_text(&label, ROW_DIP, INK, cx);
-    let right = right_edge(area, cx.scale);
+    let right = right_edge(area, cx.scale());
     cx.text_anchored(
         &block,
-        (right, mid_y(area) + TEXT_DROP_DIP * cx.scale),
+        (right, mid_y(area) + TEXT_DROP_DIP * cx.scale()),
         Anchor::Right,
     )?;
     Ok(right - cx.text_width(&block)?)

@@ -34,6 +34,11 @@ impl Thumbs {
         self.ready.push((key, image));
     }
 
+    /// Takes the decoded pixels that have not been uploaded; the Slint page keeps its own images.
+    pub fn take_ready(&mut self) -> Vec<(ThumbKey, Option<Bgra>)> {
+        std::mem::take(&mut self.ready)
+    }
+
     /// Starts a frame on `dc`: a new device drops every bitmap, then finished pixels are uploaded.
     pub fn begin(&mut self, dc: &ID2D1DeviceContext) {
         let device = dc.as_raw() as usize;

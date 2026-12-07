@@ -1,0 +1,274 @@
+// The AI usage page (`src/notch_ui/pages/ai_usage.rs`): one card per provider with its quota rows or its setup state.
+// Rust lays the panes out (the C# measured geometry, `widgets/ai_page.rs`) and pushes the numbers through `AiUsageBridge`;
+// this file only draws them. Every length is in page DIPs from the notch's top-left corner.
+
+// One quota row: its label, percentage, reset line and bar.
+export struct AiRowData {
+    top: length,
+    line: length,
+    percent-size: length,
+    reset-top: length,
+    bar-top: length,
+    bar-height: length,
+    opacity: float,
+    // Bar fill in percent of the pane width.
+    fill: float,
+    label: string,
+    percent: string,
+    reset: string,
+    has-reset: bool,
+}
+
+// One provider column.
+export struct AiPaneData {
+    left: length,
+    width: length,
+    name: string,
+    // "· Plus" or empty.
+    plan: string,
+    show-logo: bool,
+    // SVG path of the brand mark, its even-odd fill rule, and the square viewbox that centres it.
+    logo: string,
+    logo-evenodd: bool,
+    logo-x: float,
+    logo-y: float,
+    logo-size: float,
+    compact: bool,
+    color: color,
+    // The header button is the settings glyph (true) or the refresh glyph (false).
+    opens-settings: bool,
+    rows: [AiRowData],
+    status: string,
+    has-button: bool,
+    button-top: length,
+    footer: string,
+    footer-top: length,
+    // Bottom of the pane's content.
+    bottom: length,
+}
+
+export global AiUsageBridge {
+    in property <[AiPaneData]> panes;
+    // X of each divider between cards, and the bottom they run to.
+    in property <[length]> dividers;
+    in property <length> dividers-bottom;
+    // Shown when no provider is.
+    in property <string> empty-message;
+    in property <string> refresh-glyph;
+    in property <float> refresh-x;
+    in property <float> refresh-y;
+    in property <float> refresh-size;
+    in property <string> refresh-label;
+    in property <string> settings-label;
+    // The header button or the status button of pane `index` was pressed.
+    callback activate(int);
+}
+
+// Bold text vertically centred on `cy`.
+component Line inherits Text {
+    in property <length> cy;
+    // Tall enough for the 26 px percentage, which a 20 px box would clip.
+    y: cy - 20px;
+    height: 40px;
+    vertical-alignment: center;
+    font-weight: 700;
+}
+
+// The header glyph of a pane: settings (four bars) or refresh (ring with an arrowhead), in a 12 DIP box.
+component Glyph inherits Rectangle {
+    in property <bool> settings;
+    width: 12px;
+    height: 12px;
+    if settings: Rectangle {
+        Rectangle { x: 1px; y: 2.5px; width: 10px; height: 1.5px; border-radius: 0.75px; background: #ffffff99; }
+        Rectangle { x: 1px; y: 8px; width: 10px; height: 1.5px; border-radius: 0.75px; background: #ffffff99; }
+        Rectangle { x: 3.5px; y: 1px; width: 2.5px; height: 4.5px; border-radius: 1.25px; background: #ffffff99; }
+        Rectangle { x: 7px; y: 6.5px; width: 2.5px; height: 4.5px; border-radius: 1.25px; background: #ffffff99; }
+    }
+    if !settings: Path {
+        width: 12px;
+        height: 12px;
+        viewbox-x: AiUsageBridge.refresh-x;
+        viewbox-y: AiUsageBridge.refresh-y;
+        viewbox-width: AiUsageBridge.refresh-size;
+        viewbox-height: AiUsageBridge.refresh-size;
+        commands: AiUsageBridge.refresh-glyph;
+        fill: #ffffff99;
+    }
+}
+
+// One quota row: label and percentage on a line, the reset line, then the bar.
+component Row inherits Rectangle {
+    in property <AiRowData> data;
+    in property <length> left;
+    in property <length> pane-width;
+    in property <color> bar-color;
+    opacity: root.data.opacity;
+    property <length> mid: data.top + data.line / 2;
+    label := Line {
+        x: root.left;
+        cy: root.mid;
+        text: root.data.label;
+        font-size: 13px;
+        color: #ffffffb3;
+    }
+    // The label keeps its room; a longer percentage shrinks to fit beside it instead of overlapping.
+    measure := Text {
+        visible: false;
+        text: root.data.percent;
+        font-size: root.data.percent-size;
+        font-weight: 700;
+    }
+    property <length> room: root.pane-width - label.preferred-width - 6px;
+    percent := Line {
+        x: root.left;
+        width: root.pane-width;
+        horizontal-alignment: right;
+        cy: root.mid;
+        text: root.data.percent;
+        color: #ffffff;
+        font-size: measure.preferred-width <= root.room ? root.data.percent-size : max(9px, floor(root.data.percent-size / 1px * root.room / measure.preferred-width) * 1px);
+    }
+    if root.data.has-reset: Line {
+        x: root.left;
+        cy: root.data.reset-top + 6.5px;
+        text: root.data.reset;
+        font-size: 12px;
+        color: #ffffff66;
+    }
+    Rectangle {
+        x: root.left;
+        y: root.data.bar-top;
+        width: root.pane-width;
+        height: root.data.bar-height;
+        border-radius: self.height / 2;
+        background: #ffffff1c;
+        if root.data.fill > 0: Rectangle {
+            x: 0;
+            width: parent.width * root.data.fill / 100;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: root.bar-color;
+        }
+    }
+}
+
+export component AiUsagePage {
+    if AiUsageBridge.panes.length == 0: Text {
+        x: 23.6px;
+        y: 76px - 10px;
+        height: 20px;
+        vertical-alignment: center;
+        text: AiUsageBridge.empty-message;
+        font-size: 13px;
+        font-weight: 700;
+        color: #ffffffb3;
+    }
+    for pane in AiUsageBridge.panes: Rectangle {
+        x: pane.left - 10px;
+        y: 66px;
+        width: pane.width + 20px;
+        height: pane.bottom - 76px + 20px;
+        border-radius: 22px;
+        background: #121214;
+    }
+    for divider in AiUsageBridge.dividers: Rectangle {
+        x: divider;
+        y: 38px;
+        width: 1px;
+        height: max(AiUsageBridge.dividers-bottom - 38px, 0px);
+        border-radius: 0.5px;
+        background: #ffffff1f;
+    }
+    for pane[index] in AiUsageBridge.panes: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        if pane.show-logo: Path {
+            x: pane.left + 7.4px - 10.5px;
+            y: 50px - 10.5px;
+            width: 21px;
+            height: 21px;
+            viewbox-x: pane.logo-x;
+            viewbox-y: pane.logo-y;
+            viewbox-width: pane.logo-size;
+            viewbox-height: pane.logo-size;
+            commands: pane.logo;
+            fill: #ffffff;
+            fill-rule: pane.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
+        }
+        title := Line {
+            x: pane.left + 24px;
+            cy: 50px;
+            text: pane.name;
+            font-size: pane.compact ? 14px : 17px;
+            color: #ffffff;
+        }
+        if pane.plan != "": Line {
+            x: title.x + title.preferred-width + 6px;
+            cy: 50px;
+            text: pane.plan;
+            font-size: 11px;
+            color: #ffffff99;
+        }
+        Glyph {
+            x: pane.left + pane.width - 20px;
+            y: 44px;
+            settings: pane.opens-settings;
+        }
+        TouchArea {
+            x: pane.left + pane.width - 28px;
+            y: 36px;
+            width: 28px;
+            height: 28px;
+            clicked => {
+                AiUsageBridge.activate(index);
+            }
+        }
+        for r in pane.rows: Row {
+            data: r;
+            left: pane.left;
+            pane-width: pane.width;
+            bar-color: pane.color;
+        }
+        if pane.footer != "": Line {
+            x: pane.left;
+            cy: pane.footer-top + 7px;
+            text: pane.footer;
+            font-size: 12px;
+            color: #ffffff66;
+        }
+        if pane.has-button: Rectangle {
+            Text {
+                x: pane.left;
+                y: 76px;
+                width: pane.width;
+                text: pane.status;
+                wrap: word-wrap;
+                font-size: 13px;
+                font-weight: 700;
+                color: #ffffffb3;
+            }
+            Rectangle {
+                x: pane.left;
+                y: pane.button-top;
+                width: 90px;
+                height: 30px;
+                border-radius: 15px;
+                background: #ffffff26;
+                Text {
+                    text: pane.opens-settings ? AiUsageBridge.settings-label : AiUsageBridge.refresh-label;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: #ffffff;
+                }
+                TouchArea {
+                    clicked => {
+                        AiUsageBridge.activate(index);
+                    }
+                }
+            }
+        }
+    }
+}
