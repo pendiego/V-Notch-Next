@@ -380,34 +380,6 @@ impl Painter {
         self.draw_ink(left, scene, widget)
     }
 
-    /// Clears the target and draws `widget` over a canvas of `size` pixels, without the notch shape
-    /// or glass; `scale` is the DIP-to-pixel factor the widget applies to its coordinates.
-    ///
-    /// Must be called between `BeginDraw` and `EndDraw`.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call from the widget.
-    pub fn draw_surface(&self, size: (f32, f32), scale: f32, widget: &dyn Widget) -> Result<()> {
-        // SAFETY: drawing happens between BeginDraw/EndDraw on a live context and target.
-        unsafe { self.dc.Clear(Some(&TRANSPARENT)) };
-        let cx = DrawCx {
-            dc: &self.dc,
-            dwrite: &self.dwrite,
-            round: &self.round,
-            paths: &self.paths,
-            fonts: &self.fonts,
-            scale,
-            alpha: 1.0,
-        };
-        let area = D2D_RECT_F {
-            left: 0.0,
-            top: 0.0,
-            right: size.0,
-            bottom: size.1,
-        };
-        widget.draw(&cx, area, &LocalTime::now())
-    }
-
     /// The flares and, once the notch has opened enough, the widget's content.
     fn draw_ink(&self, left: f32, scene: &Scene, widget: &dyn Widget) -> Result<()> {
         let ink = DrawCx {
@@ -576,27 +548,6 @@ impl Gfx {
             dc.SetTarget(&bitmap);
             dc.BeginDraw();
             let drawn = draw(&self.painter);
-            let ended = dc.EndDraw(None, None);
-            dc.SetTarget(None);
-            drawn?;
-            ended?;
-            self.swapchain.Present(1, DXGI_PRESENT(0)).ok()
-        }
-    }
-
-    /// Draws `widget` over the whole back buffer (no notch shape, no glass) and presents it.
-    ///
-    /// # Errors
-    /// Returns the failing COM call; the caller decides whether to rebuild the device chain.
-    pub fn render_full(&self, widget: &dyn Widget, scale: f32) -> Result<()> {
-        let dc = self.painter.context();
-        let bitmap = self.back_buffer_bitmap()?;
-        let size = (self.width as f32, self.height as f32);
-        // SAFETY: the bitmap target is set and detached around the draw, on the live device context.
-        unsafe {
-            dc.SetTarget(&bitmap);
-            dc.BeginDraw();
-            let drawn = self.painter.draw_surface(size, scale, widget);
             let ended = dc.EndDraw(None, None);
             dc.SetTarget(None);
             drawn?;

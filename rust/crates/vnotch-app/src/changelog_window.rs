@@ -1,78 +1,119 @@
 //! What's New window: the merged release history from the update service, the installed release
-//! marked, and the update action for a newer release. One window; [`open`] brings it to the front
-//! when it is already showing.
+//! marked, and the update action for a newer release. One window on the shared Slint thread;
+//! [`open`] brings it to the front when it is already showing.
 
 mod markdown;
 mod model;
 mod page;
-mod text;
-mod view;
+mod session;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use vnotch_core::settings::model::NotchSettings;
+use vnotch_core::updater::{ChangelogEntry, ChangelogSnapshot, ReleaseInfo};
 
+use crate::i18n;
+use crate::log;
 use crate::settings_ui;
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow,
-};
-
-use crate::top_window::{self, WindowSpec};
-use crate::updates::{self, CheckState, UpdateService};
-use crate::{i18n, log};
+use crate::slint_ui::generated::WhatsNewWindow;
+use crate::slint_ui::{offscreen, runtime};
+use crate::updates::{self, CheckState, DownloadState, UpdateService, UpdateState};
 use page::WhatsNew;
 
-const CLASS: &str = "VNotchRustWhatsNew";
-const SIZE_DIP: (f64, f64) = (520.0, 440.0);
+pub(crate) use session::close_for_shutdown;
+
+const SIZE_DIP: (f32, f32) = (520.0, 400.0);
 const SNAPSHOT_WAIT: Duration = Duration::from_secs(15);
 const SNAPSHOT_POLL: Duration = Duration::from_millis(50);
-const CLASS_BUFFER: usize = 64;
-
-/// Handle of the open window as `usize`, zero when none has been opened.
-static OPEN_WINDOW: AtomicUsize = AtomicUsize::new(0);
 
 /// Opens the What's New window, or brings the open one to the front.
 ///
 /// # Errors
-/// Returns a message when the update service or the window cannot be created.
+/// Returns a message when the update service cannot be created.
 pub fn open() -> Result<(), String> {
-    if let Some(hwnd) = open_window() {
-        bring_to_front(hwnd);
-        log::info("WHATSNEW", "window already open; brought to front");
-        return Ok(());
-    }
     let service = updates::init()?;
     let cfg = settings_ui::live::current();
     start_fetches(service, &cfg);
-    let page = WhatsNew::new(service, cfg.enable_local_only_mode);
-    let hwnd = top_window::open(&spec(), Box::new(page))?;
-    OPEN_WINDOW.store(hwnd as usize, Ordering::Release);
-    log::info("WHATSNEW", "window opened");
+    let local_only = cfg.enable_local_only_mode;
+    runtime::post(move || session::show(service, local_only));
     Ok(())
 }
 
-/// Renders the What's New window offscreen to `path`, after the changelog has loaded or failed.
+/// Renders the What's New window offscreen to `path`. With `fixture`, it shows a fixed release
+/// history; otherwise the live state, once the changelog has loaded or failed.
 ///
 /// # Errors
 /// Returns a message when the window cannot be rendered or written.
-pub fn write_snapshot(path: &Path, scale: f32) -> Result<(), String> {
-    let service = updates::init()?;
-    let cfg = settings_ui::live::current();
-    start_fetches(service, &cfg);
-    wait_for_changelog(service, cfg.enable_local_only_mode);
-    let page = WhatsNew::new(service, cfg.enable_local_only_mode);
-    top_window::write_snapshot(&spec(), &page, scale, path)
+pub fn write_snapshot(path: &Path, scale: f32, fixture: bool) -> Result<(), String> {
+    i18n::init(&settings_ui::live::current().language);
+    let page = if fixture {
+        WhatsNew::with_state(fixture_state(), false)
+    } else {
+        let service = updates::init()?;
+        let cfg = settings_ui::live::current();
+        start_fetches(service, &cfg);
+        wait_for_changelog(service, cfg.enable_local_only_mode);
+        WhatsNew::new(service, cfg.enable_local_only_mode)
+    };
+    let window = offscreen::install()?;
+    let view = WhatsNewWindow::new().map_err(|e| format!("window: {e}"))?;
+    session::apply(&view, &page.scene());
+    offscreen::render_png(&window, &view, SIZE_DIP, scale, path)
 }
 
-fn spec() -> WindowSpec {
-    WindowSpec {
-        class: CLASS,
-        title: i18n::tr("changelog.windowTitle"),
-        size_dip: SIZE_DIP,
-        quit_on_close: false,
+/// The release history the `--fixture` snapshot shows: a newer release on offer, and one older
+/// release that is installed.
+fn fixture_state() -> UpdateState {
+    let mut newest = fixture_entry(
+        "v0.2.0",
+        "## Highlights\n- Settings window drawn with Slint\n- Faster startup",
+        "2026-12-01T00:00:00Z",
+    );
+    newest.is_latest = true;
+    let mut installed = fixture_entry("v0.1.0", "- First Rust release", "2026-11-01T00:00:00Z");
+    installed.is_current = true;
+    UpdateState {
+        check: CheckState::Available(fixture_release()),
+        download: DownloadState::Idle,
+        changelog: Some(ChangelogSnapshot {
+            entries: vec![newest, installed],
+            next_page: 2,
+            select_published_current: false,
+        }),
+        changelog_error: None,
+        changelog_loading: false,
+    }
+}
+
+/// The newer release the fixture offers for download.
+fn fixture_release() -> ReleaseInfo {
+    ReleaseInfo {
+        version: "0.2.0".to_owned(),
+        release_tag: "v0.2.0".to_owned(),
+        download_url: String::new(),
+        manifest_url: String::new(),
+        manifest_signature_url: String::new(),
+        installer_name: String::new(),
+        release_notes: String::new(),
+        published_at: "2026-12-01T00:00:00Z".to_owned(),
+        is_newer_version: true,
+        is_prerelease: false,
+    }
+}
+
+/// One changelog entry of the fixture, with no badges set.
+fn fixture_entry(label: &str, content: &str, date: &str) -> ChangelogEntry {
+    ChangelogEntry {
+        version: label.trim_start_matches('v').to_owned(),
+        label: label.to_owned(),
+        content: content.to_owned(),
+        date: Some(date.to_owned()),
+        numbered: true,
+        prerelease: false,
+        is_current: false,
+        is_latest: false,
+        is_installed_only: false,
     }
 }
 
@@ -114,35 +155,5 @@ fn wait_for_changelog(service: &UpdateService, local_only: bool) {
             return;
         }
         std::thread::sleep(SNAPSHOT_POLL);
-    }
-}
-
-/// The open window, when the handle still belongs to a What's New window.
-fn open_window() -> Option<HWND> {
-    let hwnd = OPEN_WINDOW.load(Ordering::Acquire) as HWND;
-    (!hwnd.is_null() && is_whats_new(hwnd)).then_some(hwnd)
-}
-
-/// Whether `hwnd` is a live window of this window class. A stale handle reads back no class.
-fn is_whats_new(hwnd: HWND) -> bool {
-    let mut class = [0u16; CLASS_BUFFER];
-    let capacity = i32::try_from(class.len()).unwrap_or(0);
-    // SAFETY: `class` holds `capacity` UTF-16 units; GetClassNameW accepts any handle value.
-    let written = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), capacity) };
-    let Ok(len) = usize::try_from(written) else {
-        return false;
-    };
-    class
-        .get(..len)
-        .is_some_and(|units| String::from_utf16_lossy(units) == CLASS)
-}
-
-fn bring_to_front(hwnd: HWND) {
-    // SAFETY: `hwnd` was checked by `is_whats_new`; both calls accept any window handle.
-    unsafe {
-        if IsIconic(hwnd) != 0 {
-            ShowWindow(hwnd, SW_RESTORE);
-        }
-        SetForegroundWindow(hwnd);
     }
 }

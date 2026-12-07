@@ -56,6 +56,7 @@ fn run(tx: &mpsc::Sender<Result<(), String>>) {
 pub(crate) fn stop() {
     post(|| {
         crate::settings_ui::close_slint_for_shutdown();
+        crate::changelog_window::close_for_shutdown();
         let _ = slint::quit_event_loop();
     });
 }

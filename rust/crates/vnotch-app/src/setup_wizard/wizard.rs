@@ -1,5 +1,6 @@
-//! The wizard state and the page sequence of the C# `SetupWindow`: which page follows which, when
-//! a page may be left, and how input and drawing reach the current page.
+//! The wizard state and the page sequence of the C# `SetupWindow`: which page follows which, and
+//! when a page may be left. The window reads `model::Scene` and calls these methods; it never
+//! draws here.
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -7,20 +8,13 @@ use std::path::{Path, PathBuf};
 use vnotch_core::i18n::{LanguageEntry, LocaleService};
 use vnotch_core::setup::APP_EXE_NAME;
 use vnotch_core::setup::uninstall::{SetupWizardMode, SetupWizardModel, build_setup_wizard_model};
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
 
-use crate::draw::{DrawCx, LocalTime, Widget};
 use crate::i18n;
 use crate::log;
-use crate::top_window::{Ctl, Page};
 
 use super::chrome::FooterButton;
-use super::geom::View;
-use super::input::{VK_RETURN, VK_SPACE};
 use super::install::Install;
-use super::location::{self, Location};
-use super::pages;
+use super::location::Location;
 use super::system;
 use super::terms::Terms;
 
@@ -49,6 +43,24 @@ pub struct Plan {
     pub install_dir: String,
     /// Wizard mode, which decides the visible steps.
     pub mode: SetupWizardMode,
+}
+
+/// Left arrow key code.
+const VK_LEFT: u32 = 0x25;
+/// Up arrow key code.
+const VK_UP: u32 = 0x26;
+/// Right arrow key code.
+const VK_RIGHT: u32 = 0x27;
+/// Down arrow key code.
+const VK_DOWN: u32 = 0x28;
+
+/// What the window must do after a wizard action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Flow {
+    /// The window stays open.
+    Stay,
+    /// The window closes.
+    Close,
 }
 
 /// A footer action.
@@ -163,13 +175,12 @@ impl Wizard {
 
     /// The Next action: confirms the cancellation, moves on after the step checks pass, or
     /// finishes the wizard, launching the app when asked.
-    pub(super) fn go_next(&self, ctl: Ctl) {
+    pub(super) fn go_next(&self) -> Flow {
         if self.cancelling.get() {
-            ctl.close();
-            return;
+            return Flow::Close;
         }
         if self.current() == INSTALL || !self.commit_step() {
-            return;
+            return Flow::Stay;
         }
         let index = self.current();
         if index < FINISH {
@@ -179,12 +190,13 @@ impl Wizard {
                 index + 1
             };
             self.show(next);
+            Flow::Stay
         } else {
-            self.finish(ctl);
+            self.finish()
         }
     }
 
-    fn finish(&self, ctl: Ctl) {
+    fn finish(&self) -> Flow {
         if self.succeeded() && self.launch.get() {
             let dir = PathBuf::from(&self.location.borrow().path);
             system::launch_installed(&dir);
@@ -193,31 +205,34 @@ impl Wizard {
             "SETUP",
             &format!("finished: succeeded={}", self.succeeded()),
         );
-        ctl.close();
+        Flow::Close
     }
 
     /// The close box and the Cancel action: refused while installing, closes once installed,
     /// and otherwise opens the cancel confirmation.
-    pub(super) fn request_close(&self, ctl: Ctl) {
+    pub(super) fn request_close(&self) -> Flow {
         if self.install.borrow().running() {
             let message = i18n::tr("setup.install.inProgress");
             self.notice.replace(Some(message));
-            return;
+            return Flow::Stay;
         }
         if self.succeeded() || self.cancelling.get() {
-            ctl.close();
-            return;
+            return Flow::Close;
         }
         self.cancelling.set(true);
         log::info("SETUP", "cancel confirmation shown");
+        Flow::Stay
     }
 
     /// Runs a footer action.
-    pub(super) fn act(&self, ctl: Ctl, action: Action) {
+    pub(super) fn act(&self, action: Action) -> Flow {
         match action {
-            Action::Cancel => self.request_close(ctl),
-            Action::Back => self.go_back(),
-            Action::Next => self.go_next(ctl),
+            Action::Cancel => self.request_close(),
+            Action::Back => {
+                self.go_back();
+                Flow::Stay
+            }
+            Action::Next => self.go_next(),
         }
     }
 
@@ -316,47 +331,74 @@ impl Wizard {
         FooterButton::new(Action::Next, label, enabled)
     }
 
-    fn draw_page(&self, cx: &DrawCx<'_>, view: View, time: &LocalTime) -> Result<()> {
-        match self.current() {
-            WELCOME => pages::welcome(self, cx, view),
-            ABOUT => pages::about(self, cx, view),
-            LANGUAGE => pages::language(self, cx, view),
-            TERMS => pages::terms(self, cx, view),
-            LOCATION => location::draw(self, cx, view, time),
-            STARTUP => pages::startup(self, cx, view),
-            INSTALL => super::install::draw(self, cx, view, time),
-            _ => pages::finish(self, cx, view),
+    /// Advances the background work: the folder picker and the install job.
+    pub(super) fn tick(&self) {
+        self.poll_browse();
+        self.poll_install();
+    }
+
+    /// Selects the language chip at `index` of the language list.
+    pub(super) fn choose_language(&self, index: usize) {
+        if let Some(entry) = self.languages.get(index) {
+            self.select_language(&entry.code);
         }
     }
 
-    fn page_click(&self, x: f32, y: f32) {
-        match self.current() {
-            LANGUAGE => pages::language_click(self, x, y),
-            TERMS => pages::terms_click(self, x, y),
-            LOCATION => location::click(self, x, y),
-            STARTUP => pages::startup_click(self, x, y),
-            FINISH => pages::finish_click(self, x, y),
-            _ => {}
-        }
+    /// Moves the language selection with an arrow key, as the chip grid does (4 columns).
+    pub(super) fn language_key(&self, vk: u32) {
+        const COLUMNS: usize = 4;
+        let last = self.languages.len().saturating_sub(1);
+        let current = self
+            .languages
+            .iter()
+            .position(|entry| entry.code == *self.language.borrow())
+            .unwrap_or(0);
+        let next = match vk {
+            VK_LEFT => current.saturating_sub(1),
+            VK_RIGHT => (current + 1).min(last),
+            VK_UP => current.saturating_sub(COLUMNS),
+            VK_DOWN => (current + COLUMNS).min(last),
+            _ => return,
+        };
+        self.choose_language(next);
     }
 
-    fn page_key(&self, ctl: Ctl, vk: u32) {
-        if vk == VK_RETURN {
-            self.go_next(ctl);
-            return;
-        }
+    /// The Space key: ticks the terms agreement, or toggles the checkbox of the page.
+    pub(super) fn space(&self) {
         if self.cancelling.get() {
             return;
         }
         match self.current() {
-            LANGUAGE => pages::language_key(self, vk),
-            TERMS if vk == VK_SPACE => self.terms.toggle_agree(),
-            TERMS => self.terms.key(vk),
-            LOCATION => location::key(self, vk),
-            STARTUP if vk == VK_SPACE => self.startup.set(!self.startup.get()),
-            FINISH if vk == VK_SPACE => self.launch.set(!self.launch.get()),
+            TERMS => self.toggle_agree(),
+            STARTUP => self.toggle_startup(),
+            FINISH => self.toggle_launch(),
             _ => {}
         }
+    }
+
+    /// The Enter key: the Next action.
+    pub(super) fn enter(&self) -> Flow {
+        self.go_next()
+    }
+
+    /// Ticks the terms agreement (no-op until the document was read).
+    pub(super) fn toggle_agree(&self) {
+        self.terms.toggle_agree();
+    }
+
+    /// Records that the terms were scrolled to the end.
+    pub(super) fn terms_read(&self) {
+        self.terms.mark_read();
+    }
+
+    /// Flips the start-with-Windows checkbox.
+    pub(super) fn toggle_startup(&self) {
+        self.startup.set(!self.startup.get());
+    }
+
+    /// Flips the launch-after-finish checkbox.
+    pub(super) fn toggle_launch(&self) {
+        self.launch.set(!self.launch.get());
     }
 
     /// Starts the unattended installation when the wizard runs for `--update`.
@@ -374,37 +416,4 @@ fn startup_preference(install_dir: &str) -> bool {
         return true;
     }
     system::startup_registered()
-}
-
-impl Widget for Wizard {
-    fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
-        let view = View::new(area, cx.scale);
-        self.draw_sidebar(cx, view)?;
-        if self.cancelling.get() {
-            pages::cancel(self, cx, view)?;
-        } else {
-            self.draw_page(cx, view, time)?;
-        }
-        self.draw_footer(cx, view)
-    }
-}
-
-impl Page for Wizard {
-    fn click(&self, ctl: Ctl, x: f32, y: f32) {
-        if let Some(action) = self.footer_at(x, y) {
-            self.act(ctl, action);
-        } else if !self.cancelling.get() {
-            self.page_click(x, y);
-        }
-    }
-
-    fn key(&self, ctl: Ctl, vk: u32) {
-        self.page_key(ctl, vk);
-    }
-
-    fn tick(&self, _ctl: Ctl) {
-        self.poll_browse();
-        self.poll_install();
-        self.terms.settle();
-    }
 }

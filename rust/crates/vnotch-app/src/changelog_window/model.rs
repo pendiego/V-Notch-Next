@@ -164,3 +164,170 @@ pub(super) fn describe_check(check: &CheckState) -> String {
         CheckState::Failed(error) => format!("failed: {error}"),
     }
 }
+
+/// The window's content as plain values the Slint properties bind to.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "plain view model: each bool is an independent Slint property"
+)]
+#[derive(Clone, PartialEq, Debug)]
+pub(super) struct Scene {
+    /// Content heading.
+    pub title: String,
+    /// Line under the heading.
+    pub subtitle: String,
+    /// Whether the update button is shown.
+    pub update_visible: bool,
+    /// Update button label.
+    pub update_label: String,
+    /// Whether the update button can be pressed.
+    pub update_enabled: bool,
+    /// Line under the update button; empty when there is none.
+    pub status: String,
+    /// Body text that replaces the notes (loading, failure, local-only); empty when the notes show.
+    pub message: String,
+    /// Label of the selected release; empty without entries.
+    pub version: String,
+    /// Whether the selected release is a prerelease.
+    pub prerelease: bool,
+    /// Badge texts of the selected release, in display order.
+    pub badges: Vec<String>,
+    /// Short date of the selected release; empty when unknown.
+    pub date: String,
+    /// Plain-text notes of the selected release.
+    pub notes: String,
+    /// Whether the changelog has at least one release; the release header and footer show only then.
+    pub has_list: bool,
+    /// `n/total`, with `+` while more pages exist; empty without entries.
+    pub counter: String,
+    /// Whether the newer-release arrow is enabled.
+    pub newer_enabled: bool,
+    /// Whether the older-release arrow is enabled.
+    pub older_enabled: bool,
+}
+
+/// What the window shows besides the update state: the selection, the notes and the messages.
+pub(super) struct Input<'a> {
+    /// Index of the selected release.
+    pub selected: usize,
+    /// Plain-text notes of the selected release.
+    pub notes: &'a str,
+    /// Failure of the latest update action, if any.
+    pub action_error: Option<&'a str>,
+    /// Whether local-only mode is on.
+    pub local_only: bool,
+}
+
+/// The window's content for the given state and input.
+#[must_use]
+pub(super) fn scene(state: &UpdateState, input: &Input<'_>) -> Scene {
+    let list = state.changelog.as_ref();
+    let len = list.map_or(0, |list| list.entries.len());
+    let next_page = list.map_or(0, |list| list.next_page);
+    let entry = list.and_then(|list| list.entries.get(input.selected));
+    let (update_visible, update_label, update_enabled) = update_fields(state);
+    Scene {
+        title: i18n::tr("changelog.title"),
+        subtitle: i18n::tr("changelog.subtitle"),
+        update_visible,
+        update_label,
+        update_enabled,
+        status: status_message(state, input.action_error).unwrap_or_default(),
+        message: body_message(state, input.selected, input.local_only).unwrap_or_default(),
+        version: entry.map_or_else(String::new, |entry| entry.label.clone()),
+        prerelease: entry.is_some_and(|entry| entry.prerelease),
+        badges: entry.map_or_else(Vec::new, |entry| badges(entry).map(i18n::tr).collect()),
+        date: entry
+            .and_then(|entry| entry.date.as_deref())
+            .map_or_else(String::new, |iso| short_date(iso).to_owned()),
+        notes: input.notes.to_owned(),
+        has_list: len > 0,
+        counter: counter(len, input.selected, next_page),
+        newer_enabled: input.selected > 0,
+        older_enabled: input.selected + 1 < len || next_page != 0,
+    }
+}
+
+/// Visibility, label and enabled flag of the update button.
+fn update_fields(state: &UpdateState) -> (bool, String, bool) {
+    match update_button(state) {
+        Some((label, enabled)) => (true, label, enabled),
+        None => (false, String::new(), false),
+    }
+}
+
+/// `n/total`, with `+` while more pages exist; empty without entries.
+fn counter(len: usize, selected: usize, next_page: u32) -> String {
+    if len == 0 {
+        return String::new();
+    }
+    let more = if next_page == 0 { "" } else { "+" };
+    format!("{}/{len}{more}", selected + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use vnotch_core::updater::ChangelogSnapshot;
+
+    use super::*;
+
+    fn release(label: &str) -> ChangelogEntry {
+        ChangelogEntry {
+            version: label.trim_start_matches('v').to_owned(),
+            label: label.to_owned(),
+            content: format!("notes for {label}"),
+            date: None,
+            numbered: true,
+            prerelease: false,
+            is_current: false,
+            is_latest: false,
+            is_installed_only: false,
+        }
+    }
+
+    fn listed(labels: &[&str], next_page: u32) -> UpdateState {
+        UpdateState {
+            changelog: Some(ChangelogSnapshot {
+                entries: labels.iter().map(|&label| release(label)).collect(),
+                next_page,
+                select_published_current: false,
+            }),
+            ..UpdateState::default()
+        }
+    }
+
+    #[test]
+    fn counter_and_arrows_follow_the_selection() {
+        let last = show(&listed(&["v3", "v2", "v1"], 0), 2, "", false);
+        assert_eq!(last.counter, "3/3");
+        assert!(last.newer_enabled);
+        assert!(!last.older_enabled);
+
+        let more = show(&listed(&["v3", "v2", "v1"], 2), 2, "", false);
+        assert_eq!(more.counter, "3/3+");
+        assert!(more.older_enabled);
+    }
+
+    #[test]
+    fn message_is_empty_when_an_entry_is_selected() {
+        let state = listed(&["v1"], 0);
+        assert_eq!(show(&state, 0, "notes for v1", false).message, "");
+    }
+
+    #[test]
+    fn local_only_replaces_the_body_with_a_message() {
+        let shown = show(&UpdateState::default(), 0, "", true);
+        assert_ne!(shown.message, "");
+        assert!(!shown.has_list);
+    }
+
+    fn show(state: &UpdateState, selected: usize, notes: &str, local_only: bool) -> Scene {
+        let input = Input {
+            selected,
+            notes,
+            action_error: None,
+            local_only,
+        };
+        scene(state, &input)
+    }
+}

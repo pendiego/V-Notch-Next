@@ -1,0 +1,306 @@
+import { ScrollView } from "std-widgets.slint";
+
+// Geometry in DIPs from the content area's top-left, as in the former Direct2D page.
+// Every single-line text is centred vertically on its design Y (Canvas::left/center).
+export component WhatsNewWindow inherits Window {
+    in property <string> window-title;
+    in property <string> heading;
+    in property <string> subtitle;
+    in property <bool> update-visible;
+    in property <string> update-label;
+    in property <bool> update-enabled;
+    in property <string> status;
+    in property <string> version;
+    in property <bool> prerelease;
+    in property <[string]> badges;
+    in property <string> date;
+    in property <string> notes;
+    in property <string> message;
+    in property <bool> has-list;
+    in property <string> counter;
+    in property <bool> newer-enabled;
+    in property <bool> older-enabled;
+
+    callback close-requested();
+
+    title: root.window-title;
+    min-width: 520px;
+    max-width: 520px;
+    min-height: 400px;
+    max-height: 400px;
+    background: #101012;
+    default-font-family: "Segoe UI Variable Display";
+
+    changed version => {
+        body.content-y = 0px;
+    }
+
+    scope := FocusScope {
+        width: root.width;
+        height: root.height;
+
+        init => {
+            self.focus();
+        }
+
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                WhatsNewBridge.newer();
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                WhatsNewBridge.older();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                body.content-y = min(0px, body.content-y + 24px);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                body.content-y = max(min(0px, body.visible-height - body.content-height), body.content-y - 24px);
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                root.close-requested();
+                return accept;
+            }
+            reject
+        }
+
+        // Title: centre Y = 28.
+        Text {
+            x: 24px;
+            y: 28px - self.height / 2;
+            height: 26px;
+            text: root.heading;
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        // Subtitle: centre Y = 50.
+        Text {
+            x: 24px;
+            y: 50px - self.height / 2;
+            height: 16px;
+            text: root.subtitle;
+            color: #ffffff99;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        if root.update-visible : Rectangle {
+            x: 24px;
+            y: 66px;
+            width: 472px;
+            height: 34px;
+            border-radius: 17px;
+            background: root.update-enabled ? #30d158 : #30d15855;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.update-label;
+                color: #103d25;
+                font-size: 13px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                enabled: root.update-enabled;
+                clicked => {
+                    WhatsNewBridge.update();
+                }
+            }
+        }
+
+        // Status: centre Y = 113.
+        Text {
+            x: 24px;
+            y: 113px - self.height / 2;
+            width: 472px;
+            height: 15px;
+            text: root.status;
+            color: #ff8a80;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Version (centre Y = 136) followed by its badges, 10 px after the version text.
+        if root.has-list : HorizontalLayout {
+            x: 24px;
+            y: 136px - self.height / 2;
+            width: 472px;
+            height: 26px;
+            spacing: 0px;
+
+            Text {
+                text: root.version;
+                color: root.prerelease ? #ffd464 : #80e6a5;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 10px;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                for badge in root.badges : Rectangle {
+                    height: 26px;
+                    preferred-width: pill.width;
+
+                    pill := Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 16px;
+                        width: label.preferred-width + 12px;
+                        border-radius: 8px;
+                        background: (root.prerelease ? #ffd464 : #80e6a5).transparentize(0.8);
+
+                        label := Text {
+                            x: 6px;
+                            height: parent.height;
+                            text: badge;
+                            color: root.prerelease ? #ffd464 : #80e6a5;
+                            font-size: 10px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Date: centre Y = 158.
+        if root.has-list && root.date != "" : Text {
+            x: 24px;
+            y: 158px - self.height / 2;
+            height: 15px;
+            text: root.date;
+            color: #ffffff99;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            x: 24px;
+            y: 172px;
+            width: 472px;
+            height: 1px;
+            background: #ffffff0f;
+        }
+
+        body := ScrollView {
+            x: 24px;
+            y: 184px;
+            width: 472px;
+            height: 172px;
+            visible: root.message == "";
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: body.width;
+                text: root.notes;
+                color: #cccccc;
+                font-size: 13px;
+                font-weight: 700;
+                wrap: word-wrap;
+                vertical-alignment: top;
+            }
+        }
+
+        if root.message != "" : Text {
+            x: 24px;
+            y: 184px;
+            width: 472px;
+            height: 172px;
+            text: root.message;
+            color: #ffffff99;
+            font-size: 13px;
+            font-weight: 700;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        // Chevrons and counter: centre Y = 378 (footer), centred horizontally on x.
+        if root.has-list : Text {
+            x: 38px - self.width / 2;
+            y: 378px - self.height / 2;
+            width: 40px;
+            height: 22px;
+            text: "\u{2039}";
+            color: root.newer-enabled ? #ffffffe6 : #ffffff40;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.has-list : Text {
+            x: 482px - self.width / 2;
+            y: 378px - self.height / 2;
+            width: 40px;
+            height: 22px;
+            text: "\u{203A}";
+            color: root.older-enabled ? #ffffffe6 : #ffffff40;
+            font-size: 18px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.has-list : Text {
+            x: 260px - self.width / 2;
+            y: 378px - self.height / 2;
+            width: 120px;
+            height: 15px;
+            text: root.counter;
+            color: #ffffff99;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.has-list : TouchArea {
+            x: 16px;
+            y: 360px;
+            width: 110px;
+            height: 36px;
+            enabled: root.newer-enabled;
+            clicked => {
+                WhatsNewBridge.newer();
+            }
+        }
+
+        if root.has-list : TouchArea {
+            x: 394px;
+            y: 360px;
+            width: 110px;
+            height: 36px;
+            enabled: root.older-enabled;
+            clicked => {
+                WhatsNewBridge.older();
+            }
+        }
+    }
+}
+
+export global WhatsNewBridge {
+    callback update();
+    callback newer();
+    callback older();
+}

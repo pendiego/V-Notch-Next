@@ -76,7 +76,6 @@ mod spotlight_ui;
 mod theme;
 mod ticks;
 mod slint_ui;
-mod top_window;
 mod translation;
 mod tray;
 mod tray_icon_data;
@@ -427,7 +426,7 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
             scale,
             flag_value(args, "--page").map(String::as_str),
         ),
-        "changelog" => changelog_window::write_snapshot(&path, scale),
+        "changelog" => changelog_window::write_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
         key => match hub::Window::from_key(key) {
             Some(window) => hub_snapshot(window, &path, scale, flag_value(args, "--text")),
             None => Err(format!("unknown window '{key}'")),

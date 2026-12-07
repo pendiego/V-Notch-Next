@@ -119,18 +119,6 @@ pub fn write_png(
     })
 }
 
-/// Renders what `draw` paints on a `size` pixel canvas, without a glass layer, to a PNG at `path`.
-///
-/// # Errors
-/// Returns a message for GPU failures or when the file cannot be written.
-pub fn write_png_with(
-    size: (u32, u32),
-    path: &Path,
-    draw: impl FnOnce(&Painter) -> windows::core::Result<()>,
-) -> Result<(), String> {
-    save_png(None, size, path, |painter, _| draw(painter))
-}
-
 fn save_png(
     scene: Option<&Scene>,
     size: (u32, u32),
@@ -143,22 +131,6 @@ fn save_png(
         .ok_or_else(|| "pixel buffer size mismatch".to_owned())?
         .save(path)
         .map_err(|e| format!("png write failed: {e}"))
-}
-
-/// Renders `widget` over a whole `size` window at DIP-to-pixel `scale` to a PNG at `path`.
-///
-/// # Errors
-/// Returns a message for GPU failures or when the file cannot be written.
-pub fn write_surface_png(
-    widget: &dyn Widget,
-    size: (u32, u32),
-    scale: f32,
-    path: &Path,
-) -> Result<(), String> {
-    let canvas = (size.0 as f32, size.1 as f32);
-    write_png_with(size, path, |painter| {
-        painter.draw_surface(canvas, scale, widget)
-    })
 }
 
 #[cfg(test)]
