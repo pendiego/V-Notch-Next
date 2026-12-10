@@ -1,3 +1,4 @@
+import { Midnight } from "../../theme/midnight.slint";
 // Audio mixer page (`src/notch_ui/pages/audio.rs`): the System and Applications sections in one scrolling viewport,
 // the device menu, the loading badge and the scrollbar, with the colours, sizes and positions of the C# `AudioMixerView`.
 // Rust lays every element out (page coordinates in DIPs, per-element opacity, hover emphasis) and hit-tests the pointer;
@@ -44,7 +45,6 @@ export struct AudioMenuItem {
 }
 
 export global AudioBridge {
-    in property <color> accent: #8ea2ff;
     in property <string> output-icon;
     in property <string> input-icon;
     // Content (shown once the first poll arrived).
@@ -278,7 +278,7 @@ component RowView {
         width: rd.fill-w;
         height: bar;
         border-radius: bar / 2;
-        background: AudioBridge.accent;
+        background: Midnight.accent;
     }
     Rectangle {
         x: rd.thumb-x - knob;

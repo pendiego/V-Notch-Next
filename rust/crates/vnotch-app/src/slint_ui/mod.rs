@@ -21,3 +21,13 @@ pub(crate) mod generated {
     )]
     slint::include_modules!();
 }
+
+/// Pushes the user's accent (`theme::accent`) to the `Midnight` global of `ui`.
+pub(crate) fn sync_accent<C: slint::ComponentHandle>(ui: &C)
+where
+    for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
+{
+    let c = crate::theme::accent();
+    ui.global::<generated::Midnight<'_>>()
+        .set_accent(slint::Color::from_rgb_u8(c.0, c.1, c.2));
+}

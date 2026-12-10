@@ -56,6 +56,7 @@ pub(super) fn open(plan: Plan, source: PathBuf, language: String, done: Sender<b
             return;
         }
     };
+    crate::slint_ui::sync_accent(&view);
     let wizard = Rc::new(Wizard::new(plan, source, language));
     let shown = model::scene(&wizard);
     apply(&view, &shown, None);

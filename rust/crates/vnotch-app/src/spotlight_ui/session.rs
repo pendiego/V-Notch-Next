@@ -89,6 +89,7 @@ fn ensure() -> Option<Rc<Bar>> {
 
 fn create() -> Result<Rc<Bar>, String> {
     let view = SpotlightWindow::new().map_err(|e| format!("window could not open: {e}"))?;
+    crate::slint_ui::sync_accent(&view);
     let max_slots = usize::try_from(view.get_max_slots()).unwrap_or(1).max(1);
     let mut model = Spotlight::new(&live::current(), max_slots);
     model.attach()?;

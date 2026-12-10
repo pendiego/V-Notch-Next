@@ -1,3 +1,4 @@
+import { Midnight } from "../../../theme/midnight.slint";
 // The Clipboard page's header, category chips and card strip (`src/widgets/clipboard_page/view.rs`). Positions are
 // DIPs from the notch's top-left, as the Direct2D painter had them.
 
@@ -97,7 +98,7 @@ export component Header inherits Rectangle {
             viewbox-width: 16;
             viewbox-height: 16;
             commands: "M 4.1 4.1 L 11.9 11.9 M 11.9 4.1 L 4.1 11.9";
-            stroke: ClipboardBridge.accent;
+            stroke: Midnight.accent;
             stroke-width: 1.7px;
             stroke-line-cap: round;
             fill: transparent;
@@ -200,7 +201,7 @@ export component ChipRow inherits Rectangle {
         for chip[i] in ClipboardBridge.chips: Rectangle {
             property <bool> hov: chip-ta.has-hover;
             property <color> ink: chip.selected ? #ffffff : (hov ? #ffffff : #ffffff99);
-            property <color> count-ink: chip.selected ? ClipboardBridge.accent : (hov ? #ffffff99 : #ffffff66);
+            property <color> count-ink: chip.selected ? Midnight.accent : (hov ? #ffffff99 : #ffffff66);
             width: 11px + 12px + 6px + chip-label.preferred-width + 5px + chip-count.preferred-width + 11px;
             Glyph {
                 x: 11px;
@@ -232,7 +233,7 @@ export component ChipRow inherits Rectangle {
                 width: parent.width - 22px;
                 height: 2px;
                 border-radius: 1px;
-                background: ClipboardBridge.accent;
+                background: Midnight.accent;
             }
             chip-ta := TouchArea {
                 pointer-event(e) => {
@@ -371,7 +372,7 @@ component Card inherits Rectangle {
     if root.card.selected: Rectangle {
         border-radius: 16px;
         border-width: 1px;
-        border-color: ClipboardBridge.accent;
+        border-color: Midnight.accent;
     }
     if root.card.pinned && !root.actions: Glyph {
         x: 112px;

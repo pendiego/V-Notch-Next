@@ -93,6 +93,7 @@ pub(crate) struct Shell {
     look: PillLook,
     /// Pixels per DIP of the monitor the notch is on; the pill's painters draw in pixels.
     scale: f32,
+    last_accent: Option<(u8, u8, u8)>,
 }
 
 impl Shell {
@@ -127,6 +128,7 @@ impl Shell {
             saver_seen: false,
             look: PillLook::Notch,
             scale: 1.0,
+            last_accent: None,
         }
     }
 
@@ -428,6 +430,12 @@ impl Shell {
         cfg: &NotchSettings,
     ) -> FrameOut {
         let now_ms = self.rt.now_ms();
+        let accent = theme::accent();
+        let accent = (accent.0, accent.1, accent.2);
+        if self.last_accent != Some(accent) {
+            self.last_accent = Some(accent);
+            crate::slint_ui::sync_accent(cx.ui);
+        }
         let saver = self.pill.battery_saver();
         if saver != self.saver_seen {
             self.saver_seen = saver;

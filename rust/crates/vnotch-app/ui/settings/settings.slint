@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // The settings window. Layout follows the Direct2D painter's geometry (paint.rs).
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -8,12 +9,6 @@ import {
 import { SettingsBridge } from "controls.slint";
 import { SettingRow } from "rows.slint";
 
-import "../../../../../Fonts/SF-Pro-Display-Regular.otf";
-import "../../../../../Fonts/SF-Pro-Display-Medium.otf";
-import "../../../../../Fonts/SF-Pro-Display-Semibold.otf";
-import "../../../../../Fonts/SF-Pro-Display-Bold.otf";
-import "../../../../../Fonts/JetBrainsMono-Regular.ttf";
-import "../../../../../Fonts/JetBrainsMono-Medium.ttf";
 
 export {
     Theme, SettingsBridge, RowData, BlockData, NavData, Tgt, RowKind, ToneKind, TargetKind, PartKind,
@@ -61,7 +56,7 @@ export component SettingsWindow inherits Window {
     min-height: 720px;
     max-height: 720px;
     background: Theme.bg;
-    default-font-family: Theme.ui-font;
+    default-font-family: Midnight.font;
     title: root.window-title;
 
     // The header title is `heading`: `title` is Window's own property (the OS caption).

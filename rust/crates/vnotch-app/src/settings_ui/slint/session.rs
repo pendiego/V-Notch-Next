@@ -35,7 +35,7 @@ use super::model::{self, Block, Chrome, NavView, RowView};
 use crate::log;
 use crate::slint_ui::generated::{
     BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SettingsBridge,
-    SettingsWindow, TargetKind, Tgt, Theme, ToneKind,
+    SettingsWindow, TargetKind, Tgt, Theme, ToneKind, Midnight,
 };
 use crate::slint_ui::{native, runtime};
 
@@ -113,6 +113,7 @@ fn create(page: Option<usize>) {
             return;
         }
     };
+    crate::slint_ui::sync_accent(&view);
     let mirror = populate(&mut ui, &view);
     if let Err(e) = view.show() {
         live::end_session();
@@ -662,9 +663,7 @@ pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) {
     reason = "straight-line mapping of the chrome onto the window's properties"
 )]
 fn set_chrome(view: &SettingsWindow, c: &Chrome) {
-    let theme = view.global::<Theme<'_>>();
-    theme.set_accent(rgb(c.accent));
-    theme.set_accent_strong(rgb(c.accent_strong));
+    view.global::<Midnight<'_>>().set_accent(rgb(c.accent));
     view.set_window_title(format!("{} Settings", vnotch_core::branding::DISPLAY_NAME).into());
     view.set_heading(c.title.as_str().into());
     view.set_subtitle(c.subtitle.as_str().into());

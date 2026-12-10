@@ -54,6 +54,7 @@ pub fn write_snapshot(path: &Path, scale: f32) -> Result<(), String> {
     i18n::init(&live::current().language);
     let window = offscreen::install()?;
     let view = SpotlightWindow::new().map_err(|e| format!("window: {e}"))?;
+    crate::slint_ui::sync_accent(&view);
     let samples = sample_rows();
     let rows = std::rc::Rc::new(VecModel::default());
     session::fill_rows(&rows, &samples, |icon| sample_icon(icon, &samples));

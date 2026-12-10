@@ -1,3 +1,4 @@
+import { Midnight } from "../../../theme/midnight.slint";
 // What the Clipboard page shows over the strip: the Private lock screen, the details, categories and reset panels, the
 // approval prompt, the status toast, the delete and label dialogs, and the card menu (`panels.rs`, `dialogs.rs`,
 // `lock.rs`, `menu.rs`). Positions are DIPs from the notch's top-left.
@@ -103,7 +104,7 @@ export component LockScreen inherits Rectangle {
             width: 1.5px;
             height: 22px;
             border-radius: 0.75px;
-            background: ClipboardBridge.accent;
+            background: Midnight.accent;
         }
     }
     Rectangle {

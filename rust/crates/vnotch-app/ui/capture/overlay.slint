@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // The screen-capture overlay: the frozen monitor, a dimmed backdrop, the selection at full brightness,
 // the size label, the colour magnifier and the swatch strip. Every position, size and text height the Rust
 // side sets is in physical pixels of the monitor the window covers; `1phx` turns them into lengths, so the
@@ -93,7 +94,7 @@ export component CaptureWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: #000000;
-    default-font-family: "Segoe UI";
+    default-font-family: Midnight.font;
 
     public function focus-root() {
         scope.focus();

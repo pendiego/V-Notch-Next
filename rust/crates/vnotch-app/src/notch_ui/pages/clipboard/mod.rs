@@ -680,7 +680,6 @@ impl NotchPage for Clipboard {
         if fixture && let Some(spec) = std::env::var_os("VNOTCH_CLIPBOARD_SNAPSHOT") {
             fixture::run(s, &b, scale, &spec.to_string_lossy());
         }
-        b.set_accent(push::accent());
         s.tick(&b, scale, now)
     }
 

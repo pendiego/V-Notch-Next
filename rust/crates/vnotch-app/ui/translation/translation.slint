@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // Geometry in DIPs from the window's top-left, as in the former Direct2D painter.
 export global TranslationBridge {
     // Enter: translate this text.
@@ -50,7 +51,7 @@ export component TranslationWindow inherits Window {
     background: transparent;
     width: 560px;
     height: 372px;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Midnight.font;
 
     Rectangle {
         border-radius: 22px;

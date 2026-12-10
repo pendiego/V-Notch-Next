@@ -114,6 +114,7 @@ pub fn write_snapshot(path: &Path, factor: f32, fixture: bool) -> Result<(), Str
         (shot, session)
     };
     let view = crate::slint_ui::generated::CaptureWindow::new().map_err(|e| e.to_string())?;
+    crate::slint_ui::sync_accent(&view);
     window::frame(&view, &shot);
     let scene = model::scene(&shot, &session);
     window::apply(&view, &scene);

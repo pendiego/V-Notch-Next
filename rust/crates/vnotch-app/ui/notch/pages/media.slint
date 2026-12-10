@@ -1,3 +1,4 @@
+import { Midnight } from "../../theme/midnight.slint";
 // The Media page on Slint (`src/notch_ui/pages/media.rs`): the artwork backdrop, the cover and its halo, the title and
 // artist rows, the progress bar, the transport row, the volume row and the widget slot (calendar strip or clock face).
 // Every coordinate is in DIPs from the notch's top-left, as measured from the C# build; Rust pushes all animated values
@@ -90,7 +91,6 @@ export global MediaBridge {
     in property <bool> volume-muted;
     in property <float> volume-scale: 1;
     in property <string> volume-icon;
-    in property <color> accent: #ffffff;
     // Widget slot: "calendar", "analog", "word", "digital" or "none"; the card behind it; the month label.
     in property <string> slot: "none";
     in property <MediaBox> slot-box;
@@ -381,7 +381,7 @@ component Volume {
         width: 100px * min(MediaBridge.volume-level, 1);
         height: 4px;
         border-radius: min(2px, self.width / 2);
-        background: MediaBridge.accent;
+        background: Midnight.accent;
     }
     Path {
         x: 348px - 7px * MediaBridge.volume-scale;
@@ -512,7 +512,7 @@ component Face {
                 width: 40px;
                 height: 20px;
                 text: MediaBridge.date-text;
-                color: MediaBridge.accent;
+                color: Midnight.accent;
                 font-size: MediaBridge.date-size;
                 font-weight: 400;
                 horizontal-alignment: center;
@@ -544,7 +544,7 @@ component Face {
                 viewbox-width: 92;
                 viewbox-height: 92;
                 commands: MediaBridge.hand-second;
-                stroke: MediaBridge.accent;
+                stroke: Midnight.accent;
                 stroke-width: MediaBridge.hand-second-w;
                 stroke-line-cap: round;
             }
@@ -554,7 +554,7 @@ component Face {
                 width: MediaBridge.hub-r * 2;
                 height: MediaBridge.hub-r * 2;
                 border-radius: MediaBridge.hub-r;
-                background: MediaBridge.accent;
+                background: Midnight.accent;
             }
             Rectangle {
                 x: 46px - MediaBridge.hub-r * 0.42;

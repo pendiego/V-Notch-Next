@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // The Spotlight command bar. Geometry in DIPs from the window's top-left, as in the former Direct2D
 // painter (spotlight_ui/paint.rs, layout.rs). The panel is opaque black; the window is transparent
 // around it, and Rust clips the window to the panel's rounded shape.
@@ -84,7 +85,7 @@ export component SpotlightWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: root.backdrop;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Midnight.font;
     preferred-width: Metrics.width;
     min-width: Metrics.width;
     max-width: Metrics.width;

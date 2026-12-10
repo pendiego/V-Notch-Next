@@ -41,12 +41,6 @@ pub(super) fn path(data: &str) -> SharedString {
         .into()
 }
 
-/// The accent colour the user chose (`theme::accent`).
-pub(super) fn accent() -> Color {
-    let c = crate::theme::accent();
-    Color::from_argb_u8(c.3, c.0, c.1, c.2)
-}
-
 fn color(rgba: [u8; 4]) -> Color {
     Color::from_argb_u8(rgba[3], rgba[0], rgba[1], rgba[2])
 }

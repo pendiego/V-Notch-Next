@@ -1307,7 +1307,6 @@ impl Audio {
     }
 
     fn push(&mut self, bridge: &AudioBridge<'_>, out: Out) {
-        bridge.set_accent(accent());
         bridge.set_loading_visible(out.loading.is_some());
         if let Some(loading) = out.loading {
             bridge.set_loading_alpha(loading.alpha);

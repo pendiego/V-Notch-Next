@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // The folded pill's content and the status row's battery and update glyphs. Rust (`src/notch_ui/pill.rs`) runs the
 // painters of `widgets/` against a recording canvas (`pill_cx.rs`) and pushes the result as rows; this file only draws
 // them. Every length is in DIPs from the top-left of the box the scene is placed in.
@@ -73,7 +74,7 @@ component PillShape {
         color: item.color;
         font-size: item.size;
         font-weight: item.weight;
-        font-family: item.pill-font ? "Segoe UI" : "Segoe UI Variable Display";
+        font-family: Midnight.font;
         horizontal-alignment: item.align == 0 ? TextHorizontalAlignment.left : item.align == 1 ? TextHorizontalAlignment.center : TextHorizontalAlignment.right;
         vertical-alignment: center;
         overflow: item.elide ? TextOverflow.elide : TextOverflow.clip;

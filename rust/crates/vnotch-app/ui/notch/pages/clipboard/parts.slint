@@ -1,3 +1,4 @@
+import { Midnight } from "../../../theme/midnight.slint";
 // Small pieces of the Clipboard page: bold text, a 16-unit symbol, the tray button and the one-line text field.
 
 import { ClipboardBridge } from "bridge.slint";
@@ -38,7 +39,7 @@ export component Btn inherits Rectangle {
     border-width: 1px;
     border-color: #ffffff0f;
     background: root.tone == 0 ? (hov ? #ffffff26 : #1c1c1e)
-        : root.tone == 1 ? (hov ? #8ea2ff34 : ClipboardBridge.accent.with-alpha(0.118))
+        : root.tone == 1 ? (hov ? #8ea2ff34 : Midnight.accent.with-alpha(0.118))
         : root.tone == 2 ? (hov ? #ff5a50 : #ff5a52)
         : root.tone == 3 ? (hov ? #ffffff26 : transparent)
         : #ffffff14;
@@ -57,7 +58,7 @@ export component Btn inherits Rectangle {
         horizontal-alignment: center;
         overflow: clip;
         color: root.tone == 0 ? #ffffff
-            : root.tone == 1 ? (hov ? #ffffff : ClipboardBridge.accent)
+            : root.tone == 1 ? (hov ? #ffffff : Midnight.accent)
             : root.tone == 2 ? #ffffff
             : root.tone == 3 ? (hov ? #ffffff : #ffffff99)
             : #ffffff60;
@@ -180,7 +181,7 @@ export component ClipField inherits Rectangle {
             width: 1.5px;
             height: root.caret-h;
             border-radius: 0.75px;
-            background: ClipboardBridge.accent;
+            background: Midnight.accent;
         }
     }
 }

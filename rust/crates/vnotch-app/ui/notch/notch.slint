@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // The notch window: borderless, transparent, always on top, sized for the largest page plus its flares.
 // Rust sizes, places, clips (`SetWindowRgn`) and styles it (`src/notch_ui/host.rs`).
 
@@ -10,7 +11,7 @@ export component NotchWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: snapshot ? #5b6470 : transparent;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Midnight.font;
 
     NotchShell {
         width: root.width;

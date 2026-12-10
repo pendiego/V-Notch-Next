@@ -94,6 +94,7 @@ fn render(
     path: &Path,
 ) -> Result<(), String> {
     let view = SettingsWindow::new().map_err(|e| format!("window: {e}"))?;
+    crate::slint_ui::sync_accent(&view);
     view.set_logo(logo());
     let mut mirror = Mirror::new(&view);
     sync(ui, &view, &mut mirror);

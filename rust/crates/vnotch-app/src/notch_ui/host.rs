@@ -230,6 +230,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
     let view = NotchWindow::new();
     CREATING.with(|c| c.set(false));
     let view = view.map_err(|e| e.to_string())?;
+    crate::slint_ui::sync_accent(&view);
     let (w, h) = geometry::window_size_dip(&metrics);
     #[allow(
         clippy::cast_possible_truncation,

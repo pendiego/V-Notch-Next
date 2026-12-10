@@ -58,6 +58,7 @@ pub fn write_snapshot(path: &Path, scale: f32, fixture: bool) -> Result<(), Stri
     };
     let window = offscreen::install()?;
     let view = WhatsNewWindow::new().map_err(|e| format!("window: {e}"))?;
+    crate::slint_ui::sync_accent(&view);
     session::apply(&view, &page.scene());
     offscreen::render_png(&window, &view, SIZE_DIP, scale, path)
 }

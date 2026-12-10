@@ -10,28 +10,28 @@ use crate::i18n;
 
 /// Accent swatches: `(AccentColor id, RGB)` in the order of C# `AccentTheme.Swatches`.
 pub const ACCENTS: &[(&str, (u8, u8, u8))] = &[
-    ("default", (215, 217, 222)),
-    ("blue", (139, 168, 200)),
-    ("purple", (176, 160, 200)),
-    ("pink", (207, 153, 184)),
-    ("red", (204, 150, 154)),
-    ("orange", (206, 172, 142)),
-    ("yellow", (199, 186, 135)),
-    ("green", (146, 180, 159)),
-    ("teal", (136, 180, 181)),
+    ("default", (107, 155, 255)),
+    ("blue", (90, 169, 255)),
+    ("purple", (192, 132, 252)),
+    ("pink", (244, 114, 182)),
+    ("red", (255, 95, 87)),
+    ("orange", (255, 159, 67)),
+    ("yellow", (255, 178, 36)),
+    ("green", (52, 211, 153)),
+    ("teal", (45, 212, 191)),
 ];
 
-/// Hover/strong variant of each swatch (C# `Swatch.Strong`), same order as [`ACCENTS`].
+/// Hover/strong variant of each swatch (the swatch mixed 20% toward white), same order as [`ACCENTS`].
 pub const ACCENTS_STRONG: &[(u8, u8, u8)] = &[
-    (228, 230, 235),
-    (174, 193, 216),
-    (201, 189, 219),
-    (222, 183, 205),
-    (221, 178, 181),
-    (222, 195, 171),
-    (217, 206, 168),
-    (178, 203, 190),
-    (173, 202, 204),
+    (137, 175, 255),
+    (123, 186, 255),
+    (205, 157, 253),
+    (246, 142, 197),
+    (255, 127, 121),
+    (255, 178, 105),
+    (255, 193, 80),
+    (93, 220, 173),
+    (87, 221, 204),
 ];
 
 /// Index into [`ACCENTS`] of `id` (C# `AccentTheme.GetSwatch`: unknown ids select the default).

@@ -595,7 +595,6 @@ impl State {
         bridge.set_volume_level(level);
         bridge.set_volume_muted(muted);
         bridge.set_volume_scale(self.speaker.icon_scale(now));
-        bridge.set_accent(color(crate::theme::accent()));
         self.speaker.animating(now)
     }
 

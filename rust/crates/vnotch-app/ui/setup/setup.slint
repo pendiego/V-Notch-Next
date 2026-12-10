@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 // The setup wizard window: a sidebar with the steps, one page at a time, and a footer.
 // Coordinates are content DIPs of the 560 x 400 client area, copied from the Direct2D painter.
 import { LineEdit, ScrollView } from "std-widgets.slint";
@@ -154,7 +155,7 @@ export component SetupWindow inherits Window {
     min-height: 400px;
     max-height: 400px;
     background: #0d0d0f;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Midnight.font;
 
     in property <string> window-title;
     in property <int> page;

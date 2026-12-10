@@ -525,7 +525,6 @@ impl Controls {
 /// Pushes `snap` and `battery` to the page's bridge.
 fn push(cx: &PageCx<'_>, snap: &Snapshot, battery: &BatterySnapshot, key: Key) {
     let bridge = cx.ui.global::<ControlsBridge<'_>>();
-    bridge.set_accent(accent());
     bridge.set_tiles(ModelRc::new(VecModel::from(tiles(snap, battery, key.list))));
     bridge.set_list_open(key.list.is_some());
     bridge.set_stats(ModelRc::new(VecModel::from(stats(snap))));

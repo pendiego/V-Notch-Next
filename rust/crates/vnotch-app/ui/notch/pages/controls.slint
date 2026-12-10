@@ -1,3 +1,4 @@
+import { Midnight } from "../../theme/midnight.slint";
 // The Controls page (`src/notch_ui/pages/controls.rs`): four tiles (Wi-Fi, Bluetooth, dark theme, battery), a system
 // strip (CPU, memory, GPU, network), the brightness of each external monitor or an open list of networks / paired
 // devices, and four power buttons. Coordinates are DIPs from the page's top-left, the same numbers as the old
@@ -53,7 +54,6 @@ export struct ControlsPower {
 }
 
 export global ControlsBridge {
-    in property <color> accent: #8ea2ff;
     in property <[ControlsTile]> tiles;
     in property <bool> list-open;
     in property <[ControlsStat]> stats;
@@ -166,7 +166,7 @@ component TileCard {
         width: 30px;
         height: 30px;
         border-radius: 15px;
-        background: root.tile.on ? ControlsBridge.accent : Ink.field;
+        background: root.tile.on ? Midnight.accent : Ink.field;
     }
     if root.tile.glyph.commands != "": Glyph {
         x: 21px;
@@ -188,7 +188,7 @@ component TileCard {
             width: 8.8px;
             height: 5px;
             border-radius: 1px;
-            background: ControlsBridge.accent;
+            background: Midnight.accent;
         }
     }
     if root.tile.glyph.commands == "": Rectangle {
@@ -270,7 +270,7 @@ component StripColumn {
             width: Ink.col-w * Math.min(1, root.stat.share);
             height: 4px;
             border-radius: 2px;
-            background: ControlsBridge.accent;
+            background: Midnight.accent;
         }
     }
     if root.stat.detail != "": Line {
@@ -316,7 +316,7 @@ component DisplayColumn {
             width: Ink.col-w * Math.min(1, root.display.fraction);
             height: 4px;
             border-radius: 2px;
-            background: ControlsBridge.accent;
+            background: Midnight.accent;
         }
     }
     if root.display.fraction >= 0: Rectangle {
@@ -371,7 +371,7 @@ component ListRow {
         width: root.width - 28px - 120px;
         cy: 12px;
         value: root.item.name;
-        ink: root.item.connected ? ControlsBridge.accent : #ffffff;
+        ink: root.item.connected ? Midnight.accent : #ffffff;
     }
     Line {
         x: root.width - 14px - 120px;

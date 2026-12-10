@@ -1,3 +1,4 @@
+import { Midnight } from "../theme/midnight.slint";
 import { ScrollView } from "std-widgets.slint";
 
 // Geometry in DIPs from the content area's top-left, as in the former Direct2D page.
@@ -29,7 +30,7 @@ export component WhatsNewWindow inherits Window {
     min-height: 400px;
     max-height: 400px;
     background: #101012;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Midnight.font;
 
     changed version => {
         body.content-y = 0px;

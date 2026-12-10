@@ -1,0 +1,209 @@
+// Board builders (docs/design/build/parts/ui_kit.py) as Slint components.
+import { Midnight } from "midnight.slint";
+
+// kind: 0 primary, 1 secondary, 2 danger, 3 ghost.
+export component MButton inherits Rectangle {
+    in property <string> label;
+    in property <int> kind: 1;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    private property <bool> hot: ta.has-hover && root.enabled;
+    private property <bool> down: ta.pressed && root.enabled;
+
+    border-radius: min(Midnight.r-md, self.height / 2);
+    opacity: root.enabled ? 1.0 : 0.4;
+    border-width: root.kind == 3 || fs.has-focus ? 1px : 0px;
+    border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
+    background: root.kind == 0 ? (root.down ? Midnight.accent.darker(0.1) : root.hot ? Midnight.accent.brighter(0.1) : Midnight.accent)
+        : root.kind == 2 ? Midnight.danger-soft
+        : root.kind == 3 ? (root.down ? Midnight.s1 : root.hot ? Midnight.s2 : transparent)
+        : (root.down ? Midnight.s1 : root.hot ? Midnight.s3 : Midnight.s2);
+
+    Text {
+        text: root.label;
+        color: root.kind == 0 ? Midnight.on-accent : root.kind == 2 ? Midnight.danger : Midnight.ink;
+        font-size: 12px;
+        font-weight: Midnight.bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component MChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 24px;
+    border-radius: 12px;
+    background: root.selected ? Midnight.accent-soft : Midnight.s2;
+    Text {
+        text: root.label;
+        color: root.selected ? Midnight.accent-ink : Midnight.ink2;
+        font-size: 11px;
+        font-weight: root.selected ? Midnight.bold : Midnight.regular;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component MSlider inherits Rectangle {
+    in-out property <float> value;
+    callback changed(float);
+
+    height: 14px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Midnight.track;
+        Rectangle {
+            width: parent.width * clamp(root.value, 0, 1);
+            border-radius: 2px;
+            background: Midnight.accent;
+        }
+    }
+    Rectangle {
+        x: clamp(root.value, 0, 1) * (root.width - self.width);
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffff;
+    }
+    TouchArea {
+        function set(x: length) {
+            root.value = clamp((x - 7px) / max(1px, root.width - 14px), 0, 1);
+            root.changed(root.value);
+        }
+        pointer-event(e) => {
+            if (self.pressed) {
+                self.set(self.mouse-x);
+            }
+        }
+    }
+}
+
+export component MProgress inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Midnight.accent;
+
+    height: 4px;
+    border-radius: self.height / 2;
+    background: Midnight.track;
+    Rectangle {
+        x: 0px;
+        width: max(root.height, root.width * clamp(root.value, 0, 1));
+        border-radius: root.height / 2;
+        background: root.fill;
+    }
+}
+
+export component MToggle inherits Rectangle {
+    in property <bool> on;
+    callback toggled();
+
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.on ? Midnight.accent : Midnight.track;
+    Rectangle {
+        x: root.on ? 16px : 2px;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #ffffff;
+    }
+    TouchArea {
+        clicked => {
+            root.toggled();
+        }
+    }
+}
+
+export component MSegmented inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> active;
+    callback selected(int);
+
+    height: 28px;
+    border-radius: self.height / 2;
+    background: Midnight.s2;
+    HorizontalLayout {
+        padding: 2px;
+        for l[i] in root.labels: Rectangle {
+            border-radius: (root.height - 4px) / 2;
+            background: i == root.active ? Midnight.s3 : transparent;
+            Text {
+                text: l;
+                color: i == root.active ? Midnight.ink : Midnight.ink2;
+                font-size: 11px;
+                font-weight: i == root.active ? Midnight.bold : Midnight.regular;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            TouchArea {
+                clicked => {
+                    root.selected(i);
+                }
+            }
+        }
+    }
+}
+
+export component MCard inherits Rectangle {
+    in property <bool> bordered: false;
+    background: Midnight.s1;
+    border-radius: Midnight.r-md;
+    border-width: root.bordered ? 1px : 0px;
+    border-color: Midnight.hair;
+    @children
+}
+
+export component MField inherits Rectangle {
+    in property <string> text;
+    in property <string> placeholder;
+    in property <bool> focused;
+    in property <bool> error;
+
+    height: 36px;
+    clip: true;
+    background: Midnight.s2;
+    border-radius: Midnight.r-sm;
+    border-width: 1px;
+    border-color: root.error ? Midnight.danger : root.focused ? Midnight.accent : Midnight.hair;
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: root.text == "" ? root.placeholder : root.text;
+        color: root.text == "" ? Midnight.ink3 : Midnight.ink;
+        font-size: Midnight.body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

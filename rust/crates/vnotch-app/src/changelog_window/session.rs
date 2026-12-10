@@ -99,6 +99,7 @@ fn build(service: &'static UpdateService, local_only: bool) -> Option<Open> {
             return None;
         }
     };
+    crate::slint_ui::sync_accent(&view);
     let page = WhatsNew::new(service, local_only);
     let shown = page.scene();
     apply(&view, &shown);
