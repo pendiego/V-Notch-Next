@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn launcher_allowlist_matches_baseline_cases() {
-        assert!(validate_url("https://github.com/w0otdev/V-Notch").0);
+        assert!(validate_url("https://github.com/pendiego/V-Notch-Next").0);
         assert!(validate_url("http://example.com/path?a=1").0);
         assert!(validate_url("mailto:support@example.com").0);
         assert_eq!(

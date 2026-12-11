@@ -7,16 +7,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+#[cfg(not(windows))]
+use host::{
+    DownloadVerifyRequest, UpdateCheckRequest, UpdaterEvent, UpdaterHost, UpdaterHostConfig,
+    build_changelog_page_url,
+};
 use vnotch_core::updater::{
     ChangelogMergeRequest, ChangelogSnapshot, ReleaseInfo, UpdateSecurityPolicy,
 };
 #[cfg(windows)]
 use vnotch_rust::sys::m03::updater::{
-    DownloadVerifyRequest, UpdateCheckRequest, UpdaterEvent, UpdaterHost, UpdaterHostConfig,
-    build_changelog_page_url,
-};
-#[cfg(not(windows))]
-use host::{
     DownloadVerifyRequest, UpdateCheckRequest, UpdaterEvent, UpdaterHost, UpdaterHostConfig,
     build_changelog_page_url,
 };
@@ -28,9 +28,9 @@ pub const CURRENT_VERSION: &str = env!("VNOTCH_APP_VERSION");
 const PUBLIC_KEY_PEM: &str = include_str!("../../../../Security/update-public-key.pem");
 const CACHE_FILE_NAME: &str = "update-cache.json";
 const EVENT_BATCH: usize = 64;
-/// The feed and signing key still belong to the upstream project, so installing from it would replace
-/// this fork with upstream's build; keep off until the fork publishes its own signed releases.
-const ENABLED: bool = false;
+/// Updates come from this fork's own signed releases (`pendiego/V-Notch-Next`): the feed, trusted
+/// download hosts and signing key are the fork's.
+const ENABLED: bool = true;
 
 /// Outcome of the latest update check.
 #[derive(Debug, Clone, Default)]
@@ -411,7 +411,10 @@ fn describe_check(state: &CheckState) -> String {
 /// Linux stand-in for the Win32 updater host. The feed and installer backend is not ported, and
 /// [`init`] refuses to start while updates are disabled, so no [`UpdaterHost`] value can exist.
 #[cfg(not(windows))]
-#[allow(dead_code, reason = "mirrors the Win32 updater API; only the uninhabited host is built")]
+#[allow(
+    dead_code,
+    reason = "mirrors the Win32 updater API; only the uninhabited host is built"
+)]
 mod host {
     use vnotch_core::updater::{
         ChangelogMergeRequest, ChangelogSnapshot, ReleaseInfo, UpdateSecurityPolicy,

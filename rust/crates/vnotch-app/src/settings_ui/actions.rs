@@ -64,9 +64,7 @@ use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime}
 #[cfg(windows)]
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 #[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, PostMessageW, SW_SHOWNORMAL, WM_COMMAND,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use super::HWND;
 use super::live;
@@ -77,8 +75,6 @@ use crate::i18n::tr;
 use crate::wide::wide;
 use crate::local_time::SYSTEMTIME;
 use crate::{log, settings};
-#[cfg(windows)]
-use crate::tray;
 
 #[cfg(windows)]
 static INSPECTOR: Win32ReparseInspector = Win32ReparseInspector;
@@ -88,9 +84,6 @@ const EXTERNAL_LINKS: i32 = 7;
 const SKIN_LIQUID_GLASS: &str = "liquidglass";
 #[cfg(windows)]
 const USER_GPU_PREFERENCES: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
-/// Window class of the notch shell (`notch::CLASS_NAME`).
-#[cfg(windows)]
-pub(crate) const SHELL_CLASS: &str = "VNotchRustShell";
 const CRASH_LOG_FILE_NAME: &str = "vnotch-crash.log";
 const CACHE_SUBDIRS: [&str; 5] = [
     "cache",
@@ -297,11 +290,18 @@ pub fn restart_with_notice() -> Option<Notice> {
         Err(e) => return Some(unexpected(&e.to_string())),
     };
     let dir = exe.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    if let Err(e) = Command::new(&exe).arg("--restart").current_dir(dir).spawn() {
+    // The new shell keeps the notch this one runs.
+    let legacy = std::env::args().filter(|a| a == "--legacy-notch");
+    if let Err(e) = Command::new(&exe)
+        .arg("--restart")
+        .args(legacy)
+        .current_dir(dir)
+        .spawn()
+    {
         log::error("APP", &format!("Restart failed: {e}"));
         return Some(unexpected(&e.to_string()));
     }
-    request_quit();
+    crate::notch::request_quit();
     None
 }
 
@@ -314,20 +314,6 @@ pub fn restart_with_notice() -> Option<Notice> {
 /// Tray restart: the failure is already logged by [`restart_with_notice`].
 pub fn restart_application() {
     let _ = restart_with_notice();
-}
-
-/// Posts the tray's Quit command to the notch window, which destroys itself and ends the message loop.
-#[cfg(windows)]
-fn request_quit() {
-    let class = wide(SHELL_CLASS);
-    // SAFETY: `class` is NUL-terminated and a null title matches any window of that class.
-    let hwnd = unsafe { FindWindowW(class.as_ptr(), null()) };
-    if hwnd.is_null() {
-        log::error("APP", "Restart: shell window not found");
-        return;
-    }
-    // SAFETY: posts a plain command message to a window of this process; no pointers are passed.
-    unsafe { PostMessageW(hwnd, WM_COMMAND, tray::CMD_QUIT, 0) };
 }
 
 /// Opens `url` in the default handler when the URL is allowed (C# `SafeLauncher.TryOpenUrl`).
@@ -1037,7 +1023,7 @@ mod tests {
 
     #[test]
     fn only_http_https_mailto_and_batterysaver_are_openable() {
-        assert!(may_open("https://github.com/w0otdev/V-Notch", false));
+        assert!(may_open("https://github.com/pendiego/V-Notch-Next", false));
         assert!(may_open("http://example.com/path?a=1", false));
         assert!(may_open("mailto:support@example.com", false));
         assert!(may_open("ms-settings:batterysaver", false));
@@ -1049,7 +1035,7 @@ mod tests {
 
     #[test]
     fn local_only_mode_blocks_external_links_but_not_batterysaver() {
-        assert!(!may_open("https://github.com/w0otdev/V-Notch", true));
+        assert!(!may_open("https://github.com/pendiego/V-Notch-Next", true));
         assert!(may_open("ms-settings:batterysaver", true));
     }
 

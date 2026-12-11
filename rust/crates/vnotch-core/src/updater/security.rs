@@ -274,8 +274,7 @@ pub fn is_official_release_url(url: &str) -> bool {
     if !host.eq_ignore_ascii_case("github.com") {
         return false;
     }
-    starts_with_ascii_icase(path, "/w0otdev/V-Notch/releases/download/")
-        || starts_with_ascii_icase(path, "/rainaku/V-Notch/releases/download/")
+    starts_with_ascii_icase(path, "/pendiego/V-Notch-Next/releases/download/")
 }
 
 /// Returns `true` when `url` is an official release URL or trusted GitHub release CDN redirect.
@@ -491,13 +490,13 @@ mod tests {
     #[test]
     fn official_release_and_redirect_urls_enforce_https_and_hosts() {
         assert!(is_official_release_url(
-            "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe"
+            "https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe"
         ));
         assert!(!is_official_release_url(
-            "http://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe"
+            "http://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe"
         ));
         assert!(!is_official_release_url(
-            "https://evil.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe"
+            "https://evil.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe"
         ));
         assert!(is_trusted_release_redirect(
             "https://objects.githubusercontent.com/github-production-release-asset/123"
@@ -532,5 +531,12 @@ mod tests {
             prop_assert!(is_valid_sha256_hex(&hex));
             prop_assert!(hashes_match_constant_time(&hex, &hex.to_ascii_lowercase()));
         }
+    }
+
+    #[test]
+    fn retired_upstream_release_url_is_rejected() {
+        assert!(!is_official_release_url(
+            "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe"
+        ));
     }
 }

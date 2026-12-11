@@ -37,10 +37,8 @@ pub fn is_official_repository_path(path: &str) -> bool {
     if path.contains('\0') {
         return false;
     }
-    path.eq_ignore_ascii_case("/w0otdev/V-Notch")
-        || path.eq_ignore_ascii_case("/rainaku/V-Notch")
-        || starts_with_icase(path, "/w0otdev/V-Notch/")
-        || starts_with_icase(path, "/rainaku/V-Notch/")
+    path.eq_ignore_ascii_case("/pendiego/V-Notch-Next")
+        || starts_with_icase(path, "/pendiego/V-Notch-Next/")
 }
 
 /// Checks whether `host` is a trusted GitHub release asset CDN host.
@@ -65,8 +63,7 @@ pub fn is_official_release_url(parts: &UriParts<'_>) -> bool {
     {
         return false;
     }
-    starts_with_icase(parts.abs_path, "/w0otdev/V-Notch/releases/download/")
-        || starts_with_icase(parts.abs_path, "/rainaku/V-Notch/releases/download/")
+    starts_with_icase(parts.abs_path, "/pendiego/V-Notch-Next/releases/download/")
 }
 
 /// Checks whether URI components represent a trusted GitHub release redirect target.
@@ -420,27 +417,27 @@ mod tests {
     fn zone_identifier_and_origin_rules_match_baseline() {
         assert_eq!(parse_zone_identifier(""), (None, None));
         let (host, referrer) = parse_zone_identifier(
-            "HostUrl=https://evil\0.com\r\nReferrerUrl=https://github.com/w0otdev/V-Notch",
+            "HostUrl=https://evil\0.com\r\nReferrerUrl=https://github.com/pendiego/V-Notch-Next",
         );
         assert_eq!(host, None);
-        assert_eq!(referrer, Some("https://github.com/w0otdev/V-Notch"));
+        assert_eq!(referrer, Some("https://github.com/pendiego/V-Notch-Next"));
 
         assert!(is_trusted_download_domain(""));
         assert!(is_trusted_download_domain("about:internet"));
         assert!(is_trusted_download_domain(
-            "https://github.com/w0otdev/V-Notch/releases"
+            "https://github.com/pendiego/V-Notch-Next/releases"
         ));
         assert!(!is_trusted_download_domain(
-            "http://github.com/w0otdev/V-Notch/releases"
+            "http://github.com/pendiego/V-Notch-Next/releases"
         ));
         assert!(!is_trusted_download_domain(
-            "https://github.com:8443/w0otdev/V-Notch/releases"
+            "https://github.com:8443/pendiego/V-Notch-Next/releases"
         ));
         assert!(!is_trusted_download_domain(
-            "https://user@github.com/w0otdev/V-Notch/releases"
+            "https://user@github.com/pendiego/V-Notch-Next/releases"
         ));
 
-        let cdn = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://objects.githubusercontent.com/asset/1\r\nReferrerUrl=https://github.com/w0otdev/V-Notch/releases\r\n";
+        let cdn = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://objects.githubusercontent.com/asset/1\r\nReferrerUrl=https://github.com/pendiego/V-Notch-Next/releases\r\n";
         assert_eq!(evaluate_zone_origin(cdn), (true, None));
     }
 
@@ -462,7 +459,7 @@ mod tests {
                 Some("https://objects.githubusercontent.com/asset/1".to_owned())
             )
         );
-        let gh_root_no_slash = "[ZoneTransfer]\r\nHostUrl=https://github.com/w0otdev/V-Notch/releases/download/v1/app.zip\r\nReferrerUrl=https://github.com\r\n";
+        let gh_root_no_slash = "[ZoneTransfer]\r\nHostUrl=https://github.com/pendiego/V-Notch-Next/releases/download/v1/app.zip\r\nReferrerUrl=https://github.com\r\n";
         assert_eq!(evaluate_zone_origin(gh_root_no_slash), (true, None));
         let about_host =
             "[ZoneTransfer]\r\nHostUrl=about:internet\r\nReferrerUrl=https://github.com\r\n";
@@ -487,19 +484,19 @@ mod tests {
     #[test]
     fn zone_details_url_policy_and_streaming_sha256_match_contract() {
         let details = parse_zone_identifier_details(
-            "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/w0otdev/V-Notch\r\n",
+            "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/pendiego/V-Notch-Next\r\n",
         );
         assert_eq!(details.zone_id, 3);
         assert_eq!(
             details.host_url.as_deref(),
-            Some("https://github.com/w0otdev/V-Notch")
+            Some("https://github.com/pendiego/V-Notch-Next")
         );
         assert_eq!(details.referrer_url, None);
 
-        assert!(eval_url_policy("https://github.com/w0otdev/V-Notch/releases", 0).unwrap());
+        assert!(eval_url_policy("https://github.com/pendiego/V-Notch-Next/releases", 0).unwrap());
         assert!(
             eval_url_policy(
-                "https://github.com/w0otdev/V-Notch/releases/download/v1/V-Notch.exe",
+                "https://github.com/pendiego/V-Notch-Next/releases/download/v1/V-Notch.exe",
                 1
             )
             .unwrap()
@@ -518,5 +515,15 @@ mod tests {
         );
         assert!(hasher.update(b"late").is_err());
         assert!(hasher.finish_hex().is_err());
+    }
+
+    #[test]
+    fn retired_upstream_repositories_are_rejected() {
+        assert!(!is_official_repository_path("/w0otdev/V-Notch/releases/download/v1/app.zip"));
+        assert!(!is_official_repository_path("/rainaku/V-Notch/releases"));
+        assert!(!matches!(
+            eval_url_policy("https://github.com/w0otdev/V-Notch/releases/download/v1/V-Notch.exe", 0),
+            Ok(true)
+        ));
     }
 }

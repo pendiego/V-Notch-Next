@@ -43,9 +43,9 @@ use crate::exports::m03::pods::{
     VnUpdaterHttpFetchFn, VnUpdaterHttpFreeFn, VnUpdaterSignatureVerifyFn,
 };
 
-const GITHUB_ATOM_URL: &str = "https://github.com/w0otdev/V-Notch/releases.atom";
+const GITHUB_ATOM_URL: &str = "https://github.com/pendiego/V-Notch-Next/releases.atom";
 const GITHUB_RECENT_API_URL: &str =
-    "https://api.github.com/repos/w0otdev/V-Notch/releases?per_page=10";
+    "https://api.github.com/repos/pendiego/V-Notch-Next/releases?per_page=10";
 const USER_AGENT: &str = "V-Notch-Updater";
 const MAX_REDIRECT_HOPS: usize = 5;
 const MAX_RELEASE_PROBES: usize = 5;
@@ -136,7 +136,7 @@ pub struct DownloadRawRequest {
 pub struct HttpsProbeRequest {
     /// Target HTTPS URL.
     pub url: String,
-    /// Require official release download origin (`github.com/{w0otdev,rainaku}/V-Notch/releases/download/...`).
+    /// Require official release download origin (`github.com/pendiego/V-Notch-Next/releases/download/...`).
     #[serde(default)]
     pub require_release_origin: bool,
     /// Custom request headers (`[name, value]`).
@@ -741,7 +741,7 @@ const MAX_ALL_RELEASES_PAGES: u32 = 5;
 /// Formats the official GitHub Releases REST API page URL (`per_page=12`).
 #[must_use]
 pub fn build_changelog_page_url(page: u32) -> String {
-    format!("https://api.github.com/repos/w0otdev/V-Notch/releases?per_page=12&page={page}")
+    format!("https://api.github.com/repos/pendiego/V-Notch-Next/releases?per_page=12&page={page}")
 }
 
 async fn run_check_task_with_fallback(
@@ -1237,7 +1237,7 @@ async fn probe_candidates_manifest(
             break;
         }
         let root = format!(
-            "https://github.com/w0otdev/V-Notch/releases/download/v{}/",
+            "https://github.com/pendiego/V-Notch-Next/releases/download/v{}/",
             rel.version
         );
         for installer in [SELF_CONTAINED_SETUP_NAME, SETUP_NAME] {
@@ -2357,8 +2357,7 @@ fn dl_err(job_id: u64, code: &'static str, msg: &str) -> UpdaterEvent {
 
 fn is_official_or_api_feed_url(url: &str) -> bool {
     url.eq_ignore_ascii_case(GITHUB_ATOM_URL)
-        || url.starts_with("https://api.github.com/repos/w0otdev/V-Notch/releases")
-        || url.starts_with("https://api.github.com/repos/rainaku/V-Notch/releases")
+        || url.starts_with("https://api.github.com/repos/pendiego/V-Notch-Next/releases")
 }
 
 fn is_github_api_url(url: &str) -> bool {
@@ -2828,26 +2827,26 @@ mod tests {
     #[test]
     fn redirect_resolution_handles_relative_and_rejects_untrusted() {
         let dl_base =
-            "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe";
+            "https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe";
         assert_eq!(
             resolve_redirect_url(
                 dl_base,
-                "/w0otdev/V-Notch/releases/download/v99.4.1/V-Notch-Setup.exe"
+                "/pendiego/V-Notch-Next/releases/download/v99.4.1/V-Notch-Setup.exe"
             )
             .as_deref(),
-            Some("https://github.com/w0otdev/V-Notch/releases/download/v99.4.1/V-Notch-Setup.exe")
+            Some("https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.1/V-Notch-Setup.exe")
         );
         assert_eq!(
             resolve_redirect_url(dl_base, "V-Notch-Setup-SelfContained.exe").as_deref(),
             Some(
-                "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup-SelfContained.exe"
+                "https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup-SelfContained.exe"
             )
         );
         let http_evil = resolve_redirect_url(dl_base, "http://evil.test/setup").unwrap();
         assert!(!is_trusted_release_redirect(&http_evil));
         let rel_api = resolve_redirect_url(
             GITHUB_RECENT_API_URL,
-            "/repos/w0otdev/V-Notch/releases?page=2",
+            "/repos/pendiego/V-Notch-Next/releases?page=2",
         )
         .unwrap();
         assert!(is_trusted_feed_redirect(&rel_api));
@@ -3135,7 +3134,7 @@ mod tests {
         )));
         let _j1 = host.start_changelog_page_async(
             1,
-            "https://api.github.com/repos/w0otdev/V-Notch/releases?per_page=12&page=1".to_owned(),
+            "https://api.github.com/repos/pendiego/V-Notch-Next/releases?per_page=12&page=1".to_owned(),
         );
         let ev1 = drain_until_event(&host).unwrap();
         assert!(matches!(
@@ -3146,7 +3145,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), 2);
         let _j2 = host.start_changelog_page_async(
             1,
-            "https://api.github.com/repos/w0otdev/V-Notch/releases?per_page=12&page=1".to_owned(),
+            "https://api.github.com/repos/pendiego/V-Notch-Next/releases?per_page=12&page=1".to_owned(),
         );
         let ev2 = drain_until_event(&host).unwrap();
         assert!(
@@ -3201,7 +3200,7 @@ mod tests {
             })
         ));
         let _j2 = host.start_download_raw_async(DownloadRawRequest {
-            download_url: "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/over.exe"
+            download_url: "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/over.exe"
                 .to_owned(),
             destination_path: dst.display().to_string(),
         });
@@ -3229,7 +3228,7 @@ mod tests {
         )));
         let _j = host.start_download_raw_async(DownloadRawRequest {
             download_url:
-                "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/V-Notch-Setup.exe"
+                "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/V-Notch-Setup.exe"
                     .to_owned(),
             destination_path: dst.display().to_string(),
         });
@@ -3262,12 +3261,12 @@ mod tests {
     fn sample_sig_verify_req(dst: &Path) -> DownloadVerifyRequest {
         DownloadVerifyRequest {
             download_url:
-                "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/V-Notch-Setup.exe"
+                "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/V-Notch-Setup.exe"
                     .to_owned(),
-            manifest_url: "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/m.json"
+            manifest_url: "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/m.json"
                 .to_owned(),
             manifest_signature_url:
-                "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/m.sig".to_owned(),
+                "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/m.sig".to_owned(),
             public_key_pem: "k".to_owned(),
             expected_version: "2.0.0".to_owned(),
             expected_installer: SETUP_NAME.to_owned(),
@@ -3711,5 +3710,12 @@ mod tests {
     ) -> i32 {
         let body = serde_json::json!({ "statusCode": 304, "etag": "\"etag-v1\"" });
         alloc_hook_json(out, &body)
+    }
+
+    #[test]
+    fn retired_upstream_feed_urls_are_rejected() {
+        assert!(!is_official_or_api_feed_url(
+            "https://api.github.com/repos/w0otdev/V-Notch/releases?per_page=10"
+        ));
     }
 }
