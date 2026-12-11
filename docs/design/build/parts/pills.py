@@ -1,19 +1,24 @@
-"""Folded pill kinds (Pill/<kind>) of the notch board: black liquid silhouette + content, from gfx/pill.rs, notch_ui/geometry.rs
-and the widgets/* painters. All coordinates are DIPs (1x) inside the frame; the body starts at x = bl (17 = flare width)."""
+"""Folded pill kinds (Pill/<kind>) of the notch board, "Midnight" language: black liquid silhouette + content.
+Geometry from gfx/pill.rs, notch_ui/geometry.rs and the widgets/* painters. All coordinates are DIPs (1x) inside the frame;
+the body starts at x = bl (17 = flare width).
+Shared rhythm: the leading element sits INSET from the body's left edge, the trailing one INSET from its right edge, all
+content centres on the silhouette's middle. Icons are G-DIP boxes. Text uses the theme type scale: clock = title, values =
+label, secondary = caption. State colour only for state: charging OK, timer WARN, camera WARN, mic/recording DANGER."""
 import math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fcbuild import *
 from fcbuild import _n
 from svgpathtools import parse_path
+from theme import S2, TRACK, INK, INK2, INK3, ACCENT, ON_ACCENT, ACCENT_INK, OK, WARN, WARN_SOFT, DANGER, DANGER_SOFT, TYPE, progress
 
 H = 34.0                    # collapsed notch height (settings default)
 R = 0.45 * H                # bottom corner radius (pill_radius_percent 45)
 EAR_W, EAR_H = 17.0, 16.0   # EAR_WIDTH_DIP / EAR_HEIGHT_DIP
 ROOM = 6.4                  # EDGE_ROOM_DIP
-INSET, GLYPH = 16.0, 24.8
-READ, ICON, ORANGE, ORANGE_L = "#ffffff9e", "#ffffffda", "#ff9f0a", "#ff9f0abf"
-MICC, CAMC, REDC, CLOUD = "#01d492", "#ff8904", "#ff453a", "#f4f7ff"
-BOLD = "Segoe UI"
+MID = H / 2
+G = 12.0                    # icon box: every glyph in a pill fits a G x G box
+INSET = 16.0                # leading / trailing content inset from the body edge
+GAP_IN, GAP = 6.0, 12.0     # icon to text, between groups
 WIDTH = dict(idle=171.5, charging=231.0, music=306.0, sensors=413.0, timer=282.0, privacy=223.0, voice=269.0,
              recording=299.0, download=364.0, pet=217.0, garland=171.4, ai=340.0)
 
@@ -31,23 +36,33 @@ RAM_D = ("M1,1.5 H19 V9.5 H1 Z M4.5,4 V8 M8.5,4 V8 M11.5,4 V8 M15.5,4 V8 M3,9.5 
          "M13.5,9.5 V13 M17,9.5 V13")
 ARROW_D = "M12 17V3 M6 11l6 6 6-6 M19 21H5"
 
-# ---- text ----------------------------------------------------------------------------------------------------------
+# ---- text ----------------------------------------------------------------------------------------------------------------
 _CH = {c: 0.58 for c in "0123456789"} | {":": .27, ".": .27, " ": .26, "%": .84, "°": .42, "·": .27, "/": .4, "-": .33, "M": .86,
                                           "B": .66, "G": .72, "P": .62, "S": .6, "R": .66, "p": .6, "s": .45, "t": .4, "r": .4, "e": .56}
 def tw(t, size): return size * sum(_CH.get(c, .56) for c in t) * 1.04
 
-def label(t, x, cy, size=14.0, color="#ffffff", align="left", w=None, bold=True, drop=0.5, name=None):
+def label(t, x, cy, size=14.0, color=INK, align="left", w=None, bold=True, drop=0.5, name=None):
     """One line, vertically centred on cy + drop. x is the left edge, centre or right edge by `align`."""
     w = w or tw(t, size) * 1.3 + 12
     left = {"left": x, "center": x - w / 2, "right": x - w}[align]
     h = size * 1.4
-    kw = dict(fontFamily=BOLD) if bold else {}
+    kw = dict(fontFamily="Segoe UI") if bold else {}
     n = text(t, left, cy + drop - h / 2, size=size, color=color, weight=700 if bold else 400, w=w, name=name or t[:24],
              textAlign=align, textAlignVertical="middle", **kw)
     n["height"] = h
     return n
 
-# ---- vectors ---------------------------------------------------------------------------------------------------------
+def rl(t, x, role="label", color=INK, align="left", cy=MID, name=None):
+    """Text in a theme type role (clock = title, values = label, secondary = caption/body)."""
+    size, bold = TYPE[role]
+    return label(t, x, cy, size=size, color=color, align=align, bold=bold, name=name)
+
+def T(t, role="label", color=INK, gap=0.0, name=None):
+    """Text run for lay(): (width, gap after, fn(x) -> nodes) on the middle line."""
+    size, bold = TYPE[role]
+    return (tw(t, size), gap, lambda x: [label(t, x, MID, size=size, color=color, bold=bold, name=name or t)])
+
+# ---- vectors ---------------------------------------------------------------------------------------------------------------
 def vec(name, d, fill=None, stroke=None, sw=None, cap=None):
     """Path in frame DIP coordinates; the node is sized to the path bounds (the CLI stretches a path to its box)."""
     p = parse_path(d); x0, x1, y0, y1 = p.bbox(); d = p.translated(complex(-x0, -y0)).d()
@@ -60,6 +75,12 @@ def glyph(name, d, x, y, f, fill=None, stroke=None, sw=None, cx=False):
     if cx: x, y = x - (x1 - x0) * f / 2 - x0 * f, y - (y1 - y0) * f / 2 - y0 * f
     props = dict(fill=fill or "none", stroke=stroke, strokeWeight=sw)
     return _n("vector", name, props, None, path=d, x=x + x0 * f, y=y + y0 * f, width=max((x1 - x0) * f, .01), height=max((y1 - y0) * f, .01))
+
+def fit(name, d, x, cy, size=G, centre=False, **kw):
+    """Path scaled so its longer side is `size`; its box starts at x (its centre is x when centre) and is centred on cy."""
+    x0, x1, y0, y1 = parse_path(d).bbox(); f = size / max(x1 - x0, y1 - y0); w = (x1 - x0) * f
+    left = x - w / 2 if centre else x
+    return glyph(name, d, left + w / 2, cy, f, cx=True, **kw)
 
 def dot(name, cx, cy, r, fill): return ellipse(name, cx - r, cy - r, 2 * r, 2 * r, fill)
 
@@ -108,62 +129,47 @@ def pill(name, W, kids, ears=True, fh=H + ROOM, bottom=H, ripple=None, r=R, flat
     return frame(name, 0, 0, W + 2 * bl, fh, children=out + kids)
 
 # ---- shared content ----------------------------------------------------------------------------------------------------
-MID = H / 2
+_cx0, _cx1, _cy0, _cy1 = parse_path(CLOUD_D).bbox()
+_DROP_Y, _DROP_R = 19.3, 1.1                         # rain drops, 24-grid units
+_WF = G / (_DROP_Y + _DROP_R - _cy0)                 # cloud + rain fill one G-tall box
+WEATHER_W = (_cx1 - _cx0) * _WF
+
 def weather(x, mid=MID):
-    top = mid - GLYPH / 2 + (12 - 11.0) / 24 * GLYPH - 1.4
-    f = GLYPH / 24
-    return [glyph("Weather/cloud", CLOUD_D, x, top, f, fill=CLOUD)] + [
-        dot("Weather/drop", x + dx * f, top + 19.3 * f, 1.1 * f, CLOUD) for dx in (8.5, 12.0, 15.5)]
+    """Cloud with rain in one G-tall box: left edge x, vertically centred on mid."""
+    f = _WF
+    ox, oy = x - _cx0 * f, mid - (_cy0 + _DROP_Y + _DROP_R) / 2 * f
+    return [glyph("Weather/cloud", CLOUD_D, ox, oy, f, fill=INK)] + [
+        dot("Weather/drop", ox + dx * f, oy + _DROP_Y * f, _DROP_R * f, INK) for dx in (8.5, 12.0, 15.5)]
 
-def dots(temp_left, mid=MID):
-    out = []
-    for nm, col, c in (("Camera", CAMC, temp_left - 11), ("Mic", MICC, temp_left - 11 - 12.6)):
-        for o, a in ((3.4, "12"), (2.0, "14"), (0.9, "1a")):
-            out.append(dot(f"{nm} glow", c, mid + .7, 4 + o, col + a))
-        out.append(dot(f"Dot/{nm}", c, mid + .7, 4, col))
-    return out
+def clock(cx, mid=MID): return rl("15:48", cx, "title", INK, align="center", cy=mid, name="Clock")
 
-def lay(items, x0=None, cx=None):
-    """items: (width, gap after, fn(x) -> [nodes]); returns nodes and the x where the last item starts."""
-    total = sum(w for w, _, _ in items) + sum(g for _, g, _ in items[:-1])
-    x = cx - total / 2 if cx is not None else x0
-    out, last = [], x
-    for w, g, fn in items:
-        out += fn(x); last = x; x += w + g
-    return out, last
+def ends(bl, W, mid=MID):
+    """Weather at the leading inset, temperature at the trailing inset: shared by every kind."""
+    return weather(bl + INSET, mid) + [rl("0°", bl + W - INSET, "label", INK, align="right", cy=mid, name="Temperature")]
 
-def txt(t, size=14.0, color="#ffffff", bold=True, drop=0.5):
-    return (tw(t, size), lambda x: [label(t, x, MID, size, color, bold=bold, drop=drop)])
-
-def item(t, gap, **k):
-    w, fn = txt(t, **k); return (w, gap, fn)
-
-def ends(bl, W, glyph_on=True, temp="0°"):
-    k = [label(temp, bl + W - INSET + 1.0, MID, align="right", name="Temperature")]
-    return (weather(bl + INSET - 1.1) if glyph_on else []) + k
+def battery(x, mid, ratio=.82, fill=OK):
+    body = (20.0, 12.0)
+    return frame("Battery", x, mid - body[1] / 2, body[0] + 2.3, body[1], children=[
+        rect("Rim", 0, 0, body[0], body[1], INK3, 3.5), rect("Inner", 1.14, 1.14, body[0] - 2.28, body[1] - 2.28, BLACK, 2.36),
+        rect("Fill", 2.3, 2.3, (body[0] - 4.6) * ratio, body[1] - 4.6, fill, 1.2),
+        rect("Nub", body[0], body[1] / 2 - 2.3, 2.3, 4.6, INK3, 1.15)], clip=False)
 
 # ---- kinds -----------------------------------------------------------------------------------------------------------------
-def idle(extra=()):
+def idle():
     W, bl = WIDTH["idle"], EAR_W
-    return pill("Pill/idle", W, ends(bl, W) + [label("15:48", bl + W / 2 - .7, MID, align="center", name="Clock")])
+    return pill("Pill/idle", W, ends(bl, W) + [clock(bl + W / 2)])
 
 def privacy():
     W, bl = WIDTH["privacy"], EAR_W
-    tl = bl + W - INSET + 1.0 - tw("0°", 14)
-    return pill("Pill/privacy", W, ends(bl, W) + [label("15:48", bl + W / 2 - .7, MID, align="center", name="Clock")] + dots(tl))
-
-def battery(x, mid, ratio=.82):
-    rim, body = "#737373", (21.7, 12.6)
-    top = mid - body[1] / 2
-    return frame("Battery", x, top, body[0] + 2.3, body[1], children=[
-        rect("Rim", 0, 0, body[0], body[1], rim, 3.5), rect("Inner", 1.14, 1.14, body[0] - 2.28, body[1] - 2.28, BLACK, 2.36),
-        rect("Fill", 2.3, 2.3, (body[0] - 4.6) * ratio, body[1] - 4.6, "#ffffff", 1.2),
-        rect("Nub", body[0], body[1] / 2 - 2.3, 2.3, 4.6, rim, 1.15)], clip=False)
+    tl = bl + W - INSET - tw("0°", TYPE["label"][0])
+    out = []
+    for nm, halo, col, c in (("Camera", WARN_SOFT, WARN, tl - 12), ("Mic", DANGER_SOFT, DANGER, tl - 24)):
+        out += [dot(f"{nm} halo", c, MID, 5.2, halo), dot(f"{nm} dot", c, MID, 3.0, col)]
+    return pill("Pill/privacy", W, ends(bl, W) + [clock(bl + W / 2)] + out)
 
 def charging():
     W, bl = WIDTH["charging"], EAR_W
-    items = [item("15:48", 8.6), (24.0, 5.9, lambda x: [battery(x, MID + .7)]), item("82%", 0, size=13.0, drop=-0.6)]
-    row, _ = lay(items, cx=bl + W / 2 - .7)
+    row, _ = lay([T("15:48", "title", INK, GAP, "Clock"), (22.3, GAP, lambda x: [battery(x, MID)]), T("82%")], cx=bl + W / 2)
     return pill("Pill/charging", W, ends(bl, W) + row)
 
 def sunset():
@@ -174,71 +180,67 @@ def sunset():
 
 def music():
     W, bl = WIDTH["music"], EAR_W
-    cx = bl + W / 2
-    art = sunset(); art["x"], art["y"] = bl + 9.2, (H - 25) / 2 + .6
-    ox = bl + W - 40
-    bars = [rect(f"Bar {i + 1}", ox + 6.86 * i, 9.2 + 8.5 - h * 17 / 2, 3.43, h * 17, "#cf5171", 1.715)
+    art = sunset(); art["x"], art["y"] = bl + INSET, MID - 12.5
+    bars_w = 3 * 6.86 + 3.43
+    ox = bl + W - INSET - bars_w
+    bars = [rect(f"Bar {i + 1}", ox + 6.86 * i, MID - h * 17 / 2, 3.43, h * 17, ACCENT, 1.715)
             for i, h in enumerate((.568, .836, .702, .836))]
-    kids = [art, label("15:48", cx - 27.7, MID, align="center", name="Clock")] + weather(cx - .2) + [
-        label("0°", cx + 38.4, MID, align="right", name="Temperature")] + bars
-    return pill("Pill/music", W, kids, fh=44.0, ripple=2.90)
+    row, _ = lay([(WEATHER_W, GAP_IN, lambda x: weather(x)), T("15:48", "title", INK, GAP, "Clock"), T("0°", name="Temperature")],
+                 cx=bl + W / 2)
+    return pill("Pill/music", W, [art] + row + bars, fh=44.0, ripple=2.90)
 
 def sensors():
     W, bl = WIDTH["sensors"], EAR_W
-    rd = dict(size=12.5, color=READ)
-    items = [(GLYPH, 7.0, lambda x: weather(x)), item("15:48", 14.4),
-             (11.4, 4.2, lambda x: [glyph("CPU", CPU_D, x, MID - 5.7 + .6, .57, stroke=ICON, sw=1.0)]), item("23%", 9.8, **rd),
-             (11.4, 4.2, lambda x: [glyph("RAM", RAM_D, x, MID - 4 + .6, .57, stroke=ICON, sw=1.0)]), item("61%", 35.2, **rd), item("0°", 0)]
-    row, tl = lay(items, cx=bl + W / 2)
-    return pill("Pill/sensors", W, row + dots(tl))
+    row, _ = lay([T("15:48", "title", INK, GAP, "Clock"),
+                  (G, GAP_IN, lambda x: [fit("CPU", CPU_D, x, MID, centre=False, stroke=INK2, sw=1.0)]), T("23%", gap=GAP),
+                  (G, GAP_IN, lambda x: [fit("RAM", RAM_D, x, MID, stroke=INK2, sw=1.0)]), T("61%")], cx=bl + W / 2)
+    return pill("Pill/sensors", W, ends(bl, W) + row)
 
 def timer():
     W, bl = WIDTH["timer"], EAR_W
-    ring = (14.9, 6.2, lambda x: [glyph("Ring", RING_D, x, MID - 7.45, 14.9 / 24, fill=ORANGE)])
-    items = [item("Report", 6.2, size=13.0, color=ORANGE_L), ring, item("24:59", 11.8, size=13.3, color=ORANGE), item("15:48", 0, size=13.8)]
-    row, _ = lay(items, cx=bl + W / 2 - 1.4)
+    row, _ = lay([T("Report", "caption", INK2, GAP_IN), (G, GAP_IN, lambda x: [fit("Ring", RING_D, x, MID, fill=WARN)]),
+                  T("24:59", "title", WARN, GAP), T("15:48", "title", INK)], cx=bl + W / 2)
     return pill("Pill/timer", W, ends(bl, W) + row)
 
-def ai_ring(x, mid, frac, rgb, logo):
-    cx = x + 9; r = (18 - 2.4) / 2
-    d = BRANDS[logo]
-    lg = glyph(f"Logo {logo[6:].title()}", d, cx, mid, 1.0, fill=ICON, cx=True)
-    x0, x1, y0, y1 = parse_path(d).bbox(); k = 9.6 / max(x1 - x0, y1 - y0)
-    lg = glyph(f"Logo {logo[6:].title()}", d, cx, mid, k, fill=ICON, cx=True)
-    return [vec("Track", arc_d(cx, mid, r, 1.0), stroke="#ffffff30", sw=2.4),
-            vec("Usage", arc_d(cx, mid, r, frac), stroke=rgb, sw=2.4), lg]
+def ai_ring(x, mid, frac, logo):
+    """16 DIP usage ring (track TRACK, arc ACCENT) around the brand mark, 8 DIP."""
+    cx, r = x + 8, 7.0
+    return [vec("Track", arc_d(cx, mid, r, 1.0), stroke=TRACK, sw=2.0),
+            vec("Usage", arc_d(cx, mid, r, frac), stroke=ACCENT, sw=2.0, cap="round"),
+            fit(f"Logo {logo[6:].title()}", BRANDS[logo], cx, mid, size=8.0, centre=True, fill=INK)]
 
 def ai():
     W, bl = WIDTH["ai"], EAR_W
-    rd = dict(size=12.5, color=READ)
-    items = [(GLYPH, 7.0, lambda x: weather(x)), item("15:48", 14.4)]
-    for pc, rgb, logo, last in ((73, "#ff5a1f", "BRAND_CLAUDE", 0), (21, "#00d491", "BRAND_CODEX", 0), (52, "#4d8bff", "BRAND_ANTIGRAVITY", 1)):
-        items.append((18.0, 3.6, lambda x, p=pc, c=rgb, l=logo: ai_ring(x, MID, p / 100, c, l)))
-        items.append(item(f"{pc}%", 9.7 if last else 12.0, **rd))
-    items.append(item("0°", 0))
+    items = [T("15:48", "title", INK, GAP, "Clock")]
+    usage = ((73, "BRAND_CLAUDE"), (21, "BRAND_CODEX"), (52, "BRAND_ANTIGRAVITY"))
+    for k, (pc, logo) in enumerate(usage):
+        items += [(16.0, GAP_IN, lambda x, p=pc, l=logo: ai_ring(x, MID, p / 100, l)), T(f"{pc}%", gap=GAP if k < 2 else 0.0)]
     row, _ = lay(items, cx=bl + W / 2)
-    return pill("Pill/ai", W, row)
+    return pill("Pill/ai", W, ends(bl, W) + row)
 
 def voice():
     W, bl = WIDTH["voice"], EAR_W
-    row = MID + 2.4
-    mic = [rect("Mic capsule", bl + 19.4, 12.6, 4.6, 8.5, None, 2.3, stroke=REDC, strokeWeight=1.14)]
-    arc = [(bl + 21.7 + 4.93 * math.cos(math.pi * i / 8), 17.6 + 4.93 * math.sin(math.pi * i / 8)) for i in range(9)]
-    mic.append(vec("Mic stand", "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in arc) + f" M{bl + 21.7:.2f},22.53 L{bl + 21.7:.2f},26.1", stroke=REDC, sw=1.14, cap="round"))
-    bars = [rect("Level bar", bl + x - 1.715, row - h / 2, 3.43, h, REDC, 1.715)
-            for x, h in ((40.5, 10.3), (47.4, 14.9), (54.4, 18.3), (61.3, 14.9), (68.3, 10.3))]
-    cx, cy = bl + W - 55.9, row
-    cross = vec("Cancel", f"M{cx - 4.5},{cy - 4.5} L{cx + 4.5},{cy + 4.5} M{cx + 4.5},{cy - 4.5} L{cx - 4.5},{cy + 4.5}", stroke="#969696", sw=1.14)
-    dx = bl + W - 19.9
-    stop = frame("Button/Stop", dx - 13.7, row - 13.7, 27.4, 27.4, radius=13.7, fill="#1f1f1f", children=[rect("Square", 9.15, 9.15, 9.1, 9.1, REDC, 2)])
-    return pill("Pill/voice", W, mic + bars + [label("0:07", bl + 78.4, row, name="Time"), cross, stop])
+    mx, my = bl + INSET, MID - 6.75                  # mic glyph box: 10 x 13.5
+    mic = [rect("Mic capsule", mx + 2.6, my, 4.6, 8.5, None, 2.3, stroke=DANGER, strokeWeight=1.2)]
+    arc = [(mx + 4.9 + 4.93 * math.cos(math.pi * i / 8), my + 5.0 + 4.93 * math.sin(math.pi * i / 8)) for i in range(9)]
+    mic.append(vec("Mic stand", "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in arc)
+                   + f" M{mx + 4.9:.2f},{my + 9.93:.2f} L{mx + 4.9:.2f},{my + 13.5:.2f}", stroke=DANGER, sw=1.2, cap="round"))
+    lx = mx + 24.0
+    bars = [rect("Level bar", lx + 6.9 * i, MID - h / 2, 3.43, h, DANGER, 1.715) for i, h in enumerate((10.3, 14.9, 18.3, 14.9, 10.3))]
+    tx_ = lx + 6.9 * 4 + 3.43 + GAP
+    sx = bl + W - INSET - 28.0                       # stop: 28 DIP round S2 chip
+    cl = sx - 8.0 - 22.0                             # close: 22 DIP round S2 chip
+    close = frame("Button/Close", cl, MID - 11, 22, 22, radius=11, fill=S2, children=[
+        vec("Cross", "M7,7 L15,15 M15,7 L7,15", stroke=INK2, sw=1.2, cap="round")])
+    stop = frame("Button/Stop", sx, MID - 14, 28, 28, radius=14, fill=S2, children=[rect("Square", 9.5, 9.5, 9, 9, DANGER, 2)])
+    return pill("Pill/voice", W, mic + bars + [rl("0:07", tx_, "label", INK, name="Time"), close, stop])
 
 def recording():
     W, bl = WIDTH["recording"], EAR_W
-    row = MID + 1.0
     c = bl + INSET + 5.7
-    rec = [dot("Glow", c, row, r, "#ae2f28" + a) for r, a in ((8.6, "14"), (7.6, "24"), (6.6, "38"))] + [dot("Rec dot", c, row, 5.7, "#ae2f28")]
-    ox, oy = bl + W - 92.5 - 6.55, row - 6.55
+    sx = bl + W - INSET - 64.0                       # stop chip 64 x 28
+    rx = sx - GAP - G                                # region-select glyph
+    ox, oy = rx, MID - 5.8
     d, g, parts = 2.4, 1.6, []
     for (ax, ay), (bx, by) in zip([(0, 0), (12, 0), (12, 11.6), (0, 11.6)], [(12, 0), (12, 11.6), (0, 11.6), (0, 0)]):
         ln = math.hypot(bx - ax, by - ay); t = 0
@@ -246,35 +248,37 @@ def recording():
             e = min(t + d, ln)
             parts.append(f"M{ox + ax + (bx - ax) * t / ln:.2f},{oy + ay + (by - ay) * t / ln:.2f} L{ox + ax + (bx - ax) * e / ln:.2f},{oy + ay + (by - ay) * e / ln:.2f}")
             t += d + g
-    region = [vec("Region dashes", " ".join(parts), stroke="#9e9e9e", sw=1.14),
-              vec("Region pointer", f"M{ox + 6.6},{oy + 5.3} L{ox + 12.8},{oy + 9.6} L{ox + 8.6},{oy + 11.7} Z", stroke="#9e9e9e", sw=1.14)]
-    sl = bl + W - 3.9 - 64
-    stop = frame("Button/Stop", sl, row - 13.7, 64, 27.4, radius=13.7, fill="#ff453a33", children=[
-        rect("Square", 13.9 - 4.55, 13.7 - 4.55, 9.1, 9.1, REDC, 2), label("Stop", 25.2, 13.7, 12.0, "#ff6b61", name="Stop label")])
-    return pill("Pill/recording", W, rec + [label("1:24", bl + 39.0, row, name="Time"),
-                label("MP4", bl + W - 118.5, row, 12.0, "#616161", align="right", name="Format")] + region + [stop])
+    region = [vec("Region dashes", " ".join(parts), stroke=INK2, sw=1.2),
+              vec("Region pointer", f"M{ox + 6.6},{oy + 5.3} L{ox + 12.8},{oy + 9.6} L{ox + 8.6},{oy + 11.7} Z", stroke=INK2, sw=1.2)]
+    stop = frame("Button/Stop", sx, MID - 14, 64, 28, radius=14, fill=S2, children=[
+        rect("Square", 14, 9.5, 9, 9, DANGER, 2), label("Stop", 29, 14, size=11.5, color=INK, name="Stop label")])
+    rec = [dot("Halo", c, MID, 8.6, DANGER_SOFT), dot("Rec dot", c, MID, 5.7, DANGER)]
+    return pill("Pill/recording", W, rec + [rl("1:24", bl + INSET + 11.4 + GAP, "label", INK, name="Time"),
+                rl("MP4", rx - GAP, "caption", INK2, align="right", name="Format")] + region + [stop])
 
 def download():
     W, bl = WIDTH["download"], EAR_W
-    rx, ry = bl + 25.7, MID + 1.0
-    f = .57
-    kids = [vec("Ring track", arc_d(rx, ry, 11.1, 1.0), stroke="#262626", sw=1.7),
-            vec("Ring progress", arc_d(rx, ry, 11.1, .18), stroke="#8ea2ff", sw=1.7, cap="round"),
-            glyph("Arrow", ARROW_D, rx, ry + .85, f, stroke="#ffffff", sw=1.6 * f, cx=True),
-            label("ubuntu-24.04-desktop-a...", rx + 24, MID + .9 - .5, 12.8, name="File name", w=210),
-            label("2.4 GB · 14 MB/s", bl + W - 13.4, MID + .9 - .5, 13.0, "#616161", align="right", bold=False, name="Size")]
+    chip_x, right = bl + INSET, bl + W - INSET
+    name_x = chip_x + 24 + GAP
+    kids = [frame("Button/Open", chip_x, MID - 12, 24, 24, radius=12, fill=S2, children=[
+                fit("Arrow", ARROW_D, 12, 12, centre=True, stroke=INK, sw=1.3)]),
+            label("ubuntu-24.04-desktop-a...", name_x, MID - 3.5, size=TYPE["body"][0], color=INK, bold=False, name="File name"),
+            rl("2.4 GB · 14 MB/s", right, "caption", INK2, align="right", cy=MID - 3.5, name="Size"),
+            progress(name_x, MID + 4.5, right - name_x, .18, color=ACCENT, h=3, name="Progress")]
     return pill("Pill/download", W, kids)
 
 def pet():
-    W = WIDTH["pet"]; cx = W / 2; bx, by = cx - 64, 19.5
-    ink = "#2a252e"
-    kids = [dot("Body shade", bx, by + .9, 11.5, "#9a97ee"), dot("Body", bx, by, 11.5, "#c4c2ff")]
+    W, mid = WIDTH["pet"], 19.25                     # centred in its 38.5 DIP silhouette
+    bx, by = INSET + 11.5, mid
+    ink = ON_ACCENT
+    kids = [dot("Body shade", bx, by + .9, 11.5, ACCENT), dot("Body", bx, by, 11.5, ACCENT_INK)]
     for s in (-1, 1):
         kids += [ellipse("Cheek", bx + s * 7.4 - 1.9, by + 4.2 - 1.3, 3.8, 2.6, "#ff9fc0aa"),
-                 ellipse("Eye", bx + s * 4.9 - 2.2, by - .8 - 3, 4.4, 6, ink), dot("Eye spark", bx + s * 4.9 + .7, by - .8 - 1.0, .85, "#ffffffeb")]
-    kids.append(vec("Mouth", f"M{bx - 2.2:.2f},24.4 Q{bx:.2f},26.6 {bx + 2.2:.2f},24.4", stroke=ink, sw=.7, cap="round"))
-    kids += [label("15:48", cx - 4.0, MID + 1.0, align="center", name="Clock")] + weather(cx + 36.4, MID + 1.0) + [
-        label("0°", cx + 78.8, MID + 1.0, align="right", name="Temperature")]
+                 ellipse("Eye", bx + s * 4.9 - 2.2, by - .8 - 3, 4.4, 6, ink), dot("Eye spark", bx + s * 4.9 + .7, by - .8 - 1.0, .85, INK)]
+    kids.append(vec("Mouth", f"M{bx - 2.2:.2f},{by + 5.2:.2f} Q{bx:.2f},{by + 7.4:.2f} {bx + 2.2:.2f},{by + 5.2:.2f}", stroke=ink, sw=.7, cap="round"))
+    temp_w = tw("0°", TYPE["label"][0])
+    wx = W - INSET - temp_w - GAP_IN - WEATHER_W
+    kids += [clock(W / 2, mid), *weather(wx, mid), rl("0°", W - INSET, "label", INK, align="right", cy=mid, name="Temperature")]
     return pill("Pill/pet", W, kids, ears=False, fh=38.5, bottom=38.5, r=18.5, flat=True)
 
 BULBS = [(-71.14, -19.86, "#5ab8ff"), (-52.86, -19.86, "#69da93"), (-36.86, -19.86, "#fed25a"), (-19.71, -19.86, "#ff5b5b"),
@@ -296,10 +300,17 @@ def garland():
         grp = [dot("Glow", cx + x, cy + y, 7.5, col + "22"), dot("Glow", cx + x, cy + y, 5.0, col + "44"),
                dot("Glow", cx + x, cy + y, 3.2, col + "88"), dot("Core", cx + x, cy + y, 1.9, col)]
         kids.append(frame(f"Bulb {i + 1}", 0, 0, W + 2 * pad, 92, children=grp, clip=False))
-    mid = cy
-    kids += weather(pad + INSET - 1.1, mid) + [label("15:48", cx - .7, mid, align="center", name="Clock"),
-            label("0°", pad + W - INSET + 1.0, mid, align="right", name="Temperature")]
+    kids += ends(pad, W, cy) + [clock(cx, cy)]
     return pill("Pill/garland", W + 2 * pad, kids, ears=False, fh=92.0, sil=False)
+
+def lay(items, cx):
+    """items: (width, gap after, fn(x) -> [nodes]); centred on cx. Returns nodes and the x where the last item starts."""
+    total = sum(w for w, _, _ in items) + sum(g for _, g, _ in items[:-1])
+    x = cx - total / 2
+    out, last = [], x
+    for w, g, fn in items:
+        out += fn(x); last = x; x += w + g
+    return out, last
 
 PARTS = {"Pill/idle": idle, "Pill/charging": charging, "Pill/music": music, "Pill/sensors": sensors, "Pill/timer": timer,
          "Pill/privacy": privacy, "Pill/voice": voice, "Pill/recording": recording, "Pill/download": download,

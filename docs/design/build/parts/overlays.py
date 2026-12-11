@@ -1,19 +1,27 @@
-"""Notch overlays: AI quota / app / agent / reminder banner cards, greeting handwriting, volume HUD, debug panel.
-Every part is the notch body (black silhouette, top shoulders hang outside the frame) with the overlay layout, in DIPs."""
+"""Notch overlays ("Midnight"): AI quota, app, agent and reminder banners, greeting handwriting, volume HUD, debug panel.
+Every part is the notch body (black silhouette, top shoulders hang outside the frame) with its layout inside, in DIPs."""
 import math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fcbuild import *
+from theme import *
 
-BOLD = "Segoe UI"  # the variable window font has no bold instance in FigCraft
 RUST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "rust", "crates", "vnotch-app", "src")
-INK_DIM, INK_FAINT, ACCENT, ACCENT_INK = "#ffffff99", "#ffffff66", "#8ea2ff", "#0b0b0f"
-CRITICAL = "#f07c7c"
 K = 0.5523
+MONO = "Consolas"
+BRAND_CODEX, BRAND_CLAUDE = "#bf5af2", "#d97757"   # brand logos keep their own colours
+BANNER_TOP = 28   # first banner row, under the hardware notch
+BADGE = 32        # leading badge / avatar
+TEXT_X = 64       # text column: side padding + badge + gap
 
 
 def _const(name):
     src = open(os.path.join(RUST, "icon_data.rs"), encoding="utf8").read()
     return re.search(r'pub const %s: &str = "([^"]*)"' % name, src).group(1)
+
+
+def _text_w(t, size, font="segoeuib.ttf"):
+    from PIL import ImageFont
+    return ImageFont.truetype("C:/Windows/Fonts/" + font, int(size * 10)).getlength(t) / 10
 
 
 def fit_icon(name, path, cx, cy, side, color, canvas=None):
@@ -35,7 +43,7 @@ def label(t, x, cy, size, color, w=None, align="left", name=None):
     w = w or 300
     left = {"left": x, "right": x - w, "center": x - w / 2}[align]
     n = text(t, left, cy - 10, size=size, color=color, weight=700, w=w, name=name or t[:24], textAlign=align, textAlignVertical="middle")
-    n["props"]["fontFamily"] = BOLD
+    n["props"]["fontFamily"] = SANS
     n["height"] = 20
     return n
 
@@ -73,53 +81,61 @@ def notch(name, w, h, r, children, wave=None):
     return frame(name, 0, 0, w, h, clip=False, children=[silhouette(w, h, r, wave)] + children)
 
 
-def track(x, y, w, fill, rail, ink):
-    return frame("Track", x, y, w, 2.5, radius=1.25, children=[rect("Rail", 0, 0, w, 2.5, rail, 1.25), rect("Fill", 0, 0, w * fill, 2.5, ink, 1.25)])
-
-
-def badge(cx, cy, d, tint, glyph=None, initials=None, size=16):
-    kids = [ellipse("Disc", 0, 0, d, d, tint + "2e")]
+def badge(x, y, glyph, color, fill, initials=None):
+    """Leading 32 DIP disc: a brand glyph in its own colour, or initials for a person."""
+    kids = [ellipse("Disc", 0, 0, BADGE, BADGE, fill)]
     if glyph:
-        kids.append(fit_icon("Logo", glyph, d / 2, d / 2, size, tint))
+        kids.append(fit_icon("Icon", glyph, BADGE / 2, BADGE / 2, 16, color))
     else:
-        kids.append(label(initials, d / 2, d / 2, 14, tint, w=d, align="center", name="Initials"))
-    return frame("Badge", cx - d / 2, cy - d / 2, d, d, clip=False, children=kids)
+        kids.append(label(initials, BADGE / 2, BADGE / 2, 11.5, color, w=BADGE, align="center", name="Initials"))
+    return frame("Badge", x, y, BADGE, BADGE, clip=False, children=kids)
+
+
+def _banner(name, w, h, r, glyph, color, fill, title, body, top=BANNER_TOP, meta=None, meta_w=90, initials=None,
+            mono=False, extra=()):
+    """One anatomy for every notice: leading badge, title (label) with trailing meta, body (INK2) under it."""
+    kids = [badge(PAD, top, glyph, color, fill, initials),
+            tx(title, TEXT_X, top, "label", INK, w=w - TEXT_X - PAD - (meta_w if meta else 0), name="Title")]
+    if meta:
+        kids.append(tx(meta, w - PAD - meta_w, top, "caption", INK3, w=meta_w, align="RIGHT", name="Meta"))
+    b = tx(body, TEXT_X, top + 20, "body", INK if mono else INK2, w=w - TEXT_X - PAD, lineHeight=16.5, name="Body")
+    if mono:
+        b["props"]["fontFamily"] = MONO
+    kids.append(b)
+    return notch(name, w, h, r, kids + list(extra))
 
 
 def quota():
-    return notch("Part/Banner/Quota", 380, 134.5, 18, [
-        frame("Header", 18, 32, 120, 28, clip=False, children=[badge(14, 14, 28, "#bf5af2", _const("BRAND_CODEX")), label("Codex", 38, 14, 14, WHITE, name="Provider")]),
-        frame("Row/5 hours", 18, 70, 344, 50, clip=False, children=[
-            label("5 hours", 0, 12, 13, WHITE, 250), label("Remaining allowance", 0, 31, 11.5, INK_DIM, 250),
-            label("12%", 344, 21, 22, CRITICAL, 64, "right", "Value"), track(0, 46, 344, 0.12, "#ffffff1f", CRITICAL)])])
-
-
-def _notice(name, h, tint, initials, title, body, progress):
-    kids = [badge(38, 60.5 if progress is not None else 60.5, 40, tint, initials=initials),
-            label(title, 73, 42.5, 13.5, WHITE, 250, name="Title"), label("now", 386.5, 42.5, 11.5, INK_FAINT, 34, "right", "Time"),
-            text(body, 73, 54, 12.5, INK_DIM, 700, w=313.5, name="Body", lineHeight=16.5)]
-    kids[-1]["props"]["fontFamily"] = BOLD
-    if progress is not None:
-        kids.append(track(20, 99, 365, progress, tint + "4d", tint))
-    return notch(name, 405, h, 36, kids)
+    w = 380
+    return notch("Part/Banner/Quota", w, 134.5, 18, [
+        badge(PAD, BANNER_TOP, _const("BRAND_CODEX"), BRAND_CODEX, S2),
+        tx("Codex", TEXT_X, BANNER_TOP + 8, "label", INK, w=200, name="Provider"),
+        tx("5 hours", PAD, 72, "label", INK, w=200, name="Window"),
+        tx("Remaining allowance", PAD, 89, "body", INK2, w=220, name="Caption"),
+        tx("12%", w - PAD - 130, 56, "display", DANGER, w=130, align="RIGHT", name="Value"),
+        progress(PAD, 118, w - 2 * PAD, 0.12, DANGER, name="Progress")])
 
 
 def app():
-    return _notice("Part/Banner/App", 115.5, "#30d158", "AS", "Ana Souza", "Are we still on for lunch tomorrow? I booked the table at noon.", 0.82)
+    return _banner("Part/Banner/App", 405, 115.5, 36, None, INK, S3, "Ana Souza",
+                   "Are we still on for lunch tomorrow? I booked the table at noon.", meta="now", initials="AS",
+                   extra=[progress(PAD, 96, 405 - 2 * PAD, 0.82, ACCENT, name="Progress")])
 
 
 def reminder():
     # no VNOTCH_OVERLAY fixture exists for reminders: app-card layout without the progress line, height estimated
-    return _notice("Part/Banner/Reminder", 101, "#ff9f0a", "R", "Reminder", "Call the dentist at 3 pm", None)
+    return _banner("Part/Banner/Reminder", 405, 101, 36, _const("NOTES"), INK2, S2, "Reminder",
+                   "Call the dentist at 3 pm", top=34, meta="now")
 
 
 def agent():
-    def button(x, name, fill, ink):
-        return frame("Button/" + name, x, 74, 89.5, 25.5, fill=fill, radius=8, children=[label(name, 44.75, 12.75, 12.5, ink, 80, "center")])
-    return notch("Part/Banner/Agent", 420, 112, 24, [
-        label("Claude Code - vnotch", 14, 23, 11.5, INK_DIM, 392, name="Header"),
-        label("Run command", 14, 43, 12.5, WHITE, 392), label("cargo test -p vnotch-app", 14, 59, 12.5, WHITE, 392),
-        button(14, "Allow", ACCENT, ACCENT_INK), button(110, "Deny", "#ff5a5233", "#ff5a52"), button(206, "Terminal", "#ffffff1f", WHITE)])
+    w = 420
+    bw = (w - 2 * PAD - 2 * 8) / 3
+    actions = [button("Allow", PAD, 76, bw, h=26, kind="primary", name="Button/Allow"),
+               button("Deny", PAD + bw + 8, 76, bw, h=26, kind="danger", name="Button/Deny"),
+               button("Terminal", PAD + 2 * (bw + 8), 76, bw, h=26, kind="secondary", name="Button/Terminal")]
+    return _banner("Part/Banner/Agent", w, 112, 24, _const("BRAND_CLAUDE"), BRAND_CLAUDE, S2, "Run command",
+                   "cargo test -p vnotch-app", meta="Claude Code - vnotch", meta_w=130, mono=True, extra=actions)
 
 
 def _hello_path(scale=0.3, left=144.3, top=43.5):
@@ -131,35 +147,47 @@ def _hello_path(scale=0.3, left=144.3, top=43.5):
 
 
 def greeting():
-    strokes = [vec(f"Stroke {i + 1}", p, fill="none", stroke=WHITE, strokeWeight=4.47, strokeCap="round", strokeJoin="round")
+    strokes = [vec(f"Stroke {i + 1}", p, fill="none", stroke=INK, strokeWeight=4.47, strokeCap="round", strokeJoin="round")
                for i, p in enumerate(_hello_path())]
     return notch("Part/Greeting", 480, 147, 34, [frame("Handwriting/hello", 0, 0, 480, 147, clip=False, children=strokes)])
 
 
 def volume_hud():
     h = 60.5
-    grid = 6 + ((h - 12) - 37) / 2
-    ly, ty = grid + 10, grid + 20 + 3 + 7
-    ticks = [rect(f"Tick {i + 1}", 14 + i * 2.9, ty - 4.6, 2.4, 9.2, "#ffffff" if i < 25 else "#ffffff38", 1.2) for i in range(40)]
+    cy = h / 2
     return notch("Part/VolumeHud", 144, h, 20, [
-        fit_icon("Audio output", _const("AUDIO_OUTPUT"), 22.5, ly, 17, WHITE, canvas=512), label("62%", 62, ly, 12, INK_DIM, 50, name="Percent"),
-        frame("Level bar", 0, 0, 144, h, clip=False, children=ticks)], wave=(2.2, 30))
+        fit_icon("Audio output", _const("AUDIO_OUTPUT"), 24.5, cy, 17, INK, canvas=512),
+        progress(42, cy - 2, 50, 0.62, ACCENT, name="Level"),
+        tx("62%", 98, cy - 8, "label", INK, w=30, align="RIGHT", name="Percent")], wave=(2.2, 30))
 
 
 def debug_panel(w=480, h=147):
-    """Translucent backdrop with two columns of metrics over the open page (sample values of the live panel)."""
-    col = w / 2 - 20
-    left = ("Notch Performance Inspector\nUI 2 FPS (180 Hz) \u2022 0.0 ms\nNOTCH USAGE (PROCESS)\n0.4%  CPU (53 th / 582 hd)\n"
-            "76.7 MB  RAM (26.4 MB Priv)\nGPU 0.0%")
-    right = ("GLOBAL SYSTEM USAGE\nGlobal CPU 4%\n12.7 GB used (39%) \u2022 RAM (19.2 GB free)\nGPU 0% \u2022 NVIDIA GeForce RTX 5060 (7.7 GB)\n"
-             "Network I/O \u2193 0 B/s \u2191 0 B/s\nBOTTLENECK & HEALTH ALERTS\n[INIT] Diagnostic engine active. Performance baseline established.")
-    def block(t, x, y, ww, hh, color, name):
-        n = text(t, x, y, 10, color, 700, w=ww, name=name, lineHeight=13)
-        n["props"]["fontFamily"] = BOLD
-        return n
-    return notch("Part/DebugPanel", w, h, 34, [
-        rect("Backdrop", 0, 0, w, h, "#060606e8"), block(left, 10, 10, col, h - 10, "#eeeeee", "Left column"),
-        block("NOMINAL", w / 2 + 10, 10, col, 13, "#81c784", "Health badge"), block(right, w / 2 + 10, 23, col, h - 23, "#eeeeee", "Right column")])
+    """Two-column readout of label (INK3) / value (INK, monospace) rows; the status is the only state colour."""
+    left_x, right_x, lab_w, val_gap, col_w = 20, 250, 34, 36, 210
+    def row(x, y, k, v, vw):
+        n = text(v, x + val_gap, y, size=10.5, color=INK, weight=400, w=vw, name=f"Value/{k}", fontFamily=MONO)
+        return [tx(k, x, y, "caption", INK3, w=lab_w, name=f"Key/{k}"), n]
+    def heading(t, x):
+        return tx(t, x, 36, "label", INK2, w=col_w, name=f"Heading/{t}")
+    nominal_w = _text_w("NOMINAL", 11.5)
+    kids = [
+        tx("Notch Performance Inspector", PAD, 14, "label", INK, w=300, name="Title"),
+        status_dot(w - PAD - nominal_w - 12, 19, OK, name="Health dot"),
+        tx("NOMINAL", w - PAD - nominal_w, 14, "label", OK, w=nominal_w + 4, name="Health"),
+        heading("NOTCH USAGE (PROCESS)", left_x), heading("GLOBAL SYSTEM USAGE", right_x),
+        rect("Column rule", 240, 36, 1, 72, HAIR)]
+    vw = col_w - val_gap
+    for i, (k, v) in enumerate([("UI", "2 FPS (180 Hz) \u2022 0.0 ms"), ("CPU", "0.4% \u2022 53 th / 582 hd"),
+                                ("RAM", "76.7 MB \u2022 26.4 MB Priv"), ("GPU", "0.0%")]):
+        kids += row(left_x, 56 + i * 13, k, v, vw)
+    for i, (k, v) in enumerate([("CPU", "4%"), ("RAM", "12.7 GB (39%) \u2022 19.2 GB free"),
+                                ("GPU", "0% \u2022 RTX 5060 (7.7 GB)"), ("NET", "\u2193 0 B/s \u2191 0 B/s")]):
+        kids += row(right_x, 56 + i * 13, k, v, vw)
+    kids += [divider(20, 111, w - 2 * PAD, name="Divider"),
+             tx("BOTTLENECK & HEALTH ALERTS", left_x, 116, "label", INK2, w=300, name="Heading/alerts"),
+             tx("[INIT] Diagnostic engine active. Performance baseline established.", left_x, 132, "caption", INK2,
+                w=w - 2 * PAD, name="Alerts")]
+    return notch("Part/DebugPanel", w, h, 34, kids)
 
 
 PARTS = {"Part/Banner/Quota": quota, "Part/Banner/App": app, "Part/Banner/Agent": agent, "Part/Banner/Reminder": reminder,

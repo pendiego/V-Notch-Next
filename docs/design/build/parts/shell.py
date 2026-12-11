@@ -5,6 +5,7 @@ from `ui/notch/shell.slint`, `src/widgets/shell.rs` and `src/icon_data.rs` (read
 import math, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fcbuild import *
+from theme import ACCENT, ACCENT_SOFT, ACCENT_INK, INK2
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
 ICON_RS = os.path.join(ROOT, "rust", "crates", "vnotch-app", "src", "icon_data.rs")
@@ -62,20 +63,20 @@ def _nav(active, width):
     for i, v in enumerate(ORDER):
         left = NAV_LEFT + i * PITCH + (extra if i > ai else 0.0)
         if i == ai:
-            nodes.append(rect("Tab/Active/Pill", left, NAV_TOP, SLOT + extra, SLOT, WHITE, radius=SLOT / 2))
-            nodes.append(_glyph(f"Tab/{v}/Icon", v, left + SLOT / 2 - ICON / 2, NAV_TOP + SLOT / 2 - ICON / 2, BLACK))
+            nodes.append(rect("Tab/Active/Pill", left, NAV_TOP, SLOT + extra, SLOT, ACCENT_SOFT, radius=SLOT / 2))
+            nodes.append(_glyph(f"Tab/{v}/Icon", v, left + SLOT / 2 - ICON / 2, NAV_TOP + SLOT / 2 - ICON / 2, ACCENT_INK))
             if shown:
-                nodes.append(text(VIEWS[v][1], left + SLOT + PILL_GAP, 6.0, LABEL_SIZE, BLACK, 700, name="Tab/Active/Label", fontFamily="Segoe UI"))
+                nodes.append(text(VIEWS[v][1], left + SLOT + PILL_GAP, 6.0, LABEL_SIZE, ACCENT_INK, 700, name="Tab/Active/Label", fontFamily="Segoe UI"))
         else:
-            nodes.append(_glyph(f"Tab/{v}/Icon", v, left + SLOT / 2 - ICON / 2, NAV_TOP + SLOT / 2 - ICON / 2, DIM))
+            nodes.append(_glyph(f"Tab/{v}/Icon", v, left + SLOT / 2 - ICON / 2, NAV_TOP + SLOT / 2 - ICON / 2, INK2))
     return nodes
 
 
 def _status(width, pin_right, pinned=False):
     """The pin and the settings gear; the pin is yellow while pinned."""
     pin = icon("Status/Pin", glyph("NAV_PIN_ON" if pinned else "NAV_PIN"), width - pin_right - ICON / 2,
-               STATUS_TOP - ICON / 2, ICON, PIN_ON if pinned else DIM)
-    gear = icon("Status/Gear", glyph("NAV_SETTINGS"), width - GEAR_RIGHT - ICON / 2, STATUS_TOP - ICON / 2, ICON, DIM)
+               STATUS_TOP - ICON / 2, ICON, ACCENT if pinned else INK2)
+    gear = icon("Status/Gear", glyph("NAV_SETTINGS"), width - GEAR_RIGHT - ICON / 2, STATUS_TOP - ICON / 2, ICON, INK2)
     return [pin, gear]
 
 
@@ -116,15 +117,15 @@ def _nav_row():
 
 def _tab_active():
     w = SLOT + PILL_GAP + _label_w("Media") + PILL_PAD
-    kids = [rect("Pill", 0, 0, w, SLOT, WHITE, radius=SLOT / 2),
-            _glyph("Icon/Home", "media", SLOT / 2 - ICON / 2, SLOT / 2 - ICON / 2, BLACK),
-            text("Media", SLOT + PILL_GAP, 6.0, LABEL_SIZE, BLACK, 700, name="Label", fontFamily="Segoe UI")]
+    kids = [rect("Pill", 0, 0, w, SLOT, ACCENT_SOFT, radius=SLOT / 2),
+            _glyph("Icon/Home", "media", SLOT / 2 - ICON / 2, SLOT / 2 - ICON / 2, ACCENT_INK),
+            text("Media", SLOT + PILL_GAP, 6.0, LABEL_SIZE, ACCENT_INK, 700, name="Label", fontFamily="Segoe UI")]
     return frame("Part/Tab/Active", 0, 0, w, SLOT, clip=False, children=kids)
 
 
 def _tab_inactive():
     return frame("Part/Tab/Inactive", 0, 0, SLOT, SLOT, clip=False, children=[
-        _glyph("Icon/Tray", "secondary", SLOT / 2 - ICON / 2, SLOT / 2 - ICON / 2, DIM)])
+        _glyph("Icon/Tray", "secondary", SLOT / 2 - ICON / 2, SLOT / 2 - ICON / 2, INK2)])
 
 
 def _pin_gear():
@@ -163,8 +164,22 @@ def _folded():
                  children=[clip] + _ears(FOLDED_W, x0=EAR_W))
 
 
+def _island():
+    # Island mode (settings "Dynamic Island mode"): a floating rounded body, no flares, detached from the screen edge.
+    n = wrap(frame("Page/media", 0, 0, EXPANDED_W, EXPANDED_H), "media", island=True)
+    n["name"] = "Part/NotchIsland"
+    return n
+
+
+def _island_folded():
+    return frame("Part/NotchIslandFolded", 0, 0, FOLDED_W, FOLDED_H, clip=False, children=[
+        rect("Shell/Silhouette", 0, 0, FOLDED_W, FOLDED_H, BLACK, radius=FOLDED_H / 2)])
+
+
 PARTS = {
     "Part/NotchExpanded": _expanded,
+    "Part/NotchIsland": _island,
+    "Part/NotchIslandFolded": _island_folded,
     "Part/NavRow": _nav_row,
     "Part/Tab/Active": _tab_active,
     "Part/Tab/Inactive": _tab_inactive,

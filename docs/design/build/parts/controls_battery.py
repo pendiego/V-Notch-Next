@@ -1,23 +1,23 @@
-"""Controls and Battery pages as native FigCraft layers (Page/controls, Page/battery, Page/battery-empty).
+"""Controls and Battery pages in the Midnight language: Page/controls (600x332), Page/battery (480x188), Page/battery-empty.
 
-Geometry, colours, strings and glyphs follow rust/crates/vnotch-app/src/widgets/controls_page.rs,
-widgets/battery_page.rs and notch_ui/pages/{controls,battery}.slint. Icon paths are read from the Rust sources at
-import time so they cannot drift from the app. Page boxes: controls 600x332, battery 480x188 (DIPs, 1x); the nav row
-occupies the top 34 DIPs and is left empty.
+Strings come from Locales/en.json, glyph paths from rust/crates/vnotch-app/src (read at import, so they cannot drift).
+Pages are transparent: shell.wrap draws the silhouette and the nav row. Content starts at TOP, under the nav row.
 """
-import os, re, sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from fcbuild import frame, rect, ellipse, text, icon, check
-
+import json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "rust", "crates", "vnotch-app", "src"))
+sys.path.insert(0, os.path.dirname(HERE))
+from fcbuild import *
+from theme import *
+from PIL import ImageFont
 
-INK, DIM, FAINT = "#ffffff", "#ffffff99", "#ffffff66"
-CARD, FIELD, ACCENT = "#121214", "#1c1c1e", "#8ea2ff"
-TRACK, BAR_TRACK, TILE_FILL = "#ffffff22", "#ffffff1c", "#ffffff14"
-GREEN, RED = "#30d158", "#ff3b30"
-# The variable "Display" face draws a single weight in the CLI; Segoe UI has real bold faces.
-BOLD_FONT = "Segoe UI"
+REPO = os.path.normpath(os.path.join(HERE, "..", "..", "..", ".."))
+SRC = os.path.join(REPO, "rust", "crates", "vnotch-app", "src")
+LOC = json.load(open(os.path.join(REPO, "Locales", "en.json"), encoding="utf-8"))
+LOW_PERCENT = 20  # battery_page.rs
+
+
+def loc(key):
+    return LOC[key]
 
 
 def rs_const(file, name):
@@ -30,127 +30,96 @@ def rs_const(file, name):
     return re.sub(r"\\\n\s*", "", body)
 
 
-ICON = "icon_data.rs"
-CTRL = "widgets/controls_glyphs.rs"
-WIFI = rs_const(CTRL, "WIFI")
-LOCK = rs_const(CTRL, "LOCK")
-POWER = rs_const(CTRL, "POWER")
-RESTART = rs_const(CTRL, "RESTART")
-MOON = rs_const(CTRL, "MOON")
+ICON, CTRL = "icon_data.rs", "widgets/controls_glyphs.rs"
+WIFI, LOCK, POWER, RESTART, MOON = (rs_const(CTRL, n) for n in ("WIFI", "LOCK", "POWER", "RESTART", "MOON"))
 BLUETOOTH = rs_const(ICON, "BLUETOOTH")
 DEV = {k: rs_const(ICON, "DEV_" + k) for k in ("MOUSE", "KEYBOARD", "HEADPHONES", "GAMEPAD", "PEN", "LAPTOP", "PHONE", "WATCH", "MIC", "BLUETOOTH")}
 BAT = {k: rs_const(ICON, "BAT_" + k) for k in ("WARNING", "EMPTY", "LOW", "MEDIUM", "HIGH", "FULL", "CHARGING")}
 
+_FONT = {True: "C:/Windows/Fonts/segoeuib.ttf", False: "C:/Windows/Fonts/segoeui.ttf"}
 
 
-def fit_icon(name, path, cx, cy, side, color):
-    """A glyph fitted uniformly (by its path bounds) into a side x side box centred on (cx, cy), as the app's `icon` does."""
-    from svgpathtools import parse_path
-    x0, x1, y0, y1 = parse_path(path).bbox()
-    k = side / max(x1 - x0, y1 - y0)
-    w, h = (x1 - x0) * k, (y1 - y0) * k
-    return icon(name, path, cx - w / 2, cy - h / 2, w, color) | {"height": h, "width": w}
-
-def canvas_icon(name, path, x, y, side, color):
-    """A 256-unit canvas glyph: the path's bounds would shrink it, so two zero-length subpaths pin the canvas corners."""
-    return icon(name, path + " M0 0L0 0M256 256L256 256", x, y, side, color)
+def tw(s, size, bold=True):
+    """Width in DIPs of one line of Segoe UI at `size`, measured with the installed font (as shell.py does)."""
+    return ImageFont.truetype(_FONT[bold], round(size * 10)).getlength(s) / 10
 
 
-# Approximate Segoe UI Bold advances in em, used to place text that follows other text.
-_EM = {"%": 0.9, " ": 0.27, "·": 0.3, "—": 1.0, "T": 0.6, "C": 0.65, "P": 0.62, "h": 0.6, "i": 0.3, "l": 0.3,
-       "o": 0.6, "w": 0.85, "n": 0.6, "k": 0.55, "e": 0.56, "y": 0.55, "a": 0.55, "r": 0.4, "g": 0.6, "s": 0.45,
-       "M": 0.9, "W": 0.95, "I": 0.3, "B": 0.65, "F": 0.55, "S": 0.6, "L": 0.5, "D": 0.7, "R": 0.65, "N": 0.75,
-       "O": 0.75, "E": 0.55, "A": 0.7, "G": 0.75, "K": 0.65, "u": 0.6, "d": 0.6, "b": 0.6, "p": 0.6, "t": 0.4, "m": 0.9}
+def canvas_icon(name, path, x, y, side, color, view=256):
+    """A `view`-unit canvas glyph: two sub-pixel dots at the canvas corners pin the bounds to the whole canvas, as shell.py does."""
+    return icon(name, f"M0,0 L0.01,0 M{view},{view} L{view + 0.01},{view} " + path, x, y, side, color)
 
 
-def text_width(s, size):
-    return sum(_EM.get(c, 0.58 if c.isdigit() else 0.55) for c in s) * size
-
-
-def label(t, x, cy, size, color, w, align="LEFT", name=None):
-    """One line of bold text whose vertical centre is `cy`; `x` is the left edge, or the right edge for RIGHT."""
-    left = x - w if align == "RIGHT" else x
-    node = text(t, left, cy - 10, size=size, color=color, weight=700, w=w, name=name or t[:24],
-                textAlign=align.lower(), textAlignVertical="middle")
-    node["props"]["fontFamily"] = BOLD_FONT
-    node["height"] = 20
-    return node
+def menu_button(x, y):
+    """The list button that opens a network or device list: a 24 DIP S2 disc with three short lines."""
+    kids = [ellipse("Disc", 0, 0, 24, 24, S2)] + [rect(f"Line/{k}", 7, 7.25 + 4 * k, 10, 1.5, INK2, 0.75) for k in range(3)]
+    return frame("ListButton", x, y, 24, 24, children=kids, clip=False)
 
 
 # ---------------------------------------------------------------- Page/controls (600 x 332)
 
-TILE_W, TILE_H, TILE_TOP = 130.5, 92, 40
-TILE_LEFTS = [24, 164.5, 305, 445.5]
-BUTTON_TOP, BUTTON_H = 256, 40
-COLUMN_LEFTS = [24, 165, 306, 447]
-COLUMN_W = 129
+COL_X = [PAD + i * 142 for i in range(4)]   # four 134-wide columns, 8 DIP gutters: 20, 162, 304, 446
+TILE_W, TILE_H, TILE_TOP = 134, 112, TOP
+STAT_TOP, ACTION_TOP, ACTION_H = 168, 268, 40
 
 
-def list_button():
-    """Three short lines on a disc at the tile's top right (22 DIP), unopened."""
-    kids = [ellipse("Disc", 0, 0, 22, 22, FIELD)]
-    for k, off in enumerate((-4, 0, 4)):
-        kids.append(rect(f"Line/{k}", 6, 11 + off - 0.75, 10, 1.5, DIM, 0.75))
-    return frame("ListButton", TILE_W - 36, 14, 22, 22, children=kids, clip=False)
-
-
-def tile(i, title, glyph=None, list_btn=False, gauge=False):
-    kids = [rect("Card", 0, 0, TILE_W, TILE_H, CARD, 20),
-            ellipse("Disc", 14, 12, 30, 30, FIELD)]
-    if gauge:
-        kids += [rect("Gauge/Body", 20.5, 22.5, 15, 9, INK, 2),
-                 rect("Gauge/Level", 22.5, 24.5, 8.8, 5, ACCENT, 1),
-                 rect("Gauge/Terminal", 35.5, 25, 1.5, 4, INK, 0.5)]
-    else:
-        kids.append(fit_icon("Glyph", glyph, 29, 27, 16, DIM))
-    kids += [label(title, 14, 56, 12, INK, TILE_W - 28, name="Title"),
-             label("Unknown", 14, 73, 11, DIM, TILE_W - 28, name="State")]
+def quick_tile(i, title, glyph_path, state, on=False, list_btn=False, view=256):
+    """A quick toggle: a round icon badge (accent when on), the title and its state, bottom-aligned in an S1 card."""
+    kids = [ellipse("Badge", 16, 16, 32, 32, ACCENT if on else S2),
+            canvas_icon("Badge/Glyph", glyph_path, 22, 22, 20, ON_ACCENT if on else INK2, view),
+            tx(title, 16, 60, "title", INK, w=TILE_W - 32, name="Title"),
+            tx(state, 16, 80, "body", ACCENT_INK if on else INK2, w=TILE_W - 32, name="State")]
     if list_btn:
-        kids.append(list_button())
-    return frame(f"Tile/{title}", TILE_LEFTS[i], TILE_TOP, TILE_W, TILE_H, children=kids, clip=False)
+        kids.append(menu_button(TILE_W - 16 - 24, 20))
+    return card(f"Tile/{title}", COL_X[i], TILE_TOP, TILE_W, TILE_H, radius=R_LG, children=kids)
 
 
-def stat(i, name, value, detail=None):
-    """A system column: name, value, bar (CPU/memory/GPU) or a second line (network, which has no bar)."""
-    kids = [label(name, 0, 6, 11, DIM, COLUMN_W, name="Name"),
-            label(value, 0, 21, 13, INK, COLUMN_W, name="Value")]
+def gauge(i, name, value, share=0.0, detail=None):
+    """A system column: name left, value right on one line, then a progress bar (or a second right-aligned line)."""
+    kids = [tx(name, 0, 2, "body", INK2, w=TILE_W, name="Name"),
+            tx(value, 0, 0, "title", INK, w=TILE_W, align="RIGHT", name="Value")]
     if detail is None:
-        kids.append(rect("Bar/Track", 0, 34, COLUMN_W, 4, TRACK, 2))
+        kids.append(progress(0, 24, TILE_W, share, name="Bar"))
     else:
-        kids.append(label(detail, 0, 36, 11, DIM, COLUMN_W, name="Detail"))
-    return frame(f"Stat/{name}", COLUMN_LEFTS[i], 146, COLUMN_W, 40, children=kids, clip=False)
+        kids.append(tx(detail, 0, 25, "caption", INK2, w=TILE_W, align="RIGHT", name="Detail"))
+    return frame(f"Gauge/{name}", COL_X[i], STAT_TOP, TILE_W, 40, children=kids, clip=False)
 
 
-def power(i, caption, path):
-    kids = [rect("Card", 0, 0, TILE_W, BUTTON_H, CARD, 14),
-            fit_icon("Glyph", path, 20, 20, 16, INK),
-            label(caption, 38, 20, 12, INK, TILE_W - 48, name="Label")]
-    return frame(f"Button/{caption}", TILE_LEFTS[i], BUTTON_TOP, TILE_W, BUTTON_H, children=kids, clip=False)
+def action(i, key, glyph_path, kind):
+    """A power action: a full-column button with its glyph left of a left-aligned label (danger reads in red)."""
+    label_text = loc(key)
+    b = button(label_text, COL_X[i], ACTION_TOP, TILE_W, ACTION_H, kind=kind, name=f"Action/{label_text}")
+    lab = next(c for c in b["children"] if c["name"] == "Label")
+    lab["props"]["textAlign"] = "LEFT"
+    lab["x"], lab["width"] = 40, TILE_W - 52
+    b["children"].insert(0, canvas_icon("Glyph", glyph_path, 14, 10, 20, DANGER if kind == "danger" else INK, view=24))
+    return b
 
 
 def build_controls():
     kids = [
-        tile(0, "Wi-Fi", WIFI, list_btn=True),
-        tile(1, "Bluetooth", BLUETOOTH, list_btn=True),
-        tile(2, "Dark theme", MOON),
-        tile(3, "Battery", gauge=True),
-        stat(0, "CPU", "0%"),
-        stat(1, "Memory", "0%"),
-        stat(2, "GPU", "0%"),
-        stat(3, "Network", "↓ 0 B/s", detail="↑ 0 B/s"),
-        label("No external display answers DDC/CI", 24, 210, 11, DIM, 552, name="Note/NoDisplay"),
-        power(0, "Lock", LOCK),
-        power(1, "Sleep", MOON),
-        power(2, "Restart", RESTART),
-        power(3, "Shut down", POWER),
+        quick_tile(0, loc("controls.wifi"), WIFI, loc("controls.unknown"), list_btn=True, view=24),
+        quick_tile(1, loc("controls.bluetooth"), BLUETOOTH, loc("controls.unknown"), list_btn=True, view=24),
+        quick_tile(2, loc("controls.darkTheme"), MOON, loc("controls.unknown"), view=24),
+        quick_tile(3, loc("controls.battery"), BAT["MEDIUM"], loc("controls.unknown")),
+        gauge(0, loc("controls.cpu"), "0%"),
+        gauge(1, loc("controls.memory"), "0%"),
+        gauge(2, loc("controls.gpu"), "0%"),
+        gauge(3, loc("controls.network"), "↓ 0 B/s", detail="↑ 0 B/s"),
+        status_dot(PAD, 226, WARN, 6, name="Note/Dot"),
+        tx(loc("controls.noDisplay"), PAD + 14, 222, "caption", INK2, w=540, name="Note"),
+        action(0, "controls.lock", LOCK, "secondary"),
+        action(1, "controls.sleep", MOON, "secondary"),
+        action(2, "controls.restart", RESTART, "secondary"),
+        action(3, "controls.shutdown", POWER, "danger"),
     ]
     return frame("Page/controls", 0, 0, 600, 332, fill="none", children=kids)
 
 
 # ---------------------------------------------------------------- Page/battery (480 x 188)
 
-ROW_LEFTS = [24, 248]
-ROW_TOPS = [38, 84, 130]
+ROW_W, ROW_H = 212, 34
+ROW_X = [PAD, 248]                          # two 212-wide columns, 16 DIP gutter
+ROW_Y = [TOP, TOP + 42, TOP + 84]           # three rows per column, 8 DIP gaps
 DEVICE_KINDS = [  # keys as in battery_page.rs KINDS, first match wins
     (("mouse", "mice", "rato", "signature m", "mx master", "mx anywhere", "pebble"), DEV["MOUSE"]),
     (("keyboard", "teclado", "keypad"), DEV["KEYBOARD"]),
@@ -185,38 +154,33 @@ def level_icon(pct, charging):
 
 
 def battery_row(name, pct, charging=False, is_pc=False):
-    """One device row in a 208 DIP column: tile, name, state word, level glyph, percentage and bar (row origin = top-left)."""
-    if charging:
-        state, status_ink = "Charging", GREEN
-    elif pct <= 20:
-        state, status_ink = "Low", RED
-    else:
-        state, status_ink = None, None
-    name_ink = INK if is_pc else DIM
+    """One device row (origin top-left): badge, name, state word, level glyph, percentage and a level-coloured bar."""
+    low = not charging and pct <= LOW_PERCENT
+    state, ink = (loc("batteryHub.charging"), OK) if charging else (loc("batteryHub.low"), DANGER) if low else (None, None)
+    bar = ink or ACCENT
+    badge = OK_SOFT if charging else DANGER_SOFT if low else S2
     pct_text = f"{pct}%"
-    pct_w = text_width(pct_text, 13)
-    glyph_cx = 208 - pct_w - 13  # 5 DIP gap plus half the 16 DIP level glyph
-    name_w = min(text_width(name, 13), 80)
+    glyph_x = ROW_W - tw(pct_text, 11.5) - 8 - 16
     kids = [
-        ellipse("Tile", 0, -1, 30, 30, TILE_FILL),
-        canvas_icon("Tile/Glyph", device_icon(name, is_pc), 6.5, 5.5, 17, status_ink or name_ink),
-        label(name, 40, 8, 13, name_ink, 80, name="Name"),
-        label(pct_text, 208, 8, 13, status_ink or INK, 60, align="RIGHT", name="Percent"),
-        canvas_icon("Level", level_icon(pct, charging), glyph_cx - 8, 0, 16, status_ink or DIM),
+        ellipse("Badge", 0, 2, 28, 28, badge),
+        canvas_icon("Badge/Glyph", device_icon(name, is_pc), 6, 8, 16, ink or (INK if is_pc else INK2)),
+        tx(name, 38, 2, "body", INK if is_pc else INK2, name="Name"),
     ]
-    if state:
-        state_x = 40 + name_w + 8
-        if state_x + text_width(state, 11) + 8 <= glyph_cx - 8:
-            kids.append(label(state, state_x, 8, 11, status_ink, 80, name="State"))
-    kids += [rect("Bar/Track", 40, 22, 168, 6, BAR_TRACK, 3),
-             rect("Bar/Fill", 40, 22, 168 * pct / 100, 6, status_ink or INK, 3)]
+    state_x = 38 + tw(name, 12.5, bold=False) + 8
+    if state and state_x + tw(state, 11.5) + 8 <= glyph_x:
+        kids.append(tx(state, state_x, 3, "label", ink, name="State"))
+    kids += [
+        canvas_icon("Level", level_icon(pct, charging), glyph_x, 2, 16, ink or INK2),
+        tx(pct_text, ROW_W - 60, 2, "label", ink or INK, w=60, align="RIGHT", name="Percent"),
+        progress(38, 24, ROW_W - 38, pct / 100, color=bar, name="Bar"),
+    ]
     return kids
 
 
 def build_battery():
     # The six rows of the first page (battery_page.rs sample_rows), two columns of three.
     rows = [
-        ("This PC", 64, True, True),
+        (loc("batteryHub.pc"), 64, True, True),
         ("Mouse", 15, False, False),
         ("Keyboard", 25, False, False),
         ("Headset", 35, False, False),
@@ -226,16 +190,18 @@ def build_battery():
     kids = []
     for i, (name, pct, charging, is_pc) in enumerate(rows):
         col, slot = divmod(i, 3)
-        kids.append(frame(f"Row/{name}", ROW_LEFTS[col], ROW_TOPS[slot], 208, 28,
+        kids.append(frame(f"Row/{name}", ROW_X[col], ROW_Y[slot], ROW_W, ROW_H,
                           children=battery_row(name, pct, charging, is_pc), clip=False))
-    kids.append(label("1/2", 456, 178, 11, DIM, 100, align="RIGHT", name="Mark"))
+    kids.append(tx("1/2", 360, 166, "caption", INK2, w=100, align="RIGHT", name="Mark"))
     return frame("Page/battery", 0, 0, 480, 188, fill="none", children=kids)
 
 
 def build_battery_empty():
+    # Centred block: a calm S1 disc with the warning battery, then the message (content area 44..180).
     kids = [
-        canvas_icon("Icon/NoDevices", BAT["WARNING"], 225, 65, 30, FAINT),
-        label("No battery devices found", 0, 114, 13, DIM, 480, align="CENTER", name="Message"),
+        ellipse("Disc", 208, 62, 64, 64, S1),
+        canvas_icon("Icon/NoDevices", BAT["WARNING"], 224, 78, 32, INK3),
+        tx(loc("batteryHub.empty"), 0, 142, "body", INK2, w=480, align="CENTER", name="Message"),
     ]
     return frame("Page/battery-empty", 0, 0, 480, 188, fill="none", children=kids)
 
