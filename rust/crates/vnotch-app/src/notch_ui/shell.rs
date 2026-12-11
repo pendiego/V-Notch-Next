@@ -44,8 +44,9 @@ const LIQUID_PERIOD: Duration = Duration::from_millis(33);
 /// The longest tick period of the drift alone: `PillFlow::step` clamps a frame's time step to 100 ms.
 const DRIFT_PERIOD_MAX: Duration = Duration::from_millis(100);
 /// How far the drifting edge may move between two frames, in pixels: an antialiased step this small does not show,
-/// and a slow drift needs far fewer frames than the animation rate.
-const DRIFT_STEP_PX: f64 = 0.25;
+/// and a slow drift needs far fewer frames than the animation rate. Every frame costs a repaint of the full-size GL
+/// window, so the drift runs at about 10 fps (it cost 10% of a core at 21 fps on a laptop).
+const DRIFT_STEP_PX: f64 = 0.5;
 /// Around the pill, in DIPs, where the pointer keeps the edge at [`LIQUID_PERIOD`]: past the reach range (90 DIPs
 /// below, 24 to the sides), so the edge ticks fast before the pointer starts pulling it.
 const NEAR_DIP: f64 = 120.0;
