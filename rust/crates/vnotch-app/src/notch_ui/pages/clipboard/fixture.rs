@@ -2,8 +2,14 @@
 //! a state through the same actions the user's input would, so a snapshot shows the real page. Only the snapshot reads
 //! the variable. Run with `LOCALAPPDATA` pointing at a scratch folder: the history lives in `%LOCALAPPDATA%\V-Notch`.
 //!
+//! Two shortcuts for the parity sheets: `VNOTCH_CLIPBOARD_SAMPLE=1` fills the tray with a card of every kind (the
+//! `sample` step), and `VNOTCH_CLIPBOARD_OVERLAY=menu|selection-menu|lock|details|groups|reset|approval|delete|label|
+//! toast:<tone>` shows that overlay over the sample (`toast` tones: `plain`, `waiting`, `progress`, `done`, `warn`,
+//! `failed`).
+//!
 //! Steps: `files` (a PNG, a PDF and a folder as file drops), `mixed` (an image, a colour, code, a link and text),
-//! `sensitive` (a copy from a password manager), `select` (the first two cards), `menu` (the menu of the second card),
+//! `sensitive` (a copy from a password manager), `sample` (a card of every kind), `select` (the first two cards), `menu`
+//! (the menu of the second card), `selmenu` (the menu of the first of two selected cards),
 //! `details`, `qr`, `groups` (panels of the first card), `delete` (the confirmation for the first two), `empty` (Empty
 //! tray), `label` (the label editor), `lock` (the Private lock), `reset` (Reset Private), `approval` (a large copy
 //! waiting), `toast` (a status message), `search=<text>`, `chip=<category>`, `chipsw=<width>`, `wait` (let the page tick once), and the steps
@@ -21,18 +27,61 @@ use crate::widgets::clipboard_page::slint_api::{Button, Focus, Hit, MenuAction, 
 /// Waits this long for the store and the replies of one step.
 const STEP_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// The steps the environment asks for: `VNOTCH_CLIPBOARD_SNAPSHOT`, after the `sample` step and the overlay step the
+/// two shortcut variables stand for.
+pub(super) fn env_spec() -> Option<String> {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let (sample, overlay) = (
+        var("VNOTCH_CLIPBOARD_SAMPLE"),
+        var("VNOTCH_CLIPBOARD_OVERLAY"),
+    );
+    let mut steps = Vec::new();
+    if sample.is_some() || overlay.is_some() {
+        steps.push("sample".to_owned());
+    }
+    if let Some(overlay) = overlay {
+        steps.push(match overlay.as_str() {
+            "selection-menu" => "selmenu".to_owned(),
+            other => other.replacen(':', "=", 1),
+        });
+    }
+    steps.extend(var("VNOTCH_CLIPBOARD_SNAPSHOT"));
+    (!steps.is_empty()).then(|| steps.join(","))
+}
+
 pub(super) fn run(s: &Shared, b: &ClipboardBridge<'_>, scale: f32, spec: &str) {
     s.show(true);
     s.page.prepare_snapshot();
-    for step in spec
+    let steps: Vec<&str> = spec
         .split(',')
         .map(str::trim)
         .filter(|t| !t.is_empty() && *t != "1")
-    {
+        .collect();
+    for step in &steps {
         apply(s, b, step);
         settle(s, b, scale);
     }
     settle(s, b, scale);
+    // The toast tones come from a send, which the page does not know yet: they are set on the bridge once the page
+    // has settled, and nothing pushes over them (the page's own status stays empty).
+    for tone in steps.iter().filter_map(|t| t.strip_prefix("toast=")) {
+        toast_tone(b, tone);
+    }
+}
+
+/// Shows the status toast in one of its tones, with sample text.
+fn toast_tone(b: &ClipboardBridge<'_>, tone: &str) {
+    let (text, tone, progress) = match tone {
+        "waiting" => ("Waiting for Pixel 8 to accept\u{2026}", 1, -1),
+        "progress" => ("Sending to Pixel 8\u{2026} 62%", 2, 62),
+        "done" => ("Sent to Pixel 8", 3, -1),
+        "warn" => ("LocalSend needs a local network connection", 4, -1),
+        "failed" => ("Pixel 8 declined", 5, -1),
+        _ => ("Copied 3 items to the clipboard", 0, -1),
+    };
+    b.set_status_text(text.into());
+    b.set_status_tone(tone);
+    b.set_status_progress(progress);
 }
 
 fn capture(text: &str, app: &str) -> ClipboardCapture {
@@ -81,6 +130,13 @@ fn apply(s: &Shared, b: &ClipboardBridge<'_>, step: &str) {
     match step {
         "files" => page.import_sample_files(),
         "mixed" => import_mixed(s),
+        "sample" => {
+            import_mixed(s);
+            page.import_sample_files();
+            let mut item = capture("correct-horse-battery-staple-9!", "1Password");
+            "1password.exe".clone_into(&mut item.source_executable);
+            page.slint_fixture_import(item);
+        }
         "sensitive" => {
             let mut item = capture("correct-horse-battery-staple-9!", "1Password");
             "1password.exe".clone_into(&mut item.source_executable);
@@ -90,6 +146,12 @@ fn apply(s: &Shared, b: &ClipboardBridge<'_>, step: &str) {
         "menu" => {
             if let Some(id) = ids.get(1).copied().or(first) {
                 page.slint_select(&[id]);
+                s.more(b, id);
+            }
+        }
+        "selmenu" => {
+            page.slint_select(&ids[..ids.len().min(2)]);
+            if let Some(id) = first {
                 s.more(b, id);
             }
         }
@@ -124,6 +186,7 @@ fn apply(s: &Shared, b: &ClipboardBridge<'_>, step: &str) {
             412 * 1024 * 1024,
         ),
         "toast" => page.slint_fixture_status("Copied 3 items to the clipboard"),
+        toast if toast.starts_with("toast=") => {}
         "wait" => {}
         "pinsecond" => {
             if let Some(id) = ids.get(1) {

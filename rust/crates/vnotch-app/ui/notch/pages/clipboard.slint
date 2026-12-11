@@ -76,17 +76,17 @@ export component ClipboardPage inherits FocusScope {
         width: root.width;
         height: 90px;
     }
-    ChipRow {
-        x: 0px;
-        y: 62px;
-        width: root.width;
-        height: 20px;
-    }
     if !ClipboardBridge.locked: Strip {
         x: 0px;
         y: 90px;
         width: root.width;
         height: 168px;
+    }
+    ChipRow {
+        x: 0px;
+        y: 74px;
+        width: root.width;
+        height: 24px;
     }
     if ClipboardBridge.locked: LockScreen {
         x: 0px;
@@ -95,15 +95,15 @@ export component ClipboardPage inherits FocusScope {
         height: root.height;
     }
     if ClipboardBridge.panel == 1: DetailsPanel {
-        x: 0px;
+        x: 12px;
         y: 90px;
-        width: root.width;
+        width: 596px;
         height: 168px;
     }
     if ClipboardBridge.panel == 2: GroupsPanel {
-        x: 0px;
+        x: 12px;
         y: 90px;
-        width: root.width;
+        width: 596px;
         height: 168px;
     }
     if ClipboardBridge.panel == 3: ResetPanel {
@@ -113,12 +113,12 @@ export component ClipboardPage inherits FocusScope {
         height: root.height;
     }
     if ClipboardBridge.approval: ApprovalPanel {
-        x: 0px;
+        x: 12px;
         y: 90px;
-        width: root.width;
+        width: 596px;
         height: 168px;
     }
-    if ClipboardBridge.status != "": StatusToast { }
+    if ClipboardBridge.status-text != "": StatusToast { }
     if ClipboardBridge.dialog == 1: DeleteDialog {
         x: 0px;
         y: 0px;

@@ -1,20 +1,20 @@
 //! The dashed outline of the drop tile as path commands. Slint strokes have no dash pattern, so the dashes of the old
-//! Direct2D stroke (5 on and 4 off, in units of the 1.5 DIP stroke width) are cut out of the rounded rectangle here.
+//! Direct2D stroke (6 on and 4 off, as the board's dashed outline) are cut out of the rounded rectangle here.
 
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::Write;
 
-/// The tile's size and corner radius in DIPs (`CARD_WIDTH`, `CARD_HEIGHT`, `CARD_RADIUS`).
+/// The tile's size and corner radius in DIPs (`CARD_WIDTH`, `CARD_HEIGHT`, the board's `R_MD`).
 const TILE: Shape = Shape {
     width: 136.0,
     height: 144.0,
-    radius: 16.0,
+    radius: 14.0,
 };
 /// The stroke width.
-const STROKE: f32 = 1.5;
+const STROKE: f32 = 1.0;
 /// Dash and gap lengths in DIPs.
-const ON: f32 = 5.0 * STROKE;
-const OFF: f32 = 4.0 * STROKE;
+const ON: f32 = 6.0;
+const OFF: f32 = 4.0;
 /// Longest straight piece of a dash outline.
 const STEP: f32 = 1.5;
 

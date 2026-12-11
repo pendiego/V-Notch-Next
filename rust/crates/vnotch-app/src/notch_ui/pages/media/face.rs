@@ -14,18 +14,18 @@ use crate::i18n;
 
 /// Side of the widget square, in DIPs.
 pub(super) const SQUARE: f32 = 92.0;
-/// Centre of the widget square on the page.
-pub(super) const WIDGET_CENTER: (f32, f32) = (412.0, 84.3);
+/// Centre of the widget square on the page: the 130 DIP slot's middle (x 339..469), at the content top (44).
+pub(super) const WIDGET_CENTER: (f32, f32) = (404.0, 90.0);
 /// The widget square, `(left, top, side)`.
 pub(super) const WIDGET_BOX: (f32, f32, f32) = (
     WIDGET_CENTER.0 - SQUARE / 2.0,
     WIDGET_CENTER.1 - SQUARE / 2.0,
     SQUARE,
 );
-/// The calendar card, `(left, top, width, height)`.
-pub(super) const CALENDAR_CARD: (f32, f32, f32, f32) = (318.4, 52.3, 141.0, 64.0);
-/// Left edge and width of the system monitor and AI usage column (the card's left edge plus its 2 DIP margin).
-pub(super) const STAT_COLUMN: (f32, f32) = (CALENDAR_CARD.0 + 2.0, 130.0);
+/// The calendar and digital clock card, `(left, top, width, height)`.
+pub(super) const CALENDAR_CARD: (f32, f32, f32, f32) = (339.0, 44.0, 130.0, 92.0);
+/// Left edge and width of the system monitor and AI usage column (the card's own edges).
+pub(super) const STAT_COLUMN: (f32, f32) = (CALENDAR_CARD.0, CALENDAR_CARD.2);
 
 /// The widget in the Media page's slot: the C# `ExpandedWidget` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +38,11 @@ pub(super) enum Slot {
     WordClock,
     /// The digital clock.
     DigitalClock,
-    /// The weather (its forecast is not on the Slint page yet; the analog face shows, as without a forecast).
+    /// The weather (`slots.rs`); the analog face shows while no weather feed runs.
     Weather,
-    /// The system monitor (not on the Slint page yet).
+    /// The system monitor (`slots.rs`).
     SysMon,
-    /// The AI usage stat (not on the Slint page yet).
+    /// The AI usage stat (`slots.rs`).
     AiUsage,
     /// No widget.
     Hidden,
@@ -72,11 +72,13 @@ impl Slot {
         }
     }
 
-    /// The widget's pointer box `(left, top, width, height)`; `None` when nothing is shown.
-    pub(super) fn area(self) -> Option<(f32, f32, f32, f32)> {
+    /// The widget's pointer box `(left, top, width, height)`; `None` when nothing is shown. `clock_face` is the face
+    /// a plain `clock` slot follows.
+    pub(super) fn area(self, clock_face: Self) -> Option<(f32, f32, f32, f32)> {
         match self {
             Self::Hidden => None,
-            Self::Calendar => Some(CALENDAR_CARD),
+            Self::Calendar | Self::DigitalClock => Some(CALENDAR_CARD),
+            Self::Clock if clock_face == Self::DigitalClock => Some(CALENDAR_CARD),
             Self::SysMon | Self::AiUsage => {
                 Some((STAT_COLUMN.0, WIDGET_BOX.1, STAT_COLUMN.1, SQUARE))
             }
@@ -89,12 +91,9 @@ impl Slot {
         !matches!(self, Self::SysMon | Self::AiUsage | Self::Hidden)
     }
 
-    /// Whether the month label shows (C# hides it under the weather, the system monitor, the AI usage and `none`).
+    /// Whether the month label shows: only above the calendar strip (the digital card has its own date line).
     pub(super) const fn month(self) -> bool {
-        matches!(
-            self,
-            Self::Calendar | Self::Clock | Self::WordClock | Self::DigitalClock
-        )
+        matches!(self, Self::Calendar)
     }
 
     /// The `slot` string the Slint page switches on, given the face the `clock` slot follows.
@@ -109,7 +108,9 @@ impl Slot {
             Self::WordClock => "word",
             Self::DigitalClock => "digital",
             Self::Weather => "analog",
-            Self::SysMon | Self::AiUsage | Self::Hidden => "none",
+            Self::SysMon => "sysmon",
+            Self::AiUsage => "aiusage",
+            Self::Hidden => "none",
         }
     }
 }

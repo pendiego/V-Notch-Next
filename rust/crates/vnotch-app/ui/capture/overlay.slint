@@ -28,8 +28,11 @@ component Caption inherits Rectangle {
     in property <int> font-px;
     in property <length> bound-w;
     in property <length> bound-h;
+    // Corner radius in units of the label height: 6/11.5 (r-xs) for the size and hex chips, 10/11.5 (r-sm) for the hint.
+    in property <float> round: 0.52;
 
-    background: #000000;
+    background: Midnight.notch;
+    border-radius: root.font-px * root.round * 1phx;
     width: label.preferred-width + 2 * self.pad * 1phx;
     height: label.preferred-height + 2 * self.pad * 1phx;
     x: self.centred ? (self.bound-w - self.width) / 2 : max(0phx, min(self.anchor-x * 1phx, self.bound-w - self.width));
@@ -39,9 +42,9 @@ component Caption inherits Rectangle {
         x: root.pad * 1phx;
         y: root.pad * 1phx;
         text: root.text;
-        color: #ffffff;
+        color: Midnight.ink;
         font-size: root.font-px * 1phx;
-        font-weight: 600;
+        font-weight: Midnight.bold;
     }
 }
 
@@ -93,7 +96,7 @@ export component CaptureWindow inherits Window {
     title: root.window-title;
     no-frame: true;
     always-on-top: true;
-    background: #000000;
+    background: Midnight.notch;
     default-font-family: Midnight.font;
 
     public function focus-root() {
@@ -121,7 +124,7 @@ export component CaptureWindow inherits Window {
         Rectangle {
             width: root.width;
             height: root.height;
-            background: root.dim ? #00000080 : #00000000;
+            background: root.dim ? Midnight.scrim : transparent;
         }
         // The selection at full brightness: the same pixels of the frozen screen, undimmed.
         Image {
@@ -143,9 +146,9 @@ export component CaptureWindow inherits Window {
             y: root.sel-y * 1phx;
             width: root.sel-w * 1phx;
             height: root.sel-h * 1phx;
-            background: #00000000;
+            background: transparent;
             border-width: 1phx;
-            border-color: #ffffff;
+            border-color: Midnight.accent;
         }
 
         Image {
@@ -168,9 +171,9 @@ export component CaptureWindow inherits Window {
             y: root.cell-y * 1phx;
             width: root.cell-size * 1phx;
             height: root.cell-size * 1phx;
-            background: #00000000;
+            background: transparent;
             border-width: 1phx;
-            border-color: #ffffff;
+            border-color: Midnight.ink;
         }
         Rectangle {
             visible: root.mag-visible;
@@ -178,9 +181,9 @@ export component CaptureWindow inherits Window {
             y: root.mag-y * 1phx;
             width: root.mag-size * 1phx;
             height: root.mag-size * 1phx;
-            background: #00000000;
+            background: transparent;
             border-width: 1phx;
-            border-color: #ffffff;
+            border-color: Midnight.ink;
         }
 
         Caption {
@@ -210,8 +213,9 @@ export component CaptureWindow inherits Window {
             width: swatch.size * 1phx;
             height: swatch.size * 1phx;
             background: swatch.color;
+            border-radius: self.width * 0.27;
             border-width: 1phx;
-            border-color: #ffffff;
+            border-color: Midnight.hair-strong;
         }
 
         Caption {
@@ -220,6 +224,7 @@ export component CaptureWindow inherits Window {
             pad: root.pad-px;
             font-px: root.font-px;
             centred: true;
+            round: 0.87;
             text: root.hint;
             anchor-y: root.hint-top-px;
         }

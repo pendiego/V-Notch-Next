@@ -1,11 +1,13 @@
 import { Midnight } from "../../../theme/midnight.slint";
-// The Clipboard page's header, category chips and card strip (`src/widgets/clipboard_page/view.rs`). Positions are
-// DIPs from the notch's top-left, as the Direct2D painter had them.
+import { MButton } from "../../../theme/components.slint";
+// The Clipboard page's header, category chips and card strip (`src/widgets/clipboard_page/view.rs`), after the board's
+// `build_secondary` (`parts/camera_notes_clip.py`). Positions are DIPs from the notch's top-left.
 
 import { ClipboardBridge, ClipCard } from "bridge.slint";
 import { T, Glyph, ClipField } from "parts.slint";
 
-// One header button: a 16 DIP symbol centred on `cx`, a 28 DIP hit square.
+// One header button: a 16 DIP symbol centred on `cx`, a 28 DIP hit square. They sit on the navigation row, right of the
+// tabs: the board has no such buttons, so they keep their place and take the board's inks.
 component HeaderButton inherits Rectangle {
     in property <length> cx;
     in property <string> d;
@@ -20,7 +22,7 @@ component HeaderButton inherits Rectangle {
         width: 16px;
         height: 16px;
         d: root.d;
-        ink: ta.has-hover ? #ffffff : #ffffff99;
+        ink: ta.has-hover ? Midnight.ink : Midnight.ink2;
     }
     ta := TouchArea {
         clicked => {
@@ -30,79 +32,15 @@ component HeaderButton inherits Rectangle {
 }
 
 export component Header inherits Rectangle {
+    // An empty tray has nothing to clear, so the search takes the button's place.
+    property <bool> can-clear: !(ClipboardBridge.card-count == 0 && !ClipboardBridge.searching);
+    property <length> search-right: root.can-clear ? 528px : 600px;
     // The band right of the navigation strip is the page's own surface: a press there does not collapse the notch.
     TouchArea {
         x: 170px;
         y: 0px;
         width: root.width - 170px;
-        height: 82px;
-    }
-
-    // Search: the symbol, the field and the clear mark.
-    TouchArea {
-        x: 296px;
-        y: 36px;
-        width: 150px;
-        height: 20px;
-        clicked => {
-            search.focus-input();
-        }
-    }
-    Glyph {
-        x: 295.5px;
-        y: 39.5px;
-        width: 13px;
-        height: 13px;
-        d: ClipboardBridge.icons.search;
-        ink: #ffffff99;
-    }
-    search := ClipField {
-        x: 316px;
-        y: 36px;
-        width: 104px;
-        height: 20px;
-        boxed: false;
-        pad: 0px;
-        caret-h: 14px;
-        hint: ClipboardBridge.t.search;
-        want-focus: ClipboardBridge.focus == 1;
-        text <=> ClipboardBridge.search;
-        caret <=> ClipboardBridge.search-caret;
-        anchor <=> ClipboardBridge.search-anchor;
-        rev: ClipboardBridge.search-rev;
-        edited => {
-            ClipboardBridge.search-edited();
-        }
-        focus-changed(on) => {
-            if on {
-                ClipboardBridge.focus-gained(1);
-            } else {
-                ClipboardBridge.focus-lost(1);
-            }
-        }
-    }
-    if ClipboardBridge.search != "": TouchArea {
-        x: 416px;
-        y: 36px;
-        width: 30px;
-        height: 20px;
-        clicked => {
-            ClipboardBridge.clear-search();
-        }
-        // The plus sign turned by 45 degrees.
-        Path {
-            x: 8px;
-            y: 4px;
-            width: 12px;
-            height: 12px;
-            viewbox-width: 16;
-            viewbox-height: 16;
-            commands: "M 4.1 4.1 L 11.9 11.9 M 11.9 4.1 L 4.1 11.9";
-            stroke: Midnight.accent;
-            stroke-width: 1.7px;
-            stroke-line-cap: round;
-            fill: transparent;
-        }
+        height: 98px;
     }
 
     HeaderButton {
@@ -127,46 +65,109 @@ export component Header inherits Rectangle {
         }
     }
 
-    // The section row: the gold title and the count on the left, CLEAR on the right.
-    title := T {
-        x: 10.4px;
-        y: 36px;
-        height: 20px;
+    // The section row: the title and the count on the left, the search and CLEAR on the right.
+    title := Text {
+        x: 20px;
+        y: 44px;
+        height: 28px;
         text: ClipboardBridge.t.section-title;
-        font-size: 12px;
-        color: #f5c84b;
-        overflow: clip;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        color: Midnight.ink2;
+        vertical-alignment: center;
     }
-    T {
-        x: 10.4px + title.preferred-width + 10px;
-        y: 36px;
-        height: 20px;
+    Text {
+        x: 20px + title.preferred-width + 12px;
+        y: 44px;
+        height: 28px;
         text: ClipboardBridge.items-text;
-        font-size: 11px;
-        color: #ffffff99;
-        overflow: clip;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
+        vertical-alignment: center;
     }
-    clear-label := T {
-        x: 609.6px - self.preferred-width;
-        y: 36px;
-        height: 20px;
-        text: ClipboardBridge.t.clear;
-        font-size: 12px;
-        color: clear-hit.has-hover ? #ffffff : #f5c84b;
-        overflow: clip;
-    }
-    clear-hit := TouchArea {
-        x: 609.6px - clear-label.preferred-width - 8px;
-        y: 36px;
-        width: clear-label.preferred-width + 16px;
-        height: 20px;
+    if root.can-clear: MButton {
+        x: 536px;
+        y: 44px;
+        width: 64px;
+        height: 28px;
+        kind: 2;
+        label: ClipboardBridge.t.clear;
         clicked => {
             ClipboardBridge.delete-or-empty();
         }
     }
+    Rectangle {
+        x: root.search-right - 200px;
+        y: 44px;
+        width: 200px;
+        height: 28px;
+        border-radius: Midnight.r-md;
+        background: Midnight.s2;
+        border-width: search.has-focus ? 1px : 0px;
+        border-color: Midnight.accent;
+        TouchArea {
+            clicked => {
+                search.focus-input();
+            }
+        }
+        Glyph {
+            x: 11px;
+            y: (parent.height - 13px) / 2;
+            width: 13px;
+            height: 13px;
+            d: ClipboardBridge.icons.search;
+            ink: Midnight.ink3;
+        }
+        search := ClipField {
+            x: 30px;
+            width: parent.width - 30px - (ClipboardBridge.search != "" ? 28px : 10px);
+            height: parent.height;
+            boxed: false;
+            pad: 0px;
+            caret-h: 14px;
+            hint: ClipboardBridge.t.search;
+            want-focus: ClipboardBridge.focus == 1;
+            text <=> ClipboardBridge.search;
+            caret <=> ClipboardBridge.search-caret;
+            anchor <=> ClipboardBridge.search-anchor;
+            rev: ClipboardBridge.search-rev;
+            edited => {
+                ClipboardBridge.search-edited();
+            }
+            focus-changed(on) => {
+                if on {
+                    ClipboardBridge.focus-gained(1);
+                } else {
+                    ClipboardBridge.focus-lost(1);
+                }
+            }
+        }
+        if ClipboardBridge.search != "": TouchArea {
+            x: parent.width - 28px;
+            width: 28px;
+            clicked => {
+                ClipboardBridge.clear-search();
+            }
+            // The plus sign turned by 45 degrees.
+            Path {
+                x: 8px;
+                y: (parent.height - 12px) / 2;
+                width: 12px;
+                height: 12px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: "M 4.1 4.1 L 11.9 11.9 M 11.9 4.1 L 4.1 11.9";
+                stroke: Midnight.ink2;
+                stroke-width: 1.7px;
+                stroke-line-cap: round;
+                fill: transparent;
+            }
+        }
+    }
 }
 
-// The category chips: scrolled by the wheel and by dragging, with an elastic edge.
+// The category chips (`MChip`: 24 high, text width + 22), scrolled by the wheel and by dragging, with an elastic edge.
 export component ChipRow inherits Rectangle {
     clip: true;
     property <length> row-w: row.preferred-width;
@@ -193,47 +194,25 @@ export component ChipRow inherits Rectangle {
         }
     }
     row := HorizontalLayout {
-        x: 10.4px - ClipboardBridge.chip-scroll + ClipboardBridge.chip-elastic;
+        x: 20px - ClipboardBridge.chip-scroll + ClipboardBridge.chip-elastic;
         y: 0px;
         height: root.height;
-        spacing: 7px;
+        spacing: 6px;
         alignment: start;
         for chip[i] in ClipboardBridge.chips: Rectangle {
             property <bool> hov: chip-ta.has-hover;
-            property <color> ink: chip.selected ? #ffffff : (hov ? #ffffff : #ffffff99);
-            property <color> count-ink: chip.selected ? Midnight.accent : (hov ? #ffffff99 : #ffffff66);
-            width: 11px + 12px + 6px + chip-label.preferred-width + 5px + chip-count.preferred-width + 11px;
-            Glyph {
-                x: 11px;
-                y: (parent.height - 12px) / 2;
-                width: 12px;
-                height: 12px;
-                d: chip.icon;
-                ink: parent.ink;
-            }
-            chip-label := T {
-                x: 11px + 12px + 6px;
+            width: chip-label.preferred-width + 22px;
+            border-radius: self.height / 2;
+            background: chip.selected ? Midnight.accent-soft : Midnight.s2;
+            chip-label := Text {
+                width: parent.width;
                 height: parent.height;
-                text: chip.label;
-                font-size: 12px;
-                color: parent.ink;
-                overflow: clip;
-            }
-            chip-count := T {
-                x: 11px + 12px + 6px + chip-label.preferred-width + 5px;
-                height: parent.height;
-                text: chip.count;
-                font-size: 12px;
-                color: parent.count-ink;
-                overflow: clip;
-            }
-            if chip.selected: Rectangle {
-                x: 11px;
-                y: parent.height - 2px;
-                width: parent.width - 22px;
-                height: 2px;
-                border-radius: 1px;
-                background: Midnight.accent;
+                text: chip.label + " " + chip.count;
+                font-size: 11px;
+                font-weight: chip.selected ? Midnight.bold : Midnight.regular;
+                color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
             chip-ta := TouchArea {
                 pointer-event(e) => {
@@ -257,48 +236,82 @@ export component ChipRow inherits Rectangle {
     }
 }
 
-// One card tile (136x144): the body over its glow, the name and the source, and the selection, pin, action and copied
-// marks. One `TouchArea` takes the press, the drag-out and the pin and more squares.
-component Card inherits Rectangle {
+// The preview tile of a card (124x88): the type badge at its top left and the body of the entry by kind.
+component Preview inherits Rectangle {
     in property <ClipCard> card;
-    in property <int> index;
-    width: 136px;
-    height: 144px;
-    border-radius: 16px;
-    background: hov ? #1c1c1f : transparent;
-    property <bool> hov: ta.has-hover;
-    property <bool> actions: hov || card.menu-open;
-    property <length> mid-x: 68px;
-    property <length> mid-y: 52px;
+    // The body centre.
+    property <length> mx: self.width / 2;
+    property <length> my: self.height / 2;
+    clip: true;
+    border-radius: Midnight.r-sm;
+    background: Midnight.s2;
     // The body fades with the old blur of a sensitive card.
     Rectangle {
         opacity: root.card.fade;
-        for r[k] in [36px, 30px, 24px]: Rectangle {
-            x: root.mid-x - r;
-            y: root.mid-y - r;
-            width: 2 * r;
-            height: 2 * r;
-            border-radius: r;
-            background: root.card.tint.with-alpha(k == 0 ? 0.047 : (k == 1 ? 0.078 : 0.125));
+        if root.card.kind == 0: Rectangle {
+            for w[k] in [92px, 70px, 82px]: Rectangle {
+                x: 10px;
+                y: 40px + k * 10px;
+                width: w;
+                height: 5px;
+                border-radius: 2.5px;
+                background: Midnight.ink3;
+            }
         }
-        if root.card.kind == 0 || (root.card.kind == 1 && !root.card.has-thumb): Glyph {
-            x: root.mid-x - 20px;
-            y: root.mid-y - 20px;
-            width: 40px;
-            height: 40px;
-            d: root.card.kind == 0 ? root.card.icon : ClipboardBridge.icons.images;
-            ink: root.card.tint;
+        if root.card.kind == 4: Text {
+            x: 8px;
+            y: 30px;
+            width: root.width - 16px;
+            height: 50px;
+            text: root.card.excerpt;
+            font-family: "Consolas";
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            color: Midnight.ink2;
+            vertical-alignment: top;
+            overflow: clip;
+        }
+        if root.card.kind == 5: Glyph {
+            x: root.mx - 11px;
+            y: root.my - 11px;
+            width: 22px;
+            height: 22px;
+            d: root.card.icon;
+            ink: Midnight.ink2;
+        }
+        if root.card.kind == 6: Glyph {
+            x: root.mx - 11px;
+            y: root.my - 11px;
+            width: 22px;
+            height: 22px;
+            d: ClipboardBridge.icons.lock;
+            ink: Midnight.ink3;
+        }
+        if root.card.kind == 1 && !root.card.has-thumb: Glyph {
+            x: root.mx - 11px;
+            y: root.my - 11px;
+            width: 22px;
+            height: 22px;
+            d: ClipboardBridge.icons.images;
+            ink: Midnight.ink3;
         }
         if root.card.kind == 1 && root.card.has-thumb: Image {
-            x: 24px;
-            y: 8px;
-            width: 88px;
-            height: 88px;
+            width: root.width;
+            height: root.height;
             source: root.card.thumb;
+            image-fit: contain;
+        }
+        if root.card.kind == 3: Rectangle {
+            x: root.mx - 20px;
+            y: root.my - 20px;
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: root.card.tint;
         }
         if root.card.kind == 2 && root.card.ext != "": Rectangle {
-            x: root.mid-x - 17px;
-            y: root.mid-y - 21px;
+            x: root.mx - 17px;
+            y: root.my - 21px;
             width: 34px;
             height: 42px;
             border-radius: 6px;
@@ -308,71 +321,104 @@ component Card inherits Rectangle {
                 width: parent.width;
                 height: 14px;
                 text: root.card.ext;
-                font-size: 11px;
-                color: #ffffff;
+                font-size: Midnight.caption;
+                color: Midnight.ink;
                 horizontal-alignment: center;
                 overflow: clip;
             }
         }
         if root.card.kind == 2 && root.card.ext == "": Rectangle {
             Rectangle {
-                x: root.mid-x - 20px;
-                y: root.mid-y - 18px;
+                x: root.mx - 20px;
+                y: root.my - 18px;
                 width: 20px;
                 height: 10px;
                 border-radius: 5px;
                 background: root.card.tint;
             }
             Rectangle {
-                x: root.mid-x - 21px;
-                y: root.mid-y - 13px;
+                x: root.mx - 21px;
+                y: root.my - 13px;
                 width: 42px;
                 height: 31px;
                 border-radius: 7px;
                 background: root.card.tint;
             }
             Rectangle {
-                x: root.mid-x - 17.5px;
-                y: root.mid-y - 9.5px;
+                x: root.mx - 17.5px;
+                y: root.my - 9.5px;
                 width: 35px;
                 height: 24px;
                 border-radius: 4.5px;
-                background: #000000;
+                background: Midnight.s2;
             }
         }
-        if root.card.kind == 3: Rectangle {
-            x: root.mid-x - 22px;
-            y: root.mid-y - 22px;
-            width: 44px;
-            height: 44px;
-            border-radius: 22px;
-            background: root.card.tint;
-        }
-        T {
-            x: 6px;
-            y: 100px;
-            width: 124px;
-            height: 20px;
-            text: root.card.label;
-            font-size: 12.5px;
-            color: #ffffff;
+    }
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: badge-t.preferred-width + 14px;
+        height: 18px;
+        border-radius: 9px;
+        background: Midnight.s3;
+        badge-t := Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.card.badge;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            color: Midnight.ink2;
             horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
-    T {
+}
+
+// One card tile (136x144): the preview tile, the name and the source, and the selection, pin, action and copied marks.
+// One `TouchArea` takes the press, the drag-out and the pin and more squares.
+component Card inherits Rectangle {
+    in property <ClipCard> card;
+    in property <int> index;
+    width: 136px;
+    height: 144px;
+    border-radius: Midnight.r-md;
+    background: Midnight.s1;
+    border-width: card.selected || hov ? 1px : 0px;
+    border-color: card.selected ? Midnight.accent : Midnight.hair-strong;
+    property <bool> hov: ta.has-hover;
+    property <bool> actions: hov || card.menu-open;
+    Preview {
         x: 6px;
-        y: 118px;
+        y: 6px;
         width: 124px;
-        height: 20px;
-        text: root.card.subtitle;
-        font-size: 11px;
-        color: #ffffff99;
-        horizontal-alignment: center;
+        height: 88px;
+        card: root.card;
     }
-    if root.card.selected: Rectangle {
-        border-radius: 16px;
-        border-width: 1px;
-        border-color: Midnight.accent;
+    Text {
+        x: 12px;
+        y: 102px;
+        width: 112px;
+        height: 16px;
+        text: root.card.label;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        color: Midnight.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: 120px;
+        width: 112px;
+        height: 14px;
+        text: root.card.subtitle;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
     }
     if root.card.pinned && !root.actions: Glyph {
         x: 112px;
@@ -380,6 +426,7 @@ component Card inherits Rectangle {
         width: 12px;
         height: 12px;
         d: ClipboardBridge.icons.pin;
+        ink: Midnight.accent;
     }
     if root.actions: Rectangle {
         x: 83px;
@@ -387,16 +434,16 @@ component Card inherits Rectangle {
         width: 46px;
         height: 26px;
         border-radius: 7px;
-        background: #181818e6;
+        background: Midnight.notch.with-alpha(0.9);
         border-width: 1px;
-        border-color: #ffffff26;
+        border-color: Midnight.hair-strong;
         Glyph {
             x: 3px + 10px - 7.25px;
             y: 13px - 7.25px;
             width: 14.5px;
             height: 14.5px;
             d: ClipboardBridge.icons.pin;
-            ink: root.card.pinned ? #ffffff : #ffffffb3;
+            ink: root.card.pinned ? Midnight.accent : Midnight.ink2;
         }
         Glyph {
             x: 3px + 30px - 6.5px;
@@ -404,29 +451,30 @@ component Card inherits Rectangle {
             width: 13px;
             height: 13px;
             d: ClipboardBridge.icons.more;
-            ink: #ffffffb3;
+            ink: Midnight.ink2;
         }
     }
     if root.card.copied: Rectangle {
-        background: #00000035;
-        border-radius: 16px;
+        background: Midnight.notch.with-alpha(0.2);
+        border-radius: Midnight.r-md;
         Rectangle {
             width: copied-t.preferred-width + 28px;
             height: 32px;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            border-radius: 12px;
-            background: #000000e6;
+            border-radius: Midnight.r-sm;
+            background: Midnight.notch.with-alpha(0.9);
             border-width: 1px;
-            border-color: #ffffff40;
-            copied-t := T {
+            border-color: Midnight.hair-strong;
+            copied-t := Text {
                 width: parent.width;
                 height: parent.height;
                 text: ClipboardBridge.t.copied;
-                font-size: 12px;
-                color: #ffffff;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
                 horizontal-alignment: center;
-                overflow: clip;
+                vertical-alignment: center;
             }
         }
     }
@@ -474,6 +522,7 @@ component Card inherits Rectangle {
 }
 
 // The strip: the cards, the drop tile after the last one, and the messages of an empty tray or a search without matches.
+// The cards start 20 DIPs from the left and 150 apart (`CARD_LEFT`, `CARD_STEP`).
 export component Strip inherits Rectangle {
     clip: true;
     // The zone is the page's own surface and takes the wheel.
@@ -484,43 +533,43 @@ export component Strip inherits Rectangle {
         }
     }
     if !(ClipboardBridge.card-count == 0 && ClipboardBridge.searching): Rectangle {
-        x: 11px + ClipboardBridge.card-count * 150px - ClipboardBridge.card-scroll;
+        x: 20px + ClipboardBridge.card-count * 150px - ClipboardBridge.card-scroll;
         y: 10px;
         width: 136px;
         height: 144px;
+        property <length> stack: 22px + 10px + hint.preferred-height;
         Path {
             width: parent.width;
             height: parent.height;
             viewbox-width: 136;
             viewbox-height: 144;
             commands: ClipboardBridge.dash-path;
-            stroke: #ffffff75;
-            stroke-width: 1.5px;
+            stroke: Midnight.hair-strong;
+            stroke-width: 1px;
             fill: transparent;
         }
         Glyph {
-            x: 68px - 13px;
-            y: 58px - 13px;
-            width: 26px;
-            height: 26px;
+            x: (parent.width - 22px) / 2;
+            y: (parent.height - parent.stack) / 2;
+            width: 22px;
+            height: 22px;
             d: ClipboardBridge.icons.add;
-            ink: #f5c84b;
+            ink: Midnight.ink2;
         }
-        T {
-            x: 10px;
-            y: 94px;
-            width: 116px;
-            height: 36px;
+        hint := Text {
+            x: 12px;
+            y: (parent.height - parent.stack) / 2 + 32px;
+            width: 112px;
             text: ClipboardBridge.t.drop-tile;
-            font-size: 11.5px;
-            color: #ffffff99;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            color: Midnight.ink3;
             horizontal-alignment: center;
             wrap: word-wrap;
-            overflow: clip;
         }
     }
     for card[i] in ClipboardBridge.cards: Card {
-        x: 11px + (ClipboardBridge.first-card + i) * 150px - ClipboardBridge.card-scroll;
+        x: 20px + (ClipboardBridge.first-card + i) * 150px - ClipboardBridge.card-scroll;
         y: 10px;
         card: card;
         index: ClipboardBridge.first-card + i;
@@ -533,21 +582,25 @@ export component Strip inherits Rectangle {
         border-radius: dot.r;
         background: dot.color;
     }
-    if ClipboardBridge.card-count == 0 && ClipboardBridge.searching: T {
+    if ClipboardBridge.card-count == 0 && ClipboardBridge.searching: Text {
         width: parent.width;
         height: parent.height;
         text: ClipboardBridge.no-results;
-        font-size: 14px;
-        color: #fffffff2;
+        font-size: Midnight.title;
+        font-weight: Midnight.bold;
+        color: Midnight.ink2;
         horizontal-alignment: center;
+        vertical-alignment: center;
     }
-    if ClipboardBridge.card-count == 0 && !ClipboardBridge.searching: T {
-        x: 11px + 136px + 18px;
+    if ClipboardBridge.card-count == 0 && !ClipboardBridge.searching: Text {
+        x: 170px;
         y: 10px;
         height: 144px;
         text: ClipboardBridge.t.empty;
-        font-size: 13px;
-        color: #ffffffa4;
-        overflow: clip;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        vertical-alignment: center;
+        overflow: elide;
     }
 }

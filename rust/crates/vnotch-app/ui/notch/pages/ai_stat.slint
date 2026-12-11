@@ -1,3 +1,5 @@
+import { Midnight } from "../../theme/midnight.slint";
+
 // The AI usage stat in the media page's widget column (`src/widgets/ai_stat_widget/view.rs`): one block per provider with
 // its logo, name, allowance, bar and summary, or, for a lone provider with its weekly window, two quota rows. Rust
 // lays the blocks out and runs the motions (bars easing, flashes, reveal, rolling numbers); this file draws the
@@ -188,21 +190,21 @@ component Allowance inherits Rectangle {
             vertical-alignment: center;
             font-size: root.a.small;
             font-weight: 700;
-            color: #ffffff;
+            color: Midnight.ink;
         }
         FlowText {
             text: root.a.text;
             cells: root.a.cells;
             progress: root.a.progress;
             size: root.a.big;
-            ink: #ffffff;
+            ink: Midnight.ink;
         }
         Text {
             text: root.a.tail;
             vertical-alignment: center;
             font-size: root.a.small;
             font-weight: 700;
-            color: #ffffff;
+            color: Midnight.ink;
         }
     }
 }
@@ -219,7 +221,7 @@ export component AiStatView inherits Rectangle {
         wrap: word-wrap;
         font-size: 11px;
         font-weight: 700;
-        color: #ffffffb3;
+        color: Midnight.ink2;
     }
     for logo in root.data.logos: Path {
         x: 0;
@@ -231,7 +233,7 @@ export component AiStatView inherits Rectangle {
         viewbox-width: logo.vs;
         viewbox-height: logo.vs;
         commands: logo.logo;
-        fill: #ffffff;
+        fill: Midnight.ink;
         fill-rule: logo.evenodd ? FillRule.evenodd : FillRule.nonzero;
         opacity: logo.opacity;
     }
@@ -241,7 +243,7 @@ export component AiStatView inherits Rectangle {
         width: 130px;
         height: bar.height;
         border-radius: self.height / 2;
-        background: #ffffff1c;
+        background: Midnight.track;
         opacity: bar.opacity;
         if bar.fill > 0: Rectangle {
             x: 0;
@@ -251,7 +253,7 @@ export component AiStatView inherits Rectangle {
             background: bar.color;
             Rectangle {
                 border-radius: parent.border-radius;
-                background: #ffffff;
+                background: Midnight.ink;
                 opacity: bar.flash;
             }
         }

@@ -1,12 +1,10 @@
-//! The two layout facts Rust owns: how many rows are on screen for a result count, and the path of the wavy edge.
-//! Everything else (sizes, offsets, hit areas) is laid out in `ui/spotlight/spotlight.slint`.
+//! The layout facts Rust owns: how many rows are on screen for a result count, and how tall the list is with its group
+//! headers. Everything else (offsets, hit areas) is laid out in `ui/spotlight/spotlight.slint`.
 
-use std::f32::consts::TAU;
-
-use crate::theme;
-
-/// Step of the wave polyline in DIPs.
-const WAVE_STEP: f32 = 2.0;
+/// Height of one result row in DIPs; `Metrics.row-h` in `spotlight.slint`.
+pub const ROW_H: f32 = 46.0;
+/// Height of a group header in DIPs; `Metrics.head-h` in `spotlight.slint`.
+pub const HEAD_H: f32 = 22.0;
 
 /// Rows shown for `rows` results with room for `max` on screen: at least one, so an empty list keeps its message
 /// row, and at most `max`.
@@ -21,22 +19,10 @@ pub const fn visible_slots(rows: usize, max: usize) -> usize {
     }
 }
 
-/// SVG path of the wavy edge in a `width` by `height` DIP box: the notch's Island sine at the box's middle.
+/// Height of the list for `headers` group headers and `rows` result rows on screen (one row's height when empty).
 #[must_use]
-pub fn wave_path(width: f32, height: f32) -> String {
-    use std::fmt::Write;
-
-    let k = TAU / theme::WAVE_LENGTH;
-    let mid = height / 2.0;
-    let at = |x: f32| mid - theme::WAVE_AMPLITUDE * (k * x).sin();
-    let mut path = format!("M 0 {:.2}", at(0.0));
-    let mut x = 0.0_f32;
-    while x < width {
-        x = (x + WAVE_STEP).min(width);
-        // Writing to a String cannot fail.
-        let _ = write!(path, " L {x:.2} {:.2}", at(x));
-    }
-    path
+pub fn list_height(headers: usize, rows: usize) -> f32 {
+    HEAD_H * headers as f32 + ROW_H * rows.max(1) as f32
 }
 
 #[cfg(test)]
@@ -51,14 +37,8 @@ mod tests {
     }
 
     #[test]
-    fn wave_starts_at_the_middle_and_ends_on_the_width() {
-        let path = wave_path(600.0, 12.0);
-        assert!(path.starts_with("M 0 6.00"));
-        assert!(path.ends_with(&format!(
-            " L 600.00 {:.2}",
-            6.0 - theme::WAVE_AMPLITUDE
-                * (std::f32::consts::TAU / theme::WAVE_LENGTH * 600.0).sin()
-        )));
-        assert_eq!(path.matches('L').count(), 300);
+    fn list_height_adds_headers_and_keeps_a_row_for_the_empty_message() {
+        assert!((list_height(0, 0) - 46.0).abs() < f32::EPSILON);
+        assert!((list_height(3, 4) - (66.0 + 184.0)).abs() < f32::EPSILON);
     }
 }

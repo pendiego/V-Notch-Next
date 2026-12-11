@@ -22,18 +22,18 @@ pub const ADD_LABEL_X: f32 = PAGE_WIDTH - 129.0;
 pub const SELECT_ALL_X: f32 = PAGE_WIDTH - 97.0;
 pub const DELETE_X: f32 = PAGE_WIDTH - 65.0;
 pub const SETTINGS_X: f32 = PAGE_WIDTH - 25.6;
-pub const CHIP_TOP: f32 = 62.0;
-pub const CHIP_HEIGHT: f32 = 20.0;
-pub const CHIP_LEFT: f32 = 10.4;
-pub const CHIP_GAP: f32 = 7.0;
+pub const CHIP_TOP: f32 = 74.0;
+pub const CHIP_HEIGHT: f32 = 24.0;
+pub const CHIP_LEFT: f32 = 20.0;
+pub const CHIP_GAP: f32 = 6.0;
 pub const CHIP_PAD: f32 = 11.0;
 pub const CHIP_ICON: f32 = 12.0;
 pub const CHIP_TEXT: f32 = 12.0;
 pub const CHIP_ROW: Rect = (0.0, CHIP_TOP, PAGE_WIDTH, CHIP_HEIGHT);
 /// Centre of the section row: gold title, item count and CLEAR.
-pub const SECTION_CENTER_Y: f32 = 46.0;
+pub const SECTION_CENTER_Y: f32 = 58.0;
 pub const ZONE: Rect = (0.0, 90.0, PAGE_WIDTH, 168.0);
-pub const CARD_LEFT: f32 = 11.0;
+pub const CARD_LEFT: f32 = 20.0;
 pub const CARD_TOP: f32 = 100.0;
 pub const CARD_WIDTH: f32 = 136.0;
 pub const CARD_HEIGHT: f32 = 144.0;
@@ -97,6 +97,8 @@ pub enum MenuAction {
     Personal,
     Archive,
     Delete,
+    /// Sends the entry to the LocalSend device with this `Phone::id`.
+    SendToPhone(u64),
 }
 
 /// A button of a dialog or panel.

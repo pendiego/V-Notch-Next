@@ -11,40 +11,35 @@
 //! the running countdown's text goes to the folded pill through [`crate::notch_ui::pill::publish_timer`].
 
 use std::cell::Cell;
-use std::fmt::Write as _;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use slint::{
-    Color, ComponentHandle, Model, ModelRc, SharedString, Timer as SlintTimer, TimerMode, VecModel,
-};
-use vnotch_core::foundation::controls::{
-    ClockTickSegment, analog_clock_compute_hand_angles, analog_clock_compute_ticks,
+    ComponentHandle, ModelRc, SharedString, Timer as SlintTimer, TimerMode, VecModel,
 };
 use vnotch_core::platform::shell_state::NotchView;
 
-use super::{NotchPage, PageCx};
+use super::{NotchPage, PageCx, set_rows};
 use crate::draw::LocalTime;
 use crate::easing::now_ms;
+use crate::i18n;
 use crate::notch_ui::bridge::{FrameRequest, Wake};
-use crate::settings_ui::live;
 use crate::slint_ui::generated::{
     NotchWindow, TimerBridge, TimerButton, TimerCell, TimerChip, TimerCompletion, TimerLook,
 };
 use crate::ticks::now_ticks;
+use crate::widgets::digital_clock;
 use crate::widgets::input::Key;
 use crate::widgets::timer_page::{
     ButtonLook, CompletionClick, CompletionLook, Look, NOISE_KEYS, TimerPage,
 };
-use crate::widgets::{digital_clock, word_clock};
-use crate::{i18n, theme};
 
 /// Period of the page's own timer: the countdown and its completion advance while the notch is folded.
 const BACKGROUND_PERIOD: Duration = Duration::from_millis(100);
 /// An open editor whose page has not synced for this long is on a collapsed or hidden notch: its entry is committed
 /// like the Direct2D shell's `focus_lost`.
 const STALE_EDITOR: Duration = Duration::from_millis(500);
-/// The analog face sweeps its second hand, so it ticks at the folded pill's ambient period; the others wake at 10 Hz.
+/// The completion overlay's flashing text ticks at the folded pill's ambient period; the page wakes at 10 Hz.
 const ANALOG_PERIOD: Duration = Duration::from_millis(33);
 const IDLE_PERIOD: Duration = Duration::from_millis(100);
 /// Length of one digit or glyph roll and its curve (`flow.rs`).
@@ -184,26 +179,18 @@ fn completion(look: Option<&CompletionLook>) -> TimerCompletion {
     }
 }
 
-/// `[a, r, g, b]` as a Slint colour.
-fn argb(c: [u8; 4]) -> Color {
-    Color::from_argb_u8(c[0], c[1], c[2], c[3])
-}
-
-#[allow(clippy::too_many_lines, reason = "one Slint property per line")]
 fn push_look(look: &Look) -> TimerLook {
     let (da, dd, ds) = look.digits.unwrap_or_default();
     let (ea, ed, es) = look.editor.unwrap_or_default();
-    let accent = theme::accent();
+    // The glows' alpha is how far the pointer is on a step button.
+    let hover = |glow: [u8; 4]| f32::from(glow[0]) / 255.0;
     TimerLook {
         running: look.running,
-        start_touched: look.start_touched,
         reset_scale: look.reset_scale,
         start_scale: look.start_scale,
         stepper_alpha: look.stepper_alpha,
-        plus_glow: argb(look.plus_glow),
-        minus_glow: argb(look.minus_glow),
-        well_border: argb(look.border),
-        digits_ink: argb(look.digits_ink),
+        plus_hover: hover(look.plus_glow),
+        minus_hover: hover(look.minus_glow),
         digits_visible: look.digits.is_some(),
         digits_alpha: da,
         digits_dy: dd,
@@ -216,9 +203,7 @@ fn push_look(look: &Look) -> TimerLook {
         selected: look.selected,
         caret: look.caret,
         shake: look.shake,
-        track_alpha: look.track_alpha,
         progress: look.progress,
-        edge_alpha: look.edge_alpha,
         selection_x: look.selection.0,
         selection_alpha: look.selection.1,
         selection_height: look.selection.2,
@@ -226,7 +211,6 @@ fn push_look(look: &Look) -> TimerLook {
         fill: look.fill,
         sync_on: look.sync_on,
         knob: look.knob,
-        accent: Color::from_argb_u8(accent.3, accent.0, accent.1, accent.2),
     }
 }
 
@@ -324,19 +308,6 @@ fn plan(from: &str, to: &str, p: f64) -> Vec<TimerCell> {
         .collect()
 }
 
-/// Replaces `model`'s rows with `rows`, touching only what changed.
-fn set_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
-    if model.row_count() == rows.len() {
-        for (i, row) in rows.into_iter().enumerate() {
-            if model.row_data(i).as_ref() != Some(&row) {
-                model.set_row_data(i, row);
-            }
-        }
-    } else {
-        model.set_vec(rows);
-    }
-}
-
 /// The editor's keys for the text a Slint `key-pressed` event carries: Enter, Escape and Backspace by their control
 /// characters, other control and private-use keys (arrows, Delete) and Ctrl or Meta chords as keys the editor ignores,
 /// anything else as the typed characters.
@@ -357,46 +328,6 @@ fn keys(text: &str, chord: bool) -> Vec<Key> {
     }
 }
 
-/// `M x y L x y` segments of the analog face's ticks inside its 150x150 box, major and minor, and the twelve hour
-/// markers (round-capped bars from `0.70 R ± 0.09 R`, shortened by half their thickness at each end).
-fn tick_paths() -> (String, String, String) {
-    let mut segments = [ClockTickSegment::default(); 60];
-    let Ok(count) = analog_clock_compute_ticks(75.0, 75.0, 71.0, &mut segments) else {
-        return (String::new(), String::new(), String::new());
-    };
-    let half = (71.0_f64 * 0.075).max(2.0) / 2.0;
-    let (inner, outer) = (71.0 * (0.70 - 0.09) + half, 71.0 * (0.70 + 0.09) - half);
-    let mut markers = String::new();
-    for h in 0..12 {
-        let (sin, cos) = (f64::from(h) * 30.0).to_radians().sin_cos();
-        let _ = write!(
-            markers,
-            "M {} {} L {} {} ",
-            75.0 + inner * sin,
-            75.0 - inner * cos,
-            75.0 + outer * sin,
-            75.0 - outer * cos
-        );
-    }
-    let (mut major, mut minor) = (String::new(), String::new());
-    for s in &segments[..count] {
-        let out = if s.is_major { &mut major } else { &mut minor };
-        let _ = write!(out, "M {} {} L {} {} ", s.x1, s.y1, s.x2, s.y2);
-    }
-    (major, minor, markers)
-}
-
-/// Which clock face the settings ask for: `0` analog, `1` digital, `2` word clock.
-fn clock_style(name: &str) -> i32 {
-    if name.eq_ignore_ascii_case("digital") {
-        1
-    } else if name.eq_ignore_ascii_case("wordclock") {
-        2
-    } else {
-        0
-    }
-}
-
 /// The Timer page.
 pub(crate) struct Timer {
     shared: Rc<Shared>,
@@ -410,8 +341,8 @@ pub(crate) struct Timer {
     ticker: SlintTimer,
     /// The calendar's `(year, month, day)` as last pushed; `None` after the page was shown.
     calendar: Option<(i32, i32, i32)>,
-    /// The face's text as last pushed: style, hour, minute.
-    face: Option<(i32, i32, i32)>,
+    /// The wall clock as last pushed: hour, minute.
+    face: Option<(i32, i32)>,
 }
 
 impl Default for Timer {
@@ -445,39 +376,28 @@ impl Timer {
             bridge.set_lead(crate::calendar::first_weekday(time.year, time.month));
             bridge.set_today(time.day);
             bridge.set_sync_label(i18n::tr("whitenoise.sync").into());
+            bridge.set_title_label(i18n::tr("timer.title").into());
+            bridge.set_ready_label(i18n::tr("timer.ready").into());
+            bridge.set_running_label(i18n::tr("timer.running").into());
+            bridge.set_start_label(i18n::tr("timer.startShort").into());
+            bridge.set_pause_label(i18n::tr("media.pause").into());
             self.labels = NOISE_KEYS
                 .iter()
                 .map(|k| SharedString::from(i18n::tr(k)))
                 .collect();
             self.calendar = Some(key);
             self.month
-                .set(&time.month_name(&culture).to_uppercase(), now);
+                .set(&format!("{} {}", time.month_name(&culture), time.year), now);
         }
         let (rows, _) = self.month.cells(now);
         set_rows(&self.month_rows, rows);
     }
 
+    /// The wall clock caption of the countdown card: always digital, whatever the Clock page style.
     fn push_face(&mut self, bridge: &TimerBridge<'_>, time: &LocalTime) {
-        let style = clock_style(&live::current().clock_page_style);
-        bridge.set_clock_style(style);
-        if style == 0 {
-            let (h, m, s) = analog_clock_compute_hand_angles(
-                time.hour,
-                time.minute,
-                time.second,
-                time.millisecond,
-            );
-            bridge.set_hour_deg(h as f32);
-            bridge.set_minute_deg(m as f32);
-            bridge.set_second_deg(s as f32);
-        } else if self.face != Some((style, time.hour, time.minute)) {
-            let text = if style == 1 {
-                digital_clock::format_time(time, false)
-            } else {
-                word_clock::format_time(time)
-            };
-            bridge.set_clock_text(text.into());
-            self.face = Some((style, time.hour, time.minute));
+        if self.face != Some((time.hour, time.minute)) {
+            bridge.set_now_text(digital_clock::format_time(time, false).into());
+            self.face = Some((time.hour, time.minute));
         }
     }
 
@@ -510,10 +430,6 @@ impl NotchPage for Timer {
         bridge.set_month_flow(ModelRc::from(Rc::clone(&self.month_rows)));
         bridge.set_chips(ModelRc::from(Rc::clone(&self.chips)));
         bridge.set_weekdays(ModelRc::from(Rc::clone(&self.weekdays)));
-        let (major, minor, markers) = tick_paths();
-        bridge.set_tick_major(major.into());
-        bridge.set_tick_minor(minor.into());
-        bridge.set_hour_markers(markers.into());
         let sh = Rc::clone(&self.shared);
         let frames = cx.frames.clone();
         bridge.on_pointer(move |kind, x, y| {
@@ -567,8 +483,6 @@ impl NotchPage for Timer {
         bridge.set_editing(sh.model.is_editing());
         if sh.model.animating() || rolling || self.month.progress(at).is_some() {
             Wake::Frame
-        } else if bridge.get_clock_style() == 0 {
-            Wake::After(ANALOG_PERIOD)
         } else {
             Wake::After(IDLE_PERIOD)
         }
@@ -749,12 +663,5 @@ mod tests {
         assert_eq!(keys("1h", false), vec![Key::Char('1'), Key::Char('h')]);
         assert_eq!(keys("a", true), vec![Key::SelectAll]);
         assert_eq!(keys("\u{f702}", false), vec![Key::Delete]);
-    }
-
-    #[test]
-    fn the_clock_style_names_match_the_settings() {
-        assert_eq!(clock_style("Digital"), 1);
-        assert_eq!(clock_style("wordclock"), 2);
-        assert_eq!(clock_style("analog"), 0);
     }
 }

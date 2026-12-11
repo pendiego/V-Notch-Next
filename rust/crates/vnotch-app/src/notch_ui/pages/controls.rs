@@ -18,9 +18,7 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use slint::{
-    Color as SlintColor, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel,
-};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::power::battery::BatterySnapshot;
 
@@ -35,6 +33,7 @@ use crate::slint_ui::generated::{
     ControlsBridge, ControlsDisplay, ControlsGlyph, ControlsPower, ControlsRow, ControlsStat,
     ControlsTile,
 };
+use crate::widgets::battery_page::{BatteryKind, BatteryRow, level_icon};
 use crate::widgets::controls_glyphs as glyph;
 use crate::widgets::controls_page::{Power, Tile, row_count, row_text, tile_text};
 use crate::{i18n, icon_data, power, theme};
@@ -56,40 +55,38 @@ const POWERS: [Power; 4] = [Power::Lock, Power::Sleep, Power::Restart, Power::Sh
 /// The tiles in screen order.
 const TILES: [Tile; 4] = [Tile::Wifi, Tile::Bluetooth, Tile::Dark, Tile::Battery];
 
-/// A glyph path with the square view box that fits its bounds (what `DrawCx::icon` computes from the geometry):
-/// `(x, y, side)` of the box in the path's own units.
-fn glyph_of(commands: &str, (vx, vy, side): (f32, f32, f32)) -> ControlsGlyph {
+/// A glyph path drawn over its whole `side` canvas (the board's `canvas_icon`): the page scales the canvas to the box.
+fn glyph_of(commands: &str, side: f32) -> ControlsGlyph {
     ControlsGlyph {
         commands: commands.into(),
-        vx,
-        vy,
+        vx: 0.0,
+        vy: 0.0,
         side,
     }
 }
 
-/// The Wi-Fi fan: bounds x -0.374..24.374, y 1.5..21.5.
+/// The Wi-Fi fan (24 canvas).
 fn wifi_glyph() -> ControlsGlyph {
-    glyph_of(glyph::WIFI, (-0.374, -0.874, 24.748))
+    glyph_of(glyph::WIFI, 24.0)
 }
 
-/// Bluetooth: bounds x 5..17.71, y 2..22.
+/// Bluetooth (24 canvas).
 fn bluetooth_glyph() -> ControlsGlyph {
-    glyph_of(icon_data::BLUETOOTH, (1.355, 2.0, 20.0))
+    glyph_of(icon_data::BLUETOOTH, 24.0)
 }
 
-/// The crescent: bounds x 5..20, y 2..22.
+/// The crescent (24 canvas).
 fn moon_glyph() -> ControlsGlyph {
-    glyph_of(glyph::MOON, (2.5, 2.0, 20.0))
+    glyph_of(glyph::MOON, 24.0)
 }
 
-/// The power glyph of `power`. Bounds: lock x 5..19, y 4.5..22; power 3..21 square; restart x 4..20, y 1..21;
-/// sleep is the crescent.
+/// The power glyph of `power`; sleep is the crescent. All are 24 canvases.
 fn power_glyph(power: Power) -> ControlsGlyph {
     match power {
-        Power::Lock => glyph_of(glyph::LOCK, (3.25, 4.5, 17.5)),
+        Power::Lock => glyph_of(glyph::LOCK, 24.0),
         Power::Sleep => moon_glyph(),
-        Power::Restart => glyph_of(glyph::RESTART, (2.0, 1.0, 20.0)),
-        Power::Shutdown => glyph_of(glyph::POWER, (3.0, 3.0, 18.0)),
+        Power::Restart => glyph_of(glyph::RESTART, 24.0),
+        Power::Shutdown => glyph_of(glyph::POWER, 24.0),
     }
 }
 
@@ -131,13 +128,24 @@ fn tile_clickable(tile: Tile, snap: &Snapshot) -> bool {
     }
 }
 
-/// The tile glyph; the battery has none (the page draws its gauge).
-fn tile_glyph(tile: Tile) -> ControlsGlyph {
+/// The tile glyph; the battery tile shows the level glyph the battery page uses for this PC's reading.
+fn tile_glyph(tile: Tile, battery: &BatterySnapshot) -> ControlsGlyph {
     match tile {
         Tile::Wifi => wifi_glyph(),
         Tile::Bluetooth => bluetooth_glyph(),
         Tile::Dark => moon_glyph(),
-        Tile::Battery => glyph_of("", (0.0, 0.0, 1.0)),
+        Tile::Battery => glyph_of(
+            level_icon(&BatteryRow {
+                name: String::new(),
+                percent: battery
+                    .has_battery
+                    .then(|| u8::try_from(battery.percentage.clamp(0, 100)).unwrap_or(0)),
+                charging: battery.is_charging,
+                asleep: false,
+                kind: BatteryKind::Pc,
+            }),
+            256.0,
+        ),
     }
 }
 
@@ -161,7 +169,7 @@ fn tiles(snap: &Snapshot, battery: &BatterySnapshot, list: Option<List>) -> Vec<
                 title: i18n::tr(heading).into(),
                 state: state.into(),
                 on,
-                glyph: tile_glyph(tile),
+                glyph: tile_glyph(tile, battery),
                 clickable: tile_clickable(tile, snap),
                 list: kind,
                 list_open: kind != 0 && list == list_of(kind - 1),
@@ -236,12 +244,6 @@ fn powers(armed: Option<Power>) -> Vec<ControlsPower> {
             }
         })
         .collect()
-}
-
-/// The theme accent as a Slint colour.
-fn accent() -> SlintColor {
-    let c = theme::accent();
-    SlintColor::from_rgb_u8(c.0, c.1, c.2)
 }
 
 /// What the last push showed; `sync` pushes again only when this changed.
@@ -670,7 +672,7 @@ mod tests {
         assert_eq!(t.len(), 4);
         assert!(t[0].on && t[0].clickable && t[0].vpn && !t[0].list_open);
         assert!(t[1].list_open);
-        assert!(!t[3].clickable && t[3].glyph.commands.is_empty());
+        assert!(!t[3].clickable && t[3].glyph.commands == icon_data::BAT_WARNING);
     }
 
     #[test]

@@ -10,5 +10,5 @@ doc-valid-idents = [
     "WGC", "WinRT", "Win32", "UIAutomation", "ONNX", "YOLOX", "CTranslate2",
     "SentencePiece", "GGUF", "DPAPI", "AES-GCM", "PBKDF2", "JWT", "SSE",
     "SSRF", "UTF-8", "UTF-16", "AVX2", "FMA", "CPUID", "Oklab", "FFI",
-    "WPF", "HWND", "AppUserModelID", "SChannel", "WinHTTP", ".."
+    "WPF", "HWND", "AppUserModelID", "SChannel", "WinHTTP", "LocalSend", ".."
 ]

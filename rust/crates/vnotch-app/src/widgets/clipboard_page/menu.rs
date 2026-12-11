@@ -109,8 +109,30 @@ fn single_rows(st: &State, entry: &ClipboardEntry) -> Vec<Row> {
     if offers_qr(entry) {
         rows.push(item(MenuAction::Qr, "clipboard.showQr", glyph::IMAGES));
     }
+    push_send_rows(st, entry, &mut rows);
     rows.extend(management_rows(entry));
     rows
+}
+
+/// One "Send to <device>" row per LocalSend device, after a separator; the management rows open with the closing one.
+fn push_send_rows(st: &State, entry: &ClipboardEntry, rows: &mut Vec<Row>) {
+    if !offers_send(entry) || st.send.phones.is_empty() {
+        return;
+    }
+    rows.push(Row::Separator);
+    for phone in &st.send.phones {
+        let label = i18n::tr("clipboard.sendTo").replace("{0}", &phone.alias);
+        rows.push(Row::Item(
+            MenuAction::SendToPhone(phone.id),
+            label,
+            glyph::PHONE,
+        ));
+    }
+}
+
+/// Whether the entry may leave over the network: Private entries and passwords never do.
+const fn offers_send(entry: &ClipboardEntry) -> bool {
+    !entry.is_personal && !entry.is_sensitive
 }
 
 /// Whether the entry holds text a plain-text paste can place: anything but an image or files.

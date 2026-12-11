@@ -20,12 +20,14 @@ impl Fonts {
 
     /// The private collection, or `None` for the system font collection.
     #[must_use]
+    #[allow(clippy::unused_self, reason = "keeps the API of the former private collection")]
     pub const fn collection(&self) -> Option<&IDWriteFontCollection> {
         None
     }
 
     /// The family name to request from [`Self::collection`].
     #[must_use]
+    #[allow(clippy::unused_self, reason = "keeps the API of the former private collection")]
     pub const fn family(&self) -> PCWSTR {
         FAMILY
     }

@@ -46,6 +46,7 @@ mod icon_data;
 mod icons;
 mod instance;
 mod local_time;
+mod localsend;
 mod log;
 mod media_art;
 mod media_display;

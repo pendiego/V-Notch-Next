@@ -62,7 +62,7 @@ pub struct Hotkeys {
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
 #[cfg(windows)]
-pub(super) unsafe fn register_invisible(hwnd: HWND) {
+pub(crate) unsafe fn register_invisible(hwnd: HWND) {
     let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
     // SAFETY: registers a hotkey on the live window; released in `release`.
     if unsafe { RegisterHotKey(hwnd, INVISIBLE_ID, mods, VK_I) } == 0 {
@@ -73,44 +73,67 @@ pub(super) unsafe fn register_invisible(hwnd: HWND) {
     }
 }
 
-/// Re-registers the Clipboard shortcut when its text changed; an empty text leaves it unregistered.
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
 #[cfg(windows)]
-pub(super) unsafe fn apply_clipboard(hwnd: HWND, st: &State, gesture: &str) {
-    // SAFETY: forwarded caller contract.
-    unsafe { apply_gesture(hwnd, CLIPBOARD_ID, &st.hotkeys.clipboard, gesture) };
+impl Hotkeys {
+    /// Re-registers the settings' shortcuts whose text changed (Clipboard, screen capture, plain-text paste, screen
+    /// recording, Spotlight); an empty text leaves a shortcut unregistered.
+    ///
+    /// # Safety
+    /// `hwnd` must be the live notch window, called on its UI thread.
+    pub(crate) unsafe fn apply(&self, hwnd: HWND, cfg: &NotchSettings) {
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            apply_gesture(hwnd, CLIPBOARD_ID, &self.clipboard, &cfg.clipboard_hotkey);
+            crate::capture::hotkeys::apply(hwnd, &self.capture, cfg);
+            apply_gesture(
+                hwnd,
+                PLAIN_PASTE_ID,
+                &self.plain_paste,
+                &cfg.clipboard_plain_paste_hotkey,
+            );
+            apply_gesture(hwnd, RECORDING_ID, &self.recording, &cfg.recording_hotkey);
+            apply_gesture(
+                hwnd,
+                SPOTLIGHT_ID,
+                &self.spotlight,
+                &crate::spotlight_ui::hotkey_gesture(cfg),
+            );
+        }
+    }
 }
 
-/// Re-registers the plain-text paste shortcut when its text changed; an empty text leaves it unregistered.
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
+/// What a shortcut that fired (`WM_HOTKEY`) asks for.
 #[cfg(windows)]
-pub(super) unsafe fn apply_plain_paste(hwnd: HWND, st: &State, gesture: &str) {
-    // SAFETY: forwarded caller contract.
-    unsafe { apply_gesture(hwnd, PLAIN_PASTE_ID, &st.hotkeys.plain_paste, gesture) };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    /// Open the Clipboard page, or collapse the notch when it is open.
+    Clipboard,
+    /// Toggle Invisible mode.
+    Invisible,
+    /// Paste the clipboard as plain text.
+    PlainPaste,
+    /// Start or stop the screen recording.
+    Recording,
+    /// Open the Notes page, or collapse the notch when it is open.
+    Notes,
+    /// Toggle the Spotlight search bar.
+    Spotlight,
+    /// A screen-capture shortcut, by its id ([`crate::capture::hotkeys::on_hotkey`]).
+    Capture(i32),
 }
 
-/// Re-registers the screen-recording shortcut when its text changed; an empty text leaves it unregistered.
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
+/// The action of shortcut `id`.
 #[cfg(windows)]
-pub(super) unsafe fn apply_recording(hwnd: HWND, st: &State, gesture: &str) {
-    // SAFETY: forwarded caller contract.
-    unsafe { apply_gesture(hwnd, RECORDING_ID, &st.hotkeys.recording, gesture) };
-}
-
-/// Re-registers the Spotlight shortcut when its text changed; an empty text leaves it unregistered.
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
-#[cfg(windows)]
-pub(super) unsafe fn apply_spotlight(hwnd: HWND, st: &State, gesture: &str) {
-    // SAFETY: forwarded caller contract.
-    unsafe { apply_gesture(hwnd, SPOTLIGHT_ID, &st.hotkeys.spotlight, gesture) };
+pub(crate) const fn action(id: i32) -> Action {
+    match id {
+        CLIPBOARD_ID => Action::Clipboard,
+        INVISIBLE_ID => Action::Invisible,
+        PLAIN_PASTE_ID => Action::PlainPaste,
+        RECORDING_ID => Action::Recording,
+        NOTES_ID => Action::Notes,
+        SPOTLIGHT_ID => Action::Spotlight,
+        other => Action::Capture(other),
+    }
 }
 
 /// Registers shortcut `id` for `gesture` unless `cache` already holds it; an empty gesture leaves it unregistered.
@@ -142,16 +165,6 @@ unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &
             &format!("shortcut {gesture} is taken by another application"),
         );
     }
-}
-
-/// Re-registers the screen-capture shortcuts whose text changed; see [`crate::capture::hotkeys`].
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
-#[cfg(windows)]
-pub(super) unsafe fn apply_capture(hwnd: HWND, st: &State, cfg: &NotchSettings) {
-    // SAFETY: forwarded caller contract.
-    unsafe { crate::capture::hotkeys::apply(hwnd, &st.hotkeys.capture, cfg) };
 }
 
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
@@ -259,20 +272,20 @@ pub(super) unsafe fn on_hotkey(hwnd: HWND, id: usize) {
     let Some(st) = (unsafe { super::state_ref(hwnd) }) else {
         return;
     };
-    match i32::try_from(id).unwrap_or(0) {
-        CLIPBOARD_ID => {
+    match action(i32::try_from(id).unwrap_or(0)) {
+        Action::Clipboard => {
             // SAFETY: forwarded caller contract.
             unsafe { toggle_clipboard(hwnd, st) };
         }
-        INVISIBLE_ID => commands::toggle_invisible(),
-        PLAIN_PASTE_ID => crate::clipboard_feed::paste_plain_clipboard(),
-        RECORDING_ID => crate::recorder::toggle(&crate::settings_ui::live::current()),
-        NOTES_ID => {
+        Action::Invisible => commands::toggle_invisible(),
+        Action::PlainPaste => crate::clipboard_feed::paste_plain_clipboard(),
+        Action::Recording => crate::recorder::toggle(&crate::settings_ui::live::current()),
+        Action::Notes => {
             // SAFETY: forwarded caller contract.
             unsafe { toggle_notes(hwnd, st) };
         }
-        SPOTLIGHT_ID => crate::spotlight_ui::toggle(),
-        other => crate::capture::hotkeys::on_hotkey(other),
+        Action::Spotlight => crate::spotlight_ui::toggle(),
+        Action::Capture(other) => crate::capture::hotkeys::on_hotkey(other),
     }
 }
 
@@ -307,12 +320,12 @@ unsafe fn toggle_clipboard(hwnd: HWND, st: &State) {
     }
 }
 
-/// Releases both shortcuts (`WM_DESTROY`).
+/// Releases every shortcut (`WM_DESTROY`).
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
 #[cfg(windows)]
-pub(super) unsafe fn release(hwnd: HWND) {
+pub(crate) unsafe fn release(hwnd: HWND) {
     // SAFETY: releases our own registrations; a no-op when none exists.
     unsafe {
         UnregisterHotKey(hwnd, CLIPBOARD_ID);
@@ -330,7 +343,7 @@ pub(super) unsafe fn release(hwnd: HWND) {
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
 #[cfg(windows)]
-pub(super) unsafe fn register_notes(hwnd: HWND) {
+pub(crate) unsafe fn register_notes(hwnd: HWND) {
     let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
     // SAFETY: registers a hotkey on the live window; released in `release`.
     if unsafe { RegisterHotKey(hwnd, NOTES_ID, mods, VK_N) } == 0 {

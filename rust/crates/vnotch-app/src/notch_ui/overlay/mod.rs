@@ -544,7 +544,7 @@ impl Overlays {
     fn set_card(&mut self, list: Vec<OverlayItem>) {
         if self.shown.card != list {
             if let Some(m) = &self.models {
-                m.card.set_vec(list.clone());
+                super::pages::set_rows(&m.card, list.clone());
             }
             self.shown.card = list;
         }
@@ -565,7 +565,7 @@ impl Overlays {
         bridge.set_greeting_opacity(o.content_alpha);
         if self.shown.greeting != list {
             if let Some(m) = &self.models {
-                m.greeting.set_vec(list.clone());
+                super::pages::set_rows(&m.greeting, list.clone());
             }
             self.shown.greeting = list;
         }
@@ -585,7 +585,7 @@ impl Overlays {
         }
         if self.shown.hud != list {
             if let Some(m) = &self.models {
-                m.hud.set_vec(list.clone());
+                super::pages::set_rows(&m.hud, list.clone());
             }
             self.shown.hud = list;
         }
@@ -604,7 +604,7 @@ impl Overlays {
         let up = !list.is_empty();
         if self.shown.debug != list {
             if let Some(m) = &self.models {
-                m.debug.set_vec(list.clone());
+                super::pages::set_rows(&m.debug, list.clone());
             }
             self.shown.debug = list;
         }
@@ -612,15 +612,22 @@ impl Overlays {
     }
 
     /// When the overlays want their next tick: every frame while something moves or a card is up; the panel's period while
-    /// the debug panel is up; otherwise the poll for feeds.
+    /// the debug panel is up; otherwise the poll for feeds. The greeting's still hold (handwriting done, not yet faded)
+    /// wakes at its end instead of every frame.
     fn wake(&self, now: f64, animating: bool) -> Wake {
+        let hold = self.greeting.as_ref().and_then(|g| g.hold_for(now));
         let busy = animating
-            || self.greeting_active(now)
+            || (self.greeting_active(now) && hold.is_none())
             || self.greeting.as_ref().is_some_and(|g| g.is_restoring(now))
             || self.banners.is_active()
             || self.banners.animating(now)
             || self.volume.busy(now);
-        if busy { Wake::Frame } else { Wake::After(POLL) }
+        if busy {
+            return Wake::Frame;
+        }
+        hold.map_or(Wake::After(POLL), |ms| {
+            Wake::After(POLL.min(Duration::from_secs_f64(ms / 1000.0)))
+        })
     }
 
     // ---- the offscreen snapshot ----

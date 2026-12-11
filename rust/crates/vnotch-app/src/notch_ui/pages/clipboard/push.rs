@@ -17,10 +17,10 @@ use vnotch_core::clipboard::model::{ClipboardKind, EntryId};
 
 /// Left of the strip's cards, their step, and the stage inside a card (the card's top is 10): the dust is positioned in
 /// the strip's own coordinates.
-const CARD_LEFT: f32 = 11.0;
+const CARD_LEFT: f32 = 20.0;
 const CARD_STEP: f32 = 150.0;
 const STAGE_LEFT: f32 = 24.0;
-const STAGE_TOP: f32 = 8.0;
+const STAGE_TOP: f32 = 6.0;
 const CARD_Y: f32 = 10.0;
 
 /// What a push needs besides the view.
@@ -96,14 +96,19 @@ pub(super) fn push_static(b: &ClipboardBridge<'_>) {
 
 fn card(view: &CardView, image: Option<&Image>, menu_open: bool) -> ClipCard {
     let (kind, symbol) = match view.kind {
+        _ if view.locked => (6, ""),
         ClipboardKind::Image => (1, ""),
         ClipboardKind::File => (2, ""),
         ClipboardKind::Color => (3, ""),
-        _ => (0, view.icon),
+        ClipboardKind::Code => (4, ""),
+        ClipboardKind::Link => (5, view.icon),
+        ClipboardKind::Text => (0, ""),
     };
     ClipCard {
         kind,
         icon: path(symbol),
+        badge: i18n::tr(view.badge).into(),
+        excerpt: view.excerpt.as_str().into(),
         tint: color(view.tint),
         thumb: image.cloned().unwrap_or_default(),
         has_thumb: image.is_some(),
@@ -280,8 +285,18 @@ pub(super) fn push_view(b: &ClipboardBridge<'_>, view: &View, last: Option<&View
         b.set_approval_text(view.approval.as_deref().unwrap_or_default().into());
     }
     if last.is_none_or(|l| l.status != view.status) {
-        b.set_status(view.status.as_deref().unwrap_or_default().into());
+        push_status(b, view.status.as_ref());
     }
+}
+
+/// The status toast's text, state glyph and progress bar (an empty text hides it).
+fn push_status(
+    b: &ClipboardBridge<'_>,
+    status: Option<&crate::widgets::clipboard_page::slint_api::StatusView>,
+) {
+    b.set_status_text(status.map_or("", |s| s.text.as_str()).into());
+    b.set_status_tone(status.map_or(0, |s| s.tone));
+    b.set_status_progress(status.map_or(-1, |s| s.progress));
 }
 
 /// Opens the card menu on the bridge: its rows, its place and the height its rows share.
@@ -318,7 +333,7 @@ pub(super) fn clear(b: &ClipboardBridge<'_>) {
     b.set_locked(false);
     b.set_approval(false);
     b.set_approval_text(SharedString::new());
-    b.set_status(SharedString::new());
+    push_status(b, None);
     b.set_details_text(SharedString::new());
     b.set_details_image(Image::default());
     b.set_has_details_image(false);

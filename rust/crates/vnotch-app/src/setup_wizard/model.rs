@@ -5,7 +5,7 @@ use vnotch_core::branding::DISPLAY_NAME;
 
 use crate::i18n::tr;
 
-use super::chrome::step_color;
+use super::chrome::step_state;
 use super::markdown::Kind;
 use super::wizard::{ABOUT, Action, INSTALL, LANGUAGE, LOCATION, STARTUP, TERMS, WELCOME, Wizard};
 
@@ -26,8 +26,8 @@ pub(super) struct Scene {
     pub brand: String,
     /// The tagline under the application name.
     pub tagline: String,
-    /// The visible steps: label and RGBA ink.
-    pub steps: Vec<(String, (u8, u8, u8, u8))>,
+    /// The visible steps: label and state (0 done, 1 current, 2 later).
+    pub steps: Vec<(String, i32)>,
     /// The page heading.
     pub heading: String,
     /// The text under the heading; empty when the page has none.
@@ -190,25 +190,28 @@ fn page_heading(page: usize) -> (String, String) {
         INSTALL => ("setup.install.headline", ""),
         _ => ("setup.finish.headline", "setup.finish.description"),
     };
-    (
-        tr(heading),
-        if body.is_empty() {
-            String::new()
-        } else {
-            tr(body)
-        },
-    )
+    let body = if body.is_empty() {
+        String::new()
+    } else {
+        tr(body)
+    };
+    // The headline already greets, so the welcome body starts at its second paragraph.
+    let body = match (page, body.split_once("\n\n")) {
+        (WELCOME, Some((_, rest))) => rest.to_owned(),
+        _ => body,
+    };
+    (tr(heading), body)
 }
 
-/// The visible steps as the sidebar lists them, with their ink.
-fn visible_steps(w: &Wizard, current: usize) -> Vec<(String, (u8, u8, u8, u8))> {
+/// The visible steps as the sidebar lists them, with their state.
+fn visible_steps(w: &Wizard, current: usize) -> Vec<(String, i32)> {
     w.model
         .steps
         .iter()
         .filter(|step| step.visible)
         .map(|step| {
             let label = w.step_label(step.key, step.visible_ordinal);
-            (label, step_color(usize::from(step.index), current))
+            (label, step_state(usize::from(step.index), current))
         })
         .collect()
 }

@@ -65,7 +65,7 @@ mod pill;
 #[cfg(windows)]
 mod shadow;
 
-pub(crate) use pill::{EDGE_ROOM_DIP, PillEdge, PillMotion};
+pub(crate) use pill::{EDGE_ROOM_DIP, PillEdge, PillMotion, WAVE_DEPTH_DIP};
 
 /// What to draw in one frame. All lengths are physical pixels.
 #[derive(Debug, Clone, Copy)]

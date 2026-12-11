@@ -3,18 +3,19 @@
 
 use crate::widgets::clipboard_page::slint_api::{Button, Focus};
 
-/// Width of a check box cell beyond its text: the box, its margins and the label's gap (`draw_groups`).
+/// Width of a check box cell beyond its text: the box, the label's gap and the cell's right margin (`clip_groups`).
 const CELL_EXTRA: f32 = 46.0;
+/// The gap between two cells of a row.
+const CELL_GAP: f32 = 4.0;
+/// Where the rows start and the widest a row may be (the sheet's 16 DIP padding on a 596 DIP panel at x 12).
+const LEFT: f32 = 28.0;
 /// Height of a check box row.
 const CELL_HEIGHT: f32 = 38.0;
-/// Widest line of check boxes (`MaxWidth="450"`).
-const ROW_WIDTH: f32 = 450.0;
+const ROW_WIDTH: f32 = 564.0;
 /// The content area of a panel: top and height (`panels::CONTENT`).
 const CONTENT_TOP: f32 = 106.0;
-const CONTENT_HEIGHT: f32 = 96.0;
-const PAGE_CENTER: f32 = 310.0;
-/// Width of one character of the 13 DIP bold label, as the old `ellipsize` assumed (0.56 of the size).
-const CHAR_WIDTH: f32 = 13.0 * 0.56;
+/// Width of one character of the 12.5 DIP label (about half its size in Segoe UI).
+const CHAR_WIDTH: f32 = 12.5 * 0.52;
 
 /// Where one check box goes, in page DIPs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,43 +26,25 @@ pub(super) struct Cell {
     pub width: f32,
 }
 
-/// Wraps check boxes for labels of `chars` characters into rows no wider than 450 DIPs, centres each block and puts the
-/// rows in the middle of the panel's content area (`draw_groups`). The width of a label is estimated: Slint cannot be
-/// asked before it draws.
+/// Wraps check boxes for labels of `chars` characters into rows no wider than the sheet allows, left aligned from its
+/// padding and top aligned in the panel's content area (`clip_groups`). The width of a label is estimated: Slint cannot
+/// be asked before it draws.
 pub(super) fn group_cells(chars: &[usize]) -> Vec<Cell> {
-    let widths: Vec<f32> = chars
-        .iter()
-        .map(|n| *n as f32 * CHAR_WIDTH + CELL_EXTRA)
-        .collect();
-    let mut rows: Vec<Vec<usize>> = Vec::new();
-    let mut used = 0.0;
-    for (index, width) in widths.iter().enumerate() {
-        if rows.is_empty() || used + width > ROW_WIDTH {
-            rows.push(Vec::new());
-            used = 0.0;
+    let mut cells = Vec::with_capacity(chars.len());
+    let (mut x, mut row) = (0.0, 0_u32);
+    for (index, n) in chars.iter().enumerate() {
+        let width = *n as f32 * CHAR_WIDTH + CELL_EXTRA;
+        if x > 0.0 && x + width > ROW_WIDTH {
+            x = 0.0;
+            row += 1;
         }
-        used += width;
-        if let Some(row) = rows.last_mut() {
-            row.push(index);
-        }
-    }
-    let block = rows
-        .iter()
-        .map(|row| row.iter().map(|i| widths[*i]).sum::<f32>())
-        .fold(0.0, f32::max);
-    let top = CONTENT_TOP + (CONTENT_HEIGHT - rows.len() as f32 * CELL_HEIGHT) / 2.0;
-    let mut cells = Vec::with_capacity(widths.len());
-    for (r, row) in rows.iter().enumerate() {
-        let mut x = PAGE_CENTER - block / 2.0;
-        for &index in row {
-            cells.push(Cell {
-                index,
-                x,
-                y: top + r as f32 * CELL_HEIGHT,
-                width: widths[index],
-            });
-            x += widths[index];
-        }
+        cells.push(Cell {
+            index,
+            x: LEFT + x,
+            y: CONTENT_TOP + row as f32 * CELL_HEIGHT,
+            width,
+        });
+        x += width + CELL_GAP;
     }
     cells
 }
@@ -142,23 +125,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_few_groups_share_one_centred_row() {
+    fn a_few_groups_share_one_left_aligned_row() {
         let cells = group_cells(&[4, 6, 5]);
         assert_eq!(cells.len(), 3);
         assert!(
             cells
                 .iter()
-                .all(|c| (c.y - cells[0].y).abs() < f32::EPSILON)
+                .all(|c| (c.y - CONTENT_TOP).abs() < f32::EPSILON)
         );
-        let left = cells[0].x;
-        let right = cells[2].x + cells[2].width;
-        assert!((f32::midpoint(left, right) - PAGE_CENTER).abs() < 0.01);
-        // One row is centred in the 96 DIP content area.
-        assert!((cells[0].y - (CONTENT_TOP + (CONTENT_HEIGHT - CELL_HEIGHT) / 2.0)).abs() < 0.01);
+        assert!((cells[0].x - LEFT).abs() < f32::EPSILON);
+        assert!((cells[1].x - (cells[0].x + cells[0].width + CELL_GAP)).abs() < 0.01);
     }
 
     #[test]
-    fn many_groups_wrap_before_450_dips() {
+    fn many_groups_wrap_before_the_sheet_edge() {
         let cells = group_cells(&[10; 12]);
         let mut rows: Vec<Vec<&Cell>> = Vec::new();
         for c in &cells {
@@ -169,7 +149,9 @@ mod tests {
         }
         assert!(rows.len() > 1);
         for row in rows {
-            assert!(row.iter().map(|c| c.width).sum::<f32>() <= ROW_WIDTH);
+            let last = row[row.len() - 1];
+            assert!(last.x + last.width - LEFT <= ROW_WIDTH);
+            assert!((row[0].x - LEFT).abs() < f32::EPSILON);
         }
     }
 

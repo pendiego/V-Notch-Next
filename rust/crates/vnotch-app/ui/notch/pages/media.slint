@@ -1,4 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MediaSlots } from "media_slots.slint";
 // The Media page on Slint (`src/notch_ui/pages/media.rs`): the artwork backdrop, the cover and its halo, the title and
 // artist rows, the progress bar, the transport row, the volume row and the widget slot (calendar strip or clock face).
 // Every coordinate is in DIPs from the notch's top-left, as measured from the C# build; Rust pushes all animated values
@@ -61,15 +62,14 @@ export global MediaBridge {
     in property <MediaLayer> title-b;
     in property <MediaLayer> artist-a;
     in property <MediaLayer> artist-b;
-    in property <color> title-color: #ffffff;
-    in property <color> artist-color: #ffffffb3;
+    in property <color> title-color: Midnight.ink;
+    in property <color> artist-color: Midnight.ink2;
     // Progress bar. `live` is the live bar's opacity, negative for the normal bar.
     in property <MediaBox> track;
     in property <MediaBox> bar-hit;
     in property <length> fill-w;
-    in property <float> fill-share;
-    in property <color> fill-from: #ffffff;
-    in property <color> fill-to: #ffffff;
+    // The digital card's date line ("Mon 7 Dec").
+    in property <string> date-line;
     in property <float> live: -1;
     in property <string> time-left: "0:00";
     in property <string> time-right: "0:00";
@@ -149,74 +149,86 @@ export global MediaBridge {
     callback slot-wheel(float);
 }
 
-// The title or artist row: a clip box the two layers slide in.
+// The title or artist row: a clip box the two layers slide in, in the board's middle column (x 128, 195 wide).
 component Row {
     in property <length> center-y;
     in property <length> font-size;
+    in property <length> row-h: 22px;
+    in property <int> weight: 700;
     in property <color> ink;
     in property <MediaLayer> a;
     in property <MediaLayer> b;
 
     Rectangle {
-        x: 122px;
-        y: root.center-y - 11px;
-        width: 179px;
-        height: 22px;
+        x: 128px;
+        y: root.center-y - root.row-h / 2;
+        width: 195px;
+        height: root.row-h;
         clip: true;
         for layer in [root.a, root.b]: Text {
             visible: layer.opacity > 0 && layer.text != "";
             x: layer.offset;
             y: 0;
-            height: 22px;
+            height: root.row-h;
             width: max(self.preferred-width, 1px);
             text: layer.text;
             opacity: layer.opacity;
             color: root.ink;
             font-size: root.font-size;
-            font-weight: 700;
+            font-weight: root.weight;
             vertical-alignment: center;
             overflow: clip;
         }
     }
 }
 
-// One skip arrow: three copies in the old canvas became two sliding paths inside the clip square.
+// One skip arrow: three copies in the old canvas became two sliding paths inside the clip square. The model's
+// geometry is the legacy one; `dx`/`dy` move its centre to the board's and `k` scales it (16 DIP box → 14).
 component Arrow {
     in property <MediaArrow> arrow;
     in property <string> icon;
+    in property <length> dx;
+    in property <length> dy;
+    in property <float> k: 0.875;
     Rectangle {
-        x: root.arrow.x;
-        y: root.arrow.y;
-        width: root.arrow.size;
-        height: root.arrow.size;
+        width: root.arrow.size * root.k;
+        height: root.arrow.size * root.k;
+        x: root.arrow.x + root.arrow.size / 2 + root.dx - self.width / 2;
+        y: root.arrow.y + root.arrow.size / 2 + root.dy - self.height / 2;
         clip: true;
         Path {
             visible: root.arrow.a0 > 0;
-            x: root.arrow.dx0;
-            width: root.arrow.size;
-            height: root.arrow.size;
+            x: root.arrow.dx0 * root.k;
+            width: parent.width;
+            height: parent.height;
             viewbox-width: 512;
             viewbox-height: 512;
             commands: root.icon;
-            fill: #ffffff;
+            fill: Midnight.ink2;
             opacity: root.arrow.a0;
         }
         Path {
             visible: root.arrow.a1 > 0;
-            x: root.arrow.dx1;
-            width: root.arrow.size;
-            height: root.arrow.size;
+            x: root.arrow.dx1 * root.k;
+            width: parent.width;
+            height: parent.height;
             viewbox-width: 512;
             viewbox-height: 512;
             commands: root.icon;
-            fill: #ffffff;
+            fill: Midnight.ink2;
             opacity: root.arrow.a1;
         }
     }
 }
 
-// The previous, play/pause and next buttons. A button's pointer box does not move with its hover scale.
+// The previous, play/pause and next buttons, re-centred from the model's legacy columns (138, 211.5, 285 at y 122.25)
+// onto the board's (179.5, 225.5, 271.5 at y 115). A button's pointer box does not move with its hover scale.
 component Transport {
+    property <length> dy: -7.25px;
+    property <length> disc-dx: 14px;
+    // The disc is 26 DIP on the board (28 in the model), its glyph 10 DIP high (13).
+    property <float> disc-k: 26 / 28;
+    property <float> glyph-k: 10 / 13;
     Rectangle {
         x: 0;
         y: 0;
@@ -230,6 +242,8 @@ component Transport {
             height: root.height;
             arrow: MediaBridge.prev;
             icon: MediaBridge.prev-icon;
+            dx: 41.5px;
+            dy: root.dy;
         }
         Arrow {
             x: 0;
@@ -238,39 +252,41 @@ component Transport {
             height: root.height;
             arrow: MediaBridge.next;
             icon: MediaBridge.next-icon;
+            dx: -13.5px;
+            dy: root.dy;
         }
         Rectangle {
-            x: MediaBridge.disc.x;
-            y: MediaBridge.disc.y;
-            width: MediaBridge.disc.w;
-            height: MediaBridge.disc.h;
+            width: MediaBridge.disc.w * root.disc-k;
+            height: MediaBridge.disc.h * root.disc-k;
+            x: MediaBridge.disc.x + MediaBridge.disc.w / 2 + root.disc-dx - self.width / 2;
+            y: MediaBridge.disc.y + MediaBridge.disc.h / 2 + root.dy - self.height / 2;
             border-radius: self.width / 2;
-            background: #ffffff;
+            background: Midnight.accent;
         }
         if MediaBridge.pause.opacity > 0: Path {
-            x: MediaBridge.pause.area.x;
-            y: MediaBridge.pause.area.y;
-            width: MediaBridge.pause.area.w;
-            height: MediaBridge.pause.area.h;
+            width: MediaBridge.pause.area.w * root.glyph-k;
+            height: MediaBridge.pause.area.h * root.glyph-k;
+            x: MediaBridge.pause.area.x + MediaBridge.pause.area.w / 2 + root.disc-dx - self.width / 2;
+            y: MediaBridge.pause.area.y + MediaBridge.pause.area.h / 2 + root.dy - self.height / 2;
             commands: MediaBridge.pause-icon;
-            fill: #000000;
+            fill: Midnight.on-accent;
             opacity: MediaBridge.pause.opacity;
         }
         if MediaBridge.play.opacity > 0: Path {
-            x: MediaBridge.play.area.x;
-            y: MediaBridge.play.area.y;
-            width: MediaBridge.play.area.w;
-            height: MediaBridge.play.area.h;
+            width: MediaBridge.play.area.w * root.glyph-k;
+            height: MediaBridge.play.area.h * root.glyph-k;
+            x: MediaBridge.play.area.x + MediaBridge.play.area.w / 2 + root.disc-dx - self.width / 2;
+            y: MediaBridge.play.area.y + MediaBridge.play.area.h / 2 + root.dy - self.height / 2;
             commands: MediaBridge.play-icon;
-            fill: #000000;
+            fill: Midnight.on-accent;
             opacity: MediaBridge.play.opacity;
         }
     }
 
-    // Pointer boxes, from `Transport::rects`: 32x26 for the skips, 32x32 for play/pause, centred on 122.25.
-    for centre[i] in [138px, 211.5px, 285px]: TouchArea {
+    // Pointer boxes: 32x26 for the skips, 32x32 for play/pause, centred on the board's row (y 115).
+    for centre[i] in [179.5px, 225.5px, 271.5px]: TouchArea {
         x: centre - 16px;
-        y: i == 1 ? 106.25px : 109.25px;
+        y: i == 1 ? 99px : 102px;
         width: 32px;
         height: i == 1 ? 32px : 26px;
         clicked => {
@@ -290,7 +306,7 @@ component Progress {
         width: MediaBridge.track.w;
         height: MediaBridge.track.h;
         border-radius: self.height / 2;
-        background: #262626;
+        background: Midnight.track;
     }
     if MediaBridge.live >= 0: Rectangle {
         x: MediaBridge.track.x;
@@ -298,45 +314,37 @@ component Progress {
         width: MediaBridge.track.w;
         height: MediaBridge.track.h;
         border-radius: self.height / 2;
-        background: #ffffff;
+        background: Midnight.accent;
         opacity: MediaBridge.live;
     }
-    // The fill is the track's rounded rectangle cut square at its end, painted with a gradient that spans the filled part.
-    if MediaBridge.live < 0 && MediaBridge.fill-w > 0: Rectangle {
+    if MediaBridge.live < 0: Rectangle {
         x: MediaBridge.track.x;
         y: MediaBridge.track.y;
-        width: MediaBridge.fill-w;
+        width: max(MediaBridge.track.h, MediaBridge.fill-w);
         height: MediaBridge.track.h;
-        clip: true;
-        Rectangle {
-            x: 0;
-            y: 0;
-            width: MediaBridge.track.w;
-            height: MediaBridge.track.h;
-            border-radius: self.height / 2;
-            background: @linear-gradient(90deg, MediaBridge.fill-from 0%, MediaBridge.fill-to MediaBridge.fill-share * 100%, MediaBridge.fill-to 100%);
-        }
+        border-radius: self.height / 2;
+        background: Midnight.accent;
     }
     Text {
-        x: 122px;
+        x: 128px;
         y: MediaBridge.time-y - 10px;
         height: 20px;
-        width: 90px;
+        width: 60px;
         text: MediaBridge.time-left;
-        color: #ffffff99;
+        color: Midnight.ink3;
         font-size: MediaBridge.time-size;
-        font-weight: 800;
+        font-weight: Midnight.regular;
         vertical-alignment: center;
     }
     Text {
-        x: 301px - 90px;
+        x: 323px - 60px;
         y: MediaBridge.time-y - 10px;
         height: 20px;
-        width: 90px;
+        width: 60px;
         text: MediaBridge.time-right;
-        color: #ffffff99;
+        color: Midnight.ink3;
         font-size: MediaBridge.time-size;
-        font-weight: 800;
+        font-weight: Midnight.regular;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -365,36 +373,45 @@ component Progress {
     }
 }
 
-// The speaker and the 100 DIP volume bar.
+// The speaker and the volume slider (board: x 148, 175 wide, centre y 138; thumb 14 DIP).
 component Volume {
+    property <length> fill-w: max(7px, 175px * min(MediaBridge.volume-level, 1));
     Rectangle {
-        x: 359px;
-        y: 137px;
-        width: 100px;
+        x: 148px;
+        y: 136px;
+        width: 175px;
         height: 4px;
         border-radius: 2px;
-        background: #333333;
+        background: Midnight.track;
     }
     if !MediaBridge.volume-muted && MediaBridge.volume-level > 0.0001: Rectangle {
-        x: 359px;
-        y: 137px;
-        width: 100px * min(MediaBridge.volume-level, 1);
+        x: 148px;
+        y: 136px;
+        width: root.fill-w;
         height: 4px;
-        border-radius: min(2px, self.width / 2);
+        border-radius: 2px;
         background: Midnight.accent;
     }
+    Rectangle {
+        x: 148px + (MediaBridge.volume-muted ? 0px : root.fill-w) - 7px;
+        y: 131px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffff;
+    }
     Path {
-        x: 348px - 7px * MediaBridge.volume-scale;
-        y: 139px - 7px * MediaBridge.volume-scale;
-        width: 14px * MediaBridge.volume-scale;
-        height: 14px * MediaBridge.volume-scale;
+        x: 134px - 6px * MediaBridge.volume-scale;
+        y: 138px - 6px * MediaBridge.volume-scale;
+        width: 12px * MediaBridge.volume-scale;
+        height: 12px * MediaBridge.volume-scale;
         commands: MediaBridge.volume-icon;
-        fill: #ffffff99;
+        fill: Midnight.ink2;
         opacity: MediaBridge.volume-muted ? 0.5 : 1;
     }
     TouchArea {
-        x: 348px - 11px;
-        y: 131px;
+        x: 134px - 11px;
+        y: 130px;
         width: 22px;
         height: 16px;
         clicked => {
@@ -405,9 +422,9 @@ component Volume {
         }
     }
     TouchArea {
-        x: 359px;
-        y: 131px;
-        width: 100px;
+        x: 148px;
+        y: 130px;
+        width: 175px;
         height: 16px;
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
@@ -426,11 +443,11 @@ component Volume {
     }
 }
 
-// The calendar strip: day names, the white disc and the day numbers, seen through a 95x48 window.
+// The calendar strip: day names, the accent disc and the day numbers, seen through a 95x48 window in the 130x92 card.
 component Strip {
     Rectangle {
-        x: 358.4px;
-        y: 60.3px;
+        x: 356.5px;
+        y: 80px;
         width: 95px;
         height: 48px;
         clip: true;
@@ -440,7 +457,7 @@ component Strip {
             width: 24px * MediaBridge.cal-squash-x;
             height: 24px * MediaBridge.cal-squash-y;
             border-radius: self.height / 2;
-            background: #ffffff;
+            background: Midnight.accent;
         }
         for day[i] in MediaBridge.cal-days: Text {
             x: MediaBridge.cal-strip + i * 30px;
@@ -448,9 +465,9 @@ component Strip {
             width: 30px;
             height: 12px;
             text: day.name;
-            color: #ffffff99;
-            font-size: 9px;
-            font-weight: 700;
+            color: Midnight.ink3;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -460,21 +477,21 @@ component Strip {
             width: 30px;
             height: 20px;
             text: day.number;
-            color: i == MediaBridge.cal-center ? #000000 : #ffffff;
-            font-size: 11px;
-            font-weight: 700;
+            color: i == MediaBridge.cal-center ? Midnight.on-accent : Midnight.ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
 }
 
-// The clock faces of the widget square (92x92 at 366, 38.3).
+// The clock faces: the 92 DIP widget square at (358, 44) and the 130x92 digital card at (339, 44).
 component Face {
     in property <string> kind;
     Rectangle {
-        x: 366px;
-        y: 38.3px;
+        x: 358px;
+        y: 44px;
         width: 92px;
         height: 92px;
         if root.kind == "analog": Rectangle {
@@ -484,7 +501,7 @@ component Face {
                 viewbox-width: 92;
                 viewbox-height: 92;
                 commands: MediaBridge.ticks-minor;
-                stroke: #6e6e73;
+                stroke: Midnight.ink3;
                 stroke-width: 1px;
             }
             Path {
@@ -493,7 +510,7 @@ component Face {
                 viewbox-width: 92;
                 viewbox-height: 92;
                 commands: MediaBridge.ticks-major;
-                stroke: #ffffff;
+                stroke: Midnight.ink2;
                 stroke-width: 1.4px;
             }
             Path {
@@ -502,7 +519,7 @@ component Face {
                 viewbox-width: 92;
                 viewbox-height: 92;
                 commands: MediaBridge.markers;
-                stroke: #ffffff;
+                stroke: Midnight.ink;
                 stroke-width: MediaBridge.marker-w;
                 stroke-line-cap: round;
             }
@@ -512,9 +529,9 @@ component Face {
                 width: 40px;
                 height: 20px;
                 text: MediaBridge.date-text;
-                color: Midnight.accent;
+                color: Midnight.accent-ink;
                 font-size: MediaBridge.date-size;
-                font-weight: 400;
+                font-weight: Midnight.bold;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -524,7 +541,7 @@ component Face {
                 viewbox-width: 92;
                 viewbox-height: 92;
                 commands: MediaBridge.hand-hour;
-                stroke: #ffffff;
+                stroke: Midnight.ink;
                 stroke-width: MediaBridge.hand-hour-w;
                 stroke-line-cap: round;
             }
@@ -534,7 +551,7 @@ component Face {
                 viewbox-width: 92;
                 viewbox-height: 92;
                 commands: MediaBridge.hand-minute;
-                stroke: #ffffff;
+                stroke: Midnight.ink;
                 stroke-width: MediaBridge.hand-minute-w;
                 stroke-line-cap: round;
             }
@@ -562,31 +579,58 @@ component Face {
                 width: MediaBridge.hub-r * 0.84;
                 height: MediaBridge.hub-r * 0.84;
                 border-radius: MediaBridge.hub-r * 0.42;
-                background: #0a0a0a;
+                background: Midnight.s1;
             }
         }
-        if root.kind == "digital" || root.kind == "word": Rectangle {
-            property <length> base: root.kind == "digital" ? 48px : 17px;
+        if root.kind == "digital": Rectangle {
+            x: -19px;
+            width: 130px;
+            height: 92px;
+            Text {
+                y: 10px;
+                width: parent.width;
+                height: 54px;
+                text: MediaBridge.clock-text;
+                color: Midnight.ink;
+                font-size: Midnight.display;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                y: 64px;
+                width: parent.width;
+                height: 16px;
+                text: MediaBridge.date-line;
+                color: Midnight.accent-ink;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if root.kind == "word": Rectangle {
             // The text scaled down to fit the square, centred on it (`FitText` with `text_fit`).
             reference := Text {
                 visible: false;
                 text: MediaBridge.clock-text;
-                font-size: parent.base;
-                font-weight: root.kind == "digital" ? 900 : 700;
+                font-size: Midnight.title;
+                font-weight: Midnight.bold;
                 line-height-factor: 1;
             }
-            property <float> fit: min(1, min(92px / max(reference.preferred-width, 1px), 92px / max(reference.preferred-height, 1px)));
+            property <float> fit: min(1, min(64px / max(reference.preferred-width, 1px), 64px / max(reference.preferred-height, 1px)));
             Text {
                 x: (92px - self.width) / 2;
                 y: (92px - self.height) / 2;
                 width: reference.preferred-width * parent.fit;
                 height: reference.preferred-height * parent.fit;
                 text: MediaBridge.clock-text;
-                color: #ffffff;
-                font-size: parent.base * parent.fit;
-                font-weight: root.kind == "digital" ? 900 : 700;
+                color: Midnight.ink;
+                font-size: Midnight.title * parent.fit;
+                font-weight: Midnight.bold;
                 line-height-factor: 1;
-                horizontal-alignment: root.kind == "digital" ? center : left;
+                horizontal-alignment: left;
                 vertical-alignment: center;
             }
         }
@@ -616,25 +660,33 @@ export component MediaPage {
         y: 0;
         width: root.width;
         height: root.height;
-        background: #000000;
+        background: Midnight.notch;
         opacity: MediaBridge.dim;
     }
 
-    // Cover, its halo and its pin badge; the fallback glyph without artwork.
+    // Cover (92 DIP at 20, 44), its halo and its pin badge; the fallback glyph without artwork.
+    Rectangle {
+        x: 20px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
+        border-radius: Midnight.r-lg;
+        background: Midnight.s2;
+    }
     if MediaBridge.has-art: Image {
-        x: 12px - 14px;
-        y: 32px - 14px;
-        width: 130px;
-        height: 130px;
+        x: 20px - 12.6px;
+        y: 44px - 12.6px;
+        width: 117.2px;
+        height: 117.2px;
         source: MediaBridge.glow;
         image-fit: fill;
     }
     if MediaBridge.has-art: Rectangle {
-        x: 12px;
-        y: 32px;
-        width: 102px;
-        height: 102px;
-        border-radius: 14px;
+        x: 20px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
+        border-radius: Midnight.r-lg;
         clip: true;
         Image {
             width: parent.width;
@@ -644,32 +696,32 @@ export component MediaPage {
         }
     }
     if !MediaBridge.has-art: Path {
-        x: 63px - 12px;
-        y: 83px - 12px;
+        x: 66px - 12px;
+        y: 90px - 12px;
         width: 24px;
         height: 24px;
         commands: MediaBridge.fallback-icon;
-        fill: #ffffff66;
+        fill: Midnight.ink3;
     }
     // The badge sits on the cover's corner and reaches past it, so its box is the cover's plus 10 DIPs on every side.
     if MediaBridge.pin-alpha > 0.001: Path {
-        x: 2px;
-        y: 22px;
-        width: 122px;
-        height: 122px;
+        x: 10px;
+        y: 34px;
+        width: 112px;
+        height: 112px;
         viewbox-x: -10;
         viewbox-y: -10;
-        viewbox-width: 122;
-        viewbox-height: 122;
+        viewbox-width: 112;
+        viewbox-height: 112;
         commands: MediaBridge.pin-path;
-        fill: #ffffff;
+        fill: Midnight.accent;
         opacity: MediaBridge.pin-alpha;
     }
     TouchArea {
-        x: 12px;
-        y: 32px;
-        width: 102px;
-        height: 102px;
+        x: 20px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
         pointer-event(event) => {
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.has-hover {
                 MediaBridge.art-pressed();
@@ -684,8 +736,8 @@ export component MediaPage {
         y: 0;
         width: root.width;
         height: root.height;
-        center-y: 42px;
-        font-size: 16px;
+        center-y: 49px;
+        font-size: Midnight.title;
         ink: MediaBridge.title-color;
         a: MediaBridge.title-a;
         b: MediaBridge.title-b;
@@ -695,8 +747,10 @@ export component MediaPage {
         y: 0;
         width: root.width;
         height: root.height;
-        center-y: 62px;
-        font-size: 12px;
+        center-y: 64px;
+        row-h: 16px;
+        weight: Midnight.regular;
+        font-size: Midnight.label;
         ink: MediaBridge.artist-color;
         a: MediaBridge.artist-a;
         b: MediaBridge.artist-b;
@@ -726,21 +780,21 @@ export component MediaPage {
         y: MediaBridge.slot-box.y;
         width: MediaBridge.slot-box.w;
         height: MediaBridge.slot-box.h;
-        border-radius: MediaBridge.slot == "calendar" ? 16px : 22px;
-        background: #121214;
+        border-radius: Midnight.r-lg;
+        background: Midnight.s1;
     }
     if MediaBridge.month-on: Rectangle {
-        x: 338.4px - 30px;
-        y: 84.2px - 12px;
+        x: 404px - 30px;
+        y: 50px;
         width: 60px;
-        height: 24px;
+        height: 16px;
         Text {
             width: parent.width;
             height: parent.height;
             text: MediaBridge.month-from;
-            color: #ffffff;
-            font-size: 17px;
-            font-weight: 700;
+            color: Midnight.accent-ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
             horizontal-alignment: center;
             vertical-alignment: center;
             opacity: 1 - MediaBridge.month-mix;
@@ -749,9 +803,9 @@ export component MediaPage {
             width: parent.width;
             height: parent.height;
             text: MediaBridge.month-to;
-            color: #ffffff;
-            font-size: 17px;
-            font-weight: 700;
+            color: Midnight.accent-ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
             horizontal-alignment: center;
             vertical-alignment: center;
             opacity: MediaBridge.month-mix;
@@ -768,6 +822,13 @@ export component MediaPage {
         y: 0;
         width: root.width;
         height: root.height;
+        kind: MediaBridge.slot;
+    }
+    MediaSlots {
+        x: MediaBridge.slot-box.x;
+        y: MediaBridge.slot-box.y;
+        width: MediaBridge.slot-box.w;
+        height: MediaBridge.slot-box.h;
         kind: MediaBridge.slot;
     }
     if MediaBridge.slot-box.w > 0: TouchArea {

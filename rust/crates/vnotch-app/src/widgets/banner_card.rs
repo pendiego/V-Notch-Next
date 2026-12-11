@@ -26,9 +26,9 @@ use super::shell::{NotchSpace, ellipsize, text};
 use crate::app_icon::{self, RgbaIcon};
 use crate::banner::{AppCard, Content, QuotaCard, QuotaRow, Shape, View};
 use crate::banner_layout::{self as layout, Measure, QuotaRowBox};
-use crate::draw::{Anchor, Color};
 #[cfg(windows)]
 use crate::draw::DrawCx;
+use crate::draw::{Anchor, Color};
 use crate::easing::{APPLE_OUT, Anim, Ease, Motion};
 #[cfg(windows)]
 use crate::fonts::Fonts;
@@ -37,11 +37,22 @@ use crate::icon_data;
 use crate::theme;
 
 const CHARS_PER_EM: f64 = 0.55;
-pub(crate) const QUOTA_TRACK: Color = Color(255, 255, 255, 0x1F);
+pub(crate) const QUOTA_TRACK: Color = theme::TRACK;
 /// Side of the brand glyph inside a provider badge.
 pub(crate) const QUOTA_GLYPH: f32 = 16.0;
-pub(crate) const QUOTA_WARN: Color = Color(0xF5, 0xB8, 0x4B, 255);
-pub(crate) const QUOTA_CRITICAL: Color = Color(0xF0, 0x7C, 0x7C, 255);
+pub(crate) const QUOTA_WARN: Color = theme::WARN;
+pub(crate) const QUOTA_CRITICAL: Color = theme::DANGER;
+
+/// The state colour of a quota row by its remaining percent: green above 30, amber above 10, else red.
+pub(crate) fn quota_state(remaining: f64) -> Color {
+    if remaining > 30.0 {
+        theme::OK
+    } else if remaining > 10.0 {
+        theme::WARN
+    } else {
+        theme::DANGER
+    }
+}
 
 #[cfg(windows)]
 /// `DirectWrite` text measurer for banner wrapping (`AppNotificationBodyText` / `aiUsage.remaining`).
@@ -434,9 +445,9 @@ pub(crate) const fn badge_fill(tint: Color) -> Color {
 
 pub(crate) const NOTICE_TITLE_FONT: f32 = layout::NOTICE_TITLE_SIZE as f32;
 pub(crate) const NOTICE_BODY_FONT: f32 = layout::NOTICE_BODY_SIZE as f32;
-pub(crate) const NOTICE_TIME_FONT: f32 = 11.5;
-pub(crate) const NOTICE_INITIALS_FONT: f32 = 14.0;
-pub(crate) const NOTICE_LOGO_SIZE: f32 = 22.0;
+pub(crate) const NOTICE_TIME_FONT: f32 = 10.5;
+pub(crate) const NOTICE_INITIALS_FONT: f32 = 11.5;
+pub(crate) const NOTICE_LOGO_SIZE: f32 = 16.0;
 
 #[cfg(windows)]
 /// Draws a system notification card: the circular badge, the title and body, and the progress line.

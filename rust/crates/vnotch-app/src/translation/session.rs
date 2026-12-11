@@ -40,7 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::models::Action;
-use super::scene::Scene;
+use super::scene::{Scene, option_names};
 use super::status::Tone;
 use super::{SIZE, TOP, Translation};
 use crate::log;
@@ -84,6 +84,8 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
     }
     act(|o| {
         o.model.open(text);
+        o.view.set_popup(0);
+        set_options(&o.view);
         sync(o);
         let (x, y) = place();
         o.view.window().set_position(PhysicalPosition::new(x, y));
@@ -119,6 +121,7 @@ fn build(settings: &NotchSettings) -> Option<Open> {
         }
     };
     crate::slint_ui::sync_accent(&view);
+    set_options(&view);
     wire(&view);
     let shown = model.scene();
     apply(&view, &shown);
@@ -147,6 +150,17 @@ fn ready(hwnd: HWND) {
     });
 }
 
+/// Connects the language list callbacks and the swap button.
+fn wire_languages(bridge: &TranslationBridge<'_>) {
+    bridge.on_swap(|| edit(|o| o.model.swap_languages()));
+    bridge.on_pick_source(|index| {
+        edit(|o| o.model.pick_source(usize::try_from(index).unwrap_or(usize::MAX)));
+    });
+    bridge.on_pick_target(|index| {
+        edit(|o| o.model.pick_target(usize::try_from(index).unwrap_or(usize::MAX)));
+    });
+}
+
 /// Connects the window's callbacks to the model.
 fn wire(view: &TranslationWindow) {
     let bridge = view.global::<TranslationBridge<'_>>();
@@ -159,6 +173,7 @@ fn wire(view: &TranslationWindow) {
     bridge.on_edited(|text| act(|o| text.as_str().clone_into(&mut o.model.input)));
     bridge.on_cycle_target(|| edit(|o| o.model.cycle_target()));
     bridge.on_copy_result(|| edit(|o| o.model.copy_result()));
+    wire_languages(&bridge);
     bridge.on_press(|index| {
         edit(|o| {
             let index = usize::try_from(index).unwrap_or(usize::MAX);
@@ -200,6 +215,7 @@ fn poll(o: &mut Open) {
 
 /// Hides the window; the model keeps its state.
 fn hide(o: &mut Open) {
+    o.view.set_popup(0);
     o.visible = false;
     if let Err(e) = o.view.hide() {
         log::error(TAG, &format!("hide: {e}"));
@@ -256,14 +272,52 @@ fn revision(rev: u64) -> i32 {
     i32::try_from(rev & 0x3fff_ffff).unwrap_or(0)
 }
 
+/// Sets the rows of the window's two language lists.
+fn set_options(view: &TranslationWindow) {
+    let model_of = |names: Vec<String>| {
+        let names: Vec<SharedString> = names.iter().map(|n| n.as_str().into()).collect();
+        ModelRc::new(VecModel::from(names))
+    };
+    let (source, target) = option_names();
+    view.set_source_options(model_of(source));
+    view.set_target_options(model_of(target));
+}
+
+/// An index as the window's `int`.
+fn int(index: usize) -> i32 {
+    i32::try_from(index).unwrap_or(0)
+}
+
 /// Sets every property of the window from `scene`.
 fn apply(view: &TranslationWindow, scene: &Scene) {
-    view.set_heading(scene.title.as_str().into());
-    view.set_languages(scene.languages.as_str().into());
+    let labels = &scene.labels;
+    view.set_heading(labels.title.as_str().into());
+    view.set_offline(labels.offline.as_str().into());
+    view.set_source_label(labels.source.as_str().into());
+    view.set_target_label(labels.target.as_str().into());
+    view.set_original_label(labels.original.as_str().into());
+    view.set_press_enter(labels.press_enter.as_str().into());
+    view.set_copy_label(labels.copy.as_str().into());
+    view.set_close_label(labels.close.as_str().into());
+    view.set_translate_label(labels.translate.as_str().into());
+    view.set_source_name(scene.source_name.as_str().into());
+    view.set_target_name(scene.target_name.as_str().into());
+    view.set_source_index(int(scene.source_index));
+    view.set_target_index(int(scene.target_index));
+    view.set_swap_enabled(scene.swap_enabled);
+    apply_result(view, scene);
+    let buttons: Vec<SharedString> = scene.buttons.iter().map(|b| b.as_str().into()).collect();
+    view.set_buttons(ModelRc::new(VecModel::from(buttons)));
+}
+
+/// Sets the result, status line and progress card of the window from `scene`.
+fn apply_result(view: &TranslationWindow, scene: &Scene) {
     view.set_has_result(scene.result.is_some());
     view.set_result(scene.result.as_deref().unwrap_or_default().into());
     view.set_result_long(scene.result_long);
+    view.set_translating(scene.translating);
     view.set_status(scene.status.as_str().into());
+    view.set_status_ready(scene.status_ready);
     view.set_tone(match scene.tone {
         Tone::Normal => 0,
         Tone::Warning => 1,
@@ -275,8 +329,6 @@ fn apply(view: &TranslationWindow, scene: &Scene) {
         view.set_card_percent(card.percent.map_or(-1, |p| i32::try_from(p).unwrap_or(100)));
         view.set_card_detail(card.detail.as_str().into());
     }
-    let buttons: Vec<SharedString> = scene.buttons.iter().map(|b| b.as_str().into()).collect();
-    view.set_buttons(ModelRc::new(VecModel::from(buttons)));
 }
 
 /// Renders the model's window offscreen to `path`.
@@ -284,6 +336,7 @@ pub(super) fn write_snapshot(model: &Translation, path: &Path, scale: f32) -> Re
     let window = offscreen::install()?;
     let view = TranslationWindow::new().map_err(|e| format!("window: {e}"))?;
     crate::slint_ui::sync_accent(&view);
+    set_options(&view);
     apply(&view, &model.scene());
     view.set_input_text(model.input.as_str().into());
     offscreen::render_png(&window, &view, SIZE, scale, path)

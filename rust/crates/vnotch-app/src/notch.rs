@@ -72,7 +72,7 @@ use crate::glass::GlassLook;
 #[cfg(windows)]
 use crate::greeting::NotchSize;
 #[cfg(windows)]
-use crate::hub::{self, WM_HUB_REQUEST};
+use crate::hub;
 #[cfg(windows)]
 use crate::log;
 use crate::runtime::Metrics;
@@ -271,12 +271,8 @@ fn show(hwnd: HWND) -> Result<(), String> {
         sync_capture(hwnd, st);
         hotkey::register_invisible(hwnd);
         hotkey::register_notes(hwnd);
-        hotkey::apply_clipboard(hwnd, st, &settings_ui::live::current().clipboard_hotkey);
-        hotkey::apply_capture(hwnd, st, &settings_ui::live::current());
         let settings = settings_ui::live::current();
-        hotkey::apply_plain_paste(hwnd, st, &settings.clipboard_plain_paste_hotkey);
-        hotkey::apply_recording(hwnd, st, &settings_ui::live::current().recording_hotkey);
-        hotkey::apply_spotlight(hwnd, st, &crate::spotlight_ui::hotkey_gesture(&settings));
+        st.hotkeys.apply(hwnd, &settings);
         register_clipboard(hwnd, st);
         render_frame(hwnd);
         start_timers(hwnd, st);
@@ -1610,11 +1606,12 @@ unsafe fn frame_timer(hwnd: HWND) {
 }
 
 /// Ticks the notch now, so a coding agent's status or request shows without waiting for the idle timer. Safe from any
-/// thread: it only posts a timer message to the shell window.
+/// thread: it only posts a timer message to the shell window, or a frame request to the Slint notch.
 #[cfg(windows)]
 pub fn wake() {
     let hwnd = SHELL_WINDOW.load(Ordering::Acquire) as HWND;
     if hwnd.is_null() {
+        crate::notch_ui::wake();
         return;
     }
     // SAFETY: posting to the shell window; a stale handle makes the post fail harmlessly.
@@ -1627,14 +1624,21 @@ pub fn wake() {
 /// has been started, so the installer can replace the running files.
 #[cfg(windows)]
 pub fn request_quit() {
+    post_command(CMD_QUIT);
+}
+
+/// Runs tray menu command `command` on whichever notch runs (the legacy window or the Slint notch). Safe from any
+/// thread.
+#[cfg(windows)]
+pub fn post_command(command: usize) {
     let hwnd = SHELL_WINDOW.load(Ordering::Acquire) as HWND;
     if hwnd.is_null() {
-        crate::notch_ui::request_quit();
+        crate::notch_ui::post_command(command);
         return;
     }
     // SAFETY: posting to the shell window; a stale handle makes the post fail harmlessly.
     unsafe {
-        PostMessageW(hwnd, WM_COMMAND, CMD_QUIT, 0);
+        PostMessageW(hwnd, WM_COMMAND, command, 0);
     }
 }
 
@@ -1748,11 +1752,7 @@ unsafe fn apply_behaviour(hwnd: HWND, st: &State, cfg: &NotchSettings) {
         if let Some(gfx) = st.rt.borrow().gfx.as_ref() {
             gfx.set_shadow(cfg.enable_shadow);
         }
-        hotkey::apply_clipboard(hwnd, st, &cfg.clipboard_hotkey);
-        hotkey::apply_capture(hwnd, st, cfg);
-        hotkey::apply_plain_paste(hwnd, st, &cfg.clipboard_plain_paste_hotkey);
-        hotkey::apply_recording(hwnd, st, &cfg.recording_hotkey);
-        hotkey::apply_spotlight(hwnd, st, &crate::spotlight_ui::hotkey_gesture(cfg));
+        st.hotkeys.apply(hwnd, cfg);
         hover::sync_timer(hwnd, st);
         autohide::sync(hwnd, st);
     }
@@ -1941,7 +1941,7 @@ unsafe fn on_non_hot_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 0
             }
             WM_COPYDATA => on_forwarded(lp),
-            _ => on_hub_message(hwnd, msg, wp, lp),
+            _ => on_shell_restart(hwnd, msg, wp, lp),
         }
     }
 }
@@ -2008,20 +2008,6 @@ unsafe fn on_destroy(hwnd: HWND) {
         }
         PostQuitMessage(0);
     }
-}
-
-/// Messages of the secondary windows: hub requests. Everything else goes to the shell.
-///
-/// # Safety
-/// `hwnd` must be a live window owned by this module, called on its UI thread.
-#[cfg(windows)]
-unsafe fn on_hub_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_HUB_REQUEST => hub::drain(),
-        // SAFETY: forwarded caller contract.
-        _ => return unsafe { on_shell_restart(hwnd, msg, wp, lp) },
-    }
-    0
 }
 
 #[cfg(not(windows))]

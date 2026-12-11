@@ -323,6 +323,11 @@ impl Sensors {
         Ok(true)
     }
 
+    /// The weather feed's state; `None` while no feed runs (the weather is neither on nor the expanded widget).
+    pub(crate) fn weather_state(&self) -> Option<WeatherState> {
+        self.weather.borrow().as_ref().map(WeatherFeed::state)
+    }
+
     /// The forecast to show in the pill, when the weather is loaded.
     pub(crate) fn pill_forecast(&self) -> Option<vnotch_core::power::weather::WeatherForecast> {
         if crate::debug_samples::pill_sample().is_some() {

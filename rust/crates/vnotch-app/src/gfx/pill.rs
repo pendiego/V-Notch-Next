@@ -18,7 +18,7 @@ use windows_numerics::Vector2;
 /// Wavelength of the sag in DIPs.
 const WAVE_LENGTH_DIP: f32 = 76.0;
 /// Amplitude of the sag around the pill's bottom edge, in DIPs.
-const WAVE_DEPTH_DIP: f32 = 2.6;
+pub(crate) const WAVE_DEPTH_DIP: f32 = 2.6;
 /// Phase of the sag at the pill's left edge, in radians.
 const WAVE_PHASE: f32 = -0.37;
 /// Distance of the inner line's centre above the pill's bottom edge, in DIPs.

@@ -95,13 +95,13 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
         .ok()
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .unwrap_or_default();
-    if notch_ui::requested(args) {
+    hub::install(&cfg);
+    if !notch_ui::legacy_requested(args) {
         return run_slint_shell(options, args, &cfg);
     }
     let metrics = metrics_from(&cfg, notch::primary_scale());
-    match notch::create(&metrics, shell(&cfg, &cfg.clock_page_style), &exe_dir) {
-        Ok(hwnd) => hub::install(hwnd, &cfg),
-        Err(e) => return fail_startup(&e),
+    if let Err(e) = notch::create(&metrics, shell(&cfg, &cfg.clock_page_style), &exe_dir) {
+        return fail_startup(&e);
     }
     if let Err(e) = slint_ui::runtime::start() {
         log::error(
@@ -120,11 +120,11 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The shell on the Slint notch (`--slint-notch`, wave N0): the Slint runtime is required, the notch opens on its
-/// thread, and the main thread keeps the message loop for the settings host until the notch quits it. The hub windows
-/// still need the `DirectComposition` notch's window, so they stay off on this path until the cutover.
+/// The shell on the Slint notch (the default; `--legacy-notch` runs the `DirectComposition` one): the Slint runtime is
+/// required, the notch opens on its thread, and the main thread keeps the message loop for the settings host until the
+/// notch quits it.
 fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSettings) -> ExitCode {
-    log::info("NOTCH", "slint notch requested");
+    log::info("NOTCH", "slint notch");
     if let Err(e) = slint_ui::runtime::start() {
         return fail_startup(&format!("slint runtime unavailable: {e}"));
     }
@@ -345,13 +345,14 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
             &path,
             scale,
             flag_value(args, "--page").map(String::as_str),
+            flag_value(args, "--fixture").map(String::as_str),
         ),
         "changelog" => changelog_window::write_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
         "capture" => capture::write_overlay_snapshot(&path, scale, args.iter().any(|a| a == "--fixture")),
-        "spotlight" => spotlight_ui::write_snapshot(&path, scale),
+        "spotlight" => spotlight_ui::write_snapshot(&path, scale, flag_value(args, "--query").map(String::as_str)),
         "notch" => notch_snapshot(args, &path, scale),
         key => match hub::Window::from_key(key) {
-            Some(window) => hub_snapshot(window, &path, scale, flag_value(args, "--text")),
+            Some(window) => hub_snapshot(window, &path, scale, args),
             None => Err(format!("unknown window '{key}'")),
         },
     };
@@ -368,14 +369,16 @@ fn hub_snapshot(
     window: hub::Window,
     path: &std::path::Path,
     scale: f32,
-    text: Option<&String>,
+    args: &[String],
 ) -> Result<(), String> {
     settings_ui::live::init();
     let cfg = settings_ui::live::current();
     i18n::init(&cfg.language);
+    let text = flag_value(args, "--text").map(String::as_str);
+    let fixture = flag_value(args, "--fixture").map(String::as_str);
     match window {
         hub::Window::Translation => {
-            translation::write_snapshot(&cfg, path, scale, text.map(String::as_str))
+            translation::write_snapshot(&cfg, path, scale, (text, fixture))
         }
     }
 }

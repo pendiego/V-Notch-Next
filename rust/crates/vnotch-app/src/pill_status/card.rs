@@ -1,50 +1,38 @@
-//! The download card: while a file downloads, the folded pill shows only the download. A progress ring with a down
-//! arrow, the file name, and the size with the rate on the right; no clock and no weather (Island's download pill).
+//! The download card: while a file downloads, the folded pill shows only the download. A round chip with a down
+//! arrow, the file name with a thin progress bar under it, and the size with the rate on the right; no clock and no
+//! weather (board `Pill/download`).
 
-use vnotch_core::pill_status::{Transfer, format_bytes, format_rate};
 use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
+use vnotch_core::pill_status::{Transfer, format_bytes, format_rate};
 
-use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
-use crate::widgets::canvas::Canvas;
+use crate::draw::{Anchor, FitText, TextOptions, Weight};
 use crate::icons::{PathPaint, PathStroke};
-use crate::widgets::pill_layout::mid_y;
+use crate::theme;
+use crate::widgets::canvas::Canvas;
+use crate::widgets::pill_layout::{INSET_DIP, mid_y};
 
-/// Centre of the ring from the pill's left edge, in DIPs.
-const RING_X_DIP: f32 = 25.7;
-/// Centre of the ring below the pill's middle, in DIPs.
-const RING_DY_DIP: f32 = 1.0;
-/// The text sits this far below the pill's middle, in DIPs, as the reference's baseline does.
-const TEXT_DY_DIP: f32 = 0.9;
-/// The arrow sits this far below the ring's centre, in DIPs.
-const ARROW_DY_DIP: f32 = 0.85;
-/// Radius of the ring's stroke centre, in DIPs.
-const RING_R_DIP: f32 = 11.1;
-/// Width of the ring's stroke, in DIPs (three pixels in the reference).
-const RING_STROKE_DIP: f32 = 1.7;
-/// Ink of the ring track.
-const TRACK: Color = Color(38, 38, 38, 255);
-/// Ink of the progress arc.
-const ARC: Color = Color(142, 162, 255, 255);
-/// Ink of the file name and of the arrow.
-const WHITE: Color = Color::WHITE;
-/// Ink of the size and rate, which read as secondary.
-const MUTED: Color = Color(97, 97, 97, 255);
-/// Left of the file name from the ring's centre, in DIPs.
-const NAME_DX_DIP: f32 = 24.0;
-/// Font size of the file name, in DIPs (the reference's name is a little larger than the chips').
-const NAME_DIP: f32 = 12.8;
-/// Font size of the size and rate, in DIPs.
-const SIZE_DIP: f32 = 13.0;
+/// Diameter of the arrow chip, in DIPs.
+const CHIP_DIP: f32 = 24.0;
+/// Gap between the chip and the file name, in DIPs.
+const GAP_DIP: f32 = 12.0;
+/// The name and the size sit this far above the pill's middle, the bar this far below it, in DIPs.
+const TEXT_RISE_DIP: f32 = 3.5;
+const BAR_DROP_DIP: f32 = 4.5;
+/// Height of the progress bar, in DIPs.
+const BAR_DIP: f32 = 3.0;
+/// Share of the bar the segment takes while the total size is unknown.
+const INDETERMINATE: f32 = 0.3;
+/// Font size of the file name (body) and of the size and rate (caption), in DIPs.
+const NAME_DIP: f32 = 12.5;
+const SIZE_DIP: f32 = 10.5;
 /// Gap between the file name and the size, in DIPs.
-const NAME_GAP_DIP: f32 = 11.0;
-/// Gap between the right edge of the pill and the size, in DIPs.
-const RIGHT_INSET_DIP: f32 = 13.4;
-/// One unit of the arrow's 24 unit canvas, in DIPs.
-const ARROW_UNIT_DIP: f32 = 0.57;
+const NAME_GAP_DIP: f32 = 12.0;
+/// The arrow fits a 12 DIP box: its 18 unit tall glyph at 2/3 DIP per unit.
+const ARROW_UNIT_DIP: f32 = 12.0 / 18.0;
 /// A down arrow into a line, on a 24 unit canvas (Lucide `arrow-down-to-line`).
 const ARROW: &str = "M12 17V3 M6 11l6 6 6-6 M19 21H5";
-/// Width of the arrow's stroke, in its canvas units.
-const ARROW_STROKE: f32 = 1.6;
+/// Width of the arrow's stroke, in DIPs.
+const ARROW_STROKE_DIP: f32 = 1.3;
 
 /// Draws the download card `transfer` in the folded pill `area` (window pixels).
 ///
@@ -53,15 +41,17 @@ const ARROW_STROKE: f32 = 1.6;
 pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, transfer: &Transfer) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
-    let text_y = mid + TEXT_DY_DIP * s;
-    let ring = (area.left + RING_X_DIP * s, mid + RING_DY_DIP * s);
-    draw_ring(cx, ring, transfer.fraction())?;
-    draw_arrow(cx, (ring.0, ring.1 + ARROW_DY_DIP * s))?;
-    let right = area.right - RIGHT_INSET_DIP * s;
+    let chip = (area.left + INSET_DIP * s + CHIP_DIP * s / 2.0, mid);
+    cx.circle(chip, CHIP_DIP * s / 2.0, theme::SURFACE_2)?;
+    draw_arrow(cx, chip)?;
+    let text_y = mid - TEXT_RISE_DIP * s;
+    let right = area.right - INSET_DIP * s;
     let size_width = draw_size(cx, right, text_y, &size_label(transfer))?;
-    let name_x = ring.0 + NAME_DX_DIP * s;
+    let name_x = chip.0 + (CHIP_DIP / 2.0 + GAP_DIP) * s;
     let room = right - size_width - NAME_GAP_DIP * s - name_x;
-    draw_name(cx, (name_x, text_y), room, &transfer.name)
+    draw_name(cx, (name_x, text_y), room, &transfer.name)?;
+    let bar = (name_x, mid + BAR_DROP_DIP * s, right - name_x);
+    draw_bar(cx, bar, transfer.fraction())
 }
 
 /// The size and rate, right-aligned at `right`. Returns its width so the name can keep clear of it.
@@ -71,7 +61,7 @@ fn draw_size(cx: &dyn Canvas, right: f32, y: f32, line: &str) -> Result<f32> {
         size: SIZE_DIP * cx.scale(),
         line_height: SIZE_DIP * 1.3 * cx.scale(),
         weight: Weight::Regular,
-        color: MUTED,
+        color: theme::INK_DIM,
         centered: false,
     };
     let width = cx.text_width(&size)?;
@@ -90,8 +80,8 @@ fn draw_name(cx: &dyn Canvas, origin: (f32, f32), room: f32, name: &str) -> Resu
         text: name,
         size: NAME_DIP * cx.scale(),
         line_height: NAME_DIP * 1.3 * cx.scale(),
-        weight: Weight::Bold,
-        color: WHITE,
+        weight: Weight::Regular,
+        color: theme::INK,
         centered: false,
     };
     let options = TextOptions {
@@ -100,18 +90,6 @@ fn draw_name(cx: &dyn Canvas, origin: (f32, f32), room: f32, name: &str) -> Resu
         max_width: Some(room.max(0.0)),
     };
     cx.text_with(&name, origin, options).map(|_| ())
-}
-
-/// The stroke of one ring path.
-fn ring_stroke(color: Color) -> PathPaint {
-    PathPaint {
-        fill: None,
-        stroke: Some(PathStroke {
-            width: RING_STROKE_DIP,
-            color,
-            round_join: false,
-        }),
-    }
 }
 
 /// The size and rate line: `2.4 GB · 14 MB/s`, or the size alone while the rate is not measured.
@@ -123,59 +101,20 @@ fn size_label(transfer: &Transfer) -> String {
     }
 }
 
-/// A circle of radius [`RING_R_DIP`] starting at the top, as an SVG path with two half arcs.
-fn full_circle(r: f32) -> String {
-    format!(
-        "M0,{:.3} A{r:.3},{r:.3} 0 1 0 0,{:.3} A{r:.3},{r:.3} 0 1 0 0,{:.3}",
-        -r, r, -r
-    )
-}
-
-/// The track ring, and the arc of the progress when it is known.
-fn draw_ring(cx: &dyn Canvas, (x, y): (f32, f32), fraction: Option<f32>) -> Result<()> {
-    let s = cx.scale();
-    let r = RING_R_DIP;
-    let matrix = Matrix3x2 {
-        M11: s,
-        M12: 0.0,
-        M21: 0.0,
-        M22: s,
-        M31: x,
-        M32: y,
-    };
-    cx.path(&full_circle(r), matrix, &ring_stroke(TRACK))?;
-    let Some(fraction) = fraction.filter(|f| *f > 0.0) else {
-        return Ok(());
-    };
-    if fraction >= 0.999 {
-        return cx.path(&full_circle(r), matrix, &ring_stroke(ARC));
-    }
-    draw_progress(cx, (x, y), matrix, fraction)
-}
-
-/// The progress arc clockwise from the top of the ring by `fraction`, with a round cap at each end.
-fn draw_progress(
+/// The progress bar from `left` at `top`, `width` pixels long: the track, and the fill at `fraction` (a segment at
+/// the left while the total is unknown). The fill is never shorter than the bar is tall.
+fn draw_bar(
     cx: &dyn Canvas,
-    (x, y): (f32, f32),
-    matrix: Matrix3x2,
-    fraction: f32,
+    (left, top, width): (f32, f32, f32),
+    fraction: Option<f32>,
 ) -> Result<()> {
-    let s = cx.scale();
-    let r = RING_R_DIP;
-    let angle = fraction * std::f32::consts::TAU;
-    let (end_x, end_y) = (r * angle.sin(), -r * angle.cos());
-    let large = u8::from(angle > std::f32::consts::PI);
-    let data = format!(
-        "M0,{:.3} A{r:.3},{r:.3} 0 {large} 1 {end_x:.3},{end_y:.3}",
-        -r
-    );
-    cx.path(&data, matrix, &ring_stroke(ARC))?;
-    let cap = RING_STROKE_DIP / 2.0 * s;
-    cx.circle((x, y - r * s), cap, ARC)?;
-    cx.circle((x + end_x * s, y + end_y * s), cap, ARC)
+    let h = BAR_DIP * cx.scale();
+    cx.rounded_rect((left, top, width, h), h / 2.0, theme::TRACK)?;
+    let fill = (width * fraction.unwrap_or(INDETERMINATE).clamp(0.0, 1.0)).max(h);
+    cx.rounded_rect((left, top, fill, h), h / 2.0, theme::accent())
 }
 
-/// The down arrow in the middle of the ring.
+/// The down arrow centred on `(x, y)`.
 fn draw_arrow(cx: &dyn Canvas, (x, y): (f32, f32)) -> Result<()> {
     let k = ARROW_UNIT_DIP * cx.scale();
     let matrix = Matrix3x2 {
@@ -189,8 +128,8 @@ fn draw_arrow(cx: &dyn Canvas, (x, y): (f32, f32)) -> Result<()> {
     let paint = PathPaint {
         fill: None,
         stroke: Some(PathStroke {
-            width: ARROW_STROKE,
-            color: WHITE,
+            width: ARROW_STROKE_DIP / ARROW_UNIT_DIP,
+            color: theme::INK,
             round_join: true,
         }),
     };

@@ -29,9 +29,8 @@ const DOT_RADIUS_DIP: f32 = 2.5;
 const MAX_NAME_DIP: f32 = 140.0;
 const FONT_DIP: f32 = 11.0;
 
-const ICON_BLUE: Color = Color(0x0A, 0x84, 0xFF, 255);
-const DOT_CONNECTED: Color = Color(0x30, 0xD1, 0x58, 255);
-const DOT_DISCONNECTED: Color = Color(0xFF, 0x45, 0x3A, 255);
+const DOT_CONNECTED: Color = theme::OK;
+const DOT_DISCONNECTED: Color = theme::DANGER;
 const STATUS_INK: Color = theme::INK_DIM;
 
 struct ActivePill {
@@ -153,7 +152,7 @@ impl BluetoothPill {
         } else {
             "bluetooth.disconnected"
         });
-        let name_text = label(&active.device.name, Color::WHITE, cx);
+        let name_text = label(&active.device.name, theme::INK, cx);
         let status_text = label(&status_str, STATUS_INK, cx);
         let name_w = cx.text_width(&name_text)?.min(MAX_NAME_DIP * s);
         let total_w = (ICON_SIZE_DIP + 6.0 + DOT_RADIUS_DIP * 2.0 + 10.0) * s
@@ -236,7 +235,7 @@ fn draw_icon(
         dest,
         canvas: ICON_CANVAS,
     };
-    cx.icon_canvas(icon_path(active.device.device_type), &view, ICON_BLUE)
+    cx.icon_canvas(icon_path(active.device.device_type), &view, theme::accent())
 }
 
 fn label<'a>(text: &'a str, color: Color, cx: &dyn Canvas) -> FitText<'a> {

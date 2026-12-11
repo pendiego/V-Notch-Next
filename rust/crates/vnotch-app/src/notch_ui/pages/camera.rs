@@ -11,7 +11,7 @@
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode};
@@ -25,8 +25,12 @@ use crate::settings_ui::live;
 use crate::slint_ui::generated::CameraBridge;
 use crate::widgets::camera_motion::{PreviewLook, PreviewMotion};
 
-/// The preview well `(width, height)` in DIPs (`Margin="16,36,16,16"` of the 520 x 328 page).
-const WELL_DIP: (f32, f32) = (488.0, 276.0);
+/// The preview well `(width, height)` in DIPs (480 x 212 at (20, 44) of the 520 x 328 page).
+const WELL_DIP: (f32, f32) = (480.0, 212.0);
+/// How long the white flash over the well lasts after a capture.
+const FLASH_MS: f64 = 120.0;
+/// Opacity of the capture flash.
+const FLASH_ALPHA: f32 = 0.25;
 /// `CameraPreviewBlurRadius`.
 const BLUR_RADIUS_DIP: f32 = 16.0;
 /// Width of the reduced copy the morph's blur works on.
@@ -56,6 +60,14 @@ struct Core {
     held: Option<Arc<CameraFrame>>,
     pushed: Option<Pushed>,
     last_sync: Option<Instant>,
+    /// Ids of the cameras present, listed once per time the page shows; `None` while the listing runs.
+    devices: Arc<Mutex<Option<Vec<String>>>>,
+    /// The camera the flip button chose; the setting is not changed.
+    device_override: Option<String>,
+    /// The capture flash ends at this time (`now_ms`).
+    flash_until: Option<f64>,
+    can_flip_pushed: Option<bool>,
+    flash_pushed: f32,
     /// Frames and status come from here instead of the camera (`VNOTCH_CAMERA_FIXTURE`, offscreen snapshots only).
     fixture: Option<CameraView>,
 }
@@ -81,8 +93,68 @@ impl Core {
             }
             CameraStatus::Idle | CameraStatus::Failed(_) => {
                 self.motion.prime();
-                self.feed.request_start(&live::current().camera_device_id);
+                self.feed.request_start(&self.device_id());
             }
+        }
+    }
+
+    /// The camera to open: the flip button's choice, else the setting (empty: the first camera).
+    fn device_id(&self) -> String {
+        self.device_override
+            .clone()
+            .unwrap_or_else(|| live::current().camera_device_id.clone())
+    }
+
+    /// The cameras present once the listing finished.
+    fn camera_ids(&self) -> Vec<String> {
+        self.devices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .unwrap_or_default()
+    }
+
+    /// Starts the camera after the active one.
+    fn flip(&mut self) {
+        let ids = self.camera_ids();
+        let Some(next) = next_device(&ids, &self.device_id()).map(str::to_owned) else {
+            return;
+        };
+        if !self.feed.is_running() {
+            self.motion.prime();
+        }
+        self.feed.request_start(&next);
+        self.device_override = Some(next);
+    }
+
+    /// Saves the newest frame as a screenshot and flashes the well.
+    fn capture(&mut self) {
+        let Some(frame) = self.view().frame else {
+            return;
+        };
+        let Some(bgra) = packed_bgra(&frame) else {
+            return;
+        };
+        if crate::capture::screenshot_frame(frame.width, frame.height, bgra)
+            && !crate::power::battery_now().is_battery_saver
+        {
+            self.flash_until = Some(self.now_ms() + FLASH_MS);
+        }
+    }
+
+    /// Lists the cameras on a worker thread, as the Devices settings page does; a failure leaves the list empty.
+    fn list_cameras(&self) {
+        let slot = Arc::clone(&self.devices);
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let spawned = std::thread::Builder::new()
+            .name("camera-list".to_owned())
+            .spawn(move || {
+                let ids = enumerate_ids();
+                *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(ids);
+            });
+        if let Err(e) = spawned {
+            crate::log::error("CAMERA", &format!("listing thread: {e}"));
+            *self.devices.lock().unwrap_or_else(PoisonError::into_inner) = Some(Vec::new());
         }
     }
 
@@ -140,6 +212,11 @@ impl Default for Camera {
                 held: None,
                 pushed: None,
                 last_sync: None,
+                devices: Arc::new(Mutex::new(Some(Vec::new()))),
+                device_override: None,
+                flash_until: None,
+                can_flip_pushed: None,
+                flash_pushed: 0.0,
                 fixture: None,
             })),
             watchdog: Rc::new(Timer::default()),
@@ -188,6 +265,7 @@ impl NotchPage for Camera {
             arm_watchdog(&core, &watchdog);
             frames.request();
         });
+        bind_buttons(&self.core, &self.watchdog, cx);
         if let Ok(mut c) = self.core.try_borrow_mut() {
             c.fixture = fixture_from_env();
             if c.fixture.is_some() {
@@ -206,6 +284,8 @@ impl NotchPage for Camera {
             bridge.set_error_text(i18n::tr("notch.camera.error").into());
             bridge.set_retry_text(i18n::tr("notch.camera.retry").into());
             core.pushed = None;
+            core.can_flip_pushed = None;
+            core.list_cameras();
         } else {
             core.leave();
         }
@@ -242,11 +322,109 @@ impl NotchPage for Camera {
         if core.pushed != Some(next) {
             push(&mut core, cx, next, blur_dip);
         }
-        if core.feed.is_running() && core.fixture.is_none() || core.motion.is_animating() {
-            Wake::Frame
-        } else {
-            Wake::Idle
+        push_extras(&mut core, cx, now)
+    }
+}
+
+/// The id of the camera after `active` in `ids`; an `active` that is not listed counts as the first camera. `None`
+/// when there is no other camera to flip to.
+fn next_device<'a>(ids: &'a [String], active: &str) -> Option<&'a str> {
+    if ids.len() < 2 {
+        return None;
+    }
+    let at = ids.iter().position(|id| id == active).unwrap_or(0);
+    ids.get((at + 1) % ids.len()).map(String::as_str)
+}
+
+/// The ids of the cameras present; empty when they cannot be listed.
+#[cfg(windows)]
+fn enumerate_ids() -> Vec<String> {
+    match vnotch_rust::sys::webcam::devices::enumerate_color_devices() {
+        Ok(devices) => devices.into_iter().map(|d| d.id).collect(),
+        Err(e) => {
+            crate::log::error("CAMERA", &format!("listing failed: {e}"));
+            Vec::new()
         }
+    }
+}
+
+/// No webcam backend on this platform.
+#[cfg(not(windows))]
+fn enumerate_ids() -> Vec<String> {
+    Vec::new()
+}
+
+/// The frame's pixels as tightly packed rows (`width * 4` bytes each); `None` for a malformed frame.
+fn packed_bgra(frame: &CameraFrame) -> Option<Vec<u8>> {
+    let (w, h, stride) = (
+        frame.width as usize * 4,
+        frame.height as usize,
+        frame.stride as usize,
+    );
+    if w == 0 || h == 0 || stride < w || frame.bgra.len() < stride.checked_mul(h)? {
+        return None;
+    }
+    Some(
+        frame
+            .bgra
+            .chunks(stride)
+            .take(h)
+            .flat_map(|row| &row[..w])
+            .copied()
+            .collect(),
+    )
+}
+
+/// Wires the capture and flip buttons.
+fn bind_buttons(core: &Rc<RefCell<Core>>, watchdog: &Rc<Timer>, cx: &PageCx<'_>) {
+    let (core_c, frames) = (Rc::clone(core), cx.frames.clone());
+    let bridge = cx.ui.global::<CameraBridge<'_>>();
+    bridge.on_capture(move || {
+        if let Ok(mut c) = core_c.try_borrow_mut() {
+            c.capture();
+        }
+        frames.request();
+    });
+    let (core, watchdog, frames) = (Rc::clone(core), Rc::clone(watchdog), cx.frames.clone());
+    bridge.on_flip(move || {
+        if let Ok(mut c) = core.try_borrow_mut() {
+            c.flip();
+        }
+        arm_watchdog(&core, &watchdog);
+        frames.request();
+    });
+}
+
+/// Pushes the capture flash and the flip button; returns when the page wants its next tick.
+fn push_extras(core: &mut Core, cx: &PageCx<'_>, now: f64) -> Wake {
+    let flashing = core.flash_until.is_some_and(|t| t > now);
+    if !flashing {
+        core.flash_until = None;
+    }
+    let flash = if flashing { FLASH_ALPHA } else { 0.0 };
+    if core.flash_pushed.to_bits() != flash.to_bits() {
+        core.flash_pushed = flash;
+        cx.ui.global::<CameraBridge<'_>>().set_flash(flash);
+    }
+    let listing = core
+        .devices
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_none();
+    let can_flip = core.camera_ids().len() >= 2;
+    if core.can_flip_pushed != Some(can_flip) {
+        core.can_flip_pushed = Some(can_flip);
+        cx.ui.global::<CameraBridge<'_>>().set_can_flip(can_flip);
+    }
+    if listing {
+        Wake::After(Duration::from_millis(200))
+    } else if core.feed.is_running() && core.fixture.is_none()
+        || core.motion.is_animating()
+        || flashing
+    {
+        Wake::Frame
+    } else {
+        Wake::Idle
     }
 }
 
@@ -498,6 +676,34 @@ mod tests {
             bgra,
             seq: 1,
         }
+    }
+
+    #[test]
+    fn flipping_goes_to_the_next_camera_and_wraps() {
+        let ids: Vec<String> = ["a", "b", "c"].map(str::to_owned).into();
+        assert_eq!(next_device(&ids, "c"), Some("a"));
+        assert_eq!(next_device(&ids, "a"), Some("b"));
+        assert_eq!(
+            next_device(&ids, ""),
+            Some("b"),
+            "the first camera is the default"
+        );
+        assert_eq!(next_device(&ids[..1], "a"), None);
+    }
+
+    #[test]
+    fn a_padded_frame_is_packed_row_by_row() {
+        let mut f = frame(2, 2, [1, 2, 3]);
+        f.stride = 12;
+        f.bgra = vec![
+            1, 1, 1, 1, 2, 2, 2, 2, 9, 9, 9, 9, 3, 3, 3, 3, 4, 4, 4, 4, 9, 9, 9, 9,
+        ];
+        assert_eq!(
+            packed_bgra(&f),
+            Some(vec![1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4])
+        );
+        f.bgra.truncate(10);
+        assert_eq!(packed_bgra(&f), None);
     }
 
     #[test]

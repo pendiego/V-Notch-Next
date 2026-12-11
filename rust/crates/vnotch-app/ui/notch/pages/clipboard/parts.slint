@@ -1,4 +1,5 @@
 import { Midnight } from "../../../theme/midnight.slint";
+import { MButton } from "../../../theme/components.slint";
 // Small pieces of the Clipboard page: bold text, a 16-unit symbol, the tray button and the one-line text field.
 
 import { ClipboardBridge } from "bridge.slint";
@@ -13,7 +14,7 @@ export component T inherits Text {
 // A symbol from the 16-unit grid (`src/tray_icon_data.rs`, even-odd fill).
 export component Glyph inherits Rectangle {
     in property <string> d;
-    in property <color> ink: #ffffff;
+    in property <color> ink: Midnight.ink;
     Path {
         width: parent.width;
         height: parent.height;
@@ -25,43 +26,31 @@ export component Glyph inherits Rectangle {
     }
 }
 
-// A tray button (`TrayButton`): a pill with a thin rim and a centred label, as wide as its label plus 28.
-// Tones: 0 plain, 1 accent, 2 destructive, 3 quiet, 4 disabled (takes the press and does nothing).
+// A tray button as wide as its label plus 28: the board's `MButton` with the old tone numbers.
+// Tones: 0 plain (secondary), 1 accent (primary), 2 destructive (danger), 3 quiet (ghost), 4 disabled (takes the press
+// and does nothing).
 export component Btn inherits Rectangle {
     in property <string> text;
     in property <int> tone;
     in property <length> pill: 30px;
     callback clicked();
-    property <bool> hov: ta.has-hover && root.tone != 4;
     width: label.preferred-width + 28px;
     height: root.pill;
-    border-radius: root.pill / 2;
-    border-width: 1px;
-    border-color: #ffffff0f;
-    background: root.tone == 0 ? (hov ? #ffffff26 : #1c1c1e)
-        : root.tone == 1 ? (hov ? #8ea2ff34 : Midnight.accent.with-alpha(0.118))
-        : root.tone == 2 ? (hov ? #ff5a50 : #ff5a52)
-        : root.tone == 3 ? (hov ? #ffffff26 : transparent)
-        : #ffffff14;
-    ta := TouchArea {
-        clicked => {
-            if root.tone != 4 {
-                root.clicked();
-            }
-        }
+    label := Text {
+        visible: false;
+        text: root.text;
+        font-size: 12px;
+        font-weight: Midnight.bold;
     }
-    label := T {
+    MButton {
         width: parent.width;
         height: parent.height;
-        text: root.text;
-        font-size: 12.5px;
-        horizontal-alignment: center;
-        overflow: clip;
-        color: root.tone == 0 ? #ffffff
-            : root.tone == 1 ? (hov ? #ffffff : Midnight.accent)
-            : root.tone == 2 ? #ffffff
-            : root.tone == 3 ? (hov ? #ffffff : #ffffff99)
-            : #ffffff60;
+        label: root.text;
+        kind: root.tone == 1 ? 0 : root.tone == 2 ? 2 : root.tone == 3 ? 3 : 1;
+        enabled: root.tone != 4;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
@@ -69,7 +58,7 @@ export component Btn inherits Rectangle {
 // in the accent colour at the position Slint reports; Rust bumps `rev` to move the caret and selection it chose.
 export component ClipField inherits Rectangle {
     in property <string> hint;
-    in property <length> font-size: 12.5px;
+    in property <length> font-size: Midnight.body;
     in property <length> pad: 12px;
     in property <length> caret-h: 15px;
     in property <bool> boxed: true;
@@ -77,6 +66,8 @@ export component ClipField inherits Rectangle {
     in property <bool> ghost;
     in property <bool> password;
     in property <bool> want-focus;
+    in property <bool> error;
+    in property <color> fill: Midnight.s2;
     in-out property <string> text <=> input.text;
     in-out property <int> caret;
     in-out property <int> anchor;
@@ -113,10 +104,10 @@ export component ClipField inherits Rectangle {
             input.focus();
         }
     }
-    background: root.boxed ? #1c1c1e : transparent;
-    border-radius: root.boxed ? root.height / 2 : 0px;
+    background: root.boxed ? root.fill : transparent;
+    border-radius: root.boxed ? Midnight.r-sm : 0px;
     border-width: root.boxed ? 1px : 0px;
-    border-color: #ffffff0f;
+    border-color: root.error ? Midnight.danger : input.has-focus ? Midnight.accent : Midnight.hair;
     // A press on the padding focuses the field too.
     TouchArea {
         clicked => {
@@ -135,7 +126,8 @@ export component ClipField inherits Rectangle {
             height: parent.height;
             text: root.hint;
             font-size: root.font-size;
-            color: root.boxed ? #ffffff8a : #ffffff99;
+            font-weight: Midnight.regular;
+            color: Midnight.ink3;
         }
         input := TextInput {
             x: -clip.scroll;
@@ -143,13 +135,13 @@ export component ClipField inherits Rectangle {
             height: parent.height;
             single-line: true;
             font-size: root.font-size;
-            font-weight: 700;
+            font-weight: Midnight.regular;
             input-type: root.password ? InputType.password : InputType.text;
-            color: root.ghost ? transparent : #ffffff;
+            color: root.ghost ? transparent : Midnight.ink;
             text-cursor-width: 0px;
             vertical-alignment: center;
-            selection-background-color: root.ghost ? transparent : #ffffff40;
-            selection-foreground-color: root.ghost ? transparent : #ffffff;
+            selection-background-color: root.ghost ? transparent : Midnight.accent-soft;
+            selection-foreground-color: root.ghost ? transparent : Midnight.ink;
             changed has-focus => {
                 root.focus-changed(self.has-focus);
                 if self.has-focus && root.caret-pending {

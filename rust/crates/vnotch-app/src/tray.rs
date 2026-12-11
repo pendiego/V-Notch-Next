@@ -14,11 +14,14 @@ use windows_sys::Win32::UI::Shell::{
 };
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, HICON, HMENU, IDI_APPLICATION,
+    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU, IDI_APPLICATION,
     IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_CHECKED, MF_SEPARATOR,
     MF_STRING, MF_UNCHECKED, PostMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON,
     TrackPopupMenu, WM_APP, WM_NULL,
+    GetSystemMetrics, SM_CXSMICON, SM_CYSMICON,
 };
+#[cfg(windows)]
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
 #[cfg(windows)]
 use crate::i18n;
@@ -71,30 +74,48 @@ pub struct MenuState {
 #[cfg(windows)]
 pub struct Tray {
     icon: HICON,
+    /// Whether `icon` came from `LoadImageW` (ours to destroy) rather than the shared stock icon.
+    owned: bool,
 }
 
 #[cfg(windows)]
 impl Tray {
-    /// Loads `logo.ico` from `exe_dir`, falling back to the stock application icon.
+    /// Loads the icon embedded in the executable (resource id 1, at the tray size), else `logo.ico` from `exe_dir`, else
+    /// the stock application icon.
     #[must_use]
     pub fn new(exe_dir: &Path) -> Self {
-        let path = wide(&exe_dir.join("logo.ico").to_string_lossy());
-        // SAFETY: `path` is NUL-terminated; a null instance with LR_LOADFROMFILE loads from disk.
+        // SAFETY: the module handle is this executable's; resource id 1 is passed as MAKEINTRESOURCE, and the metrics
+        // are plain reads.
         let mut icon = unsafe {
             LoadImageW(
-                null_mut(),
-                path.as_ptr(),
+                GetModuleHandleW(null()),
+                std::ptr::without_provenance(1),
                 IMAGE_ICON,
+                GetSystemMetrics(SM_CXSMICON),
+                GetSystemMetrics(SM_CYSMICON),
                 0,
-                0,
-                LR_LOADFROMFILE | LR_DEFAULTSIZE,
             )
         };
         if icon.is_null() {
+            let path = wide(&exe_dir.join("logo.ico").to_string_lossy());
+            // SAFETY: `path` is NUL-terminated; a null instance with LR_LOADFROMFILE loads from disk.
+            icon = unsafe {
+                LoadImageW(
+                    null_mut(),
+                    path.as_ptr(),
+                    IMAGE_ICON,
+                    0,
+                    0,
+                    LR_LOADFROMFILE | LR_DEFAULTSIZE,
+                )
+            };
+        }
+        let owned = !icon.is_null();
+        if !owned {
             // SAFETY: IDI_APPLICATION is a predefined resource id, valid with a null instance.
             icon = unsafe { LoadIconW(null_mut(), IDI_APPLICATION) };
         }
-        Self { icon }
+        Self { icon, owned }
     }
 
     fn data(&self, hwnd: HWND) -> NOTIFYICONDATAW {
@@ -150,6 +171,16 @@ impl Tray {
             );
             PostMessageW(hwnd, WM_NULL, 0, 0);
             DestroyMenu(menu);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Tray {
+    fn drop(&mut self) {
+        if self.owned {
+            // SAFETY: the handle came from `LoadImageW` and the tray is unregistered before it drops.
+            unsafe { DestroyIcon(self.icon) };
         }
     }
 }

@@ -43,16 +43,6 @@ pub(super) fn color(ink: Ink, factor: f32) -> Color {
     Color::from_argb_u8(alpha as u8, ink.0, ink.1, ink.2)
 }
 
-/// A colour from `0xAARRGGBB`.
-pub(super) const fn argb(value: u32) -> Color {
-    Color::from_argb_u8(
-        (value >> 24) as u8,
-        (value >> 16) as u8,
-        (value >> 8) as u8,
-        value as u8,
-    )
-}
-
 /// A filled rectangle with corner radius `radius`; a circle when `radius` is half its side.
 pub(super) fn rect(at: (f32, f32), size: (f32, f32), radius: f32, fill: Color) -> OverlayItem {
     OverlayItem {

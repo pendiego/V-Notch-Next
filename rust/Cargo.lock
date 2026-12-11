@@ -4564,7 +4564,9 @@ dependencies = [
  "base64",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
+ "futures-util",
  "h2",
  "http",
  "http-body",
@@ -6062,12 +6064,13 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vnotch-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.4.3",
  "image",
  "postcard",
  "qrcode",
+ "reqwest",
  "rqrr",
  "serde",
  "serde_json",
@@ -6088,7 +6091,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "image",
@@ -6102,7 +6105,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "aho-corasick",
@@ -6134,7 +6137,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crossbeam-channel",
  "p256",
@@ -6155,7 +6158,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-uninstall"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "vnotch-core",

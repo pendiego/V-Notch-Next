@@ -13,19 +13,13 @@ use vnotch_core::spotlight::{Activation, ConfirmGate, SpotlightSearchItem, build
 use vnotch_rust::events::{EventQueue, WM_VNOTCH_WAKE};
 #[cfg(windows)]
 use vnotch_rust::sys::m09::events::{SPOTLIGHT_EVENT_QUEUE_CAP, SpotlightEvent};
-#[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_COMMAND};
 
 use crate::anim::Tween;
 use crate::easing::now_ms;
 use crate::i18n::{fill, tr};
 use crate::log;
 #[cfg(windows)]
-use crate::settings_ui::SHELL_CLASS;
-#[cfg(windows)]
 use crate::tray::{CMD_HIDE_FULLSCREEN, CMD_QUIT, CMD_SETTINGS};
-#[cfg(windows)]
-use crate::wide::wide;
 use crate::window_kit::clipboard;
 use crate::window_kit::mailbox::Mailbox;
 
@@ -34,7 +28,7 @@ use super::engine::{Debounce, Engine, Outcome, Stale};
 use super::icons::Icons;
 use super::layout;
 use super::list::List;
-use super::rows::{Icon, Row, chip_label, confirm_key};
+use super::rows::{Group, Icon, Row, chip_label, confirm_key, group_rows, header_above};
 
 /// Quiet time after the last keystroke before a query is sent.
 const DEBOUNCE_MS: f64 = 60.0;
@@ -420,7 +414,7 @@ impl Spotlight {
         if !query.is_empty() && build_search_url(&self.search_url, &query).is_some() {
             rows.push(Row::web(&query, &self.search_url, tr));
         }
-        self.rows = rows;
+        self.rows = group_rows(rows);
         self.list.set_len(self.rows.len());
         self.pending = !is_final;
         self.rows_rev += 1;
@@ -469,6 +463,22 @@ impl Spotlight {
     #[must_use]
     pub fn slots(&self) -> usize {
         layout::visible_slots(self.list.len(), self.max_slots)
+    }
+
+    /// The locale key of the group header drawn above each row on screen, `None` for a row that continues its group.
+    #[must_use]
+    pub fn headers(&self) -> Vec<Option<&'static str>> {
+        self.list
+            .range()
+            .map(|index| header_above(&self.rows, index).map(Group::label_key))
+            .collect()
+    }
+
+    /// Height of the list on screen: its rows and the group headers above them.
+    #[must_use]
+    pub fn list_height(&self) -> f32 {
+        let headers = self.headers().iter().flatten().count();
+        layout::list_height(headers, self.list.range().len())
     }
 
     /// The rows on screen and their position in the list.
@@ -541,24 +551,15 @@ impl Spotlight {
     }
 }
 
-/// Runs an app-level action on the notch thread, by posting its command to the shell window: the action may open
-/// windows or change settings, which must not happen while this model is borrowed.
+/// Runs an app-level action on the notch thread, by posting its command to the shell: the action may open windows or
+/// change settings, which must not happen while this model is borrowed.
 #[cfg(windows)]
 fn app_action(action: AppAction) {
-    let command = match action {
+    crate::notch::post_command(match action {
         AppAction::Settings => CMD_SETTINGS,
         AppAction::Quit => CMD_QUIT,
         AppAction::ToggleFullscreen => CMD_HIDE_FULLSCREEN,
-    };
-    let class = wide(SHELL_CLASS);
-    // SAFETY: a null title matches any window of the class; `class` is a NUL-terminated wide string.
-    let shell = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
-    if shell.is_null() {
-        log::error("SPOTLIGHT", "shell window not found");
-        return;
-    }
-    // SAFETY: posts a plain command to a window of this process; no pointers are passed.
-    unsafe { PostMessageW(shell, WM_COMMAND, command, 0) };
+    });
 }
 
 /// Linux: the shell window that app actions post to is Windows-only, so the bar reports them as unavailable.
@@ -636,5 +637,34 @@ mod tests {
         assert!(b.empty_message().is_some());
         assert_eq!(b.slots(), 1);
         assert_eq!(b.selected_slot(), None);
+    }
+
+    #[test]
+    fn results_sit_under_group_headers_and_selection_never_lands_on_one() {
+        use vnotch_core::spotlight::SpotlightResultKind::{Application, File};
+        let item = |kind, title: &str| SpotlightSearchItem::new(title, kind, title, title);
+        let mut b = bar();
+        b.edited("x");
+        b.set_results(
+            vec![
+                item(Application, "a1"),
+                item(File, "f"),
+                item(Application, "a2"),
+            ],
+            true,
+        );
+        assert_eq!(
+            b.headers(),
+            [
+                Some("spotlight.section.apps"),
+                None,
+                Some("spotlight.section.files"),
+                Some("spotlight.section.web")
+            ]
+        );
+        assert!((b.list_height() - (3.0 * 22.0 + 4.0 * 46.0)).abs() < f32::EPSILON);
+        b.move_list(|list| list.select(1));
+        b.key(Key::Down, Mods::default());
+        assert_eq!(b.selected_row().map(|r| r.title.as_str()), Some("f"));
     }
 }

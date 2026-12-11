@@ -40,7 +40,7 @@ pub(super) fn install(page: &Rc<ClipboardPage>) {
     }
 }
 
-/// Wave-N1 hook (clipboard), called by the host once the notch window exists: registers the OLE drop target that feeds
+/// Called by the host once the notch window exists: registers the OLE drop target that feeds
 /// dropped files and text to the history while the Clipboard page is shown. winit registered its own file drop target
 /// on the window; it is replaced. The compact pill's file shelf is not ported yet, so its shelf stays closed.
 pub(crate) fn attach_drop(hwnd: *mut core::ffi::c_void) {
@@ -62,7 +62,7 @@ pub(crate) fn attach_drop(hwnd: *mut core::ffi::c_void) {
     }
 }
 
-/// Wave-N1 hook (clipboard), called by the host before the notch window closes: removes the drop target.
+/// Called by the host before the notch window closes: removes the drop target.
 pub(crate) fn detach_drop(hwnd: *mut core::ffi::c_void) {
     clipboard_drop::revoke(hwnd);
 }

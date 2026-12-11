@@ -2,24 +2,15 @@
 //! and hidden.
 //!
 //! Opening goes through here from the tray or a [`Request`] queued by another window. Requests are
-//! queued and then drained on the notch thread (`WM_HUB_REQUEST`), which hands them to the window's
-//! own module: the windows live on the Slint thread.
+//! queued from any thread and then drained on the Slint thread, which hands them to the window's
+//! own module: the windows live there.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use vnotch_core::settings::model::NotchSettings;
-#[cfg(windows)]
-use windows_sys::Win32::Foundation::HWND;
-#[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use crate::log;
 use crate::settings_ui::live;
-
-/// Posted to the notch window when a request is queued; the notch thread then calls [`drain`].
-#[cfg(windows)]
-pub const WM_HUB_REQUEST: u32 = WM_APP + 0x20;
 
 /// One of the secondary windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,46 +37,37 @@ pub struct Request {
     pub text: Option<String>,
 }
 
-thread_local! {
-    static REQUESTS: RefCell<Vec<Request>> = const { RefCell::new(Vec::new()) };
-    /// The notch window as a `usize`, readable while the hub itself is borrowed.
-    static NOTCH: Cell<usize> = const { Cell::new(0) };
+static REQUESTS: Mutex<Vec<Request>> = Mutex::new(Vec::new());
+static SETTINGS: Mutex<Option<Arc<NotchSettings>>> = Mutex::new(None);
+
+/// Locks `m`; a panic while it was held leaves the data usable.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-thread_local! {
-    static SETTINGS: RefCell<Option<Rc<NotchSettings>>> = const { RefCell::new(None) };
-}
-
-/// Binds the hub to the notch window.
-#[cfg(windows)]
-pub fn install(notch: HWND, settings: &NotchSettings) {
-    NOTCH.with(|n| n.set(notch as usize));
-    SETTINGS.with(|s| *s.borrow_mut() = Some(Rc::new(settings.clone())));
+/// Gives the hub the settings its windows open with.
+pub fn install(settings: &NotchSettings) {
+    *lock(&SETTINGS) = Some(Arc::new(settings.clone()));
 }
 
 /// Re-reads the live settings and tells the open windows to do the same.
 pub fn apply_settings() {
     let settings = live::current();
-    SETTINGS.with(|s| *s.borrow_mut() = Some(Rc::new((*settings).clone())));
+    *lock(&SETTINGS) = Some(Arc::new((*settings).clone()));
     crate::translation::settings_changed();
 }
 
-/// Queues `request` for the notch thread and wakes it.
-#[cfg(windows)]
+/// Queues `request` from any thread; the Slint thread then runs it.
 pub fn request(window: Window, text: Option<String>) {
-    REQUESTS.with(|queue| queue.borrow_mut().push(Request { window, text }));
-    let notch = NOTCH.with(Cell::get) as HWND;
-    if !notch.is_null() {
-        // SAFETY: posting to the notch window, which is alive for the whole process.
-        unsafe {
-            PostMessageW(notch, WM_HUB_REQUEST, 0, 0);
-        }
-    }
+    lock(&REQUESTS).push(Request { window, text });
+    // Unit tests have no Slint loop; they drain by hand.
+    #[cfg(not(test))]
+    crate::slint_ui::runtime::post(drain);
 }
 
-/// Runs the queued requests. Called on the notch thread for each `WM_HUB_REQUEST`.
+/// Runs the queued requests.
 pub fn drain() {
-    let pending = REQUESTS.with(|queue| std::mem::take(&mut *queue.borrow_mut()));
+    let pending = std::mem::take(&mut *lock(&REQUESTS));
     for item in pending {
         open(item.window, item.text);
     }
@@ -93,7 +75,9 @@ pub fn drain() {
 
 /// Shows `window` with `initial` text where the window takes one.
 pub fn open(window: Window, initial: Option<String>) {
-    let Some(settings) = SETTINGS.with(|s| s.borrow().clone()) else {
+    #[cfg(test)]
+    tests::OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let Some(settings) = lock(&SETTINGS).clone() else {
         log::error("WINDOWS", "windows used before install");
         return;
     };
@@ -105,9 +89,26 @@ pub fn open(window: Window, initial: Option<String>) {
 /// Forgets the settings. Called once the message loop has ended; the windows themselves close with
 /// the Slint runtime.
 pub fn shutdown() {
-    SETTINGS.with(|s| *s.borrow_mut() = None);
+    *lock(&SETTINGS) = None;
 }
 
-/// Queues a window request for the notch thread: Windows-only; this platform has no hub window yet.
-#[cfg(not(windows))]
-pub fn request(_window: Window, _text: Option<String>) {}
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::{Window, drain, request};
+
+    /// How many times [`super::open`] ran.
+    pub(super) static OPENED: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn a_request_from_another_thread_opens_once() {
+        let before = OPENED.load(Ordering::Relaxed);
+        std::thread::spawn(|| request(Window::Translation, Some("hi".into())))
+            .join()
+            .unwrap_or_default();
+        drain();
+        drain();
+        assert_eq!(OPENED.load(Ordering::Relaxed) - before, 1);
+    }
+}

@@ -1,11 +1,12 @@
 //! Text widths for the title and artist rows. The rows scroll when their text is wider than the row, so the page needs
-//! the width Slint will lay the text out at: `DirectWrite` with the notch window's font (`Segoe UI Variable Display`)
-//! and the rows' bold weight gives the same advances without a round trip through the renderer.
+//! the width Slint will lay the text out at: `DirectWrite` with the notch window's font (`Segoe UI`) and the row's
+//! weight gives the same advances without a round trip through the renderer.
 
 #[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_TEXT_METRICS, DWriteCreateFactory,
+    IDWriteFactory,
 };
 #[cfg(windows)]
 use windows::core::w;
@@ -33,28 +34,32 @@ impl Measure {
     }
 
     #[cfg(windows)]
-    /// Width in DIPs of `text` drawn bold at `size` DIPs.
-    pub(super) fn width(&self, text: &str, size: f32) -> f64 {
-        self.layout_width(text, size)
+    /// Width in DIPs of `text` at `size` DIPs, bold or regular.
+    pub(super) fn width(&self, text: &str, size: f32, bold: bool) -> f64 {
+        self.layout_width(text, size, bold)
             .unwrap_or_else(|| text.chars().count() as f64 * f64::from(size) * ESTIMATE_EM)
     }
     #[cfg(not(windows))]
     /// Width in DIPs of `text` at `size` DIPs, estimated from its character count.
-    pub(super) fn width(&self, text: &str, size: f32) -> f64 {
+    pub(super) fn width(&self, text: &str, size: f32, _bold: bool) -> f64 {
         text.chars().count() as f64 * f64::from(size) * ESTIMATE_EM
     }
 
     #[cfg(windows)]
-    fn layout_width(&self, text: &str, size: f32) -> Option<f64> {
+    fn layout_width(&self, text: &str, size: f32, bold: bool) -> Option<f64> {
         let factory = self.0.as_ref()?;
         let units: Vec<u16> = text.encode_utf16().collect();
         // SAFETY: plain COM calls on a live factory; every argument outlives its call.
         unsafe {
             let format = factory
                 .CreateTextFormat(
-                    w!("Segoe UI Variable Display"),
+                    w!("Segoe UI"),
                     None,
-                    DWRITE_FONT_WEIGHT_BOLD,
+                    if bold {
+                        DWRITE_FONT_WEIGHT_BOLD
+                    } else {
+                        DWRITE_FONT_WEIGHT_REGULAR
+                    },
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     size,

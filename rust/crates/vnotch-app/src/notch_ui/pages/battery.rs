@@ -17,17 +17,29 @@ use vnotch_core::power::battery::BatterySnapshot;
 use super::{NotchPage, PageCx};
 use crate::batteryhub_feed::BatteryHubFeed;
 use crate::bluetooth_feed::BluetoothFeed;
-use crate::draw::Color;
 use crate::notch_ui::bridge::Wake;
 use crate::slint_ui::generated::{BatteryBridge, BatteryRowData};
 use crate::widgets::battery_page::{
-    BatteryRow, PER_COLUMN, PER_PAGE, centred_top, device_icon, level_icon, name_ink, page_count,
-    rows, sample_few, sample_rows, status, wheel_page,
+    BatteryKind, BatteryRow, PER_COLUMN, PER_PAGE, device_icon, level_icon, page_count, rows,
+    sample_few, sample_rows, status, wheel_page,
 };
-use crate::{i18n, icon_data, power, theme};
+use crate::{i18n, icon_data, power};
 
 /// How often the PC's battery and the device lists are read while the page shows.
 const POLL: Duration = Duration::from_secs(1);
+/// Where the first row starts (board `ROW_Y[0]`, under the nav row), and the bottom of the content area.
+const TOP: f32 = 44.0;
+const CONTENT_BOTTOM: f32 = 180.0;
+/// One row's height and the pitch between rows.
+const ROW_H: f32 = 34.0;
+const ROW_PITCH: f32 = 42.0;
+
+/// The first row's top for a short list: the rows centred in the content area, as a single wide column.
+#[allow(clippy::cast_precision_loss, reason = "at most three rows")]
+fn centred_top(count: usize) -> f32 {
+    let block = count.saturating_sub(1) as f32 * ROW_PITCH + ROW_H;
+    TOP + ((CONTENT_BOTTOM - TOP) - block).max(0.0) / 2.0
+}
 
 /// What was last pushed: the rows and the page they were cut for.
 type Shown = (Vec<BatteryRow>, usize);
@@ -54,8 +66,8 @@ impl Default for Battery {
             _ => (None, 0),
         };
         Self {
-            bluetooth: BluetoothFeed::start(false),
-            batteryhub: BatteryHubFeed::start(false),
+            bluetooth: BluetoothFeed::start_prewarmed(false),
+            batteryhub: BatteryHubFeed::start_prewarmed(false),
             pc: BatterySnapshot::default(),
             polled: None,
             page: Rc::new(Cell::new(page)),
@@ -67,29 +79,23 @@ impl Default for Battery {
     }
 }
 
-/// A slint colour from a notch ink.
-fn ink(c: Color) -> slint::Color {
-    slint::Color::from_argb_u8(c.3, c.0, c.1, c.2)
-}
-
-/// One row's text, inks, icons and bar fill, as `battery.slint` draws them.
+/// One row's text, tone, icons and bar fill, as `battery.slint` draws them.
 fn row_data(row: &BatteryRow) -> BatteryRowData {
-    let state = status(row);
-    let state_ink = state.map(|(_, c)| c);
-    let name = name_ink(row);
+    let state = status(row).map(|(key, _)| key);
     BatteryRowData {
         name: SharedString::from(row.name.as_str()),
         percent: row
             .percent
             .map_or_else(|| "—".into(), |p| format!("{p}%").into()),
-        state: state.map_or_else(SharedString::new, |(key, _)| i18n::tr(key).into()),
-        name_ink: ink(name),
-        percent_ink: ink(state_ink.unwrap_or(theme::INK)),
-        state_ink: ink(state_ink.unwrap_or(theme::INK_DIM)),
-        level_ink: ink(state_ink.unwrap_or(theme::INK_DIM)),
-        tile_ink: ink(state_ink.unwrap_or(name)),
-        fill_ink: ink(state_ink.unwrap_or(Color::WHITE)),
-        fill: row.percent.map_or(0.0, |p| f32::from(p) / 100.0),
+        state: state.map_or_else(SharedString::new, |key| i18n::tr(key).into()),
+        tone: match state {
+            None => 0,
+            Some("batteryHub.charging") => 1,
+            Some("batteryHub.low") => 2,
+            Some(_) => 3,
+        },
+        is_pc: row.kind == BatteryKind::Pc,
+        fill: row.percent.map_or(-1.0, |p| f32::from(p) / 100.0),
         device_icon: device_icon(row).into(),
         level_icon: level_icon(row).into(),
     }
@@ -164,7 +170,7 @@ impl NotchPage for Battery {
             bridge.set_first_top(if wide {
                 centred_top(self.rows.len())
             } else {
-                38.0
+                TOP
             });
             bridge.set_empty_text(i18n::tr("batteryHub.empty").into());
             bridge.set_empty_icon(icon_data::BAT_WARNING.into());
@@ -182,7 +188,7 @@ impl NotchPage for Battery {
 
 #[cfg(test)]
 mod tests {
-    use super::{BatteryRow, page_rows, row_data};
+    use super::{BatteryRow, centred_top, page_rows, row_data};
     use crate::widgets::battery_page::{BatteryKind, PER_PAGE, sample_rows};
 
     fn row(percent: Option<u8>) -> BatteryRow {
@@ -204,15 +210,24 @@ mod tests {
     }
 
     #[test]
-    fn charging_and_low_rows_take_the_state_ink_and_a_missing_level_shows_a_dash() {
-        let charging = row_data(&BatteryRow {
+    fn charging_and_low_rows_take_their_tone_and_a_missing_level_shows_a_dash() {
+        let tone = |r: &BatteryRow| row_data(r).tone;
+        let charging = BatteryRow {
             charging: true,
             ..row(Some(80))
-        });
-        assert_eq!(charging.fill_ink, slint::Color::from_rgb_u8(48, 209, 88));
+        };
+        assert_eq!(tone(&charging), 1);
+        assert_eq!(tone(&row(Some(15))), 2);
+        assert_eq!(tone(&row(Some(80))), 0);
         let none = row_data(&row(None));
         assert_eq!(none.percent.as_str(), "—");
-        assert!(none.fill.abs() < f32::EPSILON);
+        assert!(none.fill < 0.0);
         assert!(row_data(&row(Some(80))).state.is_empty());
+    }
+
+    #[test]
+    fn a_short_list_is_centred_in_the_content_area() {
+        assert!((centred_top(3) - 53.0).abs() < f32::EPSILON);
+        assert!((centred_top(1) - (44.0 + (136.0 - 34.0) / 2.0)).abs() < f32::EPSILON);
     }
 }

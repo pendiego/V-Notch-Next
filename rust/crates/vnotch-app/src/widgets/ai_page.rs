@@ -112,6 +112,33 @@ pub(crate) struct RowLayout {
     pub(crate) label: String,
     pub(crate) reset: Option<String>,
     pub(crate) percent: String,
+    /// The shown number as `"{n}%"` (a dash once expired), the focal figure of a card.
+    pub(crate) number: String,
+    /// Bar colour class, see [`quota_state`].
+    pub(crate) state: QuotaState,
+}
+
+/// The colour class of a quota bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuotaState {
+    Ok,
+    Warn,
+    Danger,
+    /// Status colours are off: the bar uses the accent.
+    Accent,
+}
+
+/// Bar colour class from the share still left: above 30% ok, down to 10% warn, below danger.
+pub(crate) fn quota_state(remaining: f64, status_colors: bool) -> QuotaState {
+    if !status_colors {
+        QuotaState::Accent
+    } else if remaining > 30.0 {
+        QuotaState::Ok
+    } else if remaining > 10.0 {
+        QuotaState::Warn
+    } else {
+        QuotaState::Danger
+    }
 }
 
 /// One provider column with everything it shows.
@@ -485,6 +512,8 @@ fn build_row(window: &AiQuotaWindow, spot: Spot, updated: Option<i64>, ctx: &Ctx
             .show_resets
             .then(|| reset_text(window, &visual)),
         percent: percent_label((!expired).then_some(shown), ctx.appearance.show_used),
+        number: number_label((!expired).then_some(shown)),
+        state: quota_state(visual.clamped_remaining_percent, ctx.appearance.status_colors),
     }
 }
 
@@ -596,13 +625,22 @@ fn weekday_and_time(unix_sec: i64) -> String {
     )
 }
 
-fn percent_text(value: f64, show_used: bool) -> String {
+/// The focal `"{n}%"` of a card, or a dash once its window has expired (`None`).
+fn number_label(shown: Option<f64>) -> String {
+    shown.map_or_else(|| "—".to_owned(), |v| format!("{}%", number_text(v)))
+}
+
+fn number_text(value: f64) -> String {
     let rounded = (value * 10.0).round() / 10.0;
-    let number = if (rounded - rounded.round()).abs() < f64::EPSILON {
+    if (rounded - rounded.round()).abs() < f64::EPSILON {
         format!("{}", rounded.round() as i64)
     } else {
         format!("{rounded:.1}")
-    };
+    }
+}
+
+fn percent_text(value: f64, show_used: bool) -> String {
+    let number = number_text(value);
     let key = if show_used {
         "aiUsage.used"
     } else {
@@ -619,7 +657,7 @@ fn capitalized(text: &str) -> String {
 }
 
 /// Lines a status text wraps to at `width`, estimated from its length (at least one).
-fn wrapped_lines(status: &str, width: f32) -> f32 {
+pub(crate) fn wrapped_lines(status: &str, width: f32) -> f32 {
     let per_line = (width / (STATUS_SIZE * CHARS_PER_EM)).max(1.0);
     (status.chars().count() as f32 / per_line).ceil().max(1.0)
 }
@@ -794,4 +832,18 @@ fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, button: Re
         space.y(button.top + button.height / 2.0),
     );
     cx.text_anchored(&label, center, Anchor::Center)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QuotaState, quota_state};
+
+    #[test]
+    fn quota_bar_state_follows_the_share_left() {
+        assert_eq!(quota_state(31.0, true), QuotaState::Ok);
+        assert_eq!(quota_state(30.0, true), QuotaState::Warn);
+        assert_eq!(quota_state(11.0, true), QuotaState::Warn);
+        assert_eq!(quota_state(10.0, true), QuotaState::Danger);
+        assert_eq!(quota_state(5.0, false), QuotaState::Accent);
+    }
 }

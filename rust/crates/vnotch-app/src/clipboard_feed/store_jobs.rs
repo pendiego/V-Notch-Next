@@ -99,6 +99,8 @@ pub enum Job {
     CopyPlain(Vec<EntryId>),
     /// Prepares entries for a drag to another app (`DragManyAsync`).
     Drag(Vec<EntryId>),
+    /// Materializes entries as files (or text) for a LocalSend send.
+    PrepareSend(Vec<EntryId>),
     /// Loads the details panel of an entry.
     Details {
         /// Echoed in the reply.
@@ -174,6 +176,8 @@ pub enum Reply {
     Copy(Prepared),
     /// Data ready for a drag.
     Drag(Prepared),
+    /// Data ready for a LocalSend send; `None` when the store failed.
+    PrepareSend(Option<Prepared>),
     /// The clipboard now holds these entries.
     Copied(Vec<EntryId>),
     /// The details panel content.
@@ -257,6 +261,7 @@ fn handle(ctx: &Ctx<'_>, job: Job) {
             Ok(prepared) => ctx.reply(Reply::Drag(prepared)),
             Err(e) => ctx.fail("drag", &e),
         },
+        Job::PrepareSend(ids) => prepare_send(ctx, &ids),
         Job::Details {
             ticket,
             id,
@@ -359,6 +364,17 @@ fn entry(host: &ClipboardStoreHost, id: EntryId) -> Option<ClipboardEntry> {
 fn content(host: &ClipboardStoreHost, id: EntryId) -> Option<ClipboardContent> {
     let bytes = host.read_content_abi(id, 0, (0, 0)).ok()?;
     postcard::from_bytes(&bytes).ok()
+}
+
+/// Prepares `ids` for a LocalSend send: files and images as exported files, a single entry's text as text.
+fn prepare_send(ctx: &Ctx<'_>, ids: &[EntryId]) {
+    match prepare(ctx.host, ids, true) {
+        Ok(prepared) => ctx.reply(Reply::PrepareSend(Some(prepared))),
+        Err(e) => {
+            log::error("CLIPBOARD", &format!("send failed: {e}"));
+            ctx.reply(Reply::PrepareSend(None));
+        }
+    }
 }
 
 /// Prepares the plain text of `ids` to paste into the previous window (`PasteAsPlainText`).

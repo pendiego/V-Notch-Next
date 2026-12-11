@@ -9,10 +9,14 @@ export struct ClipChip {
 }
 
 export struct ClipCard {
-    // 0 symbol (link, text, code), 1 image, 2 file, 3 colour.
+    // 0 text (three bars), 1 image, 2 file, 3 colour, 4 code (the excerpt), 5 link (the symbol), 6 a hidden sensitive
+    // entry (the lock).
     kind: int,
-    // The symbol's path (kind 0) and the colour of its glow, or of the colour card's disc.
+    // The link symbol's path (kind 5) and the colour of the colour card's disc and the file art.
     icon: string,
+    // The translated type badge ("TEXT", "PRIVATE", ...) and the first lines of a code entry.
+    badge: string,
+    excerpt: string,
     tint: color,
     thumb: image,
     has-thumb: bool,
@@ -160,10 +164,13 @@ export global ClipboardBridge {
     in property <bool> reset-ready;
     in property <bool> reset-busy;
 
-    // The approval prompt and the status toast.
+    // The approval prompt and the status toast: `status-text` empty hides it; `status-tone` 0 plain, 1 waiting,
+    // 2 progress, 3 done, 4 warning, 5 failed; `status-progress` is a percent for a bar, below 0 for none.
     in property <bool> approval;
     in property <string> approval-text;
-    in property <string> status;
+    in property <string> status-text;
+    in property <int> status-tone;
+    in property <int> status-progress: -1;
 
     // The card menu.
     in property <bool> menu-open;

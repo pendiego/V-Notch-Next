@@ -60,19 +60,19 @@ const CHECK_GLYPH: char = '\u{E73E}';
 const LOADING_GLYPH: char = '\u{E995}';
 
 /// Left edge of a row's label.
-const LABEL_X: f32 = 45.0;
+const LABEL_X: f32 = 46.0;
 /// Center of a row's icon.
-pub const ICON_X: f32 = 27.0;
+pub const ICON_X: f32 = 29.0;
 /// Center of a row's speaker glyph.
-const SPEAKER_X: f32 = 222.0;
+const SPEAKER_X: f32 = 193.0;
 /// Right edge of a row's percentage.
-const PERCENT_RIGHT: f32 = 423.7;
+const PERCENT_RIGHT: f32 = 412.0;
 /// The geometry the page's hit tests and the Slint page share lives in `audio_layout`.
 pub use super::audio_layout::{
     MENU_GAP, MENU_INSET, MENU_ITEM, PAGE_WIDTH, PILL_LEFT, PILL_SIZE, SCROLLBAR, SLIDER,
 };
 /// Center of the Device / Redirect column title.
-const DEVICE_COLUMN_X: f32 = 508.0;
+const DEVICE_COLUMN_X: f32 = 514.0;
 /// Center of the Volume column title.
 const VOLUME_COLUMN_X: f32 = 296.0;
 
@@ -96,7 +96,7 @@ pub struct HeaderPaint<'a> {
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
 pub fn header(cx: &DrawCx<'_>, space: &NotchSpace, h: &HeaderPaint<'_>) -> Result<()> {
-    let center = (space.x(23.0), space.y(h.y));
+    let center = (space.x(24.0), space.y(h.y));
     let turn = Matrix3x2::rotation_around(-90.0 * (1.0 - h.open), point(center));
     cx.icon_with(
         (CHEVRON, HEADER_TEXT),
@@ -104,7 +104,7 @@ pub fn header(cx: &DrawCx<'_>, space: &NotchSpace, h: &HeaderPaint<'_>) -> Resul
         &turn,
     )?;
     let heading = text(h.title, 17.0, Color::WHITE, cx);
-    cx.text_anchored(&heading, (space.x(34.7), space.y(h.y)), Anchor::Left)?;
+    cx.text_anchored(&heading, (space.x(36.0), space.y(h.y)), Anchor::Left)?;
     if h.open <= 0.001 {
         return Ok(());
     }

@@ -13,19 +13,25 @@ use crate::slint_ui::generated::OverlayItem;
 use crate::theme;
 use crate::widgets::banner_card::{
     NOTICE_BODY_FONT, NOTICE_INITIALS_FONT, NOTICE_LOGO_SIZE, NOTICE_TIME_FONT, NOTICE_TITLE_FONT,
-    NOTICE_TRACK_ALPHA, QUOTA_CRITICAL, QUOTA_GLYPH, QUOTA_TRACK, QUOTA_WARN, badge_fill,
-    badge_tint, format_percent, quota_row_anim, title_height,
+    QUOTA_GLYPH, QUOTA_TRACK, badge_tint, format_percent, quota_row_anim, quota_state,
+    title_height,
 };
 use crate::{i18n, icon_data};
 
 /// Extra height of a clipped, wrapped text box, in DIPs.
 const CLIP_SLACK: f32 = 3.0;
 const HEADER_FONT: f32 = 11.5;
-const BUTTON_RADIUS: f32 = 8.0;
+/// A button's label size, and its largest corner radius (`r-md`, capped at half its height).
+const BUTTON_FONT: f32 = 12.0;
+const BUTTON_RADIUS: f32 = 14.0;
 const BUTTON_SIDE_PAD: f32 = 10.0;
-const ACCENT_INK: Ink = Ink(0x0B, 0x0B, 0x0F, 255);
-const DANGER_FILL: Ink = Ink(0xFF, 0x5A, 0x52, 0x33);
-const PLAIN_FILL: Ink = Ink(255, 255, 255, 0x1F);
+/// Gap between a quota badge and the provider's name, in DIPs.
+const BADGE_GAP: f32 = 12.0;
+/// Ink on an accent fill (`on-accent`).
+const ON_ACCENT: Ink = Ink(0x05, 0x0A, 0x18, 255);
+/// `danger-soft`: the danger red at alpha 0x2E.
+const DANGER_FILL: Ink = Ink(0xFF, 0x5F, 0x57, 0x2E);
+const PLAIN_FILL: Ink = theme::SURFACE_2;
 
 /// The card's display list. `logo` is the sending app's logo as an image, when it has one.
 pub(super) fn card(view: &View<'_>, logo: Option<&Image>) -> Vec<OverlayItem> {
@@ -80,7 +86,7 @@ fn quota_header(
     out.push(items::disc(
         centre,
         side / 2.0 * scale,
-        items::color(badge_fill(tint), fade),
+        items::color(theme::SURFACE_2, fade),
     ));
     let glyph = QUOTA_GLYPH * scale;
     out.push(items::icon(
@@ -90,11 +96,11 @@ fn quota_header(
         items::color(tint, fade),
     ));
     out.push(items::text(
-        (origin.0 + side + 10.0, centre.1),
+        (origin.0 + side + BADGE_GAP, centre.1),
         None,
         (
             layout::QUOTA_PROVIDER_SIZE as f32,
-            items::color(Ink::WHITE, fade),
+            items::color(theme::INK, fade),
             true,
         ),
         Align::Left,
@@ -118,11 +124,7 @@ fn quota_row(
     ),
 ) {
     let fade = anim.opacity;
-    let accent = if row.critical {
-        QUOTA_CRITICAL
-    } else {
-        QUOTA_WARN
-    };
+    let accent = quota_state(row.remaining);
     let row_top = top + rbox.top as f32 + anim.slide_y;
     let text_w =
         (width - layout::QUOTA_VALUE_COLUMN as f32 - layout::QUOTA_CONTEXT_RIGHT as f32).max(1.0);
@@ -131,7 +133,7 @@ fn quota_row(
     out.push(items::text(
         (left, row_top + label_h / 2.0),
         Some(text_w),
-        (label_size, items::color(Ink::WHITE, fade), true),
+        (label_size, items::color(theme::INK, fade), true),
         Align::Left,
         &row.label,
     ));
@@ -144,7 +146,7 @@ fn quota_row(
         (
             layout::QUOTA_CONTEXT_SIZE as f32,
             items::color(theme::INK_DIM, fade),
-            true,
+            false,
         ),
         context,
     ));
@@ -181,7 +183,12 @@ fn track(
         radius,
         items::color(rail, fade),
     ));
-    let filled = (width * fill.clamp(0.0, 1.0)).max(0.0);
+    // Never shorter than the line is tall, so a small fill still reads as a rounded dot.
+    let filled = if fill > 0.0 {
+        (width * fill.min(1.0)).max(height)
+    } else {
+        0.0
+    };
     if filled > 0.0 {
         out.push(items::rect(
             (left, top),
@@ -212,20 +219,21 @@ fn app_items(
         nb.content_height,
     ) as f32;
     let row_height = nb.row_height as f32;
-    let tint = badge_tint(&app.app_id);
     let mut out = Vec::new();
-    // The circular badge: the tint at 18%, then the logo, or else the initials.
+    // The circular badge, level with the title: the app's logo, the reminder's notes glyph, or else the initials.
     let host = layout::NOTICE_ICON as f32;
     let avatar = layout::NOTICE_AVATAR as f32;
-    let centre = (
-        left + avatar / 2.0,
-        top + (row_height - host) / 2.0 + host / 2.0,
-    );
-    out.push(items::disc(
-        centre,
-        avatar / 2.0,
-        items::color(badge_fill(tint), 1.0),
-    ));
+    let centre = (left + avatar / 2.0, top + host / 2.0);
+    // shortcut: a reminder is told apart by its title (reminders::notice sets no app id); give AppCard a kind if
+    // another app-less notice ever reuses that title.
+    let reminder =
+        logo.is_none() && app.app_id.is_empty() && app.title == i18n::tr("reminders.title");
+    let fill = if reminder {
+        theme::SURFACE_2
+    } else {
+        theme::SURFACE_3
+    };
+    out.push(items::disc(centre, avatar / 2.0, items::color(fill, 1.0)));
     if let Some(image) = logo {
         out.push(items::picture(
             image.clone(),
@@ -235,11 +243,21 @@ fn app_items(
             ),
             (NOTICE_LOGO_SIZE, NOTICE_LOGO_SIZE),
         ));
+    } else if reminder {
+        out.push(items::icon(
+            icon_data::NOTES,
+            (
+                centre.0 - NOTICE_LOGO_SIZE / 2.0,
+                centre.1 - NOTICE_LOGO_SIZE / 2.0,
+            ),
+            (NOTICE_LOGO_SIZE, NOTICE_LOGO_SIZE),
+            items::color(theme::INK_DIM, 1.0),
+        ));
     } else {
         out.push(items::text(
             centre,
             Some(avatar),
-            (NOTICE_INITIALS_FONT, items::color(tint, 1.0), true),
+            (NOTICE_INITIALS_FONT, items::color(theme::INK, 1.0), true),
             Align::Center,
             &app.initials,
         ));
@@ -252,14 +270,14 @@ fn app_items(
     out.push(items::text(
         (text_x, title_mid),
         Some((text_w - layout::NOTICE_TIME_RESERVE as f32).max(1.0)),
-        (NOTICE_TITLE_FONT, items::color(Ink::WHITE, 1.0), true),
+        (NOTICE_TITLE_FONT, items::color(theme::INK, 1.0), true),
         Align::Left,
         &app.title,
     ));
     out.push(items::text(
         (text_x + text_w, title_mid),
         Some(layout::NOTICE_TIME_RESERVE as f32),
-        (NOTICE_TIME_FONT, items::color(theme::INK_FAINT, 1.0), true),
+        (NOTICE_TIME_FONT, items::color(theme::INK_FAINT, 1.0), false),
         Align::Right,
         &i18n::tr("notification.now"),
     ));
@@ -271,25 +289,24 @@ fn app_items(
                 column_top + title_height() + layout::NOTICE_BODY_GAP as f32,
             ),
             (text_w, line_h * nb.body_lines as f32 + CLIP_SLACK),
-            (NOTICE_BODY_FONT, items::color(theme::INK_DIM, 1.0), true),
+            (NOTICE_BODY_FONT, items::color(theme::INK_DIM, 1.0), false),
             &app.body,
         ));
     }
     if nb.track {
-        let rail = Ink(tint.0, tint.1, tint.2, NOTICE_TRACK_ALPHA);
         track(
             &mut out,
             (
-                left + 2.0,
+                left,
                 top + row_height + layout::NOTICE_TRACK_GAP as f32,
-                nb.card_width as f32 - 4.0,
+                nb.card_width as f32,
             ),
             (
                 layout::NOTICE_TRACK_HEIGHT as f32,
                 view.progress.unwrap_or(0.0) as f32,
                 1.0,
             ),
-            (rail, tint),
+            (theme::TRACK, theme::accent()),
         );
     }
     out
@@ -329,22 +346,23 @@ fn agent_button(out: &mut Vec<OverlayItem>, button: &AgentButton) {
     out.push(items::rect(
         (r.x as f32, r.y as f32),
         (r.w as f32, r.h as f32),
-        BUTTON_RADIUS,
+        BUTTON_RADIUS.min(r.h as f32 / 2.0),
         items::color(fill, 1.0),
     ));
     out.push(items::text(
         ((r.x + r.w / 2.0) as f32, (r.y + r.h / 2.0) as f32),
         Some(r.w as f32 - BUTTON_SIDE_PAD),
-        (BODY_FONT as f32, items::color(ink, 1.0), true),
+        (BUTTON_FONT, items::color(ink, 1.0), true),
         Align::Center,
         &button.label,
     ));
 }
 
-/// Fill and ink of a button: the affirmative and selected ones are solid accent, refusals are tinted red.
+/// Fill and ink of a button: the affirmative and selected ones are primary (accent), refusals danger-soft, the rest
+/// secondary (`s2`).
 fn button_style(tone: Tone, selected: bool) -> (Ink, Ink) {
     match (tone, selected) {
-        (_, true) | (Tone::Accent, _) => (theme::accent(), ACCENT_INK),
+        (_, true) | (Tone::Accent, _) => (theme::accent(), ON_ACCENT),
         (Tone::Danger, false) => (DANGER_FILL, theme::DANGER),
         (Tone::Plain, false) => (PLAIN_FILL, theme::INK),
     }
@@ -356,9 +374,17 @@ mod tests {
 
     #[test]
     fn the_affirmative_and_the_chosen_button_are_solid_accent() {
-        assert_eq!(button_style(Tone::Accent, false).1.0, ACCENT_INK.0);
-        assert_eq!(button_style(Tone::Plain, true).1.0, ACCENT_INK.0);
+        assert_eq!(button_style(Tone::Accent, false).1.0, ON_ACCENT.0);
+        assert_eq!(button_style(Tone::Plain, true).1.0, ON_ACCENT.0);
         assert_eq!(button_style(Tone::Danger, false).0.3, DANGER_FILL.3);
         assert_eq!(button_style(Tone::Plain, false).0.3, PLAIN_FILL.3);
+    }
+
+    #[test]
+    fn a_quota_row_turns_amber_then_red_as_it_runs_out() {
+        let rgb = |c: Ink| (c.0, c.1, c.2);
+        assert_eq!(rgb(quota_state(31.0)), rgb(theme::OK));
+        assert_eq!(rgb(quota_state(30.0)), rgb(theme::WARN));
+        assert_eq!(rgb(quota_state(10.0)), rgb(theme::DANGER));
     }
 }

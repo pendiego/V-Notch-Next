@@ -331,6 +331,8 @@ pub struct NotchSettings {
     pub clipboard_capture_images: bool,
     /// Capture file-drop clipboard changes.
     pub clipboard_capture_files: bool,
+    /// Find LocalSend devices on the network and offer "Send to" in the tray card menu.
+    pub clipboard_localsend: bool,
     /// Clipboard capture debounce delay in ms `[100, 2000]`.
     pub clipboard_capture_delay: i32,
     /// Global clipboard drawer hotkey.
@@ -731,6 +733,7 @@ impl Default for NotchSettings {
             clipboard_capture_text: true,
             clipboard_capture_images: true,
             clipboard_capture_files: true,
+            clipboard_localsend: false,
             clipboard_capture_delay: 250,
             clipboard_hotkey: String::new(),
             capture_screenshot_dir: String::new(),
@@ -1081,6 +1084,7 @@ impl NotchSettings {
             && self.capture_save_to_disk == o.capture_save_to_disk
             && self.capture_copy_to_clipboard == o.capture_copy_to_clipboard
             && self.clipboard_capture_files == o.clipboard_capture_files
+            && self.clipboard_localsend == o.clipboard_localsend
             && self.clipboard_capture_delay == o.clipboard_capture_delay
             && self.clipboard_max_entries == o.clipboard_max_entries
             && self.clipboard_max_size_mb == o.clipboard_max_size_mb

@@ -44,7 +44,9 @@ pub fn accent() -> Color {
 
 /// Makes `rgb` the accent of every notch page, or restores the default with `None`.
 pub fn set_accent(rgb: Option<(u8, u8, u8)>) {
-    let packed = rgb.map_or(NO_SWATCH, |(r, g, b)| u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b));
+    let packed = rgb.map_or(NO_SWATCH, |(r, g, b)| {
+        u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
+    });
     ACCENT_SWATCH.store(packed, Ordering::Relaxed);
 }
 /// Pocket style: section headers, "Clear", highlights (gold).
@@ -64,8 +66,8 @@ pub const RADIUS_TILE: f32 = 16.0;
 pub const WAVE_AMPLITUDE: f32 = 2.2;
 /// Wavelength of the wavy edge in DIPs.
 pub const WAVE_LENGTH: f32 = 30.0;
-/// The thin line inside the folded pill's bottom edge while nothing tints it.
-pub const PILL_LINE: Color = Color(0x2A, 0x2A, 0x2A, 255);
+/// The thin line inside the folded pill's bottom edge while nothing tints it: the track.
+pub const PILL_LINE: Color = Color(255, 255, 255, 0x1F);
 /// Stroke width of that line in DIPs.
 pub const PILL_LINE_STROKE: f32 = 2.0;
 

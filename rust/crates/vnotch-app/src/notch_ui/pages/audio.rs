@@ -15,11 +15,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use vnotch_core::audio::mixer::{AudioDeviceInfo, AudioMixerSnapshot, AudioSessionInfo};
 use vnotch_core::platform::shell_state::NotchView;
 
-use super::{NotchPage, PageCx};
+use super::{NotchPage, PageCx, set_rows};
 use crate::app_icon::RgbaIcon;
 use crate::audio_feed::{AudioFeed, IconLookup, MixerView, MixerWrite, VolumeTarget};
 use crate::easing::{Anim, Ease, Motion, now_ms};
@@ -55,10 +55,8 @@ const SHIMMER_MS: f64 = 1_600.0;
 const WHEEL_STEP: f32 = 48.0;
 /// Slint's winit backend reports one wheel notch as 60 logical pixels.
 const WHEEL_NOTCH_PX: f32 = 60.0;
-/// Widest application name (C# `MaxWidth = 130`).
-const APP_NAME_MAX: f32 = 130.0;
-/// Widest system row label.
-const SYSTEM_NAME_MAX: f32 = 160.0;
+/// Widest row label (board `mixer_row`).
+const NAME_MAX: f32 = 122.0;
 /// How often the page looks at the mixer poll while nothing animates.
 const POLL_LOOK: Duration = Duration::from_millis(250);
 
@@ -314,7 +312,7 @@ fn in_slider(x: f32, y: f32, row_y: f32) -> bool {
 }
 
 fn in_speaker(x: f32, y: f32, row_y: f32) -> bool {
-    (211.0..=233.0).contains(&x) && (row_y - 11.0..=row_y + 11.0).contains(&y)
+    (182.0..=204.0).contains(&x) && (row_y - 11.0..=row_y + 11.0).contains(&y)
 }
 
 fn in_pill(x: f32, y: f32, row_y: f32) -> bool {
@@ -1100,7 +1098,7 @@ impl Mixer {
             alpha: alpha * reveal,
             kind: row.kind,
             label: i18n::tr(row.label),
-            label_max: SYSTEM_NAME_MAX,
+            label_max: NAME_MAX,
             percent: percent(ratio),
             muted,
             fill_w: SLIDER.fill_width(ratio),
@@ -1171,7 +1169,7 @@ impl Mixer {
             alpha: alpha * reveal,
             kind: 2,
             label: session.display_name.clone(),
-            label_max: APP_NAME_MAX,
+            label_max: NAME_MAX,
             percent: percent(ratio),
             muted,
             fill_w: SLIDER.fill_width(ratio),
@@ -1209,19 +1207,6 @@ impl Mixer {
 /// `"{n}%"` of a ratio.
 fn percent(ratio: f32) -> String {
     format!("{}%", (ratio * 100.0).round())
-}
-
-/// Replaces the model's rows with `rows`, touching only the rows that changed.
-fn push_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
-    if model.row_count() == rows.len() {
-        for (i, row) in rows.into_iter().enumerate() {
-            if model.row_data(i).as_ref() != Some(&row) {
-                model.set_row_data(i, row);
-            }
-        }
-    } else {
-        model.set_vec(rows);
-    }
 }
 
 /// An application icon as a Slint image; `None` for an empty or inconsistent bitmap.
@@ -1331,11 +1316,12 @@ impl Audio {
                     hovered,
                 })
                 .collect();
-            push_rows(&self.menu_items, items);
+            set_rows(&self.menu_items, items);
         }
     }
 
     fn push_content(&mut self, bridge: &AudioBridge<'_>, content: ContentOut) {
+        bridge.set_viewport_top(VIEWPORT_TOP);
         bridge.set_viewport_h(content.viewport_h);
         bridge.set_system_header(header_data(content.system));
         bridge.set_apps_header(header_data(content.apps));
@@ -1348,13 +1334,13 @@ impl Audio {
             .into_iter()
             .map(|r| self.row_data(r))
             .collect();
-        push_rows(&self.system_rows, system);
+        set_rows(&self.system_rows, system);
         let apps: Vec<_> = content
             .app_rows
             .into_iter()
             .map(|r| self.row_data(r))
             .collect();
-        push_rows(&self.app_rows, apps);
+        set_rows(&self.app_rows, apps);
         bridge.set_edge_top(content.edges.0);
         bridge.set_edge_bottom(content.edges.1);
         bridge.set_has_thumb(content.thumb.is_some());
@@ -1396,12 +1382,6 @@ impl Audio {
             hovered: None,
         });
     }
-}
-
-/// The accent colour as a Slint colour.
-fn accent() -> slint::Color {
-    let c = crate::theme::accent();
-    slint::Color::from_argb_u8(c.3, c.0, c.1, c.2)
 }
 
 /// The header chevron (`M0,0 L8,0 L4,5 Z`, pointing down) turned `-90 * (1 - open)` degrees about its centre, in a 16 x 16
@@ -1594,14 +1574,14 @@ mod tests {
     }
 
     /// Page y of the output row's centre with nothing scrolled.
-    const OUTPUT_Y: f32 = 92.9;
+    const OUTPUT_Y: f32 = 98.0;
 
     #[test]
-    fn rows_land_where_the_old_page_drew_them() {
+    fn rows_land_where_the_board_draws_them() {
         let mut m = settled();
         let c = rows(&mut m, 1_000.0);
         assert!((c.system_rows[0].y - OUTPUT_Y).abs() < 0.1);
-        assert!((c.system.y - 57.2).abs() < 0.1);
+        assert!((c.system.y - 66.0).abs() < 0.1);
         assert_eq!(
             c.system_rows[0].pill_label,
             "Speakers (Realtek High Definition Audio)"
@@ -1678,8 +1658,8 @@ mod tests {
     fn the_speaker_mutes_and_the_pill_opens_a_menu_that_picks_a_device() {
         let mut m = settled();
         rows(&mut m, 1_000.0);
-        m.pointer("down", "left", (222.0, OUTPUT_Y), 1_000.0);
-        m.pointer("up", "left", (222.0, OUTPUT_Y), 1_010.0);
+        m.pointer("down", "left", (193.0, OUTPUT_Y), 1_000.0);
+        m.pointer("up", "left", (193.0, OUTPUT_Y), 1_010.0);
         assert!(matches!(
             writes(&m).last(),
             Some(MixerWrite::Mute(VolumeTarget::Output))

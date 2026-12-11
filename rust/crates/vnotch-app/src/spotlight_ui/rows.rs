@@ -104,6 +104,71 @@ impl Row {
     }
 }
 
+/// The group a row is listed under; rows of a group sit together under one header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// Applications.
+    Apps,
+    /// Files and folders.
+    Files,
+    /// Calculations.
+    Calculator,
+    /// Windows settings and system actions.
+    System,
+    /// The "Search in browser" entry.
+    Web,
+}
+
+impl Group {
+    /// The locale key of the group's header.
+    #[must_use]
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Apps => "spotlight.section.apps",
+            Self::Files => "spotlight.section.files",
+            Self::Calculator => "spotlight.section.calculator",
+            Self::System => "spotlight.section.system",
+            Self::Web => "spotlight.section.web",
+        }
+    }
+}
+
+impl Row {
+    /// The group this row is listed under.
+    #[must_use]
+    pub const fn group(&self) -> Group {
+        match &self.kind {
+            Kind::Web(_) => Group::Web,
+            Kind::Item(item) => match item.kind {
+                SpotlightResultKind::Application => Group::Apps,
+                SpotlightResultKind::File | SpotlightResultKind::Folder => Group::Files,
+                SpotlightResultKind::Calculation => Group::Calculator,
+                SpotlightResultKind::Settings | SpotlightResultKind::SystemAction => Group::System,
+            },
+        }
+    }
+}
+
+/// Orders `rows` by group in the order the groups first appear, keeping the engine's order inside a group.
+#[must_use]
+pub fn group_rows(mut rows: Vec<Row>) -> Vec<Row> {
+    let mut order: Vec<Group> = Vec::new();
+    for row in &rows {
+        if !order.contains(&row.group()) {
+            order.push(row.group());
+        }
+    }
+    rows.sort_by_key(|row| order.iter().position(|group| *group == row.group()));
+    rows
+}
+
+/// The group whose header is drawn above row `index`: the row starts a group.
+#[must_use]
+pub fn header_above(rows: &[Row], index: usize) -> Option<Group> {
+    let group = rows.get(index)?.group();
+    (index == 0 || rows.get(index - 1).map(Row::group) != Some(group)).then_some(group)
+}
+
 /// The confirmation key of a destructive system action, as a `'static` string the confirm gate can hold; empty for
 /// every other target.
 #[must_use]
@@ -350,5 +415,25 @@ mod tests {
         assert_eq!(chip_label("Ctrl + Alt + K").as_deref(), Some("Ctrl+Alt+K"));
         assert_eq!(chip_label("   "), None);
         assert_eq!(chip_label(""), None);
+    }
+
+    #[test]
+    fn rows_group_in_first_appearance_order_and_headers_start_each_group() {
+        let row = |kind, title: &str| Row::from_item(item(kind, title, title, ""), identity);
+        let rows = group_rows(vec![
+            row(SpotlightResultKind::Application, "app1"),
+            row(SpotlightResultKind::File, "file"),
+            row(SpotlightResultKind::Application, "app2"),
+            Row::web("q", "https://x.test/?q=%s", identity),
+        ]);
+        let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["app1", "app2", "file", "spotlight.webSearch"]);
+        let headers: Vec<Option<Group>> = (0..rows.len())
+            .map(|i| header_above(&rows, i))
+            .collect();
+        assert_eq!(
+            headers,
+            [Some(Group::Apps), None, Some(Group::Files), Some(Group::Web)]
+        );
     }
 }

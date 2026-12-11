@@ -1,6 +1,6 @@
 import { Midnight } from "../../theme/midnight.slint";
 // Audio mixer page (`src/notch_ui/pages/audio.rs`): the System and Applications sections in one scrolling viewport,
-// the device menu, the loading badge and the scrollbar, with the colours, sizes and positions of the C# `AudioMixerView`.
+// the device menu, the loading badge and the scrollbar, with the positions of the board (`parts/ai_audio.py`).
 // Rust lays every element out (page coordinates in DIPs, per-element opacity, hover emphasis) and hit-tests the pointer;
 // this file only draws. The page box is 620 DIPs wide; the navigation row covers its top 34 DIPs.
 
@@ -49,7 +49,7 @@ export global AudioBridge {
     in property <string> input-icon;
     // Content (shown once the first poll arrived).
     in property <bool> content-visible;
-    in property <length> viewport-top: 48.5px;
+    in property <length> viewport-top;
     in property <length> viewport-h;
     in property <AudioHeaderData> system-header;
     in property <AudioHeaderData> apps-header;
@@ -129,7 +129,7 @@ component Glyph {
     }
 }
 
-// A rounded rectangle with a one-DIP border drawn inside its bounds (WPF borders), over whatever is behind it.
+// A rounded rectangle with a one-DIP border drawn inside its bounds, over whatever is behind it.
 component Bordered {
     in property <color> fill;
     in property <length> radius;
@@ -146,159 +146,159 @@ component Bordered {
         height: parent.height;
         border-radius: root.radius;
         border-width: 1px;
-        border-color: #ffffff0f;
+        border-color: Midnight.hair;
     }
 }
 
-// The device pill at the right of a row (C# `CreateDeviceCombo`), centred on the row.
+// The device field at the right of a row (board `Field/Device`), centred on the row.
 component Pill {
     in property <AudioRowData> rd;
     x: 428px;
     y: -14px;
-    width: 160px;
+    width: 172px;
     height: 28px;
-    Bordered {
-        width: parent.width;
-        height: parent.height;
-        fill: rd.pill-hovered && rd.pill-interactive ? #ffffff26 : #1c1c1e;
-        radius: 6px;
+    Rectangle {
+        border-radius: Midnight.r-sm;
+        background: rd.pill-hovered && rd.pill-interactive ? Midnight.s3 : Midnight.s2;
     }
     if rd.kind < 2: FitPath {
-        x: 9px;
-        y: 7.5px;
-        box-size: 13px;
+        x: 10px;
+        y: 7px;
+        box-size: 14px;
         commands: rd.kind == 0 ? AudioBridge.output-icon : AudioBridge.input-icon;
         bx: rd.kind == 0 ? 32 : 1.335;
         by: rd.kind == 0 ? 32 : 1.757;
         bw: rd.kind == 0 ? 448 : 10.33;
         bh: rd.kind == 0 ? 448 : 15.679;
-        ink: #ffffff99;
+        ink: Midnight.ink2;
     }
     if rd.kind == 2: Glyph {
-        x: 15.5px - self.width / 2;
+        x: 17px - self.width / 2;
         y: 14px - self.height / 2;
         glyph: "\u{E898}";
         size: 13px;
-        ink: #ffffff99;
+        ink: Midnight.ink2;
     }
     Text {
-        x: 28px;
+        x: 30px;
         y: 4px;
-        width: rd.pill-interactive ? 98px : 120px;
+        width: 118px;
         height: 20px;
         text: rd.pill-label;
-        font-size: 12.5px;
-        font-weight: 700;
-        color: rd.pill-interactive ? #ffffff : #ffffff99;
+        font-size: Midnight.body;
+        color: rd.pill-interactive ? Midnight.ink : Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
     }
-    if rd.pill-interactive: Path {
-        x: 160px - 11px - 4px;
-        y: 11px;
+    Path {
+        x: 172px - 22px;
+        y: 12px;
         width: 8px;
-        height: 6px;
+        height: 4px;
         viewbox-width: 8;
-        viewbox-height: 6;
-        commands: "M0,0 L4,4 L8,0 M0,6 L4,2 L8,6";
-        stroke: #ffffff99;
+        viewbox-height: 4;
+        commands: "M0,0 L4,4 L8,0";
+        stroke: Midnight.ink2;
         stroke-width: 1.3px;
     }
 }
 
-// One volume row: icon, label, speaker, slider, percentage and device pill. Its origin is the row centre.
+// One volume row: icon, label, speaker, slider, percentage and device field. Its origin is the row centre. A muted row
+// is dimmed except for its device field.
 component RowView {
     in property <AudioRowData> rd;
     // Page y of the panel's top; the row sits at `rd.y` in page coordinates.
     in property <length> origin;
     property <length> bar: 4px * (1 + 0.75 * rd.hover);
-    property <length> knob: 7.5px * (1 + 0.18 * rd.hover);
+    property <length> knob: 7px * (1 + 0.18 * rd.hover);
     x: 0;
     y: rd.y - origin;
     width: 620px;
     height: 0px;
     opacity: rd.alpha;
 
-    if rd.kind < 2: FitPath {
-        x: 27px - 9px;
-        y: -9px;
-        box-size: 18px;
-        commands: rd.kind == 0 ? AudioBridge.output-icon : AudioBridge.input-icon;
-        bx: rd.kind == 0 ? 32 : 1.335;
-        by: rd.kind == 0 ? 32 : 1.757;
-        bw: rd.kind == 0 ? 448 : 10.33;
-        bh: rd.kind == 0 ? 448 : 15.679;
-        ink: #ffffff;
-    }
-    if rd.kind == 2 && rd.has-icon: Image {
-        x: 28px - 9px;
-        y: -9px;
-        width: 18px;
-        height: 18px;
-        source: rd.icon;
-    }
-    if rd.kind == 2 && !rd.has-icon: Glyph {
-        x: 28px - self.width / 2;
-        y: -self.height / 2;
-        glyph: "\u{E71D}";
-        size: 15px;
-        ink: #ffffff;
-    }
-    Text {
-        x: 45px;
-        y: -12px;
-        width: rd.label-max;
-        height: 24px;
-        text: rd.label;
-        font-size: 15px;
-        font-weight: 700;
-        color: #ffffff;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-    Glyph {
-        x: 222px - self.width / 2;
-        y: -self.height / 2;
-        glyph: rd.muted ? "\u{E74F}" : "\u{E767}";
-        size: 14px;
-        ink: #ffffff99;
-    }
-    // The slider: track and fill grow to 1.75x their height and the thumb to 1.18x while hovered.
     Rectangle {
-        x: 238.8px;
-        y: -bar / 2;
-        width: 140px;
-        height: bar;
-        border-radius: bar / 2;
-        background: #ffffff26;
-    }
-    Rectangle {
-        x: 238.8px;
-        y: -bar / 2;
-        width: rd.fill-w;
-        height: bar;
-        border-radius: bar / 2;
-        background: Midnight.accent;
-    }
-    Rectangle {
-        x: rd.thumb-x - knob;
-        y: -knob;
-        width: knob * 2;
-        height: knob * 2;
-        border-radius: knob;
-        background: #ffffff;
-    }
-    Text {
-        x: 423.7px - 60px;
-        y: -12px;
-        width: 60px;
-        height: 24px;
-        text: rd.percent;
-        font-size: 14px;
-        font-weight: 700;
-        color: #ffffff99;
-        horizontal-alignment: right;
-        vertical-alignment: center;
+        opacity: rd.muted ? 0.45 : 1.0;
+        if rd.kind < 2: FitPath {
+            x: 20px;
+            y: -9px;
+            box-size: 18px;
+            commands: rd.kind == 0 ? AudioBridge.output-icon : AudioBridge.input-icon;
+            bx: rd.kind == 0 ? 32 : 1.335;
+            by: rd.kind == 0 ? 32 : 1.757;
+            bw: rd.kind == 0 ? 448 : 10.33;
+            bh: rd.kind == 0 ? 448 : 15.679;
+            ink: Midnight.ink2;
+        }
+        if rd.kind == 2 && rd.has-icon: Image {
+            x: 20px;
+            y: -9px;
+            width: 18px;
+            height: 18px;
+            source: rd.icon;
+        }
+        if rd.kind == 2 && !rd.has-icon: Glyph {
+            x: 29px - self.width / 2;
+            y: -self.height / 2;
+            glyph: "\u{E71D}";
+            size: 16px;
+            ink: Midnight.ink2;
+        }
+        Text {
+            x: 46px;
+            y: -10px;
+            width: rd.label-max;
+            height: 20px;
+            text: rd.label;
+            font-size: Midnight.body;
+            color: Midnight.ink;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Glyph {
+            x: 193px - self.width / 2;
+            y: -self.height / 2;
+            glyph: rd.muted ? "\u{E74F}" : "\u{E767}";
+            size: 14px;
+            ink: Midnight.ink2;
+        }
+        // The slider: track and fill grow to 1.75x their height and the thumb to 1.18x while hovered.
+        Rectangle {
+            x: 212px;
+            y: -bar / 2;
+            width: 160px;
+            height: bar;
+            border-radius: bar / 2;
+            background: Midnight.track;
+        }
+        Rectangle {
+            x: 212px;
+            y: -bar / 2;
+            width: rd.fill-w;
+            height: bar;
+            border-radius: bar / 2;
+            background: Midnight.accent;
+        }
+        Rectangle {
+            x: rd.thumb-x - knob;
+            y: -knob;
+            width: knob * 2;
+            height: knob * 2;
+            border-radius: knob;
+            background: #ffffff;
+        }
+        Text {
+            x: 412px - 40px;
+            y: -10px;
+            width: 40px;
+            height: 20px;
+            text: rd.percent;
+            font-size: Midnight.body;
+            color: Midnight.ink;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     Pill {
         rd: rd;
@@ -332,51 +332,52 @@ component Header {
     height: 0px;
     opacity: data.alpha;
     Path {
-        x: 23px - 8px;
+        x: 24px - 8px;
         y: -8px;
         width: 16px;
         height: 16px;
         viewbox-width: 16;
         viewbox-height: 16;
         commands: data.chevron;
-        fill: #ffffff99;
+        fill: Midnight.ink2;
     }
     Text {
-        x: 34.7px;
-        y: -12px;
-        width: 220px;
-        height: 24px;
+        x: 36px;
+        y: -10px;
+        width: 200px;
+        height: 20px;
         text: data.title;
-        font-size: 17px;
-        font-weight: 700;
-        color: #ffffff;
+        font-size: Midnight.title;
+        font-weight: Midnight.bold;
+        color: Midnight.ink;
         vertical-alignment: center;
+        overflow: elide;
     }
     if data.open > 0.001: Text {
-        x: 508px - 80px;
-        y: -12px;
-        width: 160px;
-        height: 24px;
+        x: 514px - 60px;
+        y: -10px;
+        width: 120px;
+        height: 20px;
         text: data.device;
-        font-size: 13px;
-        font-weight: 700;
-        color: #ffffff99;
+        font-size: Midnight.caption;
+        color: Midnight.ink3;
         opacity: data.open;
         horizontal-alignment: center;
         vertical-alignment: center;
+        overflow: elide;
     }
     if data.open > 0.001 && data.volume != "": Text {
-        x: 296px - 60px;
-        y: -12px;
+        x: 292px - 60px;
+        y: -10px;
         width: 120px;
-        height: 24px;
+        height: 20px;
         text: data.volume;
-        font-size: 13px;
-        font-weight: 700;
-        color: #ffffff99;
+        font-size: Midnight.caption;
+        color: Midnight.ink3;
         opacity: data.open;
         horizontal-alignment: center;
         vertical-alignment: center;
+        overflow: elide;
     }
 }
 
@@ -407,7 +408,7 @@ component Loading {
         width: 34px;
         height: 34px;
         border-radius: 17px;
-        background: #ffffff12;
+        background: Midnight.hair;
     }
     Rectangle {
         x: 310px - 18px;
@@ -416,14 +417,14 @@ component Loading {
         height: 36px;
         border-radius: 18px;
         border-width: 1px;
-        border-color: #ffffff18;
+        border-color: Midnight.hair-strong;
     }
     Glyph {
         x: 310px - self.width / 2;
         y: centre-y - 13px - self.height / 2;
         glyph: "\u{E995}";
         size: 17px;
-        ink: #ffffffb3;
+        ink: Midnight.ink2;
     }
     // The line is drawn as 12 vertical slices whose opacity follows the shimmer gradient sweeping left to right.
     for slice in 12: Rectangle {
@@ -440,7 +441,7 @@ component Loading {
             text: label;
             font-size: 12px;
             font-weight: 700;
-            color: Colors.white.with-alpha((105 + 140 * parent.t) / 255);
+            color: Midnight.ink.with-alpha((105 + 140 * parent.t) / 255);
             vertical-alignment: center;
         }
     }
@@ -464,7 +465,7 @@ component Menu {
         property <length> spread: 9px * (6 - step) / 6;
         x: 428px - spread;
         y: y0 + 4px - spread;
-        width: 160px + 2 * spread;
+        width: 172px + 2 * spread;
         height: menu-h + 2 * spread;
         border-radius: 9px + spread;
         background: Colors.black.with-alpha(0.5 / 6 * (1 - (5 - step) / 6));
@@ -472,41 +473,40 @@ component Menu {
     Bordered {
         x: 428px;
         y: y0;
-        width: 160px;
+        width: 172px;
         height: menu-h;
-        fill: #1c1c1f;
-        radius: 18px;
+        fill: Midnight.s2;
+        radius: Midnight.r-md;
     }
     for item[i] in items: Rectangle {
         x: 428px;
         y: y0 + 5px + 32px * i;
-        width: 160px;
+        width: 172px;
         height: 32px;
         if item.current || item.hovered: Rectangle {
             x: 5px;
             y: 1px;
-            width: 150px;
+            width: 162px;
             height: 30px;
-            border-radius: 6px;
-            background: #ffffff26;
+            border-radius: Midnight.r-xs;
+            background: Midnight.s3;
         }
         Text {
             x: 13px;
-            width: 114px;
+            width: 126px;
             height: 32px;
             text: item.name;
-            font-size: 12px;
-            font-weight: 700;
-            color: #ffffff;
+            font-size: Midnight.body;
+            color: Midnight.ink;
             overflow: elide;
             vertical-alignment: center;
         }
         if item.current: Glyph {
-            x: 160px - 19px - self.width / 2;
+            x: 172px - 19px - self.width / 2;
             y: 16px - self.height / 2;
             glyph: "\u{E73E}";
             size: 12px;
-            ink: #e4e6eb;
+            ink: Midnight.accent-ink;
         }
     }
 }
@@ -575,23 +575,31 @@ export component AudioPage {
             y: 0;
             width: parent.width;
             height: parent.height * 0.06;
-            background: @linear-gradient(180deg, Colors.black.with-alpha(1 - AudioBridge.edge-top) 0%, #00000000 100%);
+            background: @linear-gradient(180deg, Midnight.notch.with-alpha(1 - AudioBridge.edge-top) 0%, Midnight.notch.with-alpha(0) 100%);
         }
         Rectangle {
             x: 0;
             y: parent.height * 0.94;
             width: parent.width;
             height: parent.height * 0.06;
-            background: @linear-gradient(180deg, #00000000 0%, Colors.black.with-alpha(1 - AudioBridge.edge-bottom) 100%);
+            background: @linear-gradient(180deg, Midnight.notch.with-alpha(0) 0%, Midnight.notch.with-alpha(1 - AudioBridge.edge-bottom) 100%);
         }
     }
     if AudioBridge.content-visible && AudioBridge.has-thumb: Rectangle {
-        x: 596px;
+        x: 612px;
+        y: AudioBridge.viewport-top;
+        width: 3px;
+        height: AudioBridge.viewport-h;
+        border-radius: 1.5px;
+        background: Midnight.hair;
+    }
+    if AudioBridge.content-visible && AudioBridge.has-thumb: Rectangle {
+        x: 612px;
         y: AudioBridge.viewport-top + AudioBridge.thumb-top;
-        width: 5px;
+        width: 3px;
         height: AudioBridge.thumb-h;
-        border-radius: 2.5px;
-        background: #ffffff59;
+        border-radius: 1.5px;
+        background: Midnight.hair-strong;
     }
     if AudioBridge.content-visible && AudioBridge.menu-visible: Menu {
         top: AudioBridge.menu-top;

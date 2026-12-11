@@ -8,9 +8,9 @@ use std::thread;
 
 use vnotch_core::VnCoreError;
 use vnotch_core::security::paths::paths_overlap;
+use vnotch_core::setup::APP_EXE_NAME;
 #[cfg(windows)]
 use vnotch_core::setup::paths::{requires_admin_for_install_path, validate_install_directory};
-use vnotch_core::setup::APP_EXE_NAME;
 #[cfg(windows)]
 use vnotch_core::setup::{APP_NAME, STARTUP_REGISTRY_PATH};
 #[cfg(windows)]

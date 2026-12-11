@@ -11,16 +11,17 @@ use std::cell::{Cell, RefCell};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use vnotch_core::settings::model::NotchSettings;
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 
 use super::bridge::Wake;
 use super::pill_cx::PillCx;
 use crate::ai_feed::AiUsageFeed;
 use crate::debug_samples;
-use crate::draw::{Color, LocalTime};
+use crate::draw::LocalTime;
 use crate::gfx::{PillEdge, PillMotion};
+use crate::localsend::SendPill;
 use crate::media_art::Artwork;
 use crate::media_feed::MediaConfig;
 use crate::pill_status::PillStatus;
@@ -42,6 +43,7 @@ use crate::widgets::shell::{
 };
 use crate::widgets::{
     agents_glance, idle_pill, music_pill, pill_garland, pill_pet, privacy_dot, recording_glance,
+    send_glance,
 };
 use crate::{icon_data, local_time, recorder};
 
@@ -105,8 +107,6 @@ pub(crate) struct PillIn {
     pub motion: PillMotion,
     /// Reduced motion (the battery saver).
     pub reduce_motion: bool,
-    /// Whether the animated liquid edge runs.
-    pub liquid: bool,
     /// The privacy dot's opacity: hidden while the greeting plays, fading in after it.
     pub privacy_alpha: f32,
 }
@@ -126,6 +126,8 @@ pub(crate) struct PillModel {
     art: RefCell<Option<(u64, Image)>>,
     pointer: Cell<(f32, f32)>,
     last_minute: Cell<i64>,
+    /// The send last drawn, to notice when it changes.
+    last_send: RefCell<Option<SendPill>>,
 }
 
 impl PillModel {
@@ -144,6 +146,7 @@ impl PillModel {
             art: RefCell::new(None),
             pointer: Cell::new((-1e4, -1e4)),
             last_minute: Cell::new(0),
+            last_send: RefCell::new(None),
         }
     }
 
@@ -214,7 +217,10 @@ impl PillModel {
 
     /// Whether a recording, the music or a timer keeps the pill from idling away (`autohide`).
     pub(crate) fn keeps_awake(&self) -> bool {
-        self.media_playing() || timer_text().is_some() || recorder::elapsed().is_some()
+        self.media_playing()
+            || timer_text().is_some()
+            || recorder::elapsed().is_some()
+            || self.send().is_some()
     }
 
     /// Whether `(x, y)` (pill DIPs) is on the compact artwork while the music pill shows.
@@ -237,6 +243,9 @@ impl PillModel {
         }
         if recorder::elapsed().is_some() {
             return PillContent::Recording;
+        }
+        if self.send().is_some() {
+            return PillContent::Send;
         }
         let resting = self.resting_content();
         if self.compact_shown.get() {
@@ -307,6 +316,16 @@ impl PillModel {
         }
     }
 
+    /// The LocalSend send the pill shows, if any.
+    fn send(&self) -> Option<SendPill> {
+        let _ = self;
+        match debug_samples::pill_sample() {
+            Some(PillContent::Send) => Some(debug_samples::pill_send()),
+            Some(_) => None,
+            None => crate::localsend::pill_state(),
+        }
+    }
+
     fn shelf_count(&self) -> usize {
         match debug_samples::pill_sample() {
             Some(PillContent::Shelf) => debug_samples::PILL_SHELF_COUNT,
@@ -368,6 +387,8 @@ impl PillModel {
             v.tick();
         }
         changed |= crate::agents::take_changed();
+        let send = self.send();
+        changed |= self.last_send.replace(send.clone()) != send;
         let content = self.content();
         let ai = content == PillContent::Ai;
         changed |= self.readout.tick(content)
@@ -451,11 +472,11 @@ impl PillModel {
         if let Err(e) = self.collapsed(&scene, &mut thumb) {
             crate::log::error("PILL", &format!("pill frame failed: {e}"));
         }
+        // The liquid edge's own pace is the shell's (`Shell::liquid_period`).
         let mut wake = Wake::After(POLL);
         if self.wants_smooth(now_ms) {
             wake = Wake::Frame;
         } else if self.visualizer.borrow().wants_frames()
-            || (input.liquid && !input.reduce_motion)
             || self.content() == PillContent::Garland
             || self.pet_gaze_live(input)
         {
@@ -551,6 +572,11 @@ impl PillModel {
             PillContent::Timer | PillContent::Sensors | PillContent::Ai
         ) {
             self.readout_row(scene)?;
+        } else if self.content() == PillContent::Send
+            && let Some(send) = self.send()
+        {
+            send_glance::draw(cx, area, &send)?;
+            self.pill_line(scene)?;
         } else if let Some(transfer) = self.download() {
             crate::pill_status::draw_download(cx, area, &transfer)?;
             self.pill_line(scene)?;
@@ -684,25 +710,22 @@ impl PillModel {
             });
         } else {
             // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.
-            cx.rounded_rect(
-                (at.0, at.1, size, size),
-                THUMB_RADIUS * s,
-                Color(255, 255, 255, 0x1F),
-            )?;
+            cx.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s, theme::TRACK)?;
             let glyph = size * 0.55;
             let inset = (size - glyph) / 2.0;
             cx.icon(
                 icon_data::THUMBNAIL_FALLBACK,
                 (at.0 + inset, at.1 + inset, glyph, glyph),
-                Color(255, 255, 255, 0x99),
+                theme::INK_DIM,
             )?;
         }
         let origin = (
             area.right - place.viz_inset * s,
             area.top + place.viz_top * s,
         );
-        let tint = self.media.wave_tint().unwrap_or(theme::WAVE);
-        self.visualizer.borrow().draw_canvas(cx, origin, tint)?;
+        self.visualizer
+            .borrow()
+            .draw_canvas(cx, origin, theme::accent())?;
         Ok(thumb)
     }
 

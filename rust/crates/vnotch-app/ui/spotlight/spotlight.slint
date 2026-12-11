@@ -1,6 +1,6 @@
 import { Midnight } from "../theme/midnight.slint";
-// The Spotlight command bar. Geometry in DIPs from the window's top-left, as in the former Direct2D
-// painter (spotlight_ui/paint.rs, layout.rs). The panel is opaque black; the window is transparent
+// The Spotlight command bar in the Midnight language (board parts/win_spotlight_translation.py). Geometry in DIPs
+// from the window's top-left. The panel is opaque `notch` with a hair-strong outline; the window is transparent
 // around it, and Rust clips the window to the panel's rounded shape.
 
 export struct SpotlightRow {
@@ -10,6 +10,10 @@ export struct SpotlightRow {
     glyph: string,
     icon: image,
     has-icon: bool,
+    // Group name drawn above this row; empty when the row continues the group above.
+    header: string,
+    // Top of the row inside the list, below its header when it has one.
+    top: length,
 }
 
 export global SpotlightBridge {
@@ -27,26 +31,68 @@ export global SpotlightBridge {
     callback focus-changed(bool);
 }
 
+// A keyboard key in a pill: the Enter chip of the selected row and the footer hints.
+component KeyChip inherits Rectangle {
+    in property <string> key;
+
+    width: key-text.preferred-width + 2 * Metrics.chip-pad;
+    height: Metrics.chip-h;
+    border-radius: Metrics.chip-h / 2;
+    background: Midnight.s2;
+
+    key-text := Text {
+        x: Metrics.chip-pad;
+        y: (parent.height - self.height) / 2;
+        text: root.key;
+        font-size: 11px;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+    }
+}
+
+component Hint inherits Rectangle {
+    in property <string> key;
+    in property <string> label;
+
+    width: chip.width + 6px + hint-text.preferred-width + 2px;
+    height: Metrics.strip-h;
+
+    chip := KeyChip {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        key: root.key;
+    }
+
+    hint-text := Text {
+        x: chip.width + 6px;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+    }
+}
+
 global Metrics {
     out property <length> width: 720px;
-    out property <length> corner: 28px;
-    out property <length> pad-x: 18px;
+    out property <length> corner: Midnight.r-lg;
+    out property <length> pad-x: 20px;
     out property <length> search-h: 60px;
     out property <length> list-pad: 6px;
     out property <length> row-h: 46px;
     out property <length> row-inset: 10px;
-    out property <length> row-radius: 14px;
+    out property <length> head-h: 22px;
+    out property <length> row-radius: Midnight.r-md;
     out property <length> row-pad: 14px;
-    out property <length> icon: 18px;
+    out property <length> icon: 16px;
     out property <length> icon-gap: 12px;
-    out property <length> field-x: 46px;
+    out property <length> field-x: 48px;
     out property <length> chip-gap: 12px;
     out property <length> chip-h: 24px;
     out property <length> chip-pad: 9px;
     out property <length> strip-h: 28px;
-    out property <length> wave-h: 12px;
-    out property <length> wave-inset: 60px;
-    out property <length> enter-w: 12px;
+    out property <length> foot-pad: 12px;
+    out property <length> enter-w: 46px;
     out property <length> enter-gap: 10px;
     out property <length> source-gap: 14px;
 }
@@ -54,24 +100,24 @@ global Metrics {
 export component SpotlightWindow inherits Window {
     // Rows that fit on screen at once; Rust sizes the list from this.
     out property <int> max-slots: 8;
-    in property <int> slots: 1;
+    // Height of the list: its group headers plus its rows (one row's height for the empty message).
+    in property <length> list-height: Metrics.row-h;
     in property <[SpotlightRow]> rows;
     in property <int> selected-slot: -1;
     in property <string> placeholder;
     // The shortcut chip's text; empty when the shortcut is off.
     in property <string> chip;
+    in property <string> hint-navigate;
+    in property <string> hint-open;
+    in property <string> hint-close;
     in property <string> strip-text;
     in property <bool> strip-danger;
     // Shown in the list when it has no rows; empty for nothing.
     in property <string> empty-message;
     // Open animation, 0 to 1, driven from Rust.
     in property <float> open-progress: 1;
-    // SVG path of the wavy edge, in a box of wave-w by wave-h.
-    in property <string> wave-commands;
     in-out property <string> query <=> input.text;
-    out property <length> panel-height: Metrics.search-h + Metrics.list-pad + Metrics.row-h * root.slots + Metrics.list-pad + Metrics.strip-h + Metrics.wave-h;
-    out property <length> wave-w: Metrics.width - 2 * Metrics.wave-inset;
-    out property <length> wave-h: Metrics.wave-h;
+    out property <length> panel-height: Metrics.search-h + Metrics.list-pad + root.list-height + Metrics.list-pad + Metrics.strip-h + Metrics.foot-pad;
     out property <length> panel-width: Metrics.width;
     out property <length> corner: Metrics.corner;
     // Behind the panel; transparent in the app, a flat colour in offscreen snapshots.
@@ -89,7 +135,8 @@ export component SpotlightWindow inherits Window {
     preferred-width: Metrics.width;
     min-width: Metrics.width;
     max-width: Metrics.width;
-    preferred-height: Metrics.search-h + Metrics.list-pad + Metrics.row-h * root.max-slots + Metrics.list-pad + Metrics.strip-h + Metrics.wave-h;
+    // Tallest panel: every row of a full list under a header of its own.
+    preferred-height: Metrics.search-h + Metrics.list-pad + (Metrics.row-h + Metrics.head-h) * root.max-slots + Metrics.list-pad + Metrics.strip-h + Metrics.foot-pad;
     min-height: self.preferred-height;
     max-height: self.preferred-height;
 
@@ -115,7 +162,9 @@ export component SpotlightWindow inherits Window {
             width: Metrics.width;
             height: root.panel-height;
             border-radius: Metrics.corner;
-            background: #000000;
+            background: Midnight.notch;
+            border-width: 1px;
+            border-color: Midnight.hair-strong;
             opacity: max(0.0, min(1.0, root.open-progress));
             transform-scale: 0.96 + 0.04 * max(0.0, min(1.0, root.open-progress));
 
@@ -136,7 +185,7 @@ export component SpotlightWindow inherits Window {
                 text: "\u{E721}";
                 font-family: "Segoe Fluent Icons";
                 font-size: 16px;
-                color: #ffffff99;
+                color: Midnight.ink2;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -147,16 +196,16 @@ export component SpotlightWindow inherits Window {
                 height: Metrics.chip-h;
                 x: Metrics.width - Metrics.pad-x - self.width;
                 y: (Metrics.search-h - self.height) / 2;
-                border-radius: 8px;
-                background: #1c1c1e;
+                border-radius: Metrics.chip-h / 2;
+                background: Midnight.s2;
 
                 chip-text := Text {
                     x: Metrics.chip-pad;
                     y: (parent.height - self.height) / 2;
                     text: root.chip;
                     font-size: 11px;
-                    font-weight: 500;
-                    color: #ffffff99;
+                    font-weight: Midnight.regular;
+                    color: Midnight.ink2;
                 }
             }
 
@@ -175,11 +224,11 @@ export component SpotlightWindow inherits Window {
                     height: parent.height;
                     single-line: true;
                     vertical-alignment: center;
-                    font-size: 18px;
-                    font-weight: 400;
-                    color: #ffffff;
-                    selection-background-color: #ffffff26;
-                    selection-foreground-color: #ffffff;
+                    font-size: Midnight.title;
+                    font-weight: Midnight.bold;
+                    color: Midnight.ink;
+                    selection-background-color: Midnight.accent-soft;
+                    selection-foreground-color: Midnight.ink;
                     text-cursor-width: 1.5px;
                     accessible-role: text-input;
                     accessible-placeholder-text: root.placeholder;
@@ -214,26 +263,44 @@ export component SpotlightWindow inherits Window {
                     width: parent.width;
                     height: parent.height;
                     text: root.placeholder;
-                    font-size: 18px;
-                    font-weight: 400;
-                    color: #ffffff66;
+                    font-size: Midnight.title;
+                    font-weight: Midnight.bold;
+                    color: Midnight.ink3;
                     vertical-alignment: center;
                     overflow: elide;
                 }
             }
 
-            // Result rows.
+            // Result rows, each under its group header when it starts a group.
             for row[i] in root.rows: row-box := Rectangle {
                 property <bool> selected: root.selected-slot == i;
-                x: Metrics.row-inset;
-                y: Metrics.search-h + Metrics.list-pad + Metrics.row-h * i;
-                width: Metrics.width - 2 * Metrics.row-inset;
+                x: 0px;
+                y: Metrics.search-h + Metrics.list-pad + row.top;
+                width: Metrics.width;
                 height: Metrics.row-h;
-                border-radius: Metrics.row-radius;
-                background: self.selected ? #1c1c1f : transparent;
+
+                if row.header != "": Text {
+                    x: Metrics.row-inset + Metrics.row-pad;
+                    y: -Metrics.head-h;
+                    width: Metrics.width - 2 * (Metrics.row-inset + Metrics.row-pad);
+                    height: Metrics.head-h;
+                    text: row.header;
+                    font-size: Midnight.label;
+                    font-weight: Midnight.bold;
+                    color: Midnight.ink3;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    x: Metrics.row-inset;
+                    width: Metrics.width - 2 * Metrics.row-inset;
+                    border-radius: Metrics.row-radius;
+                    background: row-box.selected ? Midnight.s3 : transparent;
+                }
 
                 if row.has-icon: Image {
-                    x: Metrics.row-pad;
+                    x: Metrics.row-inset + Metrics.row-pad;
                     y: (parent.height - Metrics.icon) / 2;
                     width: Metrics.icon;
                     height: Metrics.icon;
@@ -241,54 +308,49 @@ export component SpotlightWindow inherits Window {
                     image-fit: contain;
                 }
                 if !row.has-icon: Text {
-                    x: Metrics.row-pad;
+                    x: Metrics.row-inset + Metrics.row-pad;
                     y: (parent.height - Metrics.icon) / 2;
                     width: Metrics.icon;
                     height: Metrics.icon;
                     text: row.glyph;
                     font-family: "Segoe Fluent Icons";
                     font-size: 16px;
-                    color: #ffffff99;
+                    color: Midnight.ink2;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
 
+                // The Enter chip marks the row Enter runs.
+                if row-box.selected: KeyChip {
+                    x: Metrics.width - Metrics.row-inset - Metrics.row-pad - self.width;
+                    y: (parent.height - self.height) / 2;
+                    key: "Enter";
+                }
+
                 source-text := Text {
-                    property <length> right: parent.width - Metrics.row-pad - (row-box.selected ? Metrics.enter-w + Metrics.enter-gap : 0px);
+                    property <length> right: Metrics.width - Metrics.row-inset - Metrics.row-pad - (row-box.selected ? Metrics.enter-w + Metrics.enter-gap : 0px);
                     x: self.right - self.preferred-width;
                     y: (parent.height - self.height) / 2;
                     text: row.source;
-                    font-size: 12.5px;
-                    font-weight: 400;
-                    color: #ffffff99;
+                    font-size: Midnight.body;
+                    font-weight: Midnight.regular;
+                    color: Midnight.ink2;
                 }
 
                 Text {
-                    x: Metrics.row-pad + Metrics.icon + Metrics.icon-gap;
+                    x: Metrics.row-inset + Metrics.row-pad + Metrics.icon + Metrics.icon-gap;
                     y: (parent.height - self.height) / 2;
                     width: max(0px, source-text.x - Metrics.source-gap - self.x);
                     text: row.title;
-                    font-size: 15px;
-                    font-weight: 400;
-                    color: #ffffff;
+                    font-size: Midnight.body;
+                    font-weight: Midnight.regular;
+                    color: Midnight.ink;
                     overflow: elide;
                 }
 
-                // The return arrow that marks the row Enter runs.
-                if row-box.selected: Path {
-                    x: parent.width - Metrics.row-pad - Metrics.enter-w;
-                    y: (parent.height - self.height) / 2 - 0.5px;
-                    width: Metrics.enter-w;
-                    height: 14px;
-                    viewbox-width: 12;
-                    viewbox-height: 14;
-                    commands: "M 11 3 L 11 9 L 1 9 M 1 9 L 5 5 M 1 9 L 5 13";
-                    fill: transparent;
-                    stroke: #ffffff99;
-                    stroke-width: 1.4px;
-                }
-
                 TouchArea {
+                    x: Metrics.row-inset;
+                    width: Metrics.width - 2 * Metrics.row-inset;
                     pointer-event(e) => {
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                             SpotlightBridge.press(i);
@@ -314,40 +376,51 @@ export component SpotlightWindow inherits Window {
                 width: Metrics.width - 2 * (Metrics.row-inset + Metrics.row-pad);
                 height: Metrics.row-h;
                 text: root.empty-message;
-                font-size: 15px;
-                font-weight: 400;
-                color: #ffffff99;
+                font-size: Midnight.title;
+                font-weight: Midnight.regular;
+                color: Midnight.ink2;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 overflow: elide;
             }
 
-            // The confirmation or message under the list.
+            // The confirmation or message under the list; the keyboard hints when there is none.
             Text {
+                visible: root.strip-text != "";
                 x: Metrics.pad-x;
-                y: Metrics.search-h + Metrics.list-pad + Metrics.row-h * root.slots + Metrics.list-pad;
+                y: Metrics.search-h + Metrics.list-pad + root.list-height + Metrics.list-pad;
                 width: Metrics.width - 2 * Metrics.pad-x;
                 height: Metrics.strip-h;
                 text: root.strip-text;
-                font-size: 12.5px;
-                font-weight: 400;
-                color: root.strip-danger ? #ff5a52 : #ffffff99;
+                font-size: Midnight.body;
+                font-weight: Midnight.regular;
+                color: root.strip-danger ? Midnight.danger : Midnight.ink2;
                 vertical-alignment: center;
                 overflow: elide;
             }
 
-            // The wavy edge along the bottom, the notch's Island shape.
-            Path {
-                x: Metrics.wave-inset;
-                y: root.panel-height - Metrics.wave-h;
-                width: root.wave-w;
-                height: Metrics.wave-h;
-                viewbox-width: self.width / 1px;
-                viewbox-height: self.height / 1px;
-                commands: root.wave-commands;
-                fill: transparent;
-                stroke: #2a2a2a;
-                stroke-width: 1.6px;
+            hint-nav := Hint {
+                visible: root.strip-text == "";
+                x: Metrics.pad-x;
+                y: Metrics.search-h + Metrics.list-pad + root.list-height + Metrics.list-pad;
+                key: "\u{2191}\u{2193}";
+                label: root.hint-navigate;
+            }
+
+            hint-open := Hint {
+                visible: root.strip-text == "";
+                x: hint-nav.x + hint-nav.width + 18px;
+                y: hint-nav.y;
+                key: "Enter";
+                label: root.hint-open;
+            }
+
+            Hint {
+                visible: root.strip-text == "";
+                x: hint-open.x + hint-open.width + 18px;
+                y: hint-nav.y;
+                key: "Esc";
+                label: root.hint-close;
             }
         }
     }

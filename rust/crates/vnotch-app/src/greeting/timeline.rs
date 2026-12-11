@@ -89,6 +89,9 @@ pub struct Timeline {
     collapse_at: f64,
     /// When the greeting ends and the notch is collapsed again (`_isGreetingActive` turns false).
     end: f64,
+    /// The stretch `[from, until)` of `elapsed` where nothing on screen changes: the last stroke and its dot are done and
+    /// the greeting has not faded yet.
+    hold: (f64, f64),
 }
 
 impl Timeline {
@@ -99,6 +102,10 @@ impl Timeline {
         let fade_at = STROKES_AT_MS + last_stroke_end_ms + DISMISS_HOLD_MS;
         let collapse_at = fade_at + FADE_MS;
         let end = collapse_at + COLLAPSE_MS;
+        let hold = (
+            STROKES_AT_MS + last_stroke_end_ms.max(DOT_FADE_AT_MS + DOT_FADE_MS),
+            fade_at,
+        );
         let fade = Anim::new(1.0, 0.0, FADE_MS, Ease::CubicIn).delayed(fade_at);
         let appear = Anim::new(0.0, 1.0, APPEAR_MS, Ease::QuadOut);
         let privacy = Anim::new(0.0, 1.0, PRIVACY_RESTORE_MS, Ease::PowerOut(3.0)).delayed(end);
@@ -120,6 +127,7 @@ impl Timeline {
             appear,
             collapse_at,
             end,
+            hold,
         }
     }
 
@@ -127,6 +135,14 @@ impl Timeline {
     #[must_use]
     pub fn is_active(&self, elapsed: f64) -> bool {
         elapsed < self.end
+    }
+
+    /// Milliseconds until the hold ends, while nothing on screen changes (handwriting and dot done, not yet faded);
+    /// `None` otherwise.
+    #[must_use]
+    pub fn hold_for(&self, elapsed: f64) -> Option<f64> {
+        let (from, until) = self.hold;
+        (from..until).contains(&elapsed).then_some(until - elapsed)
     }
 
     /// Whether the privacy dot's fade back in is still running at `elapsed`.
@@ -240,6 +256,15 @@ mod tests {
         let t = Timeline::new(COLLAPSED, EXPANDED, VIETNAMESE_LAST_END);
         assert!(close(fade_at(&t), 6400.0));
         assert!(close(t.end, 7400.0));
+    }
+
+    #[test]
+    fn the_hold_runs_from_the_last_stroke_to_the_fade() {
+        let t = Timeline::new(COLLAPSED, EXPANDED, HELLO_LAST_END);
+        assert_eq!(t.hold_for(4699.0), None);
+        assert!(close(t.hold_for(4700.0).unwrap_or_default(), 1500.0));
+        assert!(close(t.hold_for(5700.0).unwrap_or_default(), 500.0));
+        assert_eq!(t.hold_for(fade_at(&t)), None);
     }
 
     #[test]

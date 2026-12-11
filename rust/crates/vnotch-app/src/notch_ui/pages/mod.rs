@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use slint::{Model, VecModel};
 use vnotch_core::platform::shell_state::NotchView;
 
 use super::bridge::{FrameRequest, Wake};
@@ -14,7 +15,7 @@ mod battery;
 mod camera;
 pub(crate) mod clipboard;
 mod controls;
-mod media;
+pub(crate) mod media;
 mod notes;
 pub(crate) mod svg;
 pub(crate) mod timer;
@@ -63,6 +64,29 @@ pub(crate) trait NotchPage {
     }
 }
 
+/// Replaces `model`'s rows with `rows`, touching only what changed: a changed row is set, extra rows are appended or
+/// removed. A model reset (`set_vec`, or a new `ModelRc`) makes Slint destroy and rebuild every repeated item, so a list
+/// that changes every frame (the greeting's strokes, a moving card) must not take that path.
+pub(crate) fn set_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if rows.is_empty() {
+        if model.row_count() > 0 {
+            model.set_vec(rows);
+        }
+        return;
+    }
+    while model.row_count() > rows.len() {
+        model.remove(model.row_count() - 1);
+    }
+    let kept = model.row_count();
+    let mut rows = rows.into_iter();
+    for (i, row) in rows.by_ref().take(kept).enumerate() {
+        if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+    model.extend(rows);
+}
+
 /// Every page ported to Slint. A wave-N1 page adds its constructor here.
 pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
     vec![
@@ -76,4 +100,25 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(notes::Notes::default()),
         Box::new(clipboard::Clipboard::default()),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use slint::{Model, VecModel};
+
+    use super::set_rows;
+
+    #[test]
+    fn set_rows_grows_shrinks_and_changes_rows_to_match() {
+        let model = VecModel::from(vec![1, 2, 3]);
+        let rows = |m: &VecModel<i32>| m.iter().collect::<Vec<_>>();
+        set_rows(&model, vec![1, 5, 3, 4, 6]);
+        assert_eq!(rows(&model), [1, 5, 3, 4, 6]);
+        set_rows(&model, vec![7, 5]);
+        assert_eq!(rows(&model), [7, 5]);
+        set_rows(&model, Vec::new());
+        assert_eq!(model.row_count(), 0);
+        set_rows(&model, vec![9]);
+        assert_eq!(rows(&model), [9]);
+    }
 }

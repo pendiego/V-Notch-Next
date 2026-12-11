@@ -3,13 +3,13 @@
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
-use vnotch_core::power::weather::WeatherForecast;
 use super::canvas::shim::D2D_RECT_F;
 use super::canvas::shim::Result;
+use vnotch_core::power::weather::WeatherForecast;
 
 use super::canvas::{Canvas, Faded};
-use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y};
 use super::pill_layout::right_edge;
+use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y};
 use crate::draw::{Anchor, Color};
 use crate::icons::Viewbox;
 
@@ -23,8 +23,8 @@ const TEMP_SHIFT_DIP: f32 = 1.0;
 /// How far the glyph sits above the centre line, in DIPs.
 const GLYPH_RISE_DIP: f32 = 1.4;
 const MOON: &str = "M15,4 A8,8 0 1 0 20,15 A6.5,6.5 0 0 1 15,4 Z";
-const CLOUD_INK: Color = Color(0xF4, 0xF7, 0xFF, 255);
-const SUN_INK: Color = Color(0xFF, 0xC9, 0x3C, 255);
+const CLOUD_INK: Color = crate::theme::INK;
+const SUN_INK: Color = crate::theme::WARN;
 /// Vertical centre of the cloud path on its 24 unit canvas, with and without the drops under it.
 const CLOUD_CENTER: f32 = 8.5;
 const CLOUD_DROPS_CENTER: f32 = 11.0;
@@ -139,7 +139,7 @@ pub(crate) fn temp_left(
     forecast: &WeatherForecast,
 ) -> Result<f32> {
     let label = temp_label(forecast);
-    let block = super::idle_pill::figure(&label, PRIMARY_DIP, Color::WHITE, cx);
+    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::INK, cx);
     let width = cx.text_width(&block)?;
     Ok(right_edge(area, cx.scale()) + TEMP_SHIFT_DIP * cx.scale() - width)
 }
@@ -154,7 +154,7 @@ pub(crate) fn draw_temp(
     forecast: &WeatherForecast,
 ) -> Result<()> {
     let label = temp_label(forecast);
-    let block = super::idle_pill::figure(&label, PRIMARY_DIP, Color::WHITE, cx);
+    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::INK, cx);
     cx.text_anchored(
         &block,
         (
@@ -166,7 +166,7 @@ pub(crate) fn draw_temp(
 }
 
 /// Placeholder ink of the folded pill while the forecast loads.
-const SKELETON_INK: Color = Color(255, 255, 255, 0x4D);
+const SKELETON_INK: Color = crate::theme::INK_FAINT;
 /// Size of the temperature placeholder in DIPs; narrow enough to clear the glyph placeholder in the music pill.
 const SKELETON_TEMP_DIP: (f32, f32) = (14.0, 11.0);
 /// The placeholders fade `0.55 -> 1` and back, 950 ms each way (the weather widget's skeleton).

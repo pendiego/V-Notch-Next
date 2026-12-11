@@ -1,5 +1,6 @@
 // One component per control kind. Controls talk to Rust only through SettingsBridge.
-import { ComboBox, LineEdit } from "std-widgets.slint";
+import { Midnight } from "../theme/midnight.slint";
+import { MButton, MSegmented, MSlider, MToggle } from "../theme/components.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
 import { RowData, RowKind, TargetKind, PartKind, Tgt } from "types.slint";
@@ -20,26 +21,21 @@ export global SettingsBridge {
 
 export component Toggle inherits Rectangle {
     in property <RowData> data;
-    property <length> knob-d: 2 * (Theme.toggle-h / 2 - 2.5px);
 
     width: Theme.toggle-w;
     height: Theme.toggle-h;
-    border-radius: Theme.toggle-h / 2;
-    background: data.on
-        ? (ta.has-hover ? Theme.accent-strong : Theme.accent)
-        : (ta.has-hover ? Theme.field-hover : Theme.field);
-    border-width: data.on ? 0px : 1px;
-    border-color: Theme.field-edge;
     opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
+    MToggle {
+        width: parent.width;
+        height: parent.height;
+        on: data.on;
+    }
+
     Rectangle {
-        width: knob-d;
-        height: knob-d;
-        border-radius: knob-d / 2;
-        y: (parent.height - self.height) / 2;
-        x: data.on ? parent.width - self.width - 2.5px : 2.5px;
-        background: data.on ? Theme.on-accent : Theme.ink;
-        animate x { duration: 120ms; }
+        border-radius: parent.height / 2;
+        border-width: fs.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
     }
 
     fs := FocusScope {
@@ -69,49 +65,28 @@ export component SliderCtl inherits Rectangle {
         ? max(0, min(1, (data.value - data.min) / (data.max - data.min)))
         : 0;
     property <float> shown: ta.pressed ? drag-fraction : frac;
-    property <length> knob-d: (ta.has-hover || ta.pressed) ? 8px : 7px;
 
     height: Theme.slider-h;
     opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
     function fraction-at(x: length) -> float {
-        return max(0, min(1, x / root.width));
+        return max(0, min(1, (x - 7px) / max(1px, root.width - 14px)));
     }
 
-    track := Rectangle {
-        x: 0;
-        width: root.width;
-        height: 4px;
+    MSlider {
         y: (root.height - self.height) / 2;
-        border-radius: 2px;
-        background: Theme.track;
-
-        Rectangle {
-            x: 0;
-            y: 0;
-            height: parent.height;
-            width: 4.5px + shown * (root.width - 9px);
-            border-radius: 2px;
-            background: Theme.accent;
-        }
+        width: root.width;
+        value: root.shown;
     }
 
     Rectangle {
-        width: 9px;
-        height: 9px;
-        border-radius: 4.5px;
-        x: shown * (root.width - self.width);
-        y: (root.height - self.height) / 2;
-        background: Theme.card;
-
-        Rectangle {
-            width: knob-d;
-            height: knob-d;
-            border-radius: knob-d / 2;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            background: Theme.ink;
-        }
+        y: (root.height - 14px) / 2 - 1px;
+        x: root.shown * (root.width - 14px) - 1px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: fs.has-focus ? 1px : 0px;
+        border-color: Theme.accent;
     }
 
     fs := FocusScope {
@@ -147,25 +122,103 @@ export component SliderCtl inherits Rectangle {
     }
 }
 
-export component Dropdown inherits Rectangle {
+// A text-field surface: Midnight `s2`, 1 DIP edge, accent edge when focused.
+component FieldSurface inherits Rectangle {
+    in property <bool> focused;
+    in property <bool> enabled: true;
+
+    width: Theme.text-w;
+    height: Theme.control-h;
+    clip: true;
+    background: Midnight.s2;
+    border-radius: Midnight.r-sm;
+    border-width: 1px;
+    border-color: root.focused ? Midnight.accent : Midnight.hair;
+    opacity: root.enabled ? 1 : Theme.disabled-opacity;
+    @children
+}
+
+export component Dropdown inherits FieldSurface {
     in property <RowData> data;
+    property <int> shown: min(8, data.options.length);
+    property <length> pop-h: shown * 28px + 8px;
+    // Opens upward when the list would run past the window's bottom edge.
+    property <bool> flip: root.absolute-position.y + root.height + 4px + pop-h > 716px;
 
     width: Theme.box-w;
-    height: Theme.control-h;
+    enabled: data.enabled;
 
-    cb := ComboBox {
-        width: parent.width;
+    Text {
+        x: 10px;
+        width: parent.width - 40px;
         height: parent.height;
-        model: data.options;
-        current-index: data.selected;
+        text: data.options[data.selected];
+        font-size: Midnight.body;
+        color: Midnight.ink;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    Icon {
+        x: parent.width - 24px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        d: Icons.chevron;
+        stroke: Midnight.ink2;
+    }
+
+    ta := TouchArea {
         enabled: data.enabled;
-        selected(value) => {
-            SettingsBridge.choose(data.page, data.row, self.current-index);
+        clicked => {
+            pop.show();
         }
     }
 
-    changed data => {
-        cb.current-index = data.selected;
+    pop := PopupWindow {
+        x: 0;
+        y: root.flip ? -(root.pop-h + 4px) : root.height + 4px;
+        width: root.width;
+        height: root.pop-h;
+
+        Rectangle {
+            background: Midnight.s1;
+            border-radius: Midnight.r-md;
+            border-width: 1px;
+            border-color: Midnight.hair;
+
+            Flickable {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: parent.height - 8px;
+                viewport-height: data.options.length * 28px;
+
+                for o[i] in data.options : Rectangle {
+                    y: i * 28px;
+                    height: 28px;
+                    border-radius: Midnight.r-xs;
+                    background: i == data.selected ? Midnight.s3 : (opt-ta.has-hover ? Midnight.s2 : transparent);
+
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: o;
+                        font-size: Midnight.body;
+                        color: Midnight.ink;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    opt-ta := TouchArea {
+                        clicked => {
+                            SettingsBridge.choose(data.page, data.row, i);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -174,61 +227,57 @@ export component Radio inherits Rectangle {
 
     width: 2 * Theme.radio-w;
     height: Theme.control-h;
-    border-radius: Theme.control-h / 2;
-    background: Theme.field;
-    border-width: 1px;
-    border-color: Theme.field-edge;
     opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
-    HorizontalLayout {
-        padding: 2px;
-        for label[i] in data.options : Rectangle {
-            border-radius: Theme.control-h / 2 - 2px;
-            background: data.selected == i ? Theme.ink : transparent;
-
-            Text {
-                x: 4px;
-                width: parent.width - 8px;
-                height: parent.height;
-                overflow: elide;
-                text: label;
-                font-size: 12px;
-                color: data.selected == i ? Theme.on-accent : Theme.muted;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-
-            TouchArea {
-                enabled: data.enabled;
-                clicked => {
-                    SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.option, index: i });
-                }
+    MSegmented {
+        width: parent.width;
+        height: parent.height;
+        labels: data.options;
+        active: data.selected;
+        selected(i) => {
+            if (data.enabled) {
+                SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.option, index: i });
             }
         }
     }
 }
 
-export component TextField inherits Rectangle {
+export component TextField inherits FieldSurface {
     in property <RowData> data;
 
-    width: Theme.text-w;
-    height: Theme.control-h;
+    enabled: data.enabled;
+    focused: edit.has-focus;
 
-    edit := LineEdit {
-        width: parent.width;
+    edit := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
         height: parent.height;
         text: data.text;
-        placeholder-text: data.placeholder;
         enabled: data.enabled;
-        edited(t) => {
-            SettingsBridge.field-edit(data.page, data.row, t);
+        font-size: Midnight.body;
+        color: Midnight.ink;
+        single-line: true;
+        vertical-alignment: center;
+        edited => {
+            SettingsBridge.field-edit(data.page, data.row, self.text);
         }
-        accepted(v) => {
+        accepted => {
             SettingsBridge.field-commit();
         }
         changed has-focus => {
             SettingsBridge.field-focus(data.page, data.row, self.has-focus);
         }
+    }
+
+    if edit.text == "" : Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: data.placeholder;
+        font-size: Midnight.body;
+        color: Midnight.ink3;
+        overflow: elide;
+        vertical-alignment: center;
     }
 
     changed data => {
@@ -238,30 +287,43 @@ export component TextField inherits Rectangle {
     }
 }
 
-export component SecretField inherits Rectangle {
+export component SecretField inherits FieldSurface {
     in property <RowData> data;
 
-    width: Theme.text-w;
-    height: Theme.control-h;
+    enabled: data.enabled;
+    focused: edit.has-focus;
 
-    edit := LineEdit {
-        x: 0;
-        y: 0;
-        width: parent.width - 34px;
+    edit := TextInput {
+        x: 10px;
+        width: parent.width - 44px;
         height: parent.height;
         input-type: data.revealed ? InputType.text : InputType.password;
         text: data.text;
-        placeholder-text: data.placeholder;
         enabled: data.enabled;
-        edited(t) => {
-            SettingsBridge.field-edit(data.page, data.row, t);
+        font-size: Midnight.body;
+        color: Midnight.ink;
+        single-line: true;
+        vertical-alignment: center;
+        edited => {
+            SettingsBridge.field-edit(data.page, data.row, self.text);
         }
-        accepted(v) => {
+        accepted => {
             SettingsBridge.field-commit();
         }
         changed has-focus => {
             SettingsBridge.field-focus(data.page, data.row, self.has-focus);
         }
+    }
+
+    if edit.text == "" : Text {
+        x: 10px;
+        width: parent.width - 44px;
+        height: parent.height;
+        text: data.placeholder;
+        font-size: Midnight.body;
+        color: Midnight.ink3;
+        overflow: elide;
+        vertical-alignment: center;
     }
 
     Rectangle {
@@ -275,7 +337,7 @@ export component SecretField inherits Rectangle {
             width: 16px;
             height: 16px;
             d: Icons.eye;
-            stroke: data.revealed ? Theme.ink : Theme.muted;
+            stroke: data.revealed ? Midnight.ink : Midnight.ink2;
         }
 
         TouchArea {
@@ -293,16 +355,11 @@ export component SecretField inherits Rectangle {
     }
 }
 
-export component HotkeyField inherits Rectangle {
+export component HotkeyField inherits FieldSurface {
     in property <RowData> data;
 
-    width: Theme.text-w;
-    height: Theme.control-h;
-    border-radius: 6px;
-    background: Theme.field;
-    border-width: 1px;
-    border-color: fs.has-focus ? Theme.accent : Theme.field-edge;
-    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+    enabled: data.enabled;
+    focused: fs.has-focus;
 
     // Keys reach Rust through the message hook, never through a text box.
     fs := FocusScope {
@@ -316,9 +373,9 @@ export component HotkeyField inherits Rectangle {
         width: parent.width - 20px;
         height: parent.height;
         text: data.text == "" ? data.placeholder : data.text;
-        color: data.text == "" ? Theme.muted : Theme.ink;
+        color: data.text == "" ? Midnight.ink3 : Midnight.ink;
         font-family: Theme.mono-font;
-        font-size: 12px;
+        font-size: Midnight.body;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -355,7 +412,7 @@ export component Swatches inherits Rectangle {
                 width: 12px;
                 height: 12px;
                 d: Icons.check;
-                stroke: Theme.on-accent;
+                stroke: Midnight.on-accent;
                 visible: data.selected == i;
             }
 
@@ -373,26 +430,21 @@ export component RowButton inherits Rectangle {
     in property <RowData> data;
 
     height: Theme.control-h;
-    width: max(96px, caption.preferred-width + 2 * Theme.pad-x);
-    border-radius: Theme.control-h / 2;
-    background: data.primary
-        ? (ta.pressed ? Theme.muted : (ta.has-hover ? Theme.field-hover : Theme.ink))
-        : (ta.pressed ? Theme.field-pressed : (ta.has-hover ? Theme.field-hover : Theme.field));
-    border-width: data.primary ? 0px : 1px;
-    border-color: Theme.field-edge;
-    opacity: data.enabled ? 1 : Theme.disabled-opacity;
+    width: max(96px, caption.preferred-width + 36px);
 
+    // Measures the caption at the button's bold weight; never drawn.
     caption := Text {
+        height: 0px;
         text: data.caption;
         font-size: 12px;
-        color: data.primary ? Theme.on-accent : Theme.ink;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        width: parent.width;
-        height: parent.height;
+        font-weight: Midnight.bold;
     }
 
-    ta := TouchArea {
+    MButton {
+        width: parent.width;
+        height: parent.height;
+        label: data.caption;
+        kind: data.primary ? 0 : 1;
         enabled: data.enabled;
         clicked => {
             SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.main, index: 0 });
@@ -414,8 +466,8 @@ export component ListBlock inherits Rectangle {
         y: i * Theme.list-pitch;
         width: parent.width;
         height: Theme.item-h;
-        border-radius: 8px;
-        background: row-ta.has-hover ? Theme.card-hover : Theme.card;
+        border-radius: Midnight.r-xs;
+        background: row-ta.has-hover ? Midnight.s2 : transparent;
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
         row-ta := TouchArea {
@@ -431,7 +483,7 @@ export component ListBlock inherits Rectangle {
             width: 3px;
             height: parent.height - 16px;
             border-radius: 1.5px;
-            background: Theme.accent;
+            background: Midnight.accent;
         }
 
         if data.kind == RowKind.nav-tabs : Rectangle {
@@ -440,9 +492,9 @@ export component ListBlock inherits Rectangle {
             width: 16px;
             height: 16px;
             border-radius: 4px;
-            background: it.checked ? Theme.accent : transparent;
+            background: it.checked ? Midnight.accent : transparent;
             border-width: it.checked ? 0px : 1px;
-            border-color: Theme.muted;
+            border-color: Midnight.ink3;
             opacity: it.locked ? 0.5 : 1;
 
             Icon {
@@ -451,7 +503,7 @@ export component ListBlock inherits Rectangle {
                 width: 12px;
                 height: 12px;
                 d: Icons.check;
-                stroke: Theme.on-accent;
+                stroke: Midnight.on-accent;
                 visible: it.checked;
             }
 
@@ -463,25 +515,35 @@ export component ListBlock inherits Rectangle {
             }
         }
 
+        // Order lists carry the grip on the left, as on the board; nav tabs keep it on the right.
+        if data.kind == RowKind.order : Icon {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            d: Icons.grip;
+            stroke: Midnight.ink3;
+        }
+
         Text {
-            x: data.kind == RowKind.nav-tabs ? 40px : 16px;
+            x: data.kind == RowKind.nav-tabs ? 38px : 26px;
             y: it.detail == "" ? (parent.height - self.height) / 2 : 5px;
             width: parent.width - self.x - 100px;
-            height: 18px;
+            height: 16px;
             text: it.title;
-            font-size: 13px;
-            color: Theme.ink;
+            font-size: Midnight.body;
+            color: it.locked ? Midnight.ink3 : Midnight.ink;
             overflow: elide;
         }
 
         if it.detail != "" : Text {
-            x: 16px;
+            x: 26px;
             y: 22px;
-            width: parent.width - 32px;
+            width: parent.width - 42px;
             height: 14px;
             text: it.detail;
-            font-size: 11.5px;
-            color: Theme.muted;
+            font-size: Midnight.caption;
+            color: Midnight.ink2;
             overflow: elide;
         }
 
@@ -492,13 +554,13 @@ export component ListBlock inherits Rectangle {
             text: it.status;
             horizontal-alignment: right;
             vertical-alignment: center;
-            font-size: 12px;
-            color: it.status-accent ? Theme.accent : Theme.muted;
+            font-size: Midnight.caption;
+            color: it.status-accent ? Midnight.accent-ink : Midnight.ink2;
         }
 
         if data.kind == RowKind.nav-tabs || data.kind == RowKind.order : Rectangle {
-            x: parent.width - 32px;
-            width: 32px;
+            x: data.kind == RowKind.order ? 0px : parent.width - 32px;
+            width: data.kind == RowKind.order ? 22px : 32px;
             height: parent.height;
 
             Icon {
@@ -507,7 +569,8 @@ export component ListBlock inherits Rectangle {
                 width: 14px;
                 height: 14px;
                 d: Icons.grip;
-                stroke: Theme.muted;
+                stroke: Midnight.ink3;
+                visible: data.kind == RowKind.nav-tabs;
             }
 
             TouchArea {
@@ -525,7 +588,7 @@ export component ListBlock inherits Rectangle {
             y: parent.height + 2.5px;
             width: parent.width - 32px;
             height: 1px;
-            background: #ffffff14;
+            background: Midnight.hair;
         }
     }
 }
@@ -537,8 +600,8 @@ export component PresetList inherits VerticalLayout {
 
     for it[i] in data.items : Rectangle {
         min-height: 40px;
-        border-radius: 8px;
-        background: pr-ta.has-hover ? Theme.card-hover : transparent;
+        border-radius: Midnight.r-xs;
+        background: pr-ta.has-hover ? Midnight.s2 : transparent;
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
         pr-ta := TouchArea {
@@ -554,7 +617,7 @@ export component PresetList inherits VerticalLayout {
             width: 3px;
             height: parent.height - 16px;
             border-radius: 1.5px;
-            background: Theme.accent;
+            background: Midnight.accent;
         }
 
         VerticalLayout {
@@ -569,24 +632,25 @@ export component PresetList inherits VerticalLayout {
 
                 Text {
                     text: it.title;
-                    font-size: 13px;
-                    color: Theme.ink;
+                    font-size: Midnight.body;
+                    color: Midnight.ink;
                     horizontal-stretch: 1;
+                    overflow: elide;
                     vertical-alignment: center;
                 }
 
                 if it.status != "" : Text {
                     text: it.status;
-                    font-size: 12px;
-                    color: it.status-accent ? Theme.accent : Theme.muted;
+                    font-size: Midnight.caption;
+                    color: it.status-accent ? Midnight.accent-ink : Midnight.ink2;
                     vertical-alignment: center;
                 }
             }
 
             if it.detail != "" : Text {
                 text: it.detail;
-                font-size: 11.5px;
-                color: Theme.muted;
+                font-size: Midnight.caption;
+                color: Midnight.ink2;
                 wrap: word-wrap;
             }
         }
@@ -596,7 +660,7 @@ export component PresetList inherits VerticalLayout {
             y: parent.height + 2px;
             width: parent.width - 32px;
             height: 1px;
-            background: #ffffff14;
+            background: Midnight.hair;
         }
     }
 }

@@ -38,8 +38,8 @@ const TERMINAL: (f32, f32) = (1.5, 5.0);
 const FONT_DIP: f32 = 11.5;
 const WATT_FONT_DIP: f32 = 10.5;
 
-const GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
-const RIM: Color = Color(255, 255, 255, 0x8C);
+const GREEN: Color = theme::OK;
+const RIM: Color = theme::INK_FAINT;
 const WATT_INK: Color = theme::INK_DIM;
 
 /// One glance, captured when the power state changed.
@@ -86,7 +86,7 @@ impl ChargingGlance {
         let (status_key, accent) = match (powered, battery.is_fully_charged()) {
             (true, true) => ("battery.fullyCharged", GREEN),
             (true, false) => ("battery.charging", GREEN),
-            (false, _) => ("battery.onBattery", Color::WHITE),
+            (false, _) => ("battery.onBattery", theme::INK),
         };
         *self.active.borrow_mut() = Some(Glance {
             started: now_ms(),
@@ -158,12 +158,12 @@ fn draw_texts(
     } else {
         right -= 5.0 * s;
     }
-    let block = text(&glance.percent, FONT_DIP, Color::WHITE, cx);
+    let block = text(&glance.percent, FONT_DIP, theme::INK, cx);
     cx.text_anchored(&block, (right, cy), Anchor::Right)?;
     right -= cx.text_width(&block)? + 6.0 * s;
     let left = area.left + MARGIN_LEFT * s;
     let status = i18n::tr(glance.status_key);
-    let block = text(&status, FONT_DIP, Color::WHITE, cx);
+    let block = text(&status, FONT_DIP, theme::INK, cx);
     let clip = D2D_RECT_F {
         right: right.max(left),
         left,

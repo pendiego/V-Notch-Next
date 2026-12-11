@@ -87,6 +87,10 @@ fn obs_chip(s: &NotchSettings) -> bool {
 fn any_capture(s: &NotchSettings) -> bool {
     s.clipboard_capture_text || s.clipboard_capture_images || s.clipboard_capture_files
 }
+/// The applied value, not the draft: discovery starts only after Apply.
+fn localsend_applied(_: &NotchSettings) -> bool {
+    crate::settings_ui::live::baseline().clipboard_localsend
+}
 fn ultimate(s: &NotchSettings) -> bool {
     glass::is_glass(s) && s.liquid_glass.use_ultimate_gpu
 }
@@ -636,6 +640,11 @@ const FILE_TRAY: &[Row] = &[
     Row::toggle("settings.trayDeleteSensitive", |s| {
         &mut s.clipboard_auto_delete_sensitive
     }),
+    Row::toggle("settings.trayLocalSend", |s| &mut s.clipboard_localsend),
+    Row::note("settings.trayLocalSend.hint"),
+    Row::note("settings.trayLocalSend.applied")
+        .shown(localsend_applied)
+        .child(),
     Row::section("settings.secTrayLimits"),
     Row::slider(
         "settings.trayCaptureDelay",

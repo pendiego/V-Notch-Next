@@ -1,7 +1,10 @@
 // The Notes page on Slint (`src/notch_ui/pages/notes.rs`): folders, a note list with search, the editor, and the
-// reminder entry. Positions are DIPs from the notch's top-left, taken from the Direct2D painter (`src/notes/paint.rs`).
+// reminder entry. Positions are DIPs from the notch's top-left, taken from the Midnight board (`parts/camera_notes_clip.py`).
 // Text fields are `TextInput`s two-way bound to `NotesBridge`, so Rust keeps the text, the caret and the selection when
 // the page component is rebuilt; Rust enforces the character limits on every edit.
+
+import { Midnight } from "../../theme/midnight.slint";
+import { MButton, MChip } from "../../theme/components.slint";
 
 export struct NotesChip {
     label: string,
@@ -11,6 +14,8 @@ export struct NotesChip {
 export struct NotesNote {
     title: string,
     preview: string,
+    // The last change as a short stamp: "Now", the time, a weekday or a date.
+    time: string,
     selected: bool,
 }
 
@@ -25,6 +30,8 @@ export global NotesBridge {
     in property <bool> has-note;
     in property <bool> has-undo;
     in property <string> notice;
+    // The first line of the open note.
+    in property <string> note-title;
     in property <length> list-scroll;
     in property <[NotesChip]> chips;
     in property <[NotesNote]> notes;
@@ -86,33 +93,6 @@ export global NotesBridge {
     callback list-wheel(float);
 }
 
-component Pill inherits Rectangle {
-    in property <string> text;
-    in property <length> font-size: 11px;
-    in property <color> ink: #ffffff;
-    in property <color> fill: #1c1c1e;
-    in property <bool> bold: true;
-    callback clicked();
-    border-radius: root.height / 2;
-    background: fill;
-    TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-    Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        font-size: root.font-size;
-        font-weight: root.bold ? 700 : 400;
-        color: root.ink;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 // A one-line field: a pill with a `TextInput` that scrolls to keep its caret in view, and a hint while empty.
 component Field inherits Rectangle {
     in property <string> hint;
@@ -143,17 +123,30 @@ component Field inherits Rectangle {
     changed rev => {
         apply-caret();
     }
-    background: #1c1c1e;
-    border-radius: root.height / 2;
+    in property <bool> search-icon;
+    background: Midnight.s2;
+    border-radius: min(Midnight.r-md, root.height / 2);
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Midnight.accent;
     // A press on the pill's padding focuses the field too.
     TouchArea {
         clicked => {
             input.focus();
         }
     }
+    if root.search-icon: Path {
+        x: 11px;
+        y: (root.height - 13px) / 2;
+        width: 13px;
+        height: 13px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 6.75,1.5 A 5.25,5.25 0 1 0 10.2,10.7 L 13.0,13.5 A 1.15,1.15 0 0 0 14.6,11.9 L 11.8,9.1 A 5.25,5.25 0 0 0 6.75,1.5 Z M 6.75,3.55 A 3.2,3.2 0 1 1 6.75,9.95 A 3.2,3.2 0 1 1 6.75,3.55 Z";
+        fill: Midnight.ink3;
+    }
     clip := Rectangle {
-        x: 8px;
-        width: root.width - 16px;
+        x: root.search-icon ? 30px : 12px;
+        width: root.width - self.x - 10px;
         height: root.height;
         clip: true;
         property <length> scroll;
@@ -161,8 +154,8 @@ component Field inherits Rectangle {
             width: parent.width;
             height: parent.height;
             text: root.hint;
-            font-size: 11.5px;
-            color: #ffffff66;
+            font-size: Midnight.body;
+            color: Midnight.ink3;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -176,11 +169,11 @@ component Field inherits Rectangle {
                     root.apply-caret();
                 }
             }
-            font-size: 11.5px;
-            color: #ffffff;
+            font-size: Midnight.body;
+            color: Midnight.ink;
             vertical-alignment: center;
-            selection-background-color: #ffffff40;
-            selection-foreground-color: #ffffff;
+            selection-background-color: Midnight.hair-strong;
+            selection-foreground-color: Midnight.ink;
             edited => {
                 root.caret = self.cursor-position-byte-offset;
                 root.anchor = self.anchor-position-byte-offset;
@@ -238,10 +231,11 @@ export component NotesPage inherits FocusScope {
 
     // Search row and the new-note plus.
     search := Field {
-        x: 16px;
-        y: 34px;
-        width: 172px;
-        height: 24px;
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: 204px;
+        height: 28px;
+        search-icon: true;
         hint: NotesBridge.t-search;
         text <=> NotesBridge.search;
         caret <=> NotesBridge.search-caret;
@@ -258,71 +252,58 @@ export component NotesPage inherits FocusScope {
             }
         }
     }
-    Pill {
-        x: 192px;
-        y: 34px;
-        width: 22px;
-        height: 24px;
-        text: "+";
-        font-size: 15px;
+    MButton {
+        x: 232px;
+        y: Midnight.top;
+        width: 28px;
+        height: 28px;
+        kind: 0;
+        label: "+";
         clicked => {
             NotesBridge.new-note();
         }
     }
 
     // Folder row: the chips and a plus, or the new-folder field.
-    if NotesBridge.focus != 2: Rectangle {
-        x: 16px;
-        y: 64px;
-        width: 172px;
-        height: 20px;
-        HorizontalLayout {
-            spacing: 4px;
-            alignment: start;
-            for chip[i] in NotesBridge.chips: Rectangle {
-                // A chip that would end past the row is not drawn, and neither is any after it.
-                visible: self.x + self.width <= 172px;
-                width: label.preferred-width + 16px;
-                border-radius: 10px;
-                background: chip.selected ? #ffffff26 : #1c1c1e;
-                TouchArea {
-                    clicked => {
-                        NotesBridge.folder-clicked(i);
-                    }
-                    scroll-event(e) => {
-                        NotesBridge.list-wheel(e.delta-y / 60px);
-                        accept
-                    }
-                }
-                label := Text {
-                    width: parent.width;
-                    height: parent.height;
-                    text: chip.label;
-                    font-size: 10.5px;
-                    font-weight: 700;
-                    color: #ffffff;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+    if NotesBridge.focus != 2: HorizontalLayout {
+        x: Midnight.pad;
+        y: 80px;
+        width: 240px;
+        height: 24px;
+        spacing: 6px;
+        alignment: start;
+        for chip[i] in NotesBridge.chips: Rectangle {
+            // A chip that would end past the pane is not drawn, and neither is any after it.
+            visible: self.x + self.width <= 240px;
+            width: measure.preferred-width + 22px;
+            measure := Text {
+                visible: false;
+                text: chip.label;
+                font-size: 11px;
+                font-weight: chip.selected ? Midnight.bold : Midnight.regular;
+            }
+            MChip {
+                width: parent.width;
+                label: chip.label;
+                selected: chip.selected;
+                clicked => {
+                    NotesBridge.folder-clicked(i);
                 }
             }
         }
-    }
-    if NotesBridge.focus != 2: Pill {
-        x: 192px;
-        y: 64px;
-        width: 22px;
-        height: 20px;
-        text: "+";
-        font-size: 13px;
-        clicked => {
-            NotesBridge.new-folder();
+        MChip {
+            width: 24px;
+            label: "+";
+            clicked => {
+                NotesBridge.new-folder();
+            }
         }
     }
     if NotesBridge.focus == 2: Field {
-        x: 16px;
-        y: 64px;
-        width: 198px;
-        height: 20px;
+        x: Midnight.pad;
+        y: 80px;
+        width: 240px;
+        height: 24px;
         hint: NotesBridge.t-folder-name;
         text <=> NotesBridge.folder-name;
         caret <=> NotesBridge.folder-caret;
@@ -346,92 +327,34 @@ export component NotesPage inherits FocusScope {
         }
     }
 
-    // The list: reminders first (at most two), then the notes, scrolled by Rust and cut to its band.
+    // The list pane: the notes (rows 40 high, pitch 42), then the reminders (at most two), scrolled by Rust and cut
+    // to its band.
     Rectangle {
-        x: 12px;
-        y: 92px;
-        width: 206px;
-        height: 200px;
+        x: Midnight.pad;
+        y: 114px;
+        width: 240px;
+        height: 160px;
         clip: true;
-        property <int> shown-reminders: min(2, NotesBridge.reminders.length);
-        property <length> notes-top: NotesBridge.reminders.length > 0 ? 16px + shown-reminders * 28px + 4px : 0px;
         property <length> top: -NotesBridge.list-scroll;
+        property <length> reminders-top: NotesBridge.notes.length * 42px + (NotesBridge.notes.length > 0 ? 4px : 0px);
 
-        if NotesBridge.reminders.length > 0: Text {
-            x: 6px;
-            y: parent.top;
-            width: 198px;
-            height: 16px;
-            text: NotesBridge.t-reminders;
-            font-size: 10px;
-            font-weight: 700;
-            color: #ffffff66;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        for r[i] in NotesBridge.reminders: Rectangle {
-            x: 4px;
-            y: parent.top + 16px + i * 28px;
-            width: 198px;
-            height: 24px;
-            border-radius: 8px;
-            background: r.fired ? #8ea2ff33 : #1c1c1e;
-            Text {
-                x: 8px;
-                width: 110px;
-                height: parent.height;
-                text: r.label;
-                font-size: 11px;
-                font-weight: 700;
-                color: #ffffff;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Pill {
-                x: parent.width - 34px - 36px;
-                y: 4px;
-                width: 32px;
-                height: 16px;
-                border-radius: 6px;
-                fill: #ffffff26;
-                text: NotesBridge.t-snooze;
-                font-size: 10px;
-                clicked => {
-                    NotesBridge.reminder-snooze(i);
-                }
-            }
-            Pill {
-                x: parent.width - 34px;
-                y: 4px;
-                width: 30px;
-                height: 16px;
-                border-radius: 6px;
-                fill: #ffffff26;
-                text: NotesBridge.t-done;
-                font-size: 10px;
-                clicked => {
-                    NotesBridge.reminder-done(i);
-                }
-            }
-        }
         if NotesBridge.notes.length == 0 && NotesBridge.reminders.length == 0: Text {
-            x: 4px;
             y: parent.top;
-            width: 198px;
+            width: parent.width;
             height: 40px;
             text: NotesBridge.t-empty;
-            font-size: 11px;
-            color: #ffffff66;
+            font-size: Midnight.label;
+            color: Midnight.ink3;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
         for n[i] in NotesBridge.notes: Rectangle {
-            x: 4px;
-            y: parent.top + parent.notes-top + i * 36px;
-            width: 198px;
-            height: 34px;
-            border-radius: 8px;
-            background: n.selected ? #ffffff26 : transparent;
+            y: parent.top + i * 42px;
+            width: parent.width;
+            height: 40px;
+            border-radius: Midnight.r-sm;
+            background: n.selected ? Midnight.s3 : transparent;
             TouchArea {
                 clicked => {
                     NotesBridge.note-clicked(i);
@@ -441,38 +364,106 @@ export component NotesPage inherits FocusScope {
                     accept
                 }
             }
+            stamp := Text {
+                x: parent.width - 12px - self.width;
+                width: self.preferred-width + 4px;
+                height: parent.height;
+                text: n.time;
+                font-size: Midnight.caption;
+                color: Midnight.ink3;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
             Text {
-                x: 10px;
-                y: 4px;
-                width: 178px;
-                height: 14px;
+                x: 12px;
+                y: n.preview == "" ? 0px : 6px;
+                width: parent.width - 24px - stamp.width - 8px;
+                height: n.preview == "" ? 40px : 16px;
                 text: n.title == "" ? NotesBridge.t-untitled : n.title;
-                font-size: 12px;
-                font-weight: 700;
-                color: n.title == "" ? #ffffff66 : #ffffff;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Text {
-                x: 10px;
-                y: 18px;
-                width: 178px;
+            if n.preview != "": Text {
+                x: 12px;
+                y: 22px;
+                width: 216px;
                 height: 14px;
                 text: n.preview;
-                font-size: 10px;
-                color: #ffffff99;
+                font-size: Midnight.caption;
+                color: Midnight.ink3;
                 vertical-alignment: center;
                 overflow: elide;
             }
         }
+        if NotesBridge.reminders.length > 0: Text {
+            x: 12px;
+            y: parent.top + parent.reminders-top;
+            width: parent.width - 24px;
+            height: 16px;
+            text: NotesBridge.t-reminders;
+            font-size: Midnight.caption;
+            font-weight: Midnight.bold;
+            color: Midnight.ink3;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        for r[i] in NotesBridge.reminders: Rectangle {
+            y: parent.top + parent.reminders-top + 16px + i * 34px;
+            width: parent.width;
+            height: 32px;
+            border-radius: Midnight.r-sm;
+            background: r.fired ? Midnight.accent-soft : Midnight.s2;
+            Text {
+                x: 12px;
+                width: parent.width - 12px - 52px - 4px - 44px - 4px - 8px;
+                height: parent.height;
+                text: r.label;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            MButton {
+                x: parent.width - 4px - 44px - 4px - 52px;
+                y: 4px;
+                width: 52px;
+                height: 24px;
+                label: NotesBridge.t-snooze;
+                clicked => {
+                    NotesBridge.reminder-snooze(i);
+                }
+            }
+            MButton {
+                x: parent.width - 4px - 44px;
+                y: 4px;
+                width: 44px;
+                height: 24px;
+                label: NotesBridge.t-done;
+                clicked => {
+                    NotesBridge.reminder-done(i);
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 276px;
+        y: Midnight.top;
+        width: 1px;
+        height: 230px;
+        background: Midnight.hair;
     }
 
     // Reminder entry.
     reminder := Field {
-        x: 232px;
-        y: 34px;
-        width: 254px;
-        height: 24px;
+        x: 292px;
+        y: Midnight.top;
+        width: 216px;
+        height: 28px;
         hint: NotesBridge.t-reminder-hint;
         text <=> NotesBridge.reminder;
         caret <=> NotesBridge.reminder-caret;
@@ -492,167 +483,190 @@ export component NotesPage inherits FocusScope {
             }
         }
     }
-    Pill {
-        x: 494px;
-        y: 34px;
-        width: 110px;
-        height: 24px;
-        text: NotesBridge.focus == 3 ? NotesBridge.t-set : NotesBridge.t-remind;
+    MButton {
+        x: 516px;
+        y: Midnight.top;
+        width: 84px;
+        height: 28px;
+        kind: 0;
+        label: NotesBridge.focus == 3 ? NotesBridge.t-set : NotesBridge.t-remind;
         clicked => {
             NotesBridge.remind-clicked();
         }
     }
 
-    // The editor. A press on the area with no note selected is taken (and does nothing), as before.
+    // The editor card: the note's title with the delete button, and the text. A press on the area with no note
+    // selected is taken (and does nothing), as before.
     Rectangle {
-        x: 232px;
-        y: 62px;
-        width: 372px;
-        height: 200px;
+        x: 292px;
+        y: 84px;
+        width: 308px;
+        height: 190px;
+        background: Midnight.s1;
+        border-radius: Midnight.r-md;
         clip: true;
-        property <length> view-h: 200px;
-        property <length> line: 16px;
-        // The caret's top in the text, to keep it in view while the editor holds the keyboard.
-        property <length> caret-top;
-        property <bool> typing: NotesBridge.focus == 4;
-        property <length> max-scroll: max(0px, editor.preferred-height + line - view-h);
-        // While typing the viewport always contains the caret line.
-        property <length> low: typing ? clamp(caret-top + line - view-h, 0px, max-scroll) : 0px;
-        property <length> high: typing ? clamp(caret-top, 0px, max-scroll) : max-scroll;
 
-        TouchArea {
+        if NotesBridge.has-note: Text {
+            x: 16px;
+            y: 14px;
+            width: NotesBridge.has-note ? 196px : 276px;
+            height: 24px;
+            text: NotesBridge.note-title == "" ? NotesBridge.t-untitled : NotesBridge.note-title;
+            font-size: Midnight.title;
+            font-weight: Midnight.bold;
+            color: NotesBridge.note-title == "" ? Midnight.ink2 : Midnight.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if NotesBridge.has-note: MButton {
+            x: 220px;
+            y: 12px;
+            width: 72px;
+            height: 24px;
+            kind: 2;
+            label: NotesBridge.t-delete;
             clicked => {
-                editor.focus();
+                NotesBridge.delete-clicked();
             }
-            scroll-event(e) => {
-                NotesBridge.body-scroll = clamp(NotesBridge.body-scroll - e.delta-y / 60px * 24px, parent.low, parent.high);
-                accept
+        }
+        Rectangle {
+            x: 16px;
+            y: 44px;
+            width: 276px;
+            height: 134px;
+            clip: true;
+            property <length> view-h: 134px;
+            property <length> line: 16px;
+            // The caret's top in the text, to keep it in view while the editor holds the keyboard.
+            property <length> caret-top;
+            property <bool> typing: NotesBridge.focus == 4;
+            property <length> max-scroll: max(0px, editor.preferred-height + line - view-h);
+            // While typing the viewport always contains the caret line.
+            property <length> low: typing ? clamp(caret-top + line - view-h, 0px, max-scroll) : 0px;
+            property <length> high: typing ? clamp(caret-top, 0px, max-scroll) : max-scroll;
+
+            TouchArea {
+                clicked => {
+                    editor.focus();
+                }
+                scroll-event(e) => {
+                    NotesBridge.body-scroll = clamp(NotesBridge.body-scroll - e.delta-y / 60px * 24px, parent.low, parent.high);
+                    accept
+                }
+            }
+            if NotesBridge.has-note && NotesBridge.body == "" && !editor.has-focus: Text {
+                y: 0px;
+                width: parent.width;
+                height: parent.line;
+                text: NotesBridge.t-body-hint;
+                font-size: Midnight.body;
+                color: Midnight.ink3;
+                vertical-alignment: center;
+            }
+            editor := TextInput {
+                visible: NotesBridge.has-note;
+                enabled: NotesBridge.has-note;
+                x: 0px;
+                y: -NotesBridge.body-scroll;
+                width: parent.width;
+                height: max(self.preferred-height, parent.view-h);
+                wrap: word-wrap;
+                font-size: Midnight.body;
+                color: Midnight.ink;
+                line-height-factor: 1.28;
+                text-cursor-width: 1.5px;
+                selection-background-color: Midnight.hair-strong;
+                selection-foreground-color: Midnight.ink;
+                text <=> NotesBridge.body;
+                property <int> rev: NotesBridge.body-rev;
+                property <bool> caret-pending;
+                function apply-caret() {
+                    if self.has-focus {
+                        self.set-selection-offsets(NotesBridge.body-anchor, NotesBridge.body-caret);
+                        caret-pending = false;
+                    } else {
+                        caret-pending = true;
+                    }
+                }
+                init => {
+                    if NotesBridge.focus == 4 {
+                        self.focus();
+                    }
+                }
+                changed rev => {
+                    apply-caret();
+                }
+                edited => {
+                    NotesBridge.body-caret = self.cursor-position-byte-offset;
+                    NotesBridge.body-anchor = self.anchor-position-byte-offset;
+                    NotesBridge.body-edited();
+                }
+                changed has-focus => {
+                    if self.has-focus && caret-pending {
+                        apply-caret();
+                    }
+                    if self.has-focus {
+                        NotesBridge.focus-gained(4);
+                    } else {
+                        NotesBridge.focus-lost(4);
+                    }
+                }
+                cursor-position-changed(p) => {
+                    NotesBridge.body-caret = self.cursor-position-byte-offset;
+                    NotesBridge.body-anchor = self.anchor-position-byte-offset;
+                    parent.caret-top = p.y;
+                    if parent.typing {
+                        if p.y < NotesBridge.body-scroll {
+                            NotesBridge.body-scroll = clamp(p.y, 0px, parent.max-scroll);
+                        } else if p.y + parent.line > NotesBridge.body-scroll + parent.view-h {
+                            NotesBridge.body-scroll = clamp(p.y + parent.line - parent.view-h, 0px, parent.max-scroll);
+                        }
+                    }
+                }
             }
         }
         if !NotesBridge.has-note: Text {
             width: parent.width;
             height: parent.height;
             text: NotesBridge.t-no-selection;
-            font-size: 12px;
-            color: #ffffff66;
+            font-size: Midnight.body;
+            color: Midnight.ink3;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        if NotesBridge.has-note && NotesBridge.body == "" && !editor.has-focus: Text {
-            x: 8px;
-            y: 0px;
-            width: parent.width - 16px;
-            height: parent.line;
-            text: NotesBridge.t-body-hint;
-            font-size: 12.5px;
-            color: #ffffff66;
-            vertical-alignment: center;
-        }
-        editor := TextInput {
-            visible: NotesBridge.has-note;
-            enabled: NotesBridge.has-note;
-            x: 8px;
-            y: -NotesBridge.body-scroll;
-            width: parent.width - 16px;
-            height: max(self.preferred-height, parent.view-h);
-            wrap: word-wrap;
-            font-size: 12.5px;
-            color: #ffffff;
-            line-height-factor: 1.28;
-            text-cursor-width: 1.5px;
-            selection-background-color: #ffffff40;
-            selection-foreground-color: #ffffff;
-            text <=> NotesBridge.body;
-            property <int> rev: NotesBridge.body-rev;
-            property <bool> caret-pending;
-            function apply-caret() {
-                if self.has-focus {
-                    self.set-selection-offsets(NotesBridge.body-anchor, NotesBridge.body-caret);
-                    caret-pending = false;
-                } else {
-                    caret-pending = true;
-                }
-            }
-            init => {
-                if NotesBridge.focus == 4 {
-                    self.focus();
-                }
-            }
-            changed rev => {
-                apply-caret();
-            }
-            edited => {
-                NotesBridge.body-caret = self.cursor-position-byte-offset;
-                NotesBridge.body-anchor = self.anchor-position-byte-offset;
-                NotesBridge.body-edited();
-            }
-            changed has-focus => {
-                if self.has-focus && caret-pending {
-                    apply-caret();
-                }
-                if self.has-focus {
-                    NotesBridge.focus-gained(4);
-                } else {
-                    NotesBridge.focus-lost(4);
-                }
-            }
-            cursor-position-changed(p) => {
-                NotesBridge.body-caret = self.cursor-position-byte-offset;
-                NotesBridge.body-anchor = self.anchor-position-byte-offset;
-                parent.caret-top = p.y;
-                if parent.typing {
-                    if p.y < NotesBridge.body-scroll {
-                        NotesBridge.body-scroll = clamp(p.y, 0px, parent.max-scroll);
-                    } else if p.y + parent.line > NotesBridge.body-scroll + parent.view-h {
-                        NotesBridge.body-scroll = clamp(p.y + parent.line - parent.view-h, 0px, parent.max-scroll);
-                    }
-                }
-            }
-        }
     }
 
-    // Footer: the undo of a delete or a message, and the delete button.
+    // Under the card: the undo of a delete, or a message.
     if NotesBridge.has-undo: Text {
-        x: 232px;
-        y: 268px;
-        width: 150px;
+        x: 292px;
+        y: 276px;
+        width: 216px;
         height: 24px;
         text: NotesBridge.t-deleted;
-        font-size: 11px;
-        color: #ffffff99;
+        font-size: Midnight.label;
+        color: Midnight.ink2;
         vertical-alignment: center;
         overflow: elide;
     }
-    if NotesBridge.has-undo: Pill {
-        x: 382px;
-        y: 268px;
-        width: 64px;
+    if NotesBridge.has-undo: MButton {
+        x: 516px;
+        y: 276px;
+        width: 84px;
         height: 24px;
-        text: NotesBridge.t-undo;
+        label: NotesBridge.t-undo;
         clicked => {
             NotesBridge.undo-clicked();
         }
     }
     if !NotesBridge.has-undo && NotesBridge.notice != "": Text {
-        x: 232px;
-        y: 268px;
-        width: 276px;
+        x: 292px;
+        y: 276px;
+        width: 308px;
         height: 24px;
         text: NotesBridge.notice;
-        font-size: 11px;
-        color: #ffffff99;
+        font-size: Midnight.label;
+        color: Midnight.ink2;
         vertical-alignment: center;
         overflow: elide;
-    }
-    if NotesBridge.has-note: Pill {
-        x: 520px;
-        y: 268px;
-        width: 84px;
-        height: 24px;
-        text: NotesBridge.t-delete;
-        ink: #ff5a52;
-        clicked => {
-            NotesBridge.delete-clicked();
-        }
     }
 }

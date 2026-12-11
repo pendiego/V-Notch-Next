@@ -46,34 +46,45 @@ pub fn toggle() {
     runtime::post(session::toggle);
 }
 
-/// Renders the bar offscreen with sample results to a PNG at `scale`, for `--snapshot-window spotlight`.
+/// Renders the bar offscreen to a PNG at `scale`, for `--snapshot-window spotlight`: sample results for `query`
+/// (`co` when none is given), or the empty bar for an empty query.
 ///
 /// # Errors
 /// Returns a message when the window cannot be created, drawn or saved.
-pub fn write_snapshot(path: &Path, scale: f32) -> Result<(), String> {
+pub fn write_snapshot(path: &Path, scale: f32, query: Option<&str>) -> Result<(), String> {
     i18n::init(&live::current().language);
     let window = offscreen::install()?;
     let view = SpotlightWindow::new().map_err(|e| format!("window: {e}"))?;
     crate::slint_ui::sync_accent(&view);
-    let samples = sample_rows();
-    let rows = std::rc::Rc::new(VecModel::default());
-    session::fill_rows(&rows, &samples, |icon| sample_icon(icon, &samples));
-    view.set_slots(i32::try_from(samples.len()).unwrap_or(1));
-    view.set_rows(ModelRc::from(std::rc::Rc::clone(&rows)));
-    view.set_selected_slot(1);
-    view.set_query("co".into());
-    view.set_placeholder(tr("spotlight.placeholder").into());
+    let query = query.unwrap_or("co");
+    let samples = if query.is_empty() {
+        Vec::new()
+    } else {
+        rows::group_rows(sample_rows(query))
+    };
+    let headers: Vec<_> = (0..samples.len())
+        .map(|i| rows::header_above(&samples, i).map(rows::Group::label_key))
+        .collect();
+    let shown = std::rc::Rc::new(VecModel::default());
+    session::fill_rows(&shown, &samples, &headers, |icon| {
+        sample_icon(icon, &samples)
+    });
+    let header_count = headers.iter().flatten().count();
+    view.set_list_height(layout::list_height(header_count, samples.len()));
+    view.set_rows(ModelRc::from(std::rc::Rc::clone(&shown)));
+    view.set_selected_slot(if samples.is_empty() { -1 } else { 0 });
+    view.set_query(query.into());
+    session::set_texts(&view);
     view.set_chip("Alt+Space".into());
-    view.set_wave_commands(layout::wave_path(view.get_wave_w(), view.get_wave_h()).into());
     view.set_backdrop(slint::Color::from_rgb_u8(0x55, 0x55, 0x60));
     let size = (view.get_panel_width(), view.get_panel_height());
-    debug_assert_eq!(rows.row_count(), samples.len());
+    debug_assert_eq!(shown.row_count(), samples.len());
     offscreen::render_png(&window, &view, size, scale, path)
 }
 
 /// Rows of every kind for the snapshot: an app with a loaded icon, a folder, a calculation, a system action and the
 /// browser entry.
-fn sample_rows() -> Vec<Row> {
+fn sample_rows(query: &str) -> Vec<Row> {
     let item = |kind, title: &str, subtitle: &str, target: &str| {
         Row::from_item(
             SpotlightSearchItem::new(target, kind, title, target).with_subtitle(subtitle),
@@ -100,7 +111,7 @@ fn sample_rows() -> Vec<Row> {
             "",
             "vnotch-action:lock",
         ),
-        Row::web("co", "https://www.google.com/search?q=%s", tr),
+        Row::web(query, "https://www.google.com/search?q=%s", tr),
     ]
 }
 

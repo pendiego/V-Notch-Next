@@ -16,6 +16,7 @@ path = "src/main.rs"
 vnotch-core = { path = "../vnotch-core" }
 vnotch-ffi = { path = "../vnotch-ffi" }
 tokio.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
 getrandom.workspace = true
 postcard.workspace = true
 serde_json.workspace = true

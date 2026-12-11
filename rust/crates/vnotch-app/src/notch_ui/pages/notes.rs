@@ -18,8 +18,10 @@ use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::reminders::MAX_TEXT_CHARS;
 
 use super::{NotchPage, PageCx};
+use crate::draw::{month_abbreviation, weekday_abbreviation};
 use crate::easing::now_ms;
 use crate::i18n;
+use crate::local_time::{local_parts, short_time};
 use crate::notch_ui::bridge::{FrameRequest, Wake};
 use crate::notes::buffer::Buffer;
 use crate::notes::reminder_error;
@@ -77,6 +79,59 @@ struct Undo {
     note: Note,
     index: usize,
     until: f64,
+}
+
+/// How a note's last change is shown in its row.
+#[derive(Debug, PartialEq, Eq)]
+enum Stamp {
+    Now,
+    Time,
+    Weekday,
+    Date,
+}
+
+/// The stamp for a change `age_secs` ago that happened `day_gap` calendar days before today.
+const fn stamp(age_secs: i64, day_gap: i64) -> Stamp {
+    if age_secs < 60 {
+        Stamp::Now
+    } else if day_gap <= 0 {
+        Stamp::Time
+    } else if day_gap <= 6 {
+        Stamp::Weekday
+    } else {
+        Stamp::Date
+    }
+}
+
+/// Days since 1970-01-01 of a civil date (proleptic Gregorian).
+fn day_number(year: u16, month: u16, day: u16) -> i64 {
+    let (y, m, d) = (i64::from(year), i64::from(month), i64::from(day));
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The stamp text of a note changed at `updated_ms`, seen at `now_ms`; empty when the local time is unavailable.
+fn row_time(updated_ms: i64, now_ms: i64) -> String {
+    let (then, now) = (updated_ms / 1000, now_ms / 1000);
+    let (Some(t), Some(n)) = (local_parts(then), local_parts(now)) else {
+        return String::new();
+    };
+    let gap = day_number(n.wYear, n.wMonth, n.wDay) - day_number(t.wYear, t.wMonth, t.wDay);
+    let culture = i18n::culture();
+    match stamp(now - then, gap) {
+        Stamp::Now => i18n::tr("notes.now"),
+        Stamp::Time => short_time(then, &culture),
+        Stamp::Weekday => weekday_abbreviation(&culture, i32::from(t.wDayOfWeek)),
+        Stamp::Date => format!(
+            "{} {}",
+            t.wDay,
+            month_abbreviation(&culture, i32::from(t.wMonth))
+        ),
+    }
 }
 
 /// What a field accepts: newlines only in the editor, and at most `limit` characters.
@@ -218,10 +273,22 @@ struct View {
     has_undo: bool,
     notice: String,
     list_scroll: u32,
+    /// The first line of the open note.
+    note_title: String,
     chips: Vec<(String, bool)>,
-    notes: Vec<(String, String, bool)>,
+    notes: Vec<NoteRow>,
     reminders: Vec<(String, bool)>,
     labels: Labels,
+}
+
+/// One row of the note list.
+#[derive(Clone, PartialEq, Eq)]
+struct NoteRow {
+    title: String,
+    preview: String,
+    /// The last change as a short stamp.
+    time: String,
+    selected: bool,
 }
 
 /// What one sync pushes, built under the model's borrow and applied after it is released.
@@ -447,13 +514,7 @@ impl Model {
         clippy::too_many_lines,
         reason = "three plain row lists built together from one borrow of the document"
     )]
-    fn rows(
-        &mut self,
-    ) -> (
-        Vec<(String, bool)>,
-        Vec<(String, String, bool)>,
-        Vec<(String, bool)>,
-    ) {
+    fn rows(&mut self) -> (Vec<(String, bool)>, Vec<NoteRow>, Vec<(String, bool)>) {
         let file = &self.file;
         let mut chips = vec![(None, i18n::tr("notes.allFolders"))];
         chips.extend(
@@ -477,12 +538,11 @@ impl Model {
             .collect();
         let notes = listing
             .iter()
-            .map(|n| {
-                (
-                    title(&n.body).to_owned(),
-                    preview(&n.body).to_owned(),
-                    self.selected == Some(n.id),
-                )
+            .map(|n| NoteRow {
+                title: title(&n.body).to_owned(),
+                preview: preview(&n.body).to_owned(),
+                time: row_time(n.updated_ms, Self::unix_ms()),
+                selected: self.selected == Some(n.id),
             })
             .collect();
         let reminders = reminders
@@ -504,6 +564,9 @@ impl Model {
                 .as_ref()
                 .map_or_else(String::new, |(t, _)| t.clone()),
             list_scroll: self.list_scroll.to_bits(),
+            note_title: self
+                .selected
+                .map_or_else(String::new, |_| title(&self.body.text).to_owned()),
             chips,
             notes,
             reminders,
@@ -752,6 +815,7 @@ fn push_view(b: &NotesBridge<'_>, v: &View) {
     b.set_has_note(v.has_note);
     b.set_has_undo(v.has_undo);
     b.set_notice(v.notice.as_str().into());
+    b.set_note_title(v.note_title.as_str().into());
     b.set_list_scroll(f32::from_bits(v.list_scroll));
     push_lists(b, v);
     push_labels(b, &v.labels);
@@ -771,10 +835,11 @@ fn push_lists(b: &NotesBridge<'_>, v: &View) {
     b.set_notes(ModelRc::new(VecModel::from(
         v.notes
             .iter()
-            .map(|(title, preview, selected)| NotesNote {
-                title: title.as_str().into(),
-                preview: preview.as_str().into(),
-                selected: *selected,
+            .map(|row| NotesNote {
+                title: row.title.as_str().into(),
+                preview: row.preview.as_str().into(),
+                time: row.time.as_str().into(),
+                selected: row.selected,
             })
             .collect::<Vec<_>>(),
     )));
@@ -887,6 +952,24 @@ mod tests {
         let mut f = Field::default();
         f.set("héllo");
         assert_eq!(f.plan(), Some(("héllo".to_owned(), 6, 1)));
+    }
+
+    #[test]
+    fn a_row_stamp_follows_age_and_calendar_days() {
+        assert_eq!(stamp(30, 0), Stamp::Now);
+        assert_eq!(stamp(-5, 0), Stamp::Now);
+        assert_eq!(stamp(3_600, 0), Stamp::Time);
+        assert_eq!(stamp(3 * 86_400, 3), Stamp::Weekday);
+        assert_eq!(stamp(20 * 86_400, 20), Stamp::Date);
+        // 23:50 yesterday is not "today" even though it is only minutes old.
+        assert_eq!(stamp(600, 1), Stamp::Weekday);
+    }
+
+    #[test]
+    fn calendar_days_are_counted_across_month_and_year_ends() {
+        assert_eq!(day_number(1970, 1, 1), 0);
+        assert_eq!(day_number(2024, 3, 1) - day_number(2024, 2, 28), 2);
+        assert_eq!(day_number(2027, 1, 1) - day_number(2026, 12, 31), 1);
     }
 
     #[test]

@@ -180,6 +180,7 @@ pub(super) fn apply(view: &WhatsNewWindow, scene: &Scene) {
     view.set_counter(scene.counter.as_str().into());
     view.set_newer_enabled(scene.newer_enabled);
     view.set_older_enabled(scene.older_enabled);
+    view.set_close_label(i18n::tr("changelog.close").into());
 }
 
 /// Pushes the page's scene to the window, only when it changed: an idle tick must not reset what

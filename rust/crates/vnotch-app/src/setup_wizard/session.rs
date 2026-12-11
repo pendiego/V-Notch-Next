@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
-use slint::{CloseRequestResponse, Color, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use super::model::{self, Scene};
 use super::wizard::{Action, Flow, Plan, Wizard};
@@ -181,9 +181,9 @@ fn apply_steps(view: &SetupWindow, new: &Scene, old: Option<&Scene>) {
         let steps = new
             .steps
             .iter()
-            .map(|(label, c)| StepItem {
+            .map(|(label, state)| StepItem {
                 label: label.as_str().into(),
-                color: argb(*c),
+                state: *state,
             })
             .collect();
         view.set_steps(model_of(steps));
@@ -381,9 +381,4 @@ fn finish() {
 /// A list model over `items`.
 fn model_of<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
-}
-
-/// A colour from the `(r, g, b, a)` tuple the scene carries.
-fn argb(c: (u8, u8, u8, u8)) -> Color {
-    Color::from_argb_u8(c.3, c.0, c.1, c.2)
 }

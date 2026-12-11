@@ -4,23 +4,25 @@
 //! models, curves and timings are the ones those files use, and `sync` pushes their values to [`MediaBridge`] on every
 //! tick the shell gives the page.
 //!
-//! Not on the Slint page yet: the weather, system monitor and AI usage widgets of the slot (the slot shows the analog
-//! face for the weather, nothing for the other two), the blur and drop shadow the controls had, and the folded pill's
-//! use of the media worker (the pill agent owns that).
+//! Not on the Slint page yet: the blur and drop shadow the controls had, and the folded pill's use of the media worker
+//! (the pill agent owns that). The system monitor, AI usage and weather slots are in [`slots`].
 
 mod art;
 mod face;
 mod measure;
 mod sample;
+mod slots;
+
+pub(crate) use self::slots::set_weather;
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::media_feed::TransportAction;
 use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
 use vnotch_core::platform::shell_state::NotchView;
-use crate::media_feed::TransportAction;
 
 use self::face::{Analog, MonthRoll, Slot};
 use self::measure::Measure;
@@ -47,22 +49,52 @@ use crate::widgets::media_volume::{MediaVolume, bar_value};
 use crate::widgets::volume_hud::VolumeHud;
 use crate::{i18n, icon_data};
 
-/// Width of the clip a text row scrolls and slides in.
-const TEXT_WIDTH: f64 = 179.0;
-const TITLE_SIZE: f32 = 16.0;
-const ARTIST_SIZE: f32 = 12.0;
-/// The notice's ink while it replaces the title.
-const WHITE_DIM: Color = Color(255, 255, 255, 115);
+/// Width of the clip a text row scrolls and slides in (the board's middle column).
+const TEXT_WIDTH: f64 = 195.0;
+const TITLE_SIZE: f32 = 15.0;
+const ARTIST_SIZE: f32 = 11.5;
+/// The notice's ink alpha while it replaces the title.
+const DIM_ALPHA: u8 = 115;
 const PIN_PATH: &str = "M6,3 Q5,3 5,4 Q5,5 6,5 L7,5 L7,9 L4.5,11.5 Q4,12 4,13 L9,13 L9,17 L10,19 L11,17 L11,13 L16,13 Q16,12 15.5,11.5 L13,9 L13,5 L14,5 Q15,5 15,4 Q15,3 14,3 Z";
 const PIN_IN_MS: f64 = 240.0;
 const PIN_OUT_MS: f64 = 160.0;
-/// The cover's right and bottom edge and the badge's distance from them, for the 102 DIP cover (`t = 1`).
-const PIN_DIAMETER: f32 = 18.0;
-const PIN_OFFSET: f32 = 3.0;
+/// The badge's size and centre in the 92 DIP cover's own coordinates (board `Badge/Pin`).
+const PIN_DIAMETER: f32 = 14.0;
+const PIN_CENTER: (f32, f32) = (79.0, 13.0);
+/// The progress and volume models keep the legacy columns (bar x 122, 179 wide, centre y 85.5; volume bar x 359,
+/// 100 wide); the page draws them in the board's (bar x 128, 195 wide, centre y 72; volume x 148, 175 wide).
+const LEGACY_BAR: (f32, f32, f32) = (122.0, 179.0, 85.5);
+const BOARD_BAR: (f32, f32, f32) = (128.0, 195.0, 72.0);
+const LEGACY_VOLUME: (f32, f32) = (359.0, 100.0);
+const BOARD_VOLUME: (f32, f32) = (148.0, 175.0);
+/// The time labels' centre y on the board (the model's 100.5).
+const BOARD_TIMES_Y: f32 = 89.0;
+
+/// Board x on the progress bar → the model's x.
+fn bar_to_legacy(x: f32) -> f32 {
+    LEGACY_BAR.0 + (x - BOARD_BAR.0) * LEGACY_BAR.1 / BOARD_BAR.1
+}
+
+/// The model's x on the progress bar → board x.
+fn bar_to_board(x: f32) -> f32 {
+    BOARD_BAR.0 + (x - LEGACY_BAR.0) * BOARD_BAR.1 / LEGACY_BAR.1
+}
+
+/// How far the board's bar sits below the model's.
+const BAR_DY: f32 = BOARD_BAR.2 - LEGACY_BAR.2;
+
+/// Board x on the volume slider → the model's x.
+fn volume_to_legacy(x: f32) -> f32 {
+    LEGACY_VOLUME.0 + (x - BOARD_VOLUME.0) * LEGACY_VOLUME.1 / BOARD_VOLUME.1
+}
+
 /// A page that was not synced for this long was hidden (another tab, or the notch collapsed).
 const HIDDEN_AFTER: Duration = Duration::from_millis(800);
 /// How often an idle page looks at the media worker again.
 const IDLE_POLL: Duration = Duration::from_millis(200);
+/// The tick of what moves steadily but slowly: the analog clock's sweeping second hand and the playing track's bar.
+/// Each step is far below a pixel, so ticking at the display rate drew the same picture several times over.
+const SWEEP: Duration = Duration::from_millis(33);
 /// One wheel notch is 60 logical pixels in Slint and 120 in the window message the models take.
 const WHEEL_RAW_PER_PIXEL: f32 = 2.0;
 /// A horizontal swipe of this many DIPs cycles the widget; a press inside the tap distance is a tap (C#
@@ -153,6 +185,8 @@ struct State {
     show_art_bg: bool,
     cfg: Option<Arc<vnotch_core::settings::model::NotchSettings>>,
     slot: Slot,
+    /// The system monitor, AI usage and weather slot widgets.
+    slots: slots::Slots,
     clock_face: Slot,
     slot_dirty: bool,
     analog: Analog,
@@ -207,6 +241,7 @@ impl State {
             show_art_bg: true,
             cfg: None,
             slot: Slot::Calendar,
+            slots: slots::Slots::default(),
             clock_face: Slot::Clock,
             slot_dirty: true,
             analog: Analog::new(),
@@ -271,6 +306,7 @@ impl State {
         self.speaker.hover_icon(false, now_ms());
         self.calendar.reset(now_ms());
         self.widget = None;
+        self.slots.hide();
         if let Some(rows) = self.rows.as_mut() {
             rows.title.stop();
             rows.artist.stop();
@@ -329,27 +365,22 @@ impl State {
         self.sync_bar(&state, engine, now);
         self.sync_pin(state.snapshot.as_ref().is_some_and(|s| s.is_pinned), now);
         self.background.sync(state.artwork.as_deref());
-        let colors = self.background.colors();
         self.transport.present(state.is_playing());
         let (page_w, page_h) = page_size(ui);
         self.push_art(&bridge, &state, (page_w, page_h));
-        let rows_busy = self.push_rows(&bridge, &state, frame.as_ref(), colors, now);
-        let bar_busy = self.push_bar(&bridge, colors, now);
+        let rows_busy = self.push_rows(&bridge, &state, frame.as_ref(), now);
+        let bar_busy = self.push_bar(&bridge, now);
         let transport_busy = self.push_transport(&bridge, now);
         let volume_busy = self.push_volume(&bridge, now);
-        let slot_busy = self.push_slot(&bridge, now);
+        let slot_wake = self.push_slot(&bridge, now);
         let pin_busy = self.push_pin(&bridge, now);
-        let busy = rows_busy
-            || bar_busy
-            || transport_busy
-            || volume_busy
-            || slot_busy
-            || pin_busy
-            || state.is_playing();
+        let busy = rows_busy || bar_busy || transport_busy || volume_busy || pin_busy;
         if busy {
             Wake::Frame
+        } else if state.is_playing() {
+            slot_wake.min(Wake::After(SWEEP))
         } else {
-            Wake::After(IDLE_POLL)
+            slot_wake.min(Wake::After(IDLE_POLL))
         }
     }
 
@@ -470,28 +501,32 @@ impl State {
         bridge: &MediaBridge<'_>,
         st: &MediaState,
         frame: Option<&UiProgressFrame>,
-        colors: crate::widgets::media_background::MediaColors,
         now: f64,
     ) -> bool {
         let (title, dim) = title_row(st, frame);
-        let artist = st.display.artist.as_str();
+        let (title, artist) = if st.has_track() {
+            (title, st.display.artist.clone())
+        } else {
+            (i18n::tr("media.nothingPlaying"), String::new())
+        };
+        let artist = artist.as_str();
         let new_track = std::mem::replace(&mut self.track_generation, st.track_generation)
             != st.track_generation;
         let measure = &self.measure;
         let rows = self.rows.get_or_insert_with(|| Rows {
-            title: Row::new(&title, measure.width(&title, TITLE_SIZE)),
-            artist: Row::new(artist, measure.width(artist, ARTIST_SIZE)),
+            title: Row::new(&title, measure.width(&title, TITLE_SIZE, true)),
+            artist: Row::new(artist, measure.width(artist, ARTIST_SIZE, false)),
         });
         rows.title.tick(TEXT_WIDTH, now);
         rows.artist.tick(TEXT_WIDTH, now);
-        for (row, text, size) in [
-            (&mut rows.title, title.as_str(), TITLE_SIZE),
-            (&mut rows.artist, artist, ARTIST_SIZE),
+        for (row, text, size, bold) in [
+            (&mut rows.title, title.as_str(), TITLE_SIZE, true),
+            (&mut rows.artist, artist, ARTIST_SIZE, false),
         ] {
             if row.text() == text {
                 continue;
             }
-            let width = measure.width(text, size);
+            let width = measure.width(text, size, bold);
             if new_track {
                 row.transition(text, width, TEXT_WIDTH, now);
             } else {
@@ -513,44 +548,42 @@ impl State {
         bridge.set_title_b(title_b);
         bridge.set_artist_a(artist_a);
         bridge.set_artist_b(artist_b);
-        bridge.set_title_color(color(if dim { WHITE_DIM } else { colors.title }));
-        bridge.set_artist_color(color(colors.artist));
+        let ink = crate::theme::INK;
+        bridge.set_title_color(color(if dim {
+            Color(ink.0, ink.1, ink.2, DIM_ALPHA)
+        } else {
+            ink
+        }));
+        bridge.set_artist_color(color(crate::theme::INK_DIM));
         rows.title.animating(now) || rows.artist.animating(now)
     }
 
     /// The bar, its labels and the controls' dimming; returns whether they still move.
-    fn push_bar(
-        &self,
-        bridge: &MediaBridge<'_>,
-        colors: crate::widgets::media_background::MediaColors,
-        now: f64,
-    ) -> bool {
+    fn push_bar(&self, bridge: &MediaBridge<'_>, now: f64) -> bool {
         let bar = self.progress.view(now);
         let (left, top, width, height) = bar.track;
+        let k = BOARD_BAR.1 / LEGACY_BAR.1;
         bridge.set_track(MediaBox {
-            x: left,
-            y: top,
-            w: width,
+            x: bar_to_board(left),
+            y: top + BAR_DY,
+            w: width * k,
             h: height,
         });
         let (bx, by, bw, bh) = self.progress.pointer_box(now);
         bridge.set_bar_hit(MediaBox {
-            x: bx,
-            y: by,
-            w: bw,
+            x: bar_to_board(bx),
+            y: by + BAR_DY,
+            w: bw * k,
             h: bh,
         });
-        bridge.set_fill_w(width * bar.ratio.min(1.0));
-        bridge.set_fill_share(bar.ratio.min(1.0));
-        bridge.set_fill_from(color(colors.accent));
-        bridge.set_fill_to(color(colors.progress_dark));
+        bridge.set_fill_w(width * k * bar.ratio.min(1.0));
         bridge.set_live(bar.live.unwrap_or(-1.0));
         self.progress.texts(|elapsed, remaining| {
             bridge.set_time_left(elapsed.into());
             bridge.set_time_right(remaining.into());
         });
         bridge.set_time_size(10.5 * bar.times.0);
-        bridge.set_time_y(100.5 + bar.times.1);
+        bridge.set_time_y(BOARD_TIMES_Y + bar.times.1);
         bridge.set_controls_opacity(self.progress.controls_look().opacity);
         bar.animating
     }
@@ -598,18 +631,23 @@ impl State {
         self.speaker.animating(now)
     }
 
-    /// The widget slot: card, month, calendar strip or clock face; returns whether it still moves.
-    fn push_slot(&mut self, bridge: &MediaBridge<'_>, now: f64) -> bool {
+    /// Pushes the slot's kind, card and month flags and box after the slot changed.
+    fn set_slot_props(&mut self, bridge: &MediaBridge<'_>) {
+        let kind = self.slot.kind(self.clock_face);
+        bridge.set_slot(kind.into());
+        bridge.set_card_on(self.slot.card());
+        bridge.set_month_on(self.slot.month());
+        let (x, y, w, h) = self.slot.area(self.clock_face).unwrap_or_default();
+        bridge.set_slot_box(MediaBox { x, y, w, h });
+        if self.slot == Slot::Calendar {
+            self.days_key = None;
+        }
+    }
+
+    /// The widget slot: card, month, calendar strip or clock face; returns when it wants its next tick.
+    fn push_slot(&mut self, bridge: &MediaBridge<'_>, now: f64) -> Wake {
         if std::mem::take(&mut self.slot_dirty) {
-            let kind = self.slot.kind(self.clock_face);
-            bridge.set_slot(kind.into());
-            bridge.set_card_on(self.slot.card());
-            bridge.set_month_on(self.slot.month());
-            let (x, y, w, h) = self.slot.area().unwrap_or_default();
-            bridge.set_slot_box(MediaBox { x, y, w, h });
-            if self.slot == Slot::Calendar {
-                self.days_key = None;
-            }
+            self.set_slot_props(bridge);
         }
         let time = LocalTime::now();
         let kind = self.slot.kind(self.clock_face);
@@ -617,17 +655,29 @@ impl State {
         if self.slot.month() {
             busy |= self.push_month(bridge, &time, now);
         }
-        match kind {
-            "calendar" => busy |= self.push_calendar(bridge, &time, now),
-            "analog" => {
-                self.push_analog(bridge, &time);
-                // The second hand sweeps with the milliseconds.
-                busy = true;
+        let ui = self.ui.as_ref().and_then(SlintWeak::upgrade);
+        let mut sweep = false;
+        if let Some(widget) = ui.and_then(|ui| self.slots.push(&ui, self.slot, now)) {
+            busy |= widget;
+        } else {
+            match kind {
+                "calendar" => busy |= self.push_calendar(bridge, &time, now),
+                "analog" => {
+                    self.push_analog(bridge, &time);
+                    // The second hand sweeps with the milliseconds.
+                    sweep = true;
+                }
+                "digital" | "word" => self.push_text_clock(bridge, &time, kind),
+                _ => {}
             }
-            "digital" | "word" => self.push_text_clock(bridge, &time, kind),
-            _ => {}
         }
-        busy
+        if busy {
+            Wake::Frame
+        } else if sweep {
+            Wake::After(SWEEP)
+        } else {
+            Wake::Idle
+        }
     }
 
     fn push_month(&mut self, bridge: &MediaBridge<'_>, time: &LocalTime, now: f64) -> bool {
@@ -703,6 +753,17 @@ impl State {
         }
         self.clock_key = Some(key);
         let text = if kind == "digital" {
+            let culture = i18n::culture();
+            let weekday = crate::calendar::weekday(time.year, time.month, time.day);
+            bridge.set_date_line(
+                format!(
+                    "{} {} {}",
+                    crate::draw::weekday_abbreviation(&culture, weekday),
+                    time.day,
+                    time.month_abbreviation(&culture)
+                )
+                .into(),
+            );
             face::digital_text(time)
         } else {
             face::word_text(time)
@@ -766,12 +827,12 @@ impl State {
 
     fn bar_pressed(&mut self, x: f32, y: f32) {
         let seekable = self.feed.with_state(MediaState::can_seek);
-        self.bar_forward = !self.progress.press(x, y, seekable);
+        self.bar_forward = !self.progress.press(bar_to_legacy(x), y - BAR_DY, seekable);
     }
 
     fn bar_moved(&self, x: f32) {
         if self.progress.is_pressed() {
-            self.progress.drag(x);
+            self.progress.drag(bar_to_legacy(x));
         }
     }
 
@@ -783,7 +844,7 @@ impl State {
         if !self.progress.is_pressed() {
             return;
         }
-        if let Some(seconds) = self.progress.release(x, y) {
+        if let Some(seconds) = self.progress.release(bar_to_legacy(x), y - BAR_DY) {
             self.feed.seek(ticks_of(seconds));
         }
     }
@@ -796,7 +857,8 @@ impl State {
     }
 
     fn volume_set(&self, x: f32) {
-        self.volume.page_drag(&self.source(), bar_value(x));
+        self.volume
+            .page_drag(&self.source(), bar_value(volume_to_legacy(x)));
     }
 
     fn volume_wheel(&self, delta_y: f32) {
@@ -920,7 +982,7 @@ fn pin_path(reveal: f32) -> String {
     use std::fmt::Write as _;
     let scale = (0.8 + 0.2 * reveal) * (PIN_DIAMETER / 24.0);
     let (sin, cos) = (35.0 - 12.0 * (1.0 - reveal)).to_radians().sin_cos();
-    let (right, bottom) = (102.0 - PIN_OFFSET, 102.0 - PIN_OFFSET);
+    let (right, bottom) = PIN_CENTER;
     let map = |x: f32, y: f32| {
         let (x, y) = ((x - 10.0) * scale, (y - 10.0) * scale);
         (x * cos - y * sin + right, x * sin + y * cos + bottom)
@@ -1053,7 +1115,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pin_badge_lands_in_the_covers_bottom_right_corner() {
+    fn the_pin_badge_lands_in_the_covers_top_right_corner() {
         let path = pin_path(1.0);
         let numbers: Vec<f32> = path
             .split(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
@@ -1062,7 +1124,23 @@ mod tests {
         assert_eq!(numbers.len() % 2, 0);
         assert!(path.starts_with('M') && path.trim_end().ends_with('Z'));
         let (xs, ys): (Vec<f32>, Vec<f32>) = numbers.chunks(2).map(|p| (p[0], p[1])).unzip();
-        let inside = |v: &[f32]| v.iter().all(|c| (85.0..=110.0).contains(c));
-        assert!(inside(&xs) && inside(&ys), "{xs:?} {ys:?}");
+        assert!(xs.iter().all(|c| (68.0..=92.0).contains(c)), "{xs:?}");
+        assert!(ys.iter().all(|c| (0.0..=26.0).contains(c)), "{ys:?}");
+    }
+
+    #[test]
+    fn the_bar_and_volume_columns_map_between_board_and_model() {
+        assert!((bar_to_board(LEGACY_BAR.0) - BOARD_BAR.0).abs() < 1e-4);
+        assert!(
+            (bar_to_board(LEGACY_BAR.0 + LEGACY_BAR.1) - (BOARD_BAR.0 + BOARD_BAR.1)).abs() < 1e-3
+        );
+        assert!((bar_to_legacy(bar_to_board(200.0)) - 200.0).abs() < 1e-3);
+        assert!((volume_to_legacy(BOARD_VOLUME.0) - LEGACY_VOLUME.0).abs() < 1e-4);
+        assert!(
+            (volume_to_legacy(BOARD_VOLUME.0 + BOARD_VOLUME.1)
+                - (LEGACY_VOLUME.0 + LEGACY_VOLUME.1))
+                .abs()
+                < 1e-3
+        );
     }
 }

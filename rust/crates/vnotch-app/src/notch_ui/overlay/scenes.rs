@@ -1,21 +1,28 @@
 //! The greeting's handwriting, the volume HUD and the debug panel as display lists, in DIPs from the notch's top-left.
-//! The numbers are those of `Greeting::draw`, `VolumeHud::draw` and `debug_hud::Panel::draw`.
+//! The greeting follows `Greeting::draw`; the HUD and the panel follow the board (`Part/VolumeHud`, `Part/DebugPanel`).
 
 use super::items::{self, Align};
 use crate::debug_hud::PanelText;
 use crate::draw::Color as Ink;
 use crate::greeting::Trace;
+use crate::i18n;
 use crate::icon_data;
 use crate::slint_ui::generated::OverlayItem;
 use crate::theme;
 use crate::widgets::volume_hud::HudScene;
 
-/// Panel backdrop, body ink and column geometry (`debug_hud`).
-const BACKDROP: Ink = Ink(6, 6, 6, 232);
-const BODY: Ink = Ink(238, 238, 238, 255);
-const FONT_DIP: f32 = 10.0;
-const LINE_DIP: f32 = 13.0;
-const INSET_DIP: f32 = 10.0;
+/// Panel backdrop: the notch black at 0.9.
+const BACKDROP: Ink = Ink(0, 0, 0, 230);
+/// Panel geometry: side padding, top of the title row, height of a heading row and of a value line, in DIPs.
+const PAD: f32 = 20.0;
+const TOP: f32 = 12.0;
+const HEADING_H: f32 = 20.0;
+const LINE_H: f32 = 13.0;
+/// Panel type: headings and the badge in the label role, readings in 10 DIP monospace.
+const LABEL_DIP: f32 = 11.5;
+const VALUE_DIP: f32 = 10.0;
+/// Room the health badge takes at the right end of the title row.
+const BADGE_W: f32 = 120.0;
 
 /// The handwriting in an `area` (width, height) DIPs: one stroked path per stroke, and the Vietnamese dot.
 pub(super) fn greeting(trace: &Trace, area: (f32, f32)) -> Vec<OverlayItem> {
@@ -28,69 +35,109 @@ pub(super) fn greeting(trace: &Trace, area: (f32, f32)) -> Vec<OverlayItem> {
                 items::polyline_commands(figures),
                 area,
                 trace.stroke_width,
-                items::color(Ink::WHITE, 1.0),
+                items::color(theme::INK, 1.0),
             )
         })
         .collect();
     if let Some((centre, radius, alpha)) = trace.dot {
-        out.push(items::disc(centre, radius, items::color(Ink::WHITE, alpha)));
+        out.push(items::disc(centre, radius, items::color(theme::INK, alpha)));
     }
     out
 }
 
-/// The volume HUD: the speaker, the percentage and the level bar.
+/// The volume HUD in one row: the speaker, the level bar (track, accent fill) and the percentage at the right.
 pub(super) fn hud(scene: &HudScene) -> Vec<OverlayItem> {
     let (left, top, side) = scene.icon;
-    let mut out = vec![items::icon(
-        icon_data::AUDIO_OUTPUT,
-        (left, top),
-        (side, side),
-        items::color(Ink::WHITE, 1.0),
-    )];
-    let (label, x, y, font) = &scene.label;
+    let bar = scene.bar;
+    let radius = bar.h / 2.0;
+    let mut out = vec![
+        items::icon(
+            icon_data::AUDIO_OUTPUT,
+            (left, top),
+            (side, side),
+            items::color(theme::INK, 1.0),
+        ),
+        items::rect(
+            (bar.x, bar.y),
+            (bar.w, bar.h),
+            radius,
+            items::color(theme::TRACK, 1.0),
+        ),
+    ];
+    if bar.level > 0.0 {
+        let fill = (bar.w * bar.level.min(1.0)).max(bar.h);
+        out.push(items::rect(
+            (bar.x, bar.y),
+            (fill, bar.h),
+            radius,
+            items::color(theme::accent(), 1.0),
+        ));
+    }
+    let (label, right, y, font) = &scene.label;
     out.push(items::text(
-        (*x, *y),
+        (*right, *y),
         None,
-        (*font, items::color(theme::INK_DIM, 1.0), true),
-        Align::Left,
+        (*font, items::color(theme::INK, 1.0), true),
+        Align::Right,
         label,
     ));
-    out.extend(
-        scene
-            .ticks
-            .iter()
-            .map(|t| items::rect((t.x, t.y), (t.w, t.h), t.w / 2.0, items::argb(t.argb))),
-    );
     out
 }
 
-/// The debug panel over a notch `area` (width, height) DIPs: the backdrop, the left column, the health badge and the
-/// right column below it.
+/// Lays out one column of the debug panel from `top`: heading lines as labels (the title in primary ink, the others
+/// secondary), every other line as a monospace reading.
+fn panel_column(out: &mut Vec<OverlayItem>, text: &str, (x, top, width): (f32, f32, f32)) {
+    let title = i18n::tr("debug.title");
+    let headings = [
+        i18n::tr("debug.processUsage"),
+        i18n::tr("debug.globalUsage"),
+        i18n::tr("debug.alerts"),
+    ];
+    let mut y = top;
+    for line in text.split('\n') {
+        let heading = line == title || headings.iter().any(|h| h == line);
+        // (row height, size, ink, bold): headings are labels, the title in primary ink; readings are monospace.
+        let (h, size, ink, bold) = match (heading, line == title) {
+            (true, true) => (HEADING_H, LABEL_DIP, theme::INK, true),
+            (true, false) => (HEADING_H, LABEL_DIP, theme::INK_DIM, true),
+            (false, _) => (LINE_H, VALUE_DIP, theme::INK, false),
+        };
+        out.push(OverlayItem {
+            mono: !heading,
+            ..items::text(
+                (x, y + h / 2.0),
+                Some(width),
+                (size, items::color(ink, 1.0), bold),
+                Align::Left,
+                line,
+            )
+        });
+        y += h;
+    }
+}
+
+/// The debug panel over a notch `area` (width, height) DIPs: the backdrop, the health badge at the top right, the left
+/// column under the title and the right column below the title row.
 pub(super) fn debug(panel: &PanelText, area: (f32, f32)) -> Vec<OverlayItem> {
-    let column = (area.0 / 2.0 - 2.0 * INSET_DIP).max(1.0);
-    let style = |ink: Ink| (FONT_DIP, items::color(ink, 1.0), true);
+    let column = (area.0 / 2.0 - 1.5 * PAD).max(1.0);
     let (r, g, b) = panel.badge_rgb;
-    vec![
+    let mut out = vec![
         items::rect((0.0, 0.0), area, 0.0, items::color(BACKDROP, 1.0)),
-        items::wrapped(
-            (INSET_DIP, INSET_DIP),
-            (column, area.1 - INSET_DIP),
-            style(BODY),
-            &panel.left,
-        ),
-        items::wrapped(
-            (area.0 / 2.0 + INSET_DIP, INSET_DIP),
-            (column, LINE_DIP),
-            style(Ink(r, g, b, 255)),
+        items::text(
+            (area.0 - PAD, TOP + HEADING_H / 2.0),
+            Some(BADGE_W),
+            (LABEL_DIP, items::color(Ink(r, g, b, 255), 1.0), true),
+            Align::Right,
             &panel.badge,
         ),
-        items::wrapped(
-            (area.0 / 2.0 + INSET_DIP, INSET_DIP + LINE_DIP),
-            (column, area.1 - INSET_DIP - LINE_DIP),
-            style(BODY),
-            &panel.right,
-        ),
-    ]
+    ];
+    panel_column(&mut out, &panel.left, (PAD, TOP, column));
+    panel_column(
+        &mut out,
+        &panel.right,
+        (area.0 / 2.0 + PAD / 2.0, TOP + HEADING_H, column),
+    );
+    out
 }
 
 #[cfg(test)]
@@ -98,19 +145,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_panel_is_a_backdrop_and_three_text_blocks() {
+    fn the_panel_sets_headings_as_labels_and_readings_in_monospace() {
         let panel = PanelText {
-            left: "l".into(),
-            right: "r".into(),
+            left: format!("{}\nUI 60 FPS", i18n::tr("debug.title")),
+            right: format!("{}\nCPU 4%", i18n::tr("debug.globalUsage")),
             badge: "ok".into(),
             badge_rgb: (1, 2, 3),
         };
-        let list = debug(&panel, (400.0, 120.0));
-        assert_eq!(list.len(), 4);
-        assert!((list[0].w - 400.0).abs() < 1e-4);
-        // Right column starts at the middle plus the inset, below the one-line badge.
-        assert!((list[3].x - 210.0).abs() < 1e-4);
-        assert!((list[3].y - 23.0).abs() < 1e-4);
+        let list = debug(&panel, (480.0, 147.0));
+        // Backdrop, badge, then each column's heading and reading.
+        assert_eq!(list.len(), 6);
+        assert!((list[0].w - 480.0).abs() < 1e-4);
+        assert!(list[2].bold && !list[2].mono);
+        assert!(list[3].mono && !list[3].bold);
+        // The right column starts right of the middle, under the title row.
+        assert!(list[4].x > 240.0);
+        assert!(list[4].y > list[2].y);
     }
 
     #[test]

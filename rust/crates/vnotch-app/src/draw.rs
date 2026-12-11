@@ -274,6 +274,26 @@ fn name(names: &[&str], index: i32) -> String {
         .map_or_else(String::new, |s| (*s).to_owned())
 }
 
+/// Abbreviated month name for `month` (1 to 12); the Linux build uses English names.
+#[cfg(not(windows))]
+#[must_use]
+pub fn month_abbreviation(_culture: &str, month: i32) -> String {
+    name(&MONTH_ABBREVIATIONS, month - 1)
+}
+
+/// Abbreviated month name (`MMM`) in `culture` for `month` (1 to 12).
+#[cfg(windows)]
+#[must_use]
+pub fn month_abbreviation(culture: &str, month: i32) -> String {
+    let date = DateParts {
+        year: 2001,
+        month,
+        day: 1,
+        weekday: 0,
+    };
+    format_date(culture, date, &wide_nul("MMM"))
+}
+
 /// Abbreviated weekday name; `weekday` is `0` for Sunday. The Linux build uses English names.
 #[cfg(not(windows))]
 #[must_use]

@@ -545,9 +545,10 @@ fn draw_approval(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
 /// The status toast at the bottom of the strip (`StatusPanel`).
 #[cfg(windows)]
 fn draw_status(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
-    let Some((message, _)) = &st.status else {
+    let Some((toast, _)) = &st.status else {
         return Ok(());
     };
+    let message = &toast.text;
     let line = Label {
         text: message,
         size: 12.0,

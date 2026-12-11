@@ -5,25 +5,25 @@
 //! Dependency-free so it can be unit-tested on any host.
 
 /// Page y (DIPs from the notch's top) of the scroll viewport's top edge.
-pub const VIEWPORT_TOP: f32 = 48.5;
-/// Height of a section header row.
-pub const HEADER_HEIGHT: f32 = 17.4;
-/// Space between a header and its first row.
-pub const HEADER_GAP: f32 = 6.0;
+pub const VIEWPORT_TOP: f32 = 44.0;
+/// Height of a section header row (its title is centred in it).
+pub const HEADER_HEIGHT: f32 = 44.0;
+/// From a header's top to its first row.
+pub const HEADER_BLOCK: f32 = 36.0;
 /// Space above the Applications header.
-pub const SECTION_GAP: f32 = 14.0;
-/// Height of one row with its 4-DIP margins.
-pub const ROW_PITCH: f32 = 42.0;
+pub const SECTION_GAP: f32 = 12.0;
+/// Height of one row.
+pub const ROW_PITCH: f32 = 36.0;
 /// Rows of the System section: output and input.
 pub const SYSTEM_ROWS: usize = 2;
 /// Notch chrome around the viewport (nav bar on top, margin below).
-pub const CHROME: f32 = 74.0;
+pub const CHROME: f32 = 52.0;
 /// Smallest notch height of the Audio page.
 pub const MIN_HEIGHT: f32 = 150.0;
 /// Largest notch height of the Audio page.
 pub const MAX_HEIGHT: f32 = 378.0;
 /// Diameter of a slider thumb.
-pub const THUMB: f32 = 15.0;
+pub const THUMB: f32 = 14.0;
 /// Smallest scrollbar thumb.
 pub const MIN_SCROLL_THUMB: f32 = 18.0;
 /// Scrollbar inset from the viewport's top and bottom.
@@ -40,8 +40,6 @@ pub struct Sections {
     /// Applications section openness.
     pub apps_open: f32,
 }
-
-const HEADER_BLOCK: f32 = HEADER_HEIGHT + HEADER_GAP;
 
 impl Sections {
     /// Height of the System rows panel as drawn.
@@ -177,7 +175,7 @@ impl Viewport {
     }
 }
 
-/// A slider track `width` DIPs wide with a 15-DIP thumb kept inside it, as in C# `CreateVolumeCell`.
+/// A slider track `width` DIPs wide whose 14-DIP thumb is centred on the value, as on the board.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Track {
     /// Left edge.
@@ -190,7 +188,7 @@ impl Track {
     /// Horizontal center of the thumb at `ratio`.
     #[must_use]
     pub fn thumb_center(self, ratio: f32) -> f32 {
-        self.left + ratio.clamp(0.0, 1.0) * (self.width - THUMB).max(0.0) + THUMB / 2.0
+        self.left + ratio.clamp(0.0, 1.0) * self.width
     }
 
     /// Width of the filled part at `ratio` (it reaches the thumb's center).
@@ -202,21 +200,21 @@ impl Track {
     /// The ratio a press or drag at `x` sets.
     #[must_use]
     pub fn ratio_at(self, x: f32) -> f32 {
-        ((x - self.left - THUMB / 2.0) / (self.width - THUMB).max(1.0)).clamp(0.0, 1.0)
+        ((x - self.left) / self.width.max(1.0)).clamp(0.0, 1.0)
     }
 }
 
 /// Left edge and width of the slider track of every row.
 pub const SLIDER: Track = Track {
-    left: 238.8,
-    width: 140.0,
+    left: 212.0,
+    width: 160.0,
 };
 /// Left edge of the device column's pill.
 pub const PILL_LEFT: f32 = 428.0;
 /// Size of a device pill (C# `CreateDeviceCombo`).
-pub const PILL_SIZE: (f32, f32) = (160.0, 28.0);
+pub const PILL_SIZE: (f32, f32) = (172.0, 28.0);
 /// Scrollbar's left edge and width.
-pub const SCROLLBAR: (f32, f32) = (596.0, 5.0);
+pub const SCROLLBAR: (f32, f32) = (612.0, 3.0);
 /// Height of one device menu item including its margins.
 pub const MENU_ITEM: f32 = 32.0;
 /// Device menu border plus padding.
@@ -262,10 +260,11 @@ mod tests {
     fn rows_sit_below_the_nav_row_with_its_gap() {
         let s = open(4);
         let page = |content_y: f32| VIEWPORT_TOP + content_y;
-        assert!((page(Sections::system_header()) - 57.2).abs() < 0.1);
-        assert!((page(row_center(Sections::system_rows_top(), 0)) - 92.9).abs() < 0.1);
-        assert!((page(s.apps_header()) - 179.0).abs() < 0.5);
-        assert!((page(row_center(s.app_rows_top(), 0)) - 214.7).abs() < 0.5);
+        assert!((page(Sections::system_header()) - 66.0).abs() < 0.1);
+        assert!((page(row_center(Sections::system_rows_top(), 0)) - 98.0).abs() < 0.1);
+        assert!((page(row_center(Sections::system_rows_top(), 1)) - 134.0).abs() < 0.1);
+        assert!((page(s.apps_header()) - 186.0).abs() < 0.5);
+        assert!((page(row_center(s.app_rows_top(), 0)) - 218.0).abs() < 0.5);
     }
 
     #[test]
@@ -291,24 +290,24 @@ mod tests {
     #[test]
     fn scrolling_maps_thumb_to_offset_and_back() {
         let v = Viewport::new(MAX_HEIGHT, 600.0);
-        assert!((v.height - 304.0).abs() < 1e-3);
-        assert!((v.max_scroll() - 296.0).abs() < 1e-3);
+        assert!((v.height - 326.0).abs() < 1e-3);
+        assert!((v.max_scroll() - 274.0).abs() < 1e-3);
         let (top, thumb) = v.thumb(144.0).unwrap_or_default();
         assert!(thumb >= MIN_SCROLL_THUMB, "scrollable");
         assert!((v.offset_for_thumb(top) - 144.0).abs() < 0.01);
         assert_eq!(v.hidden_edges(0.0), (false, true));
-        assert_eq!(v.hidden_edges(296.0), (true, false));
+        assert_eq!(v.hidden_edges(274.0), (true, false));
         assert!(Viewport::new(MAX_HEIGHT, 200.0).thumb(0.0).is_none());
     }
 
     #[test]
-    fn slider_thumb_stays_inside_the_track_and_round_trips() {
+    fn slider_thumb_follows_the_value_and_round_trips() {
         let track = Track {
-            left: 238.8,
-            width: 199.0,
+            left: 212.0,
+            width: 160.0,
         };
-        assert!((track.thumb_center(0.0) - (238.8 + 7.5)).abs() < 1e-3);
-        assert!((track.thumb_center(1.0) - (238.8 + 199.0 - 7.5)).abs() < 1e-3);
+        assert!((track.thumb_center(0.0) - 212.0).abs() < 1e-3);
+        assert!((track.thumb_center(0.64) - (212.0 + 102.4)).abs() < 1e-3);
         for ratio in [0.0, 0.25, 0.5, 0.94, 1.0] {
             assert!((track.ratio_at(track.thumb_center(ratio)) - ratio).abs() < 1e-5);
         }

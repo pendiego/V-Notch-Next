@@ -1,7 +1,7 @@
-//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scale <n>] <png>`:
+//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] <png>`:
 //! renders one page offscreen with Slint's software renderer, to a PNG. The window is never shown.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::ptr::null_mut;
 
@@ -23,6 +23,7 @@ const DEFAULT_SCALE: f32 = 2.0;
 struct Args {
     page: String,
     search: Option<String>,
+    scroll: f32,
     scale: f32,
     path: PathBuf,
 }
@@ -32,6 +33,7 @@ fn parse(args: &[String]) -> Option<Args> {
     let mut out = Args {
         page: DEFAULT_PAGE.to_owned(),
         search: None,
+        scroll: 0.0,
         scale: DEFAULT_SCALE,
         path: PathBuf::new(),
     };
@@ -42,6 +44,9 @@ fn parse(args: &[String]) -> Option<Args> {
             "settings" => {}
             "--page" => out.page.clone_from(it.next()?),
             "--search" => out.search = Some(it.next()?.clone()),
+            "--scroll" => {
+                out.scroll = it.next()?.parse::<f32>().ok().filter(|s| *s >= 0.0)?;
+            }
             "--scale" => {
                 out.scale = it
                     .next()?
@@ -77,7 +82,7 @@ pub fn run(args: &[String]) -> ExitCode {
         ui.query = TextBuf::new(query);
         ui.research();
     }
-    match render(&window, &mut ui, opts.scale, &opts.path) {
+    match render(&window, &mut ui, &opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = std::fs::write(opts.path.with_extension("err"), e);
@@ -87,18 +92,14 @@ pub fn run(args: &[String]) -> ExitCode {
 }
 
 /// Lays out the window at `scale`, then renders it to `path`.
-fn render(
-    window: &MinimalSoftwareWindow,
-    ui: &mut Ui,
-    scale: f32,
-    path: &Path,
-) -> Result<(), String> {
+fn render(window: &MinimalSoftwareWindow, ui: &mut Ui, opts: &Args) -> Result<(), String> {
     let view = SettingsWindow::new().map_err(|e| format!("window: {e}"))?;
     crate::slint_ui::sync_accent(&view);
     view.set_logo(logo());
     let mut mirror = Mirror::new(&view);
     sync(ui, &view, &mut mirror);
-    offscreen::render_png(window, &view, WINDOW_SIZE, scale, path)
+    view.set_initial_scroll(opts.scroll);
+    offscreen::render_png(window, &view, WINDOW_SIZE, opts.scale, &opts.path)
 }
 
 #[cfg(test)]
@@ -114,6 +115,18 @@ mod tests {
         assert_eq!(parsed.page, "privacy");
         assert!((parsed.scale - 1.5).abs() < f32::EPSILON);
         assert_eq!(parsed.path, PathBuf::from("out.png"));
+    }
+
+    #[test]
+    fn parses_scroll_offset() {
+        let args: Vec<String> = ["settings", "--scroll", "120", "out.png"]
+            .map(str::to_owned)
+            .to_vec();
+        assert!((parse(&args).expect("valid").scroll - 120.0).abs() < f32::EPSILON);
+        let bad: Vec<String> = ["settings", "--scroll", "-3", "out.png"]
+            .map(str::to_owned)
+            .to_vec();
+        assert!(parse(&bad).is_none());
     }
 
     #[test]

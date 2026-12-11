@@ -38,8 +38,17 @@ const PET_HEIGHT_DIP: f32 = 38.5;
 const PET_RADIUS_DIP: f32 = 18.5;
 const GARLAND_DROP_DIP: f32 = 9.14;
 
-/// Tick period of the folded pill's drifting liquid edge (`Shell::ambient_frame_ms` while collapsed).
+/// Tick period of the folded pill's liquid edge while it reaches toward the pointer or ripples with the music
+/// (`Shell::ambient_frame_ms` while collapsed).
 const LIQUID_PERIOD: Duration = Duration::from_millis(33);
+/// The longest tick period of the drift alone: `PillFlow::step` clamps a frame's time step to 100 ms.
+const DRIFT_PERIOD_MAX: Duration = Duration::from_millis(100);
+/// How far the drifting edge may move between two frames, in pixels: an antialiased step this small does not show,
+/// and a slow drift needs far fewer frames than the animation rate.
+const DRIFT_STEP_PX: f64 = 0.25;
+/// Around the pill, in DIPs, where the pointer keeps the edge at [`LIQUID_PERIOD`]: past the reach range (90 DIPs
+/// below, 24 to the sides), so the edge ticks fast before the pointer starts pulling it.
+const NEAR_DIP: f64 = 120.0;
 
 /// One frame's input from the host: the window width and the pointer, both in window DIPs.
 #[derive(Debug, Clone, Copy)]
@@ -87,6 +96,9 @@ pub(crate) struct Shell {
     pill: PillModel,
     pill_rows: Vec<PillItem>,
     status_rows: Vec<PillItem>,
+    /// The models behind `PillBridge.items` and `status-items`, updated row by row (`pages::set_rows`).
+    pill_model: Rc<VecModel<PillItem>>,
+    status_model: Rc<VecModel<PillItem>>,
     pin_right: f32,
     thumb_shown: bool,
     saver_seen: bool,
@@ -123,6 +135,8 @@ impl Shell {
             pill: PillModel::new(cfg),
             pill_rows: Vec::new(),
             status_rows: Vec::new(),
+            pill_model: Rc::new(VecModel::default()),
+            status_model: Rc::new(VecModel::default()),
             pin_right: PIN_RIGHT,
             thumb_shown: false,
             saver_seen: false,
@@ -136,6 +150,9 @@ impl Shell {
     pub(crate) fn bind(&mut self, ui: &NotchWindow, frames: &FrameRequest) {
         let bridge = ui.global::<NotchBridge<'_>>();
         bridge.set_tabs(ModelRc::from(Rc::clone(&self.tab_model)));
+        let pill_bridge = ui.global::<PillBridge<'_>>();
+        pill_bridge.set_items(ModelRc::from(Rc::clone(&self.pill_model)));
+        pill_bridge.set_status_items(ModelRc::from(Rc::clone(&self.status_model)));
         bridge.set_pin_icon(icon_data::NAV_PIN.into());
         bridge.set_pin_on_icon(icon_data::NAV_PIN_ON.into());
         bridge.set_gear_icon(icon_data::NAV_SETTINGS.into());
@@ -183,7 +200,7 @@ impl Shell {
         !self.rt.is_expanded() && !self.rt.animating()
     }
 
-    /// Reduced motion (battery saver): expands and resizes jump. Hook for the wave-N1 battery feed.
+    /// Reduced motion (battery saver): expands and resizes jump. [`Self::frame`] follows the battery saver with it.
     pub(crate) fn set_reduce_motion(&mut self, on: bool) {
         self.rt.set_reduce_motion(on);
         self.overlays.set_reduce_motion(on);
@@ -229,7 +246,7 @@ impl Shell {
             self.set_view(NotchView::Media);
         }
         if expanded {
-            // Wave-N1 hook (timer): opening the notch another way removes the completion overlay.
+            // Opening the notch another way removes the completion overlay.
             pages::timer::dismiss_completion();
             if self.overlays.on_expand() {
                 self.rt.cancel_banner();
@@ -441,7 +458,7 @@ impl Shell {
             self.saver_seen = saver;
             self.set_reduce_motion(saver);
         }
-        // Wave-N1 hook (pill): the folded pill's content sets its width.
+        // The folded pill's content sets its width.
         self.rt
             .set_pill_width(self.pill.target_width(cfg), &self.metrics);
         // A page whose box follows its content (the audio rows, the AI quota rows) re-tweens the panel when it changed.
@@ -522,17 +539,23 @@ impl Shell {
             },
             covered,
         );
-        let sag = sag_amount(ears, o.content_alpha);
-        bridge.set_sag(sag.is_some());
         let motion = folded.then(|| self.pill_motion(&rect, input.cursor, (cfg, look)));
+        // The sag path is refreshed only while folded; mid-tween the solid body follows the growing rectangle instead.
+        let sag = sag_amount(ears, o.content_alpha).filter(|_| motion.is_some());
+        bridge.set_sag(sag.is_some());
         if let (Some(amount), Some(motion)) = (sag, motion) {
             let path = sag_path(&rect, motion, amount, self.metrics.island);
             if path != self.sag_shown {
                 bridge.set_sag_path(path.as_str().into());
                 self.sag_shown = path;
             }
-            if self.liquid_moving(cfg) {
-                wake = wake.min(Wake::After(LIQUID_PERIOD));
+            if self.liquid_moving(cfg)
+                && let Some(period) = self.liquid_period(
+                    cfg,
+                    pointer_pulls(&rect, input.cursor, motion, cfg.pill_cursor_reach),
+                )
+            {
+                wake = wake.min(Wake::After(period));
             }
         }
         let pill_bridge = cx.ui.global::<PillBridge<'_>>();
@@ -541,14 +564,18 @@ impl Shell {
             wake = wake.min(self.push_pill(&pill_bridge, &pill_in, now_ms));
         } else if !self.pill_rows.is_empty() || self.thumb_shown {
             self.pill_rows.clear();
-            pill_bridge.set_items(ModelRc::default());
+            pages::set_rows(&self.pill_model, Vec::new());
             pill_bridge.set_thumb_visible(false);
             self.thumb_shown = false;
         }
         if o.content_alpha > 0.01 && !covered {
             wake = wake.min(self.push_tabs(&bridge, now_ms));
+            if self.view == NotchView::Media {
+                // The Media page's weather slot reads the folded pill's feed, the notch's one weather feed.
+                pages::media::set_weather(self.pill.sensors().weather_state());
+            }
             wake = wake.min(self.push_page(cx, &bridge));
-            wake = wake.min(self.push_status(&bridge, &pill_bridge, &rect));
+            wake = wake.min(self.push_status(&bridge, &rect));
         } else if let Some(old) = self.page_shown.take() {
             // The content faded out: the page is no longer shown (a page with typing ends it and saves).
             if let Some(page) = self.pages.iter_mut().find(|p| p.view() == old) {
@@ -556,7 +583,7 @@ impl Shell {
             }
         }
         bridge.set_pinned(pin::pinned());
-        // Wave-N1 hook (timer, `pages/timer.rs`): the countdown-complete overlay on the folded pill, the collapse a
+        // The countdown-complete overlay on the folded pill, the collapse a
         // completion asks for and the restart button's request to open the Timer page.
         wake = wake.min(pages::timer::pill_frame(
             cx.ui,
@@ -575,6 +602,26 @@ impl Shell {
         FrameOut { rect, wake }
     }
 
+    /// How often the moving liquid edge ticks: at [`LIQUID_PERIOD`] while the pointer pulls it or the music ripples
+    /// it; else as often as the drift moves it [`DRIFT_STEP_PX`], at most [`DRIFT_PERIOD_MAX`] apart. `None` when
+    /// nothing moves it (a flat wave).
+    fn liquid_period(&self, cfg: &NotchSettings, pulled: bool) -> Option<Duration> {
+        if pulled {
+            return Some(LIQUID_PERIOD);
+        }
+        // The fastest the wave's edge moves vertically: amplitude times angular speed, in pixels per second.
+        let speed = f64::from(crate::gfx::WAVE_DEPTH_DIP)
+            * cfg.pill_wave_depth
+            * std::f64::consts::TAU
+            * 1000.0
+            / f64::from(crate::notch::pill_flow::DRIFT_PERIOD_MS)
+            * cfg.pill_wave_speed
+            * f64::from(self.scale);
+        (speed > 1e-3).then(|| {
+            Duration::from_secs_f64(DRIFT_STEP_PX / speed).clamp(LIQUID_PERIOD, DRIFT_PERIOD_MAX)
+        })
+    }
+
     /// What the pill draws with this frame: its size, the pointer in it and the liquid edge's motion.
     #[allow(clippy::cast_possible_truncation, reason = "DIP geometry fits in f32")]
     fn pill_in(&self, rect: &NotchRect, cursor: (f64, f64), motion: PillMotion) -> PillIn {
@@ -584,7 +631,6 @@ impl Shell {
             pointer: ((cursor.0 - rect.x) as f32, (cursor.1 - rect.y) as f32),
             motion,
             reduce_motion: self.saver_seen,
-            liquid: self.metrics.ears() && !self.metrics.island,
             privacy_alpha: self.overlays.privacy_alpha(),
         }
     }
@@ -593,7 +639,7 @@ impl Shell {
     fn push_pill(&mut self, bridge: &PillBridge<'_>, input: &PillIn, now_ms: f64) -> Wake {
         let frame = self.pill.frame(input, now_ms);
         if frame.rows != self.pill_rows {
-            bridge.set_items(ModelRc::new(VecModel::from(frame.rows.clone())));
+            pages::set_rows(&self.pill_model, frame.rows.clone());
             self.pill_rows = frame.rows;
         }
         match &frame.thumb {
@@ -615,12 +661,7 @@ impl Shell {
         clippy::too_many_lines,
         reason = "DIP geometry fits in f32; the battery, the update glyph and the pin's place read best together"
     )]
-    fn push_status(
-        &mut self,
-        bridge: &NotchBridge<'_>,
-        pill_bridge: &PillBridge<'_>,
-        rect: &NotchRect,
-    ) -> Wake {
+    fn push_status(&mut self, bridge: &NotchBridge<'_>, rect: &NotchRect) -> Wake {
         let cx = PillCx::new(self.scale);
         let space = NotchSpace::for_popup(self.scale, rect.w as f32, rect.h as f32);
         let view = self.view;
@@ -656,7 +697,7 @@ impl Shell {
         bridge.set_pin_right(self.pin_right);
         let rows = cx.rows();
         if rows != self.status_rows {
-            pill_bridge.set_status_items(ModelRc::new(VecModel::from(rows.clone())));
+            pages::set_rows(&self.status_model, rows.clone());
             self.status_rows = rows;
         }
         crate::notch::status::poll_install();
@@ -731,7 +772,7 @@ impl Shell {
         }
     }
 
-    /// Pushes the page box and syncs the active page; a tab without a Slint page shows the placeholder.
+    /// Pushes the page box and syncs the active page.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "a page box in DIPs fits in f32"
@@ -754,13 +795,6 @@ impl Shell {
                 None => "",
             };
             bridge.set_page(id.into());
-            bridge.set_placeholder(
-                format!(
-                    "{} is drawn by the Direct2D notch until wave N1 ports it.\nRun without --slint-notch for this page.",
-                    i18n::tr(nav::tab_key(self.view))
-                )
-                .into(),
-            );
             self.page_shown = Some(self.view);
         }
         let view = self.view;
@@ -771,7 +805,7 @@ impl Shell {
     }
 }
 
-// Wave-N1 overlays: the host's input reaches the banner queue, the greeting and the volume HUD through these.
+// The host's input reaches the banner queue, the greeting and the volume HUD through these.
 impl Shell {
     /// Starts the live overlays: the startup greeting (when its setting is on), the notification listener and the
     /// agents' server. Not part of [`Shell::new`] so a snapshot starts nothing.
@@ -817,6 +851,16 @@ impl Shell {
     }
 }
 
+/// Whether the pointer or the music pulls the folded pill's liquid edge now (`Shell::liquid_period`): with the cursor
+/// reach on, the pointer within [`NEAR_DIP`] of the pill, or a reach or ripple in progress.
+fn pointer_pulls(rect: &NotchRect, (x, y): (f64, f64), motion: PillMotion, reach_on: bool) -> bool {
+    let near = reach_on
+        && x > rect.x - NEAR_DIP
+        && x < rect.x + rect.w + NEAR_DIP
+        && y < rect.y + rect.h + NEAR_DIP * 1.5;
+    near || motion.reach > 0.001 || motion.ripple.is_some()
+}
+
 /// The page box of `view`: its Slint page's size, or the Direct2D page's size while it has none.
 fn page_size(pages: &[Box<dyn NotchPage>], view: NotchView, island: bool) -> (f64, f64) {
     pages.iter().find(|p| p.view() == view).map_or_else(
@@ -853,5 +897,36 @@ fn push_tab_model(model: &VecModel<NotchTab>, shown: &TabsShown) {
         }
     } else {
         model.set_vec(rows);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pill() -> NotchRect {
+        NotchRect {
+            x: 300.0,
+            y: 0.0,
+            w: 200.0,
+            h: 32.0,
+            radius: 10.0,
+        }
+    }
+
+    #[test]
+    fn the_pointer_pulls_the_edge_only_near_the_pill_and_with_the_reach_on() {
+        let flat = PillMotion {
+            phase: 0.0,
+            depth: 1.0,
+            reach_x: 0.0,
+            reach: 0.0,
+            ripple: None,
+        };
+        assert!(pointer_pulls(&pill(), (400.0, 10.0), flat, true));
+        assert!(!pointer_pulls(&pill(), (400.0, 10.0), flat, false));
+        assert!(!pointer_pulls(&pill(), (50.0, 900.0), flat, true));
+        let reaching = PillMotion { reach: 0.5, ..flat };
+        assert!(pointer_pulls(&pill(), (50.0, 900.0), reaching, false));
     }
 }

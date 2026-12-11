@@ -15,6 +15,8 @@ use crate::log;
 
 /// How long [`start`] waits for the loop thread to report whether its backend came up.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long [`stop`] waits for the loop thread to close its windows.
+const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Starts the Slint event loop thread and waits until its backend is selected.
 ///
@@ -103,17 +105,27 @@ pub(crate) fn wait() {
     finished::wait();
 }
 
-/// Asks the Slint loop to close its windows and quit. Does not join the thread: the process is exiting.
+/// Asks the Slint loop to close its windows and quit, and waits until the notch is closed (tray icon removed, shortcuts
+/// released). Does not join the thread: the process is exiting. Call from outside the Slint thread.
 pub(crate) fn stop() {
-    post(|| {
+    let (tx, rx) = mpsc::channel::<()>();
+    let posted = try_post(move || {
         crate::settings_ui::close_slint_for_shutdown();
         crate::changelog_window::close_for_shutdown();
         crate::capture::close_overlay_for_shutdown();
         crate::translation::close_for_shutdown();
         crate::spotlight_ui::close_for_shutdown();
         crate::notch_ui::close_for_shutdown();
+        let _ = tx.send(());
         let _ = slint::quit_event_loop();
     });
+    match posted {
+        Err(e) => log::error("SLINT", &format!("slint post: {e}")),
+        Ok(()) if rx.recv_timeout(STOP_TIMEOUT).is_err() => {
+            log::error("SLINT", "slint shutdown timed out");
+        }
+        Ok(()) => {}
+    }
 }
 
 /// Runs `f` on the Slint loop thread.

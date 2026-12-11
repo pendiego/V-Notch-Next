@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use vnotch_core::clipboard::model::{
-    ClipboardCapture, ClipboardKind, ClipboardSearchCard, EntryId, UtcTicks,
+    ClipboardCapture, ClipboardEntry, ClipboardKind, ClipboardSearchCard, EntryId, UtcTicks,
 };
 use vnotch_core::foundation::particles::DustParticle;
 
@@ -31,6 +31,27 @@ const SHORT_FIELD: usize = 6;
 const HIDDEN_FADE: f32 = 0.8;
 /// The blur radius of a hidden sensitive card in DIPs (`DustOverlay::blur_radius`).
 const FULL_BLUR: f32 = 12.0;
+
+/// The status toast: its text, its state glyph and its progress bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StatusView {
+    /// The message.
+    pub text: String,
+    /// The state glyph: 0 none, 1 waiting, 2 sending, 3 sent, 4 warning, 5 failed.
+    pub tone: i32,
+    /// The bar's percent; -1 without a bar.
+    pub progress: i32,
+}
+
+impl StatusView {
+    fn of(toast: &super::Toast) -> Self {
+        Self {
+            text: toast.text.clone(),
+            tone: toast.tone as i32,
+            progress: toast.progress.map_or(-1, i32::from),
+        }
+    }
+}
 
 /// A category chip.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +81,7 @@ pub(crate) struct DotView {
 
 /// One card tile.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::struct_excessive_bools, reason = "one flag per card state the tile shows")]
 pub(crate) struct CardView {
     /// The entry.
     pub id: EntryId,
@@ -75,6 +97,12 @@ pub(crate) struct CardView {
     pub tint: [u8; 4],
     /// The symbol of a link, text or code card.
     pub icon: &'static str,
+    /// The locale key of the type badge on the preview tile.
+    pub badge: &'static str,
+    /// The first lines of a code entry, for its preview tile; empty for every other card.
+    pub excerpt: String,
+    /// A sensitive entry: its tile shows a lock instead of its content.
+    pub locked: bool,
     /// The card is part of the selection.
     pub selected: bool,
     /// The entry is pinned.
@@ -195,7 +223,7 @@ pub(crate) struct View {
     /// The prompt for the first waiting large copy.
     pub approval: Option<String>,
     /// The status toast.
-    pub status: Option<String>,
+    pub status: Option<StatusView>,
     /// Something moves every frame: a scroll, a pending change, dust.
     pub animating: bool,
     /// Something changes on its own clock or waits for the store: the copied badge, the status toast, a search.
@@ -238,6 +266,30 @@ pub(crate) fn field_limit(field: Focus) -> usize {
         Focus::Pin | Focus::Reset => SHORT_FIELD,
         Focus::Search | Focus::None => usize::MAX,
     }
+}
+
+/// The locale key of a card's type badge: sensitive and Private entries read as private whatever they hold.
+pub(crate) const fn badge_key(kind: ClipboardKind, private: bool) -> &'static str {
+    if private {
+        return "clipboard.badge.private";
+    }
+    match kind {
+        ClipboardKind::Text => "clipboard.badge.text",
+        ClipboardKind::Code => "clipboard.badge.code",
+        ClipboardKind::Link => "clipboard.badge.link",
+        ClipboardKind::Image => "clipboard.badge.image",
+        ClipboardKind::Color => "clipboard.badge.color",
+        ClipboardKind::File => "clipboard.badge.file",
+    }
+}
+
+/// The first three lines of a code entry's preview; sensitive entries and other kinds have none.
+fn excerpt(entry: &ClipboardEntry) -> String {
+    if entry.kind != ClipboardKind::Code || entry.is_sensitive {
+        return String::new();
+    }
+    let lines: Vec<&str> = entry.preview.lines().take(3).map(str::trim_end).collect();
+    lines.join("\n")
 }
 
 fn dot_rgba(p: &DustParticle) -> [u8; 4] {
@@ -316,6 +368,9 @@ impl ClipboardPage {
             },
             tint: [tint.0, tint.1, tint.2, tint.3],
             icon: kind_glyph(entry.kind),
+            badge: badge_key(entry.kind, entry.is_sensitive || entry.is_personal),
+            excerpt: excerpt(entry),
+            locked: entry.is_sensitive,
             selected: st.sel.contains(id),
             pinned: entry.is_pinned,
             copied: st.copied.is_some_and(|(x, _)| x == id),
@@ -476,7 +531,7 @@ impl ClipboardPage {
                 .approvals
                 .front()
                 .map(|(capture, size)| approval_text(capture, *size)),
-            status: st.status.as_ref().map(|(m, _)| m.clone()),
+            status: st.status.as_ref().map(|(t, _)| StatusView::of(t)),
             animating,
             timed,
         }
@@ -783,12 +838,12 @@ mod tests {
 
     #[test]
     fn the_strip_lists_only_the_cards_in_view() {
-        // Card i spans 11 + 150 i - offset .. + 136 of a 620 wide strip.
-        assert_eq!(visible_cards(0.0, 100), 0..5);
+        // Card i spans 20 + 150 i - offset .. + 136 of a 620 wide strip.
+        assert_eq!(visible_cards(0.0, 100), 0..4);
         assert_eq!(visible_cards(0.0, 3), 0..3);
-        // Card 0 ends at 11 + 136 - 147 = 0 and is gone; card 5 starts at 614.
-        assert_eq!(visible_cards(147.0, 100), 1..6);
-        assert_eq!(visible_cards(146.0, 100), 0..6);
+        // Card 0 ends at 20 + 136 - 156 = 0 and is gone; card 5 starts at 614.
+        assert_eq!(visible_cards(156.0, 100), 1..6);
+        assert_eq!(visible_cards(155.0, 100), 0..6);
         assert!(visible_cards(10_000.0, 3).is_empty());
         assert!(visible_cards(0.0, 0).is_empty());
     }
@@ -804,6 +859,37 @@ mod tests {
                 assert_eq!(range.contains(&i), shown, "card {i} at offset {offset}");
             }
         }
+    }
+
+    #[test]
+    fn badges_follow_the_kind_and_private_entries_read_as_private() {
+        assert_eq!(
+            badge_key(ClipboardKind::Text, true),
+            "clipboard.badge.private"
+        );
+        assert_eq!(
+            badge_key(ClipboardKind::Link, false),
+            "clipboard.badge.link"
+        );
+        assert_eq!(
+            badge_key(ClipboardKind::Code, false),
+            "clipboard.badge.code"
+        );
+    }
+
+    #[test]
+    fn only_a_plain_code_entry_has_an_excerpt() {
+        let mut entry = ClipboardEntry {
+            kind: ClipboardKind::Code,
+            preview: "fn main() {\n    run();\n}\nextra".to_owned(),
+            ..ClipboardEntry::default()
+        };
+        assert_eq!(excerpt(&entry), "fn main() {\n    run();\n}");
+        entry.is_sensitive = true;
+        assert_eq!(excerpt(&entry), "");
+        entry.is_sensitive = false;
+        entry.kind = ClipboardKind::Text;
+        assert_eq!(excerpt(&entry), "");
     }
 
     #[test]

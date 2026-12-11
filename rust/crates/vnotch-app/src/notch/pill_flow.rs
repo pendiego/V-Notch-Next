@@ -7,7 +7,7 @@ use vnotch_core::settings::model::NotchSettings;
 use crate::gfx::PillMotion;
 
 /// Time of one drift cycle at normal speed, in milliseconds.
-const DRIFT_PERIOD_MS: f32 = 6000.0;
+pub(crate) const DRIFT_PERIOD_MS: f32 = 6000.0;
 /// Time constant of the reach easing, in milliseconds.
 const REACH_EASE_MS: f32 = 140.0;
 /// How far below the pill the cursor still draws the edge toward it, in DIPs.

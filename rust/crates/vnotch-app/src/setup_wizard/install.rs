@@ -5,11 +5,11 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
+use app_session::{AppSession, AppSessionEvent};
 use vnotch_core::setup::install::SetupInstallOptions;
 #[cfg(windows)]
 use vnotch_rust::sys::app_session::{AppSession, AppSessionEvent};
-#[cfg(not(windows))]
-use app_session::{AppSession, AppSessionEvent};
 
 use crate::i18n;
 use crate::log;
@@ -103,6 +103,20 @@ impl Install {
 }
 
 impl Wizard {
+    /// Puts the install page in a state for snapshots: running (indeterminate) or failed.
+    pub(super) fn fixture_install(&self, failed: bool) {
+        if failed {
+            self.fail("Access is denied.");
+            return;
+        }
+        let mut install = self.install.borrow_mut();
+        install.phase = Phase::Running;
+        install.progress = Progress {
+            text: i18n::tr("setup.install.copying"),
+            bar: Bar::Indeterminate,
+        };
+    }
+
     /// Starts the install job unless one is running or already succeeded.
     pub(super) fn begin_install(&self) {
         if self.install.borrow().running() || self.install.borrow().succeeded() {

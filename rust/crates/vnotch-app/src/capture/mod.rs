@@ -73,3 +73,21 @@ pub(crate) use overlay::{
 /// Linux: no capture overlay window exists, so there is nothing to close.
 #[cfg(not(windows))]
 pub(crate) fn close_overlay_for_shutdown() {}
+
+/// Saves and/or copies a BGRA frame (`width * height * 4` bytes, top-down) as a screenshot, as the settings say, and
+/// raises the capture banner. Returns whether the buffer was a valid image.
+#[cfg(windows)]
+pub(crate) fn screenshot_frame(width: u32, height: u32, bgra: Vec<u8>) -> bool {
+    let Some(mut bitmap) = bitmap::Bitmap::from_bgra(width, height, bgra) else {
+        return false;
+    };
+    bitmap.make_opaque();
+    jobs::screenshot(bitmap);
+    true
+}
+
+/// Linux: no screenshot job exists, so a frame is never taken.
+#[cfg(not(windows))]
+pub(crate) fn screenshot_frame(_width: u32, _height: u32, _bgra: Vec<u8>) -> bool {
+    false
+}

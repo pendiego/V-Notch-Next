@@ -35,7 +35,7 @@ use super::model::{self, Block, Chrome, NavView, RowView};
 use crate::log;
 use crate::slint_ui::generated::{
     BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SettingsBridge,
-    SettingsWindow, TargetKind, Tgt, Theme, ToneKind, Midnight,
+    SettingsWindow, TargetKind, Tgt, ToneKind, Midnight,
 };
 use crate::slint_ui::{native, runtime};
 

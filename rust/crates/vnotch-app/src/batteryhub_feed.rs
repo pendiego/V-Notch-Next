@@ -113,10 +113,25 @@ impl BatteryHubFeed {
     /// Starts the worker; it runs `BatteryHub` only while `wanted`.
     #[must_use]
     pub fn start(wanted: bool) -> Self {
+        Self::spawn(wanted, false)
+    }
+
+    /// Like [`Self::start`], but the worker also reads once right away, so the first page open already has devices.
+    /// Only the feed a page owns should prewarm: every prewarm runs `BatteryHub --json` once at launch.
+    #[must_use]
+    pub fn start_prewarmed(wanted: bool) -> Self {
+        Self::spawn(wanted, true)
+    }
+
+    #[allow(
+        clippy::fn_params_excessive_bools,
+        reason = "private; the two public constructors name the second flag"
+    )]
+    fn spawn(wanted: bool, prewarm: bool) -> Self {
         let devices = Arc::new(Mutex::new(Vec::new()));
         let wanted = Arc::new(Mutex::new(wanted));
         let (worker_devices, worker_wanted) = (Arc::clone(&devices), Arc::clone(&wanted));
-        let worker = thread::spawn(move || run_feed(&worker_devices, &worker_wanted))
+        let worker = thread::spawn(move || run_feed(&worker_devices, &worker_wanted, prewarm))
             .thread()
             .clone();
         Self {
@@ -147,13 +162,15 @@ impl BatteryHubFeed {
 }
 
 #[cfg(windows)]
-fn run_feed(devices: &Mutex<Vec<WirelessDevice>>, wanted: &Mutex<bool>) {
+fn run_feed(devices: &Mutex<Vec<WirelessDevice>>, wanted: &Mutex<bool>, prewarm: bool) {
     let mut last_error: Option<String> = None;
+    let mut first = prewarm;
     loop {
-        if !wanted.lock().is_ok_and(|w| *w) {
+        if !first && !wanted.lock().is_ok_and(|w| *w) {
             thread::park();
             continue;
         }
+        first = false;
         let list = match refresh() {
             Ok(list) => {
                 last_error = None;
@@ -290,7 +307,7 @@ fn wait_exit(child: &mut Child, deadline: Instant) -> Result<ExitStatus, String>
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -417,6 +434,12 @@ impl BatteryHubFeed {
     /// No `BatteryHub` runs on this platform, so `_wanted` has no effect.
     #[must_use]
     pub fn start(_wanted: bool) -> Self {
+        Self
+    }
+
+    /// Same as [`Self::start`] here.
+    #[must_use]
+    pub fn start_prewarmed(_wanted: bool) -> Self {
         Self
     }
 

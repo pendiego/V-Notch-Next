@@ -2,8 +2,8 @@
 //! garland"). The pill keeps the idle layout, drawn as a detached capsule hung below the screen edge with no flares.
 
 use super::canvas::shim::D2D_RECT_F;
-use super::canvas::shim::Result;
 use super::canvas::shim::Matrix3x2;
+use super::canvas::shim::Result;
 
 use super::canvas::{Canvas, Glow};
 use crate::debug_samples;
@@ -22,7 +22,8 @@ const PAD_TOP_DIP: f32 = 8.0;
 const PAD_BOTTOM_DIP: f32 = 52.0;
 /// The wire: a stadium of 19.86 DIPs corner radius around the pill's centre, its arc centres 66.50 DIPs out.
 const WIRE: &str = "M -66.50,-19.86 L 66.50,-19.86 A 19.86,19.86 0 0 1 66.50,19.86 L -66.50,19.86 A 19.86,19.86 0 0 1 -66.50,-19.86 Z";
-const WIRE_INK: Color = Color(60, 72, 66, 255);
+/// The wire: the strong hairline (`hair-strong`, white at 0x24).
+const WIRE_INK: Color = Color(255, 255, 255, 0x24);
 const WIRE_WIDTH_DIP: f32 = 0.8;
 /// Bulb cores and the glow around them, in DIPs; the glow is `GLOW_ALPHA` at the bulb and 70% of it at 40% of its
 /// radius.

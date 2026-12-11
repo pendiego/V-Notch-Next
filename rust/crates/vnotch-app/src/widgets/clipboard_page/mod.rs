@@ -19,6 +19,7 @@ mod lock;
 mod menu;
 mod panels;
 mod selection;
+mod sending;
 pub(crate) mod slint_api;
 mod thumbs;
 mod view;
@@ -73,6 +74,49 @@ const CACHE_RELEASE: Duration = Duration::from_secs(30);
 const MAX_PENDING: usize = 4;
 /// Payload bytes waiting at once (`MaxApprovalPayloadBytes`).
 const MAX_PENDING_BYTES: u64 = 192 * 1024 * 1024;
+
+/// The state a status toast shows with its leading glyph; the text always says it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tone {
+    /// Plain message, no glyph ("Copied").
+    Info,
+    /// A send waits for the phone to accept.
+    Waiting,
+    /// A send uploads.
+    Progress,
+    /// A send finished.
+    Done,
+    /// Something to know: a PIN request, a busy device, no network.
+    Warn,
+    /// A send was declined or failed.
+    Failed,
+}
+
+/// A status toast: its text, its state and, while a send uploads, its percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Toast {
+    text: String,
+    tone: Tone,
+    progress: Option<u8>,
+}
+
+impl Toast {
+    const fn new(tone: Tone, text: String) -> Self {
+        Self {
+            text,
+            tone,
+            progress: None,
+        }
+    }
+
+    const fn progress(text: String, pct: u8) -> Self {
+        Self {
+            text,
+            tone: Tone::Progress,
+            progress: Some(pct),
+        }
+    }
+}
 
 /// Which field takes typed characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,13 +269,15 @@ struct State {
     approvals: VecDeque<(Box<ClipboardCapture>, i64)>,
     personal_drops: Vec<DropPayload>,
     lock: Lock,
-    status: Option<(String, Instant)>,
+    status: Option<(Toast, Instant)>,
     chip_scroll: Scroll,
     card_scroll: Scroll,
     chips_width: f32,
     pending_drag: Option<Prepared>,
     visible: bool,
     hidden_at: Option<Instant>,
+    /// LocalSend discovery, the devices offered and the send under way.
+    send: sending::Sends,
 }
 
 impl State {
@@ -266,6 +312,7 @@ impl State {
             pending_drag: None,
             visible: false,
             hidden_at: None,
+            send: sending::Sends::default(),
         }
     }
 
@@ -282,12 +329,16 @@ impl State {
     }
 
     fn show_status(&mut self, message: String) {
+        self.show_toast(Toast::new(Tone::Info, message));
+    }
+
+    fn show_toast(&mut self, toast: Toast) {
         let showing = self
             .status
             .as_ref()
-            .is_some_and(|(m, at)| *m == message && at.elapsed() < STATUS_TIME);
+            .is_some_and(|(t, at)| *t == toast && at.elapsed() < STATUS_TIME);
         if !showing {
-            self.status = Some((message, Instant::now()));
+            self.status = Some((toast, Instant::now()));
         }
     }
 
@@ -441,6 +492,8 @@ impl ClipboardPage {
         if visible {
             st.hidden_at = None;
             st.synced = None;
+            drop(st);
+            self.sync_localsend();
             return;
         }
         st.hidden_at = Some(Instant::now());
@@ -490,6 +543,7 @@ impl ClipboardPage {
         for reply in self.feed.poll() {
             self.apply(reply);
         }
+        self.poll_localsend();
     }
 
     fn apply(&self, reply: Reply) {
@@ -530,6 +584,7 @@ impl ClipboardPage {
             Reply::Approval(capture, size) => self.request_approval(capture, size),
             Reply::PendingPersonalDrop(payload) => self.queue_personal_drop(*payload),
             Reply::Status(key) => self.state.borrow_mut().show_status(i18n::tr(key)),
+            Reply::PrepareSend(prepared) => self.start_send(prepared),
             Reply::Partial(saved, total, failed) => {
                 let message = i18n::tr("clipboard.partialImport")
                     .replace("{0}", &saved.to_string())
@@ -658,11 +713,12 @@ impl ClipboardPage {
         st.chip_scroll.set_max(chips_max);
         st.card_scroll.step(false);
         st.chip_scroll.step(true);
-        if st
+        // A send's toast stays up while it lasts; the phone may take minutes to accept.
+        let expired = st
             .status
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() >= STATUS_TIME)
-        {
+            .is_some_and(|(_, at)| at.elapsed() >= STATUS_TIME);
+        if expired && !st.send.busy() {
             st.status = None;
         }
         if st

@@ -1,10 +1,10 @@
-//! The notch on Slint (wave N0 of `SLINT_PORT_OF_THE_WHOLE_APP_PLAN.md`): one borderless, transparent, topmost,
-//! non-activating Slint window that hosts the shell frame and the pages.
+//! The notch on Slint: one borderless, transparent, topmost, non-activating Slint window that hosts the shell frame and
+//! the pages.
 //!
 //! # Running it
 //!
-//! The `DirectComposition` notch (`notch.rs`) stays the default until every page is ported. `vnotch.exe --slint-notch`
-//! (or `VNOTCH_SLINT_NOTCH=1`) runs this notch instead; a tab whose page is not on Slint yet shows a placeholder.
+//! This is the default notch. The `DirectComposition` notch (`notch.rs`) is legacy and runs only with
+//! `vnotch.exe --legacy-notch` (or `VNOTCH_LEGACY_NOTCH=1`).
 //! `--notch-stats` logs frame gaps, CPU, the first frame after a show and the window region every 5 s;
 //! `--notch-bench` adds a scripted rest / hide-show / expand-collapse sequence. Offscreen:
 //! `vnotch.exe --snapshot-window notch out.png [--expanded] [--view <key>] [--scale <n>]`.
@@ -18,7 +18,7 @@
 //! - `ui/notch/notch.slint` (`NotchWindow`), `ui/notch/shell.slint` (`NotchShell`, `NotchBridge`),
 //!   `ui/notch/pages/pages.slint` (`NotchPages`, the page switch).
 //!
-//! # Page contract (wave N1 codes to this and nothing else)
+//! # Page contract
 //!
 //! A page is two files plus three one-line registrations.
 //!
@@ -48,19 +48,13 @@
 //!
 //! A page never touches the window, the region, the timers or frame pacing. `pages/timer.rs` with
 //! `ui/notch/pages/timer.slint` is a worked example (a clock wake, callbacks that request a frame).
-//!
-//! # Hooks left for wave N1
-//!
-//! Search for `Wave-N1 hook` in this module: the folded pill's content and width (music, readout, pet, garland), the
-//! greeting and volume HUD overlays (`Runtime::set_overlay`), the banner queue (outline morphs, right-click dismiss,
-//! hover and idle blocking), the music ripple on the liquid edge, the wheel over the folded pill, the middle-click
-//! play/pause, reduced motion from the battery saver ([`shell::Shell::set_reduce_motion`]), and the status row's
-//! battery and update glyphs.
 
 pub(crate) mod bridge;
 mod geometry;
 #[cfg(windows)]
 mod host;
+#[cfg(windows)]
+mod hotkeys;
 
 /// Linux stand-in for the Win32 host: creates the window, sizes it and runs the shell's frames. Placement, region,
 /// tray, pointer and wheel input, and timers wait for the Wayland port.
@@ -505,20 +499,34 @@ use crate::slint_ui::{offscreen, runtime};
 
 #[cfg(windows)]
 pub(crate) use host::window_attributes;
-pub(crate) use host::{close_for_shutdown, request_quit};
+pub(crate) use host::close_for_shutdown;
+#[cfg(not(windows))]
+pub(crate) use host::request_quit;
 
 /// How long [`start`] waits for the Slint thread to create the window.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Whether this launch asked for the Slint notch: `--slint-notch` or `VNOTCH_SLINT_NOTCH=1`.
+/// Whether this launch asked for the legacy `DirectComposition` notch: `--legacy-notch` or `VNOTCH_LEGACY_NOTCH=1`.
 #[must_use]
-pub(crate) fn requested(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--slint-notch")
-        || std::env::var("VNOTCH_SLINT_NOTCH").is_ok_and(|v| v == "1")
+pub(crate) fn legacy_requested(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--legacy-notch")
+        || std::env::var("VNOTCH_LEGACY_NOTCH").is_ok_and(|v| v == "1")
+}
+
+/// Asks the notch for a frame from any thread (a coding agent's state changed).
+#[cfg(windows)]
+pub(crate) fn wake() {
+    runtime::post(host::request_frame);
+}
+
+/// Runs tray menu command `command` on the notch from any thread (`notch::post_command`).
+#[cfg(windows)]
+pub(crate) fn post_command(command: usize) {
+    runtime::post(move || host::run_command(command));
 }
 
 /// Opens the Slint notch on the running Slint thread and waits until it exists. Call from the main thread, which then
-/// runs its message loop until [`request_quit`].
+/// runs its message loop until the notch quits it.
 ///
 /// # Errors
 /// Returns why the window could not be created.
@@ -572,7 +580,7 @@ pub(crate) fn write_snapshot(
         }
         shell.set_expanded(true, &next);
     }
-    // Wave-N1 overlays: `VNOTCH_OVERLAY=quota|app|agent|volume|debug|greeting:<ms>` forces one, and the frame is
+    // `VNOTCH_OVERLAY=quota|app|agent|volume|debug|greeting:<ms>` forces one, and the frame is
     // taken after its first one so the card has been presented and has settled.
     let forced = std::env::var("VNOTCH_OVERLAY").is_ok_and(|spec| shell.fixture_overlay(&spec));
     let (w, h) = geometry::window_size_dip(&metrics);
@@ -584,7 +592,7 @@ pub(crate) fn write_snapshot(
         ui: &ui,
         frames: &frames,
     };
-    // Timer fixture (wave N1): `VNOTCH_TIMER=running|edit|complete` puts the countdown in that state.
+    // Timer fixture: `VNOTCH_TIMER=running|edit|complete` puts the countdown in that state.
     pages::timer::snapshot_fixture(std::env::var("VNOTCH_TIMER").ok().as_deref());
     if forced {
         shell.frame(&cx, input, &cfg);

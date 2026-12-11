@@ -18,8 +18,8 @@ use crate::i18n;
 use crate::theme;
 
 const DOT_DIP: f32 = 3.0;
-const AMBER: Color = Color(0xF5, 0xB8, 0x4B, 255);
-const GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
+const AMBER: Color = theme::WARN;
+const GREEN: Color = theme::OK;
 
 /// Draws `glance` inside the collapsed notch `area` (window pixels).
 ///

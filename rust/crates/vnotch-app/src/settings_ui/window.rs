@@ -13,7 +13,7 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, HWND_MESSAGE, PostMessageW, RegisterClassExW, WM_APP,
-    WNDCLASSEXW,
+    WM_COPYDATA, WNDCLASSEXW,
 };
 
 use super::{live, pages};
@@ -21,7 +21,8 @@ use crate::log;
 use crate::slint_ui::native::app_icon;
 use crate::wide::wide;
 
-const HOST_CLASS: &str = "VNotchSettingsHost";
+/// Class of the settings host message window; a second launch finds the running shell by it.
+pub(crate) const HOST_CLASS: &str = "VNotchSettingsHost";
 const WM_OPEN: u32 = WM_APP + 4;
 
 /// The performance preset this PC's hardware fits (`-1` until detected).
@@ -162,6 +163,9 @@ unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             super::slint::settings_changed();
             0
         }
+        // A second launch while the Slint notch runs (`cli::forward_to_running_shell`).
+        // SAFETY: `lp` is the COPYDATASTRUCT Win32 passed with this message.
+        WM_COPYDATA => LRESULT::from(unsafe { crate::cli::handle_forwarded(lp) }),
         // SAFETY: forwarded from the window procedure contract.
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }

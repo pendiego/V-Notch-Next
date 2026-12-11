@@ -12,7 +12,9 @@ use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
 #[cfg(windows)]
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 #[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SendMessageW, WM_COPYDATA};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, HWND_MESSAGE, SendMessageW, WM_COPYDATA,
+};
 
 #[cfg(windows)]
 use crate::notch::CLASS_NAME;
@@ -88,13 +90,22 @@ pub fn run_uninstaller(args: &[String]) -> ExitCode {
     }
 }
 
-/// Sends `args` to the running shell's window; returns whether a shell accepted them.
+/// Sends `args` to the running shell: the legacy notch window, else the settings host message window the Slint notch's
+/// shell runs; returns whether a shell accepted them.
 #[must_use]
 #[cfg(windows)]
 pub fn forward_to_running_shell(args: &[String]) -> bool {
     let class = wide(CLASS_NAME);
-    // SAFETY: `class` is NUL-terminated and outlives the call; a null window name matches any title.
-    let hwnd = unsafe { FindWindowW(class.as_ptr(), null()) };
+    let host = wide(crate::settings_ui::HOST_CLASS);
+    // SAFETY: both class names are NUL-terminated and outlive the calls; a null window name matches any title.
+    let hwnd = unsafe {
+        let notch = FindWindowW(class.as_ptr(), null());
+        if notch.is_null() {
+            FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), host.as_ptr(), null())
+        } else {
+            notch
+        }
+    };
     if hwnd.is_null() {
         return false;
     }

@@ -5,15 +5,15 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use vnotch_core::power::weather::WeatherForecast;
 use super::canvas::shim::D2D_RECT_F;
 use super::canvas::shim::Result;
+use vnotch_core::power::weather::WeatherForecast;
 
 use super::ai_stat_widget::PillRing;
 use super::canvas::{Canvas, text};
 use super::pill_layout::{INSET_DIP, mid_y, right_edge};
 use super::pill_width::PillContent;
-use super::privacy_dot::MARGIN_RESERVED_DIP;
+use super::privacy_dot::margin_reserved_dip;
 use super::weather_glance::{self, GLYPH_DIP};
 use crate::ai_feed::AiModel;
 use crate::controls::stats::{Metrics, Sampler};
@@ -22,6 +22,7 @@ use crate::draw::{Anchor, Color, FitText, LocalTime, Weight};
 use crate::easing::now_ms;
 use crate::icons::Viewbox;
 use crate::local_time::now_unix_sec;
+use crate::theme;
 
 /// Sampling period of the computer load, in ms.
 const SAMPLE_MS: f64 = 1000.0;
@@ -62,26 +63,28 @@ const READOUT_GAP: f32 = 9.8;
 const TEMP_GAP: f32 = 9.7;
 const RING_GAP: f32 = 6.2;
 const COUNT_GAP: f32 = 11.8;
+/// Room left between the readouts and the privacy dots, so they sit as far from the last readout as from the temperature.
+const DOT_SLACK: f32 = 8.0;
 /// Font size of the timer's label, its countdown and its clock, in DIPs (Segoe UI, measured on the reference sheet).
-const LABEL_DIP: f32 = 13.0;
+const LABEL_DIP: f32 = 10.5;
 const COUNT_DIP: f32 = 13.3;
 const TIMER_CLOCK_DIP: f32 = 13.8;
 /// Size of the clock, countdown and temperature, and of the readouts, in DIPs (Segoe UI Semibold, as the reference).
 const ROW_DIP: f32 = 14.0;
-const READOUT_DIP: f32 = 12.5;
-/// Ink of the clock and the temperature, the readouts, their icons, and the timer's orange.
-const INK: Color = Color::WHITE;
-const READOUT: Color = Color(255, 255, 255, 0x9E);
-const ICON: Color = Color(255, 255, 255, 0xDA);
-const ORANGE: Color = Color(0xFF, 0x9F, 0x0A, 255);
-/// The timer's label: the orange at three quarters opacity, as the reference's "Report".
-const ORANGE_LABEL: Color = Color(0xFF, 0x9F, 0x0A, 0xBF);
+const READOUT_DIP: f32 = 12.0;
+/// Ink of the clock, the temperature and the readouts, their icons, and the timer's state colour.
+const INK: Color = theme::INK;
+const READOUT: Color = theme::INK;
+const ICON: Color = theme::INK_DIM;
+const ORANGE: Color = theme::WARN;
+/// The timer's label: secondary ink, as the board's "Report" caption.
+const ORANGE_LABEL: Color = theme::INK_DIM;
 /// Side of an AI usage ring, its stroke and the logo inside it, in DIPs.
 const USAGE_DIP: f32 = 18.0;
 const USAGE_STROKE_DIP: f32 = 2.4;
 const USAGE_LOGO_DIP: f32 = 9.6;
 /// The unfilled part of a usage ring.
-const USAGE_TRACK: Color = Color(255, 255, 255, 0x30);
+const USAGE_TRACK: Color = theme::TRACK;
 /// Gap after a provider's readout, and after a ring with no readout, in DIPs.
 const USAGE_GAP: f32 = 12.0;
 /// The sample the snapshot tool draws for the AI row: a short window at 73% and a second provider at 21%.
@@ -261,7 +264,7 @@ fn draw_usage(cx: &dyn Canvas, ring: &PillRing, (x, mid): (f32, f32)) -> Result<
     cx.icon(
         ring.logo,
         (center.0 - l / 2.0, center.1 - l / 2.0, l, l),
-        ICON,
+        INK,
     )
 }
 
@@ -447,7 +450,7 @@ fn draw_sensors(
     let mut room = (area.right - area.left) - 2.0 * INSET_DIP * cx.scale();
     if dot_dip > 0.0 && feed.weather.is_none() {
         // No temperature to keep clear of: the dot sits at the pill's right margin, over the row's end.
-        room -= 2.0 * (MARGIN_RESERVED_DIP - INSET_DIP).max(0.0) * cx.scale();
+        room -= 2.0 * (margin_reserved_dip(dot_dip) - INSET_DIP).max(0.0) * cx.scale();
     }
     let m = feed.metrics;
     let texts = SensorTexts {
@@ -519,7 +522,7 @@ fn draw_ai(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed, dot_dip: f32) -> Resu
     }
     if let (Some(label), Some(last)) = (&temp, row.last_mut()) {
         // The privacy dot sits left of the temperature: leave its room in the gap before it.
-        last.1 = TEMP_GAP.max(dot_dip + 2.0);
+        last.1 = TEMP_GAP.max(dot_dip + DOT_SLACK);
         row.push((Piece::Text(row_text(label, ROW_DIP, INK, cx)), 0.0));
     }
     let start = f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0;
@@ -546,7 +549,7 @@ fn sensors_row<'a>(
 ) -> Row<'a> {
     let (dropped, dot_dip) = fit;
     // The privacy dot is drawn after the row, left of the temperature: leave its room in the gap before it.
-    let temp_gap = TEMP_GAP.max(dot_dip + 2.0);
+    let temp_gap = TEMP_GAP.max(dot_dip + DOT_SLACK);
     let headphones = t.headphones.as_ref().filter(|_| dropped < 1);
     let mut row: Row<'_> = Vec::with_capacity(16);
     if let Some(forecast) = &feed.weather {
@@ -597,7 +600,10 @@ fn draw_timer(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed) -> Result<Option<f
     let mut row: Row<'_> = Vec::with_capacity(4);
     if let Some(label) = feed.label {
         row.push((
-            Piece::Text(row_text(label, LABEL_DIP, ORANGE_LABEL, cx)),
+            Piece::Text(FitText {
+                weight: Weight::Regular,
+                ..text(label, LABEL_DIP, ORANGE_LABEL, cx)
+            }),
             RING_GAP,
         ));
     }

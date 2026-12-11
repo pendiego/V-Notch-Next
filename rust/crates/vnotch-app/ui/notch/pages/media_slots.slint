@@ -1,0 +1,260 @@
+import { Midnight } from "../../theme/midnight.slint";
+import { AiStatView, StatData } from "ai_stat.slint";
+
+// The Media page's widget slot when it shows the system monitor, the AI usage stat or the weather
+// (`src/notch_ui/pages/media/slots.rs`). The Media page mounts `MediaSlots` over the slot box; every length is in DIPs.
+
+// The system monitor's readings (`widgets/system_monitor_widget.rs`): the texts and the CPU and RAM bar fills (0 to 1).
+export struct MediaSysmon {
+    cpu: string,
+    ram: string,
+    down: string,
+    up: string,
+    cpu-fill: float,
+    ram-fill: float,
+}
+
+// The weather (`widgets/weather_widget.rs`): `state` 0 is the loading skeleton (`shimmer` its opacity), 1 a forecast
+// revealed with `opacity` and `slide`, 2 a status (weather off or unavailable) in the same four lines.
+export struct MediaWeather {
+    state: int,
+    location: string,
+    temperature: string,
+    condition: string,
+    range: string,
+    arrow: bool,
+    opacity: float,
+    slide: length,
+    shimmer: float,
+}
+
+export global MediaSlotBridge {
+    in property <StatData> stat;
+    in property <MediaSysmon> sysmon;
+    in property <MediaWeather> weather;
+}
+
+// A caption on the left and a bold value on the right over a 4 DIP bar.
+component SysmonBlock inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <float> fill;
+    height: 25px;
+    Text {
+        y: 0;
+        width: parent.width;
+        height: 16px;
+        text: root.label;
+        font-size: Midnight.caption;
+        color: Midnight.ink2;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 30px;
+        y: 0;
+        width: parent.width - 30px;
+        height: 16px;
+        text: root.value;
+        font-size: 13px;
+        font-weight: Midnight.bold;
+        color: Midnight.ink;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        y: 21px;
+        height: 4px;
+        border-radius: 2px;
+        background: Midnight.track;
+        Rectangle {
+            x: 0;
+            width: max(self.height, parent.width * clamp(root.fill, 0, 1));
+            visible: root.fill > 0;
+            border-radius: 2px;
+            background: Midnight.accent;
+        }
+    }
+}
+
+// A transfer rate: its arrow, then its value.
+component SysmonRate inherits Rectangle {
+    in property <string> arrow;
+    in property <string> value;
+    height: 13px;
+    Path {
+        x: 0;
+        y: 1px;
+        width: 11px;
+        height: 11px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.arrow;
+        fill: Midnight.ink2;
+    }
+    Text {
+        x: 15px;
+        width: parent.width - 15px;
+        height: parent.height;
+        text: root.value;
+        font-size: Midnight.caption;
+        font-weight: Midnight.bold;
+        color: Midnight.ink2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// CPU and RAM over their bars, then the download and upload rates; 130 DIPs wide, 89 high, centred vertically.
+component SysmonView inherits Rectangle {
+    property <length> top: (root.height - 89px) / 2;
+    SysmonBlock {
+        y: root.top;
+        width: root.width;
+        label: "CPU";
+        value: MediaSlotBridge.sysmon.cpu;
+        fill: MediaSlotBridge.sysmon.cpu-fill;
+    }
+    SysmonBlock {
+        y: root.top + 38px;
+        width: root.width;
+        label: "RAM";
+        value: MediaSlotBridge.sysmon.ram;
+        fill: MediaSlotBridge.sysmon.ram-fill;
+    }
+    SysmonRate {
+        y: root.top + 76px;
+        width: root.width / 2;
+        arrow: "M12 21l-7-7h4V3h6v11h4z";
+        value: MediaSlotBridge.sysmon.down;
+    }
+    SysmonRate {
+        x: root.width / 2;
+        y: root.top + 76px;
+        width: root.width / 2;
+        arrow: "M12 3l7 7h-4v11H9V10H5z";
+        value: MediaSlotBridge.sysmon.up;
+    }
+}
+
+// The city with its location arrow, the temperature, the condition and the high/low range, 84 DIPs high.
+component WeatherView inherits Rectangle {
+    property <length> top: (root.height - 84px) / 2;
+    property <length> pad: 12px;
+    property <length> inner: root.width - 2 * root.pad;
+    if MediaSlotBridge.weather.state == 0: Rectangle {
+        opacity: MediaSlotBridge.weather.shimmer;
+        Rectangle {
+            x: root.pad;
+            y: root.top + 2px;
+            width: min(68px, root.inner);
+            height: 12px;
+            border-radius: 6px;
+            background: Midnight.ink3;
+        }
+        Rectangle {
+            x: root.pad;
+            y: root.top + 20px;
+            width: min(52px, root.inner);
+            height: 28px;
+            border-radius: 7px;
+            background: Midnight.ink3;
+        }
+        Rectangle {
+            x: root.pad;
+            y: root.top + 57px;
+            width: min(80px, root.inner);
+            height: 12px;
+            border-radius: 6px;
+            background: Midnight.ink3;
+        }
+        Rectangle {
+            x: root.pad;
+            y: root.top + 73px;
+            width: min(62px, root.inner);
+            height: 10px;
+            border-radius: 5px;
+            background: Midnight.ink3;
+        }
+    }
+    if MediaSlotBridge.weather.state != 0: Rectangle {
+        property <length> y0: root.top + MediaSlotBridge.weather.slide;
+        opacity: MediaSlotBridge.weather.opacity;
+        city := Text {
+            x: root.pad;
+            y: parent.y0;
+            width: min(self.preferred-width, root.inner - (MediaSlotBridge.weather.arrow ? 15px : 0));
+            height: 14px;
+            text: MediaSlotBridge.weather.location;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if MediaSlotBridge.weather.arrow: Path {
+            x: city.x + city.width + 5px;
+            y: parent.y0 + 2.5px;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M21 3L3 10.53v.98l6.84 2.65L12.48 21h.98L21 3z";
+            fill: Midnight.ink;
+        }
+        Text {
+            x: root.pad - 1px;
+            y: parent.y0 + 16px;
+            width: root.inner;
+            height: 34px;
+            text: MediaSlotBridge.weather.temperature;
+            font-size: 31px;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: root.pad;
+            y: parent.y0 + 58px;
+            width: root.inner;
+            height: 13px;
+            text: MediaSlotBridge.weather.condition;
+            font-size: 11px;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: root.pad;
+            y: parent.y0 + 72px;
+            width: root.inner;
+            height: 12px;
+            text: MediaSlotBridge.weather.range;
+            font-size: Midnight.caption;
+            font-weight: Midnight.bold;
+            color: Midnight.ink2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The slot content for `kind` "sysmon", "aiusage" or "weather"; nothing for the other kinds.
+export component MediaSlots inherits Rectangle {
+    in property <string> kind;
+    if root.kind == "sysmon": SysmonView {
+        width: root.width;
+        height: root.height;
+    }
+    if root.kind == "aiusage": AiStatView {
+        x: (root.width - self.width) / 2;
+        height: root.height;
+        data: MediaSlotBridge.stat;
+    }
+    if root.kind == "weather": WeatherView {
+        width: root.width;
+        height: root.height;
+    }
+}

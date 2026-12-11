@@ -31,11 +31,13 @@ pub enum PillContent {
     Garland,
     /// Clock with one usage ring per AI provider.
     Ai,
+    /// A tray item going to a phone over LocalSend.
+    Send,
 }
 
 impl PillContent {
     /// Every kind, in sheet order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Idle,
         Self::Charging,
         Self::Music,
@@ -49,6 +51,7 @@ impl PillContent {
         Self::Pet,
         Self::Garland,
         Self::Ai,
+        Self::Send,
     ];
 
     /// The key of the snapshot tool's `--pill` flag.
@@ -68,6 +71,7 @@ impl PillContent {
             Self::Pet => "pet",
             Self::Garland => "garland",
             Self::Ai => "ai",
+            Self::Send => "send",
         }
     }
 
@@ -103,7 +107,7 @@ impl PillContent {
             Self::Privacy => 223.0,
             Self::Voice => 269.0,
             Self::Recording => 299.0,
-            Self::Download => 364.0,
+            Self::Download | Self::Send => 364.0,
             Self::Pet => 217.0,
             Self::Garland => 171.4,
             Self::Ai => 340.0,

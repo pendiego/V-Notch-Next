@@ -48,12 +48,12 @@ impl Wizard {
     }
 }
 
-/// Ink of a step as RGBA: the current one brightest, the ones before it dimmer, the ones after
-/// dimmest.
-pub(super) fn step_color(index: usize, current: usize) -> (u8, u8, u8, u8) {
+/// State of a step in the sidebar rail: 0 done, 1 current, 2 later. The window draws each state
+/// with its own marker and ink.
+pub(super) fn step_state(index: usize, current: usize) -> i32 {
     match index.cmp(&current) {
-        Ordering::Equal => (220, 220, 220, 255),
-        Ordering::Less => (255, 255, 255, 153),
-        Ordering::Greater => (255, 255, 255, 136),
+        Ordering::Less => 0,
+        Ordering::Equal => 1,
+        Ordering::Greater => 2,
     }
 }

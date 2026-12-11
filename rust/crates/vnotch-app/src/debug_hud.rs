@@ -8,11 +8,11 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
+#[cfg(not(windows))]
+use self::unavailable::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_network};
 use vnotch_core::perf::{PerfHealthLevel, PerfSampleInput, PerfSnapshot, SystemMonitorState};
 #[cfg(windows)]
 use vnotch_rust::sys::m03::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_network};
-#[cfg(not(windows))]
-use self::unavailable::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_network};
 #[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 #[cfg(windows)]
@@ -36,7 +36,9 @@ mod unavailable {
         None
     }
 
-    pub fn sysmon_sample_network(_state: &mut SystemMonitorState) -> Result<(f64, f64), &'static str> {
+    pub fn sysmon_sample_network(
+        _state: &mut SystemMonitorState,
+    ) -> Result<(f64, f64), &'static str> {
         Err("unsupported on this platform")
     }
 
@@ -93,9 +95,9 @@ const DEFAULT_GPU_NAME: &str = "DirectX Display Adapter";
 const BACKDROP: Color = Color(6, 6, 6, 232);
 #[cfg(windows)]
 const BODY: Color = Color(238, 238, 238, 255);
-const NOMINAL: Color = Color(0x81, 0xC7, 0x84, 0xFF);
-const WARNING: Color = Color(0xFF, 0xB7, 0x4D, 0xFF);
-const CRITICAL: Color = Color(0xE5, 0x73, 0x73, 0xFF);
+const NOMINAL: Color = crate::theme::OK;
+const WARNING: Color = crate::theme::WARN;
+const CRITICAL: Color = crate::theme::DANGER;
 const MIB: f64 = 1024.0 * 1024.0;
 const GIB: f64 = MIB * 1024.0;
 

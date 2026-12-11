@@ -4,19 +4,19 @@
 
 use std::time::Duration;
 
+#[cfg(not(windows))]
+use super::canvas::shim::{D2D_RECT_F, Result};
 #[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 #[cfg(windows)]
 use windows::core::Result;
-#[cfg(not(windows))]
-use super::canvas::shim::{D2D_RECT_F, Result};
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, text};
 use super::pill_layout::{INSET_DIP, PRIMARY_DIP, SECONDARY_DIP};
 use super::pill_width::PillContent;
 use crate::draw::{Anchor, Color, FitText, Weight};
-use crate::{debug_samples, recorder};
+use crate::{debug_samples, recorder, theme};
 
 /// Which recording glance the pill shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,16 +27,16 @@ pub enum Glance {
     Voice,
 }
 
-const RED: Color = Color(255, 69, 58, 255);
-const DOT_RED: Color = Color(174, 47, 40, 255);
-const STOP_INK: Color = Color(255, 107, 97, 255);
-/// The Stop button's tint: the red at a fifth of its opacity.
-const STOP_FILL: Color = Color(255, 69, 58, 51);
-const GREY: Color = Color(97, 97, 97, 255);
-/// The voice cross's ink, as the reference's (lighter than the time's grey).
-const CROSS: Color = Color(150, 150, 150, 255);
-const ICON_GREY: Color = Color(158, 158, 158, 255);
-const DISC: Color = Color(31, 31, 31, 255);
+const RED: Color = theme::DANGER;
+const DOT_RED: Color = theme::DANGER;
+const STOP_INK: Color = theme::INK;
+/// The Stop button's chip, and the voice glance's round buttons.
+const STOP_FILL: Color = theme::SURFACE_2;
+const GREY: Color = theme::INK_DIM;
+/// The voice cross's ink.
+const CROSS: Color = theme::INK_DIM;
+const ICON_GREY: Color = theme::INK_DIM;
+const DISC: Color = theme::SURFACE_2;
 
 /// Elapsed times the samples show: a screen recording at 1:24, a voice recording at 0:07.
 const SAMPLE_SCREEN: Duration = Duration::from_secs(84);
@@ -71,11 +71,13 @@ const BARS: [(f32, f32); 5] = [
     (68.3, 10.3),
 ];
 const BAR_WIDTH: f32 = 3.43;
-/// The red dot's soft glow: radius in DIPs and alpha of each ring, outermost first.
-const DOT_GLOW: [(f32, u8); 3] = [(8.6, 20), (7.6, 36), (6.6, 56)];
+/// The red dot's soft halo: radius in DIPs and alpha (`theme::DANGER` at the soft alpha 0x2E).
+const DOT_GLOW: [(f32, u8); 1] = [(8.6, 0x2E)];
 const VOICE_TIME_LEFT: f32 = 78.4;
 const CROSS_RIGHT_INSET: f32 = 55.9;
-const CROSS_HALF: f32 = 4.5;
+const CROSS_HALF: f32 = 4.0;
+/// The round chip behind the cancel cross, in DIPs.
+const CROSS_DISC_RADIUS: f32 = 11.0;
 const DISC_RIGHT_INSET: f32 = 19.9;
 const DISC_RADIUS: f32 = 13.7;
 /// The microphone: its centre column, the capsule's centreline, and the arc of its stand.
@@ -252,13 +254,13 @@ fn draw_screen(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     let row = f.mid + SCREEN_ROW;
     let center = (INSET_DIP + DOT_RADIUS, row);
     for (radius, alpha) in DOT_GLOW {
-        f.disc(center, radius, Color(174, 47, 40, alpha))?;
+        f.disc(center, radius, Color(RED.0, RED.1, RED.2, alpha))?;
     }
     f.disc(center, DOT_RADIUS, DOT_RED)?;
     f.label(Label {
         text: &recorder::format_elapsed(elapsed),
         size: PRIMARY_DIP,
-        color: Color::WHITE,
+        color: theme::INK,
         at: (TIME_LEFT, row),
         anchor: Anchor::Left,
     })?;
@@ -320,11 +322,13 @@ fn draw_voice(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     f.label(Label {
         text: &recorder::format_elapsed(elapsed),
         size: PRIMARY_DIP,
-        color: Color::WHITE,
+        color: theme::INK,
         at: (VOICE_TIME_LEFT, row),
         anchor: Anchor::Left,
     })?;
-    draw_cross(f, (f.width - CROSS_RIGHT_INSET, row))?;
+    let cross = (f.width - CROSS_RIGHT_INSET, row);
+    f.disc(cross, CROSS_DISC_RADIUS, DISC)?;
+    draw_cross(f, cross)?;
     f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, DISC)?;
     f.square((f.width - DISC_RIGHT_INSET, row), RED)
 }

@@ -1,19 +1,21 @@
-// The Timer page: clock face, month calendar, countdown bar, white-noise chips and the volume row, plus the
+import { Midnight } from "../../theme/midnight.slint";
+
+// The Timer page: the countdown card, the month calendar card, the white-noise chips and the volume row, plus the
 // countdown-complete overlay on the folded pill. Rust (`src/notch_ui/pages/timer.rs`) keeps every motion (the
 // `timer_motion.rs` / `completion_motion.rs` keyframes) and pushes the sampled values through `TimerBridge`.
-// Coordinates are DIPs from the notch's top-left, as in the Direct2D page (`widgets/timer_page.rs`).
+// Coordinates are DIPs from the notch's top-left, laid out as the "Midnight" board's `Page/timer`. The model
+// (`widgets/timer_page.rs`) still hit-tests in its original coordinates, so every `Hit` below sends the model the
+// matching point of its original control.
 
 // The countdown panel sampled at one instant.
 export struct TimerLook {
     running: bool,
-    start-touched: bool,
     reset-scale: float,
     start-scale: float,
     stepper-alpha: float,
-    plus-glow: color,
-    minus-glow: color,
-    well-border: color,
-    digits-ink: color,
+    // Hover glow of the step buttons, 0..1.
+    plus-hover: float,
+    minus-hover: float,
     digits-visible: bool,
     digits-alpha: float,
     digits-dy: length,
@@ -26,9 +28,7 @@ export struct TimerLook {
     selected: bool,
     caret: bool,
     shake: length,
-    track-alpha: float,
     progress: float,
-    edge-alpha: float,
     selection-x: length,
     selection-alpha: float,
     selection-height: float,
@@ -36,7 +36,6 @@ export struct TimerLook {
     fill: float,
     sync-on: bool,
     knob: length,
-    accent: color,
 }
 
 export struct TimerChip {
@@ -88,20 +87,18 @@ export global TimerBridge {
     in property <int> days;
     in property <int> lead;
     in property <int> today;
-    // Clock face: 0 analog, 1 digital, 2 word clock. Hands in degrees; ticks as SVG paths in the face box.
-    in property <int> clock-style;
-    in property <string> clock-text;
-    in property <float> hour-deg;
-    in property <float> minute-deg;
-    in property <float> second-deg;
-    in property <string> tick-major;
-    in property <string> tick-minor;
-    in property <string> hour-markers;
+    // Texts: the card caption, the wall clock (always HH:MM), the status line, the start and pause labels.
+    in property <string> title-label;
+    in property <string> now-text;
+    in property <string> ready-label;
+    in property <string> running-label;
+    in property <string> start-label;
+    in property <string> pause-label;
     in property <string> sync-label;
     // The editor holds the keyboard.
     in property <bool> editing;
     in property <TimerCompletion> completion;
-    // Pointer on a control: kind is down, up, move, cancel or exit; x and y are page DIPs.
+    // Pointer on a control: kind is down, up, move, cancel or exit; x and y are the model's own page DIPs.
     callback pointer(string, float, float);
     callback click(float, float);
     // A key for the custom-time editor: its text and whether Ctrl or Meta is held.
@@ -110,41 +107,29 @@ export global TimerBridge {
     callback completion-pointer(string, float, float);
 }
 
-// An input area that hands the pointer to Rust in page DIPs. It must be a direct child of the page.
+// An input area that hands the pointer to the model. `lx`/`ly` is the model's point for the area's left edge; the
+// model's x then grows by `kx` per DIP along the area (0: the area is a single point of the model).
 component Hit inherits TouchArea {
+    in property <float> lx;
+    in property <float> ly;
+    in property <float> kx;
+    function legacy-x() -> float {
+        return root.lx + root.mouse-x / 1px * root.kx;
+    }
     pointer-event(e) => {
         if e.kind == PointerEventKind.move || e.button == PointerEventButton.left {
             TimerBridge.pointer(
                 e.kind == PointerEventKind.down ? "down" : e.kind == PointerEventKind.up ? "up" : e.kind == PointerEventKind.cancel ? "cancel" : "move",
-                (self.x + self.mouse-x) / 1px,
-                (self.y + self.mouse-y) / 1px);
+                root.legacy-x(),
+                root.ly);
         }
     }
     clicked => {
-        TimerBridge.click((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+        TimerBridge.click(root.legacy-x(), root.ly);
     }
     changed has-hover => {
         if !self.has-hover {
             TimerBridge.pointer("exit", 0, 0);
-        }
-    }
-}
-
-// A soft glow of `color` around a circle of radius `r`, spreading `spread`: five fading rings (`timer_paint::glow`).
-component Glow {
-    in property <length> r;
-    in property <length> spread;
-    in property <color> ink;
-    in property <float> peak;
-    Rectangle {
-        for k in 5: Rectangle {
-            property <float> t: (5 - k) / 5;
-            width: 2 * (r + spread * t);
-            height: self.width;
-            x: -self.width / 2;
-            y: -self.height / 2;
-            border-radius: self.width / 2;
-            background: ink.with-alpha(peak / 5 * (1 - t * 0.8));
         }
     }
 }
@@ -169,7 +154,7 @@ component FlowRow {
                 opacity: cell.a-alpha;
                 color: ink;
                 font-size: root.font-size;
-                font-weight: 700;
+                font-weight: Midnight.bold;
                 vertical-alignment: center;
             }
             tb := Text {
@@ -179,623 +164,483 @@ component FlowRow {
                 opacity: cell.b-alpha;
                 color: ink;
                 font-size: root.font-size;
-                font-weight: 700;
+                font-weight: Midnight.bold;
                 vertical-alignment: center;
             }
-        }
-    }
-}
-
-// A clock hand: a round-capped line from its tail to its tip through the face's centre (75, 75); `a` is clockwise
-// from 12 o'clock, `len` and `tail` reach past the centre, `thick` is the bar's thickness (the caps end at the ends).
-component Hand inherits Path {
-    in property <angle> a;
-    in property <float> len;
-    in property <float> tail;
-    in property <float> thick;
-    in property <color> ink;
-    width: 150px;
-    height: 150px;
-    viewbox-width: 150;
-    viewbox-height: 150;
-    stroke: ink;
-    stroke-width: thick * 1px;
-    stroke-line-cap: round;
-    MoveTo {
-        x: 75 - (tail - thick / 2) * Math.sin(a);
-        y: 75 + (tail - thick / 2) * Math.cos(a);
-    }
-    LineTo {
-        x: 75 + (len - thick / 2) * Math.sin(a);
-        y: 75 - (len - thick / 2) * Math.cos(a);
-    }
-}
-
-// The wall clock in a 150x150 box (`analog_clock.rs`, `digital_clock.rs`, `word_clock.rs`).
-component ClockFace inherits Rectangle {
-    property <length> center: 75px;
-    property <length> radius: 71px;
-    if TimerBridge.clock-style == 0: Rectangle {
-        Path {
-            width: 150px;
-            height: 150px;
-            viewbox-width: 150;
-            viewbox-height: 150;
-            commands: TimerBridge.tick-minor;
-            stroke: #6e6e73;
-            stroke-width: 1px;
-        }
-        Path {
-            width: 150px;
-            height: 150px;
-            viewbox-width: 150;
-            viewbox-height: 150;
-            commands: TimerBridge.tick-major;
-            stroke: #ffffff;
-            stroke-width: 1.4px;
-        }
-        Path {
-            width: 150px;
-            height: 150px;
-            viewbox-width: 150;
-            viewbox-height: 150;
-            commands: TimerBridge.hour-markers;
-            stroke: #ffffff;
-            stroke-width: max(2px, radius * 0.075);
-            stroke-line-cap: round;
-        }
-        // Hour, minute, then second hand: length, tail and thickness are fractions of the radius.
-        Hand {
-            a: TimerBridge.hour-deg * 1deg;
-            len: 71 * 0.52;
-            tail: 71 * 0.11;
-            thick: max(2.5, 71 * 0.085);
-            ink: #ffffff;
-        }
-        Hand {
-            a: TimerBridge.minute-deg * 1deg;
-            len: 71 * 0.74;
-            tail: 71 * 0.13;
-            thick: max(2.0, 71 * 0.065);
-            ink: #ffffff;
-        }
-        Hand {
-            a: TimerBridge.second-deg * 1deg;
-            len: 71 * 0.82;
-            tail: 71 * 0.22;
-            thick: max(1.2, 71 * 0.022);
-            ink: TimerBridge.look.accent;
-        }
-        Rectangle {
-            property <length> hub: max(2.5px, radius * 0.06);
-            x: center - hub;
-            y: center - hub;
-            width: 2 * hub;
-            height: 2 * hub;
-            border-radius: hub;
-            background: TimerBridge.look.accent;
-        }
-        Rectangle {
-            property <length> hole: max(2.5px, radius * 0.06) * 0.42;
-            x: center - hole;
-            y: center - hole;
-            width: 2 * hole;
-            height: 2 * hole;
-            border-radius: hole;
-            background: #0a0a0a;
-        }
-    }
-    // Digital and word clock shrink to fit a 92x92 box, never grow (`Draw::text_fit`).
-    if TimerBridge.clock-style != 0: Rectangle {
-        property <length> nominal: TimerBridge.clock-style == 1 ? 48px : 17px;
-        measure := Text {
-            visible: false;
-            text: TimerBridge.clock-text;
-            font-size: nominal;
-            font-weight: TimerBridge.clock-style == 1 ? 900 : 700;
-        }
-        property <float> fit: min(1.0, min(92px / max(1px, measure.preferred-width), 92px / max(1px, measure.preferred-height)));
-        Text {
-            width: self.preferred-width;
-            height: self.preferred-height;
-            x: (150px - self.width) / 2;
-            y: (150px - self.height) / 2;
-            text: TimerBridge.clock-text;
-            font-size: nominal * fit;
-            font-weight: TimerBridge.clock-style == 1 ? 900 : 700;
-            color: #ffffff;
         }
     }
 }
 
 export component TimerPage {
     property <TimerLook> look: TimerBridge.look;
+    // Eight 64 DIP chips spread over the 560 DIP content width.
+    property <length> chip-pitch: 64px + 48px / 7;
 
-    // The clock face.
-    Rectangle {
-        x: 19.6px;
-        y: 53.3px;
-        width: 150px;
-        height: 150px;
-        ClockFace { }
-    }
-
-    // The month calendar.
-    FlowRow {
-        x: 212.5px;
-        y: 43.4px - 9.75px;
-        width: 330px;
-        height: 19.5px;
-        cells: TimerBridge.month-flow;
-        font-size: 15px;
-        ink: #ff5a52;
-        centered: false;
-    }
-    for name[c] in TimerBridge.weekdays: Text {
-        x: 223.5px + 54.8px * c - 30px;
-        y: 64.8px - 10px;
-        width: 60px;
-        height: 20px;
-        text: name;
-        font-size: 12.5px;
-        font-weight: 700;
-        color: #ffffff;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    for i in TimerBridge.days: Rectangle {
-        property <int> slot: TimerBridge.lead + i;
-        x: 223.5px + 54.8px * Math.mod(slot, 7) - 30px;
-        y: 92px + 24.3px * Math.floor(slot / 7) - 15px;
-        width: 60px;
-        height: 30px;
-        if i + 1 == TimerBridge.today: Rectangle {
-            x: 30px - 11.5px;
-            y: 15px - 11.5px;
-            width: 23px;
-            height: 23px;
-            border-radius: 11.5px;
-            background: #ff5a52;
-        }
-        Text {
-            text: "" + (i + 1);
-            font-size: 13px;
-            font-weight: 700;
-            color: #ffffff;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    // The control bar.
+    // The countdown card.
     Rectangle {
         x: 20px;
-        y: 236.5px;
-        width: 560px;
-        height: 57px;
-        border-radius: 22px;
-        background: #121214;
-        border-width: 1px;
-        border-color: #ffffff0f;
+        y: 44px;
+        width: 270px;
+        height: 218px;
+        border-radius: Midnight.r-md;
+        background: Midnight.s1;
     }
-
-    // Reset.
-    Rectangle {
-        property <length> ring: 20px * look.reset-scale;
-        x: 53px - ring;
-        y: 265px - ring;
-        width: 2 * ring;
-        height: 2 * ring;
-        border-radius: ring;
-        background: #ffffff10;
-        border-width: 1px;
-        border-color: #ffffff26;
-        Rectangle {
-            property <length> side: 11px * look.reset-scale;
-            x: parent.width / 2 - side / 2;
-            y: parent.height / 2 - side / 2;
-            width: side;
-            height: side;
-            border-radius: 2.5px * look.reset-scale;
-            background: #ffffffe8;
-        }
+    Text {
+        x: 36px;
+        y: 68px;
+        width: 120px;
+        height: 16px;
+        text: TimerBridge.title-label;
+        color: Midnight.ink2;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        vertical-alignment: center;
+        overflow: elide;
     }
-
-    // Start and pause.
-    Rectangle {
-        property <length> radius: 23px * look.start-scale;
-        x: 103.6px - radius;
-        y: 265px - radius;
-        width: 2 * radius;
-        height: 2 * radius;
-        Glow {
-            x: parent.width / 2;
-            y: parent.height / 2;
-            r: radius;
-            spread: 8px;
-            ink: #ff8c00;
-            peak: 0.4;
-        }
-        Rectangle {
-            border-radius: radius;
-            background: look.running ? #e35649 : look.start-touched ? #ffa033 : @linear-gradient(180deg, #ffa033 0%, #ff7a00 100%);
-            border-width: 1px;
-            border-color: #ffffff2e;
-        }
-        if !look.running: Path {
-            width: 14.66px * look.start-scale;
-            height: 17px * look.start-scale;
-            x: parent.width / 2 + 1.4px - self.width / 2;
-            y: parent.height / 2 - self.height / 2;
-            viewbox-x: 98.04;
-            viewbox-y: 72;
-            viewbox-width: 317.37;
-            viewbox-height: 368;
-            commands: "M133,440a35.37,35.37,0,0,1-17.5-4.67c-12-6.8-17.46-20-17.46-41.73V118.4c0-21.74,5.48-34.93,17.46-41.73a35.13,35.13,0,0,1,35.77.45L399.68,225.11a38.19,38.19,0,0,1,0,61.78L151.23,435a35.77,35.77,0,0,1-18.27,5Z";
-            fill: #ffffff73;
-        }
-        if look.running: Path {
-            width: 13.6px * look.start-scale;
-            height: 17px * look.start-scale;
-            x: parent.width / 2 - self.width / 2;
-            y: parent.height / 2 - self.height / 2;
-            viewbox-x: 192;
-            viewbox-y: 176;
-            viewbox-width: 128;
-            viewbox-height: 160;
-            commands: "M224,320a16,16,0,0,1-32,0V192a16,16,0,0,1,32,0Zm96,0a16,16,0,0,1-32,0V192a16,16,0,0,1,32,0Z";
-            fill: #ffffff73;
-        }
+    Text {
+        x: 36px;
+        y: 70px;
+        width: 238px;
+        height: 14px;
+        text: TimerBridge.now-text;
+        color: Midnight.ink3;
+        font-size: Midnight.caption;
+        horizontal-alignment: right;
+        vertical-alignment: center;
     }
-
-    // The step capsule: more above, less below.
+    // The countdown: digits and the custom-time editor swap inside one clipped box.
     Rectangle {
-        x: 532.6px;
-        y: 242px;
-        width: 34.3px;
-        height: 46px;
-        opacity: look.stepper-alpha;
-        Rectangle {
-            border-radius: 13px;
-            background: #ffffff0e;
-        }
-        Rectangle {
-            x: 0;
-            y: 0;
-            height: parent.height / 2;
-            clip: true;
-            Rectangle {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: 46px;
-                border-radius: 12px;
-                background: look.plus-glow;
-            }
-        }
-        Rectangle {
-            x: 0;
-            y: parent.height / 2;
-            height: parent.height / 2;
-            clip: true;
-            Rectangle {
-                x: 0;
-                y: -23px;
-                width: parent.width;
-                height: 46px;
-                border-radius: 12px;
-                background: look.minus-glow;
-            }
-        }
-        Rectangle {
-            border-radius: 13px;
-            border-width: 1px;
-            border-color: #ffffff20;
-        }
-        Rectangle {
-            x: 8px;
-            y: parent.height / 2 - 0.5px;
-            width: parent.width - 16px;
-            height: 1px;
-            background: #ffffff1a;
-        }
-        // Plus at the upper quarter, minus at the lower quarter.
-        Rectangle {
-            x: parent.width / 2 - 5.5px;
-            y: parent.height / 4 - 0.85px;
-            width: 11px;
-            height: 1.7px;
-            background: #ffffffe6;
-        }
-        Rectangle {
-            x: parent.width / 2 - 0.85px;
-            y: parent.height / 4 - 5.5px;
-            width: 1.7px;
-            height: 11px;
-            background: #ffffffe6;
-        }
-        Rectangle {
-            x: parent.width / 2 - 5.5px;
-            y: parent.height * 3 / 4 - 0.85px;
-            width: 11px;
-            height: 1.7px;
-            background: #ffffffe6;
-        }
-    }
-
-    // The time well: digits and editor swap inside it; the progress track runs along its bottom.
-    Rectangle {
-        x: 139.3px;
-        y: 242px;
-        width: 383.5px;
-        height: 46px;
-        border-radius: 23px;
-        background: #1c1c1e;
-    }
-    Rectangle {
-        x: 139.3px;
-        y: 242px;
-        width: 383.5px;
-        height: 46px;
-        border-radius: 13px;
-        border-width: 1px;
-        border-color: look.well-border;
-    }
-    Rectangle {
-        x: 139.3px;
-        y: 242px;
-        width: 383.5px;
-        height: 46px;
+        x: 32px;
+        y: 88px;
+        width: 246px;
+        height: 62px;
         clip: true;
         if look.digits-visible: Rectangle {
-            property <length> line: 32px * 1.3;
-            x: 191.7px - 150px;
-            y: 18px + look.digits-dy - line / 2;
-            width: 300px;
-            height: line;
+            x: 4px;
+            y: 6px + look.digits-dy;
+            width: 238px;
+            height: 53px;
             opacity: look.digits-alpha;
             transform-scale: look.digits-scale;
             FlowRow {
                 width: parent.width;
                 height: parent.height;
                 cells: TimerBridge.digits-flow;
-                font-size: 32px;
-                ink: look.digits-ink;
-                centered: true;
+                font-size: Midnight.display;
+                ink: Midnight.ink;
+                centered: false;
             }
         }
         if look.editor-visible: Rectangle {
-            property <length> line: 29.7px * 1.3;
-            x: 191.7px - 150px + look.shake;
-            y: 18px + look.editor-dy - line / 2;
-            width: 300px;
-            height: line;
+            x: 4px + look.shake;
+            y: 6px + look.editor-dy;
+            width: 238px;
+            height: 53px;
             opacity: look.editor-alpha;
             transform-scale: look.editor-scale;
             if look.selected && ed.preferred-width > 0: Rectangle {
-                x: (parent.width - ed.preferred-width) / 2 - 2px;
-                y: parent.height / 2 - 18px;
+                x: -2px;
+                y: 6px;
                 width: ed.preferred-width + 4px;
-                height: 36px;
+                height: 41px;
                 border-radius: 3px;
-                background: #ff8c0066;
+                background: Midnight.accent-soft;
             }
             ed := Text {
-                width: parent.width;
+                width: self.preferred-width;
                 height: parent.height;
                 text: look.editor-text;
-                font-size: 29.7px;
-                font-weight: 700;
-                color: #ffffff;
-                horizontal-alignment: center;
+                font-size: Midnight.display;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
                 vertical-alignment: center;
             }
             if look.caret: Rectangle {
-                x: (parent.width + ed.preferred-width) / 2 + 1.5px - 0.75px;
-                y: parent.height / 2 - 15px;
+                x: ed.preferred-width + 1.5px;
+                y: 8px;
                 width: 1.5px;
-                height: 30px;
-                background: #ff8c00;
+                height: 37px;
+                background: Midnight.accent;
             }
         }
     }
-    // Progress track, fill and leading dot.
+    // Status: dot and caption.
     Rectangle {
-        property <length> track-w: 383.5px - 28px;
-        property <length> fill-w: track-w * look.progress;
-        x: 139.3px + 14px;
-        y: 242px + 46px - 10px;
-        width: track-w;
-        height: 3px;
-        opacity: look.track-alpha;
+        x: 36px;
+        y: 157px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: look.running ? Midnight.accent : Midnight.ink3;
+    }
+    Text {
+        x: 48px;
+        y: 153px;
+        width: 120px;
+        height: 14px;
+        text: look.running ? TimerBridge.running-label : TimerBridge.ready-label;
+        color: look.running ? Midnight.accent-ink : Midnight.ink2;
+        font-size: Midnight.caption;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    // Progress.
+    Rectangle {
+        x: 36px;
+        y: 180px;
+        width: 238px;
+        height: 4px;
+        border-radius: 2px;
+        background: Midnight.track;
         Rectangle {
-            border-radius: 1.5px;
-            background: #ffffff14;
-        }
-        if fill-w > 0.05px: Rectangle {
             x: 0;
             y: 0;
-            width: fill-w;
-            border-radius: 1.5px;
-            background: @linear-gradient(90deg, #ff9f0a 0%, #ff6b00 100%);
+            width: max(4px, parent.width * look.progress);
+            height: 4px;
+            border-radius: 2px;
+            background: Midnight.accent;
         }
-        if look.edge-alpha > 0.001: Rectangle {
-            x: fill-w - 1.5px;
-            y: 1.5px;
-            width: 0px;
-            height: 0px;
-            opacity: look.edge-alpha;
-            Glow {
-                r: 2.5px;
-                spread: 6px;
-                ink: #ff8c00;
-                peak: 0.9;
-            }
-            Rectangle {
-                x: -2.5px;
-                y: -2.5px;
-                width: 5px;
-                height: 5px;
-                border-radius: 2.5px;
-                background: #ffc24a;
-            }
+    }
+    // Start / pause.
+    Rectangle {
+        x: 36px;
+        y: 204px;
+        width: 104px;
+        height: 36px;
+        border-radius: Midnight.r-md;
+        background: look.running ? Midnight.accent-soft : Midnight.accent;
+        transform-scale: look.start-scale;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: look.running ? TimerBridge.pause-label : TimerBridge.start-label;
+            color: look.running ? Midnight.accent-ink : Midnight.on-accent;
+            font-size: 12px;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    // Reset: a round icon button right of it.
+    Rectangle {
+        x: 150px;
+        y: 204px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: Midnight.s2;
+        transform-scale: look.reset-scale;
+        Rectangle {
+            x: 12px;
+            y: 12px;
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+            background: Midnight.ink2;
+        }
+    }
+    // The step capsule: less, more.
+    Rectangle {
+        x: 196px;
+        y: 204px;
+        width: 78px;
+        height: 36px;
+        opacity: look.stepper-alpha;
+        Rectangle {
+            border-radius: Midnight.r-md;
+            background: Midnight.s2;
+        }
+        Rectangle {
+            x: 0;
+            width: 39px;
+            border-radius: Midnight.r-md;
+            background: Midnight.s3;
+            opacity: look.minus-hover;
+        }
+        Rectangle {
+            x: 39px;
+            width: 39px;
+            border-radius: Midnight.r-md;
+            background: Midnight.s3;
+            opacity: look.plus-hover;
+        }
+        Rectangle {
+            x: 39px;
+            y: 9px;
+            width: 1px;
+            height: 18px;
+            background: Midnight.hair;
+        }
+        Text {
+            x: 0;
+            width: 39px;
+            height: parent.height;
+            text: "−";
+            color: Midnight.ink;
+            font-size: Midnight.title;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 39px;
+            width: 39px;
+            height: parent.height;
+            text: "+";
+            color: Midnight.ink;
+            font-size: Midnight.title;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // The month calendar card.
+    Rectangle {
+        x: 310px;
+        y: 44px;
+        width: 270px;
+        height: 218px;
+        border-radius: Midnight.r-md;
+        background: Midnight.s1;
+    }
+    FlowRow {
+        x: 326px;
+        y: 68px;
+        width: 238px;
+        height: 16px;
+        cells: TimerBridge.month-flow;
+        font-size: Midnight.label;
+        ink: Midnight.ink2;
+        centered: false;
+    }
+    for name[c] in TimerBridge.weekdays: Text {
+        x: 326px + 34px * c;
+        y: 102px;
+        width: 34px;
+        height: 14px;
+        text: name;
+        font-size: Midnight.caption;
+        color: Midnight.ink3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    for i in TimerBridge.days: Rectangle {
+        property <int> slot: TimerBridge.lead + i;
+        x: 326px + 34px * Math.mod(slot, 7);
+        y: 128px + 24px * Math.floor(slot / 7);
+        width: 34px;
+        height: 22px;
+        if i + 1 == TimerBridge.today: Rectangle {
+            x: 6px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: Midnight.accent;
+        }
+        Text {
+            text: "" + (i + 1);
+            font-size: Midnight.body;
+            font-weight: i + 1 == TimerBridge.today ? Midnight.bold : Midnight.regular;
+            color: i + 1 == TimerBridge.today ? Midnight.on-accent : Midnight.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 
     // White-noise chips, the sliding accent pill under the playing one, then the labels.
     for chip[i] in TimerBridge.chips: Rectangle {
-        x: 54.4px + 70px * i - 33px;
-        y: 315px - 13px;
-        width: 66px;
-        height: 26px;
-        border-radius: 13px;
-        background: #1c1c1e;
+        x: 20px + root.chip-pitch * i;
+        y: 280px;
+        width: 64px;
+        height: 24px;
+        border-radius: 12px;
+        background: Midnight.s2;
         if chip.fade > 0.001: Rectangle {
-            border-radius: 13px;
-            background: chip.playing ? #ffffff1a : #ffffff26;
+            border-radius: 12px;
+            background: Midnight.s3;
             opacity: chip.fade;
         }
     }
     if look.selection-alpha > 0.001: Rectangle {
-        property <length> h: 26px * look.selection-height;
-        x: look.selection-x - 33px;
-        y: 315px - h / 2;
-        width: 66px;
+        property <length> h: 24px * look.selection-height;
+        // `selection-x` is the model's chip centre (54.4 + 70 per chip).
+        x: 52px + (look.selection-x - 54.4px) / 70px * root.chip-pitch - 32px;
+        y: 292px - h / 2;
+        width: 64px;
         height: h;
         border-radius: h / 2;
-        background: look.accent;
+        background: Midnight.accent-soft;
         opacity: look.selection-alpha;
     }
     for chip[i] in TimerBridge.chips: Text {
-        x: 54.4px + 70px * i - 45px;
-        y: 315px - 13px;
-        width: 90px;
-        height: 26px;
+        x: 20px + root.chip-pitch * i;
+        y: 280px;
+        width: 64px;
+        height: 24px;
         text: chip.label;
-        font-size: 12px * chip.scale;
-        font-weight: 700;
-        color: chip.playing ? #22252d : #e4e6eb;
+        font-size: 11px * chip.scale;
+        font-weight: chip.playing ? Midnight.bold : Midnight.regular;
+        color: chip.playing ? Midnight.accent-ink : Midnight.ink2;
         horizontal-alignment: center;
         vertical-alignment: center;
+        overflow: elide;
     }
 
     // Volume row: speaker, slider, sync switch.
     if !look.muted: Path {
-        width: 13.875px;
+        width: 14px;
         height: 15px;
-        x: 37.6px - self.width / 2;
-        y: 349px - self.height / 2;
+        x: 20px;
+        y: 328.5px;
         viewbox-x: 3;
         viewbox-y: 5;
         viewbox-width: 12.95;
         viewbox-height: 14;
         commands: "M3,9 H7 L12,5 V19 L7,15 H3 Z M14.2,8.2 A5,5 0 0 1 14.2,15.8 L13,14.4 A3.2,3.2 0 0 0 13,9.6 Z";
-        fill: #ffffff;
+        fill: Midnight.ink2;
     }
     if look.muted: Path {
         width: 15px;
         height: 11.667px;
-        x: 37.6px - self.width / 2;
-        y: 349px - self.height / 2;
+        x: 20px;
+        y: 330px;
         viewbox-x: 3;
         viewbox-y: 5;
         viewbox-width: 18;
         viewbox-height: 14;
         commands: "M3,9 H7 L12,5 V19 L7,15 H3 Z M14,9.4 L15.4,8 L17.5,10.1 L19.6,8 L21,9.4 L18.9,11.5 L21,13.6 L19.6,15 L17.5,12.9 L15.4,15 L14,13.6 L16.1,11.5 Z";
-        fill: #ffffff8c;
+        fill: Midnight.ink3;
     }
     Rectangle {
-        x: 62px;
-        y: 347px;
-        width: 389px;
+        x: 46px;
+        y: 334px;
+        width: 310px;
         height: 4px;
         border-radius: 2px;
-        background: #ffffff22;
+        background: Midnight.track;
         if look.fill > 0: Rectangle {
             x: 0;
             y: 0;
-            width: parent.width * look.fill;
+            width: max(7px, parent.width * look.fill);
             border-radius: 2px;
-            background: look.accent;
+            background: Midnight.accent;
         }
     }
     Rectangle {
-        x: 465.9px;
-        y: 349px - 8px;
-        width: 28px;
+        x: 46px + max(7px, 310px * look.fill) - 7px;
+        y: 329px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffff;
+        visible: look.fill > 0 || !look.muted;
+    }
+    Text {
+        x: 364px;
+        y: 328px;
+        width: 170px;
         height: 16px;
-        border-radius: 8px;
-        background: look.sync-on ? look.accent : #ffffff2a;
+        text: TimerBridge.sync-label;
+        font-size: Midnight.body;
+        color: Midnight.ink2;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: 546px;
+        y: 326px;
+        width: 34px;
+        height: 20px;
+        border-radius: 10px;
+        background: look.sync-on ? Midnight.accent : Midnight.track;
         Rectangle {
-            x: 8px + look.knob - 6px;
+            // The model's knob travels 12 DIPs; the board's 14.
+            x: 2px + look.knob * 14 / 12;
             y: 2px;
-            width: 12px;
-            height: 12px;
-            border-radius: 6px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
             background: #ffffff;
         }
     }
-    Text {
-        x: 578px - 200px;
-        y: 349px - 10px;
-        width: 200px;
-        height: 20px;
-        text: TimerBridge.sync-label;
-        font-size: 11.5px;
-        font-weight: 700;
-        color: #ffffff;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-    }
 
-    // Input areas, in the Direct2D page's hit boxes.
+    // Input areas. Each sends the model the point of its original control (`widgets/timer_page.rs` constants).
     Hit {
-        x: 33px;
-        y: 245px;
-        width: 40px;
-        height: 40px;
+        x: 150px;
+        y: 204px;
+        width: 36px;
+        height: 36px;
+        lx: 53;
+        ly: 265;
     }
     Hit {
-        x: 80.6px;
-        y: 242px;
-        width: 46px;
-        height: 46px;
+        x: 36px;
+        y: 204px;
+        width: 104px;
+        height: 36px;
+        lx: 103.6;
+        ly: 265;
+    }
+    // Less (lower half of the model's capsule) and more (upper half).
+    Hit {
+        x: 196px;
+        y: 204px;
+        width: 39px;
+        height: 36px;
+        lx: 549.7;
+        ly: 277;
     }
     Hit {
-        x: 532.6px;
-        y: 242px;
-        width: 34.3px;
-        height: 46px;
+        x: 235px;
+        y: 204px;
+        width: 39px;
+        height: 36px;
+        lx: 549.7;
+        ly: 253;
     }
     Hit {
-        x: 139.3px;
-        y: 242px;
-        width: 383.5px;
-        height: 46px;
+        x: 32px;
+        y: 88px;
+        width: 246px;
+        height: 62px;
+        lx: 331;
+        ly: 265;
     }
     for i in 8: Hit {
-        x: 54.4px + 70px * i - 33px;
-        y: 315px - 13px;
-        width: 66px;
-        height: 26px;
-    }
-    Hit {
-        x: 26.6px;
-        y: 338px;
-        width: 22px;
-        height: 22px;
-    }
-    Hit {
-        x: 58px;
-        y: 336px;
-        width: 397px;
-        height: 26px;
-    }
-    Hit {
-        x: 465.9px;
-        y: 337px;
-        width: 116.1px;
+        x: 20px + root.chip-pitch * i;
+        y: 280px;
+        width: 64px;
         height: 24px;
+        lx: 54.4 + 70 * i;
+        ly: 315;
+    }
+    Hit {
+        x: 16px;
+        y: 324px;
+        width: 26px;
+        height: 24px;
+        lx: 37.6;
+        ly: 349;
+    }
+    // The volume slider: 62..451 in the model, 46..356 here.
+    Hit {
+        x: 42px;
+        y: 328px;
+        width: 318px;
+        height: 16px;
+        lx: 62 - 4 * 389 / 310;
+        ly: 349;
+        kx: 389 / 310;
+    }
+    Hit {
+        x: 364px;
+        y: 324px;
+        width: 216px;
+        height: 24px;
+        lx: 520;
+        ly: 349;
     }
     // Keys for the custom-time editor.
     FocusScope {
@@ -828,7 +673,7 @@ export component TimerCompletionPill {
             width: root.width;
             height: root.height + (round-top ? 0px : radius);
             border-radius: radius;
-            background: #000000.with-alpha(c.surface);
+            background: Midnight.notch.with-alpha(c.surface);
         }
         Text {
             x: 14px;
@@ -836,19 +681,19 @@ export component TimerCompletionPill {
             height: 30px;
             text: "00:00";
             font-size: 15px * c.text-scale;
-            font-weight: 700;
-            color: #ff9b3d;
+            font-weight: Midnight.bold;
+            color: Midnight.warn;
             opacity: c.text-alpha;
             vertical-alignment: center;
         }
-        // Restart: a white disc with a black arrow; dismiss: a faint disc with a white cross.
+        // Restart: a warn disc with a dark arrow; dismiss: a faint disc with a cross.
         Rectangle {
             width: 24px * c.restart.scale;
             height: self.width;
             x: c.restart.x - self.width / 2;
             y: c.dy + c.restart.y - self.height / 2;
             border-radius: self.width / 2;
-            background: #ffffff;
+            background: Midnight.warn;
             opacity: c.restart.alpha;
         }
         Path {
@@ -862,7 +707,7 @@ export component TimerCompletionPill {
             viewbox-width: 405.8;
             viewbox-height: 412.4;
             commands: "M 85.3,85.3 L 85.3,192 L 192,192 L 153.6,153.6 C 180.8,128.8 216.8,113.8 256,113.8 C 334.5,113.8 398.2,177.5 398.2,256 C 398.2,334.5 334.5,398.2 256,398.2 C 192.6,398.2 138.9,356.7 120.5,299.2 L 56.4,299.2 C 76.2,392.8 159.2,462.2 256,462.2 C 369.9,462.2 462.2,369.9 462.2,256 C 462.2,142.1 369.9,49.8 256,49.8 C 199.5,49.8 148.3,72.6 111.1,111.1 Z";
-            fill: #000000;
+            fill: Midnight.on-accent;
             opacity: c.restart.alpha;
         }
         Rectangle {
@@ -871,7 +716,7 @@ export component TimerCompletionPill {
             x: c.dismiss.x - self.width / 2;
             y: c.dy + c.dismiss.y - self.height / 2;
             border-radius: self.width / 2;
-            background: #ffffff26;
+            background: Midnight.s3;
             opacity: c.dismiss.alpha;
         }
         Path {
@@ -885,7 +730,7 @@ export component TimerCompletionPill {
             viewbox-width: 344.75;
             viewbox-height: 344.75;
             commands: "M 298.4,256 L 419.6,134.8 C 431.3,123.1 431.3,104.1 419.6,92.4 C 407.9,80.7 388.9,80.7 377.2,92.4 L 256,213.6 L 134.8,92.4 C 123.1,80.7 104.1,80.7 92.4,92.4 C 80.7,104.1 80.7,123.1 92.4,134.8 L 213.6,256 L 92.4,377.2 C 80.7,388.9 80.7,407.9 92.4,419.6 C 104.1,431.3 123.1,431.3 134.8,419.6 L 256,298.4 L 377.2,419.6 C 388.9,431.3 407.9,431.3 419.6,419.6 C 431.3,407.9 431.3,388.9 419.6,377.2 Z";
-            fill: #ffffff;
+            fill: Midnight.ink;
             opacity: c.dismiss.alpha;
         }
     }

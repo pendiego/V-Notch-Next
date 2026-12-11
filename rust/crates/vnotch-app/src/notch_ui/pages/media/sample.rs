@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use vnotch_core::media::progress::{ProgressState, UiProgressFrame};
 use crate::media_feed::EngineSnapshot as MediaSnapshot;
+use vnotch_core::media::progress::{ProgressState, UiProgressFrame};
 
 use crate::media_art::Artwork;
 use crate::media_feed::{DisplayText, MediaState};

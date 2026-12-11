@@ -96,10 +96,25 @@ impl BluetoothFeed {
     /// Starts the worker; it queries `PnP` only while `wanted` (a Bluetooth battery source is selected).
     #[must_use]
     pub fn start(wanted: bool) -> Self {
+        Self::spawn(wanted, false)
+    }
+
+    /// Like [`Self::start`], but the worker also reads once right away, so the first page open already has devices.
+    /// Only the feed a page owns should prewarm.
+    #[must_use]
+    pub fn start_prewarmed(wanted: bool) -> Self {
+        Self::spawn(wanted, true)
+    }
+
+    #[allow(
+        clippy::fn_params_excessive_bools,
+        reason = "private; the two public constructors name the second flag"
+    )]
+    fn spawn(wanted: bool, prewarm: bool) -> Self {
         let devices = Arc::new(Mutex::new(Vec::new()));
         let wanted = Arc::new(Mutex::new(wanted));
         let (worker_devices, worker_wanted) = (Arc::clone(&devices), Arc::clone(&wanted));
-        let worker = thread::spawn(move || run_battery(&worker_devices, &worker_wanted))
+        let worker = thread::spawn(move || run_battery(&worker_devices, &worker_wanted, prewarm))
             .thread()
             .clone();
         Self {
@@ -130,13 +145,15 @@ impl BluetoothFeed {
 }
 
 #[cfg(windows)]
-fn run_battery(devices: &Mutex<Vec<BluetoothBatteryDevice>>, wanted: &Mutex<bool>) {
+fn run_battery(devices: &Mutex<Vec<BluetoothBatteryDevice>>, wanted: &Mutex<bool>, prewarm: bool) {
     let host = PowerBtMonitorHost::for_session(0);
+    let mut first = prewarm;
     loop {
-        if !wanted.lock().is_ok_and(|w| *w) {
+        if !first && !wanted.lock().is_ok_and(|w| *w) {
             thread::park();
             continue;
         }
+        first = false;
         match host.refresh_devices_blocking(false) {
             Ok(list) => publish_if_changed(devices, list),
             Err(e) => log::error("BLUETOOTH", &format!("device refresh failed: {e}")),
@@ -753,6 +770,12 @@ impl BluetoothFeed {
     /// No battery source runs here, so `_wanted` has no effect.
     #[must_use]
     pub fn start(_wanted: bool) -> Self {
+        Self
+    }
+
+    /// Same as [`Self::start`] here.
+    #[must_use]
+    pub fn start_prewarmed(_wanted: bool) -> Self {
         Self
     }
 

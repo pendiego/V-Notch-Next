@@ -2,6 +2,8 @@
 // (`src/notch_ui/overlay`) lays every one of them out in notch DIPs and pushes display lists of `OverlayItem`s; this file
 // only paints them. All coordinates are DIPs from the notch's top-left corner.
 
+import { Midnight } from "../theme/midnight.slint";
+
 // One primitive of a display list. `kind`: 0 rounded rectangle, 1 text, 2 filled path, 3 stroked path, 4 image.
 export struct OverlayItem {
     kind: int,
@@ -14,6 +16,8 @@ export struct OverlayItem {
     // Font size of a text, stroke width of a stroked path.
     size: length,
     bold: bool,
+    // Text: in the monospace face (Consolas) instead of the UI face.
+    mono: bool,
     // Text: 0 left, 1 centre, 2 right.
     align: int,
     // Text: wrap and clip to the box instead of eliding one line.
@@ -79,6 +83,7 @@ component Items {
             color: item.color;
             font-size: item.size;
             font-weight: item.bold ? 700 : 400;
+            font-family: item.mono ? "Consolas" : Midnight.font;
             horizontal-alignment: item.align == 1 ? center : item.align == 2 ? right : left;
             vertical-alignment: item.wrap ? top : center;
             wrap: item.wrap ? word-wrap : no-wrap;

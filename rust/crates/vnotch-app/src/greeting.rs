@@ -250,6 +250,12 @@ impl Greeting {
         self.timeline.is_active(now_ms - self.start_ms)
     }
 
+    /// Milliseconds until the greeting's hold ends at `now_ms`, while nothing on screen changes; `None` otherwise.
+    #[must_use]
+    pub fn hold_for(&self, now_ms: f64) -> Option<f64> {
+        self.timeline.hold_for(now_ms - self.start_ms)
+    }
+
     /// Whether the privacy dot is still fading back in after the greeting at `now_ms`.
     #[must_use]
     pub fn is_restoring(&self, now_ms: f64) -> bool {

@@ -4,11 +4,6 @@
 //! flashes, reveal and rolling numbers as state it advances from a clock, and a Media page that mounts
 //! `AiStatView` calls [`AiStat::frame`] on its tick while [`AiStat::needs_frame`] says so.
 
-#![allow(
-    dead_code,
-    reason = "the Media page port mounts AiStatView and owns this widget column"
-)]
-
 use std::sync::Arc;
 
 use slint::{Color, ModelRc, VecModel};

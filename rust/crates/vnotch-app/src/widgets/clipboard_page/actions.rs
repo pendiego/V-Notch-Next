@@ -345,6 +345,7 @@ impl ClipboardPage {
                 self.feed.send(Job::Archive(ids, !archived));
             }
             MenuAction::Delete => self.confirm_delete(ids, false),
+            MenuAction::SendToPhone(phone) => self.send_to_phone(first, phone),
         }
     }
 

@@ -3,12 +3,13 @@
 ## Contexto
 O usuário do PC usa só o V-Notch-Next, sem instalar o LocalSend no PC. O celular usa o app oficial LocalSend. Esta entrega cobre só o **envio notch → aparelho** pelo protocolo LocalSend v2. O recebimento (aparelho → notch) fica fora.
 
-Estado final:
-- Uma configuração nova, "Enviar para o celular com o LocalSend", desligada por padrão.
-- Ligada, o notch descobre os aparelhos LocalSend da rede por multicast.
-- O menu ⋯ de um card da bandeja ganha uma linha "Enviar para <alias>" por aparelho encontrado.
+Estado final (telas desenhadas em `docs/design/notch-design-native.figcraft`, partes `*localsend*` e `Pill/send-*`):
+- Uma configuração nova, "Enviar para o celular com o LocalSend", desligada por padrão, na página File Tray logo depois de "Apagar itens sensíveis". Depois de aplicada, uma nota sob a dica diz que os aparelhos aparecem no menu do card enquanto a bandeja está aberta. Enquanto o toggle só mudou no rascunho (não aplicado), a nota não aparece e nada é descoberto (`Window/settings-filetray-localsend-off|draft|on`).
+- Com a configuração salva ligada, o notch descobre os aparelhos LocalSend da rede por multicast ao abrir a bandeja.
+- O menu ⋯ de um card da bandeja ganha um grupo "Enviar para <alias>", uma linha por aparelho, com o ícone de celular, entre separadores, logo depois de "Mostrar QR code". Para Private e senhas o grupo simplesmente não existe, sem linha de aviso (`Window/localsend-menu`, `Window/localsend-private-menu`).
 - Texto vai como mensagem do LocalSend. Arquivos e imagens vão como arquivos.
-- O andamento aparece no toast de status da bandeja.
+- O andamento aparece no toast de status da bandeja, agora com ícone de estado na frente e, durante o envio, uma barra de progresso no fim. O toast fica visível enquanto o envio dura, inclusive na espera do aceite (`Window/localsend-waiting|progress|done|rejected|pin|nonet|portbusy`).
+- Opcional, depois do resto: a pílula dobrada mostra o envio quando o notch recolhe (`Pill/send-waiting|progress|done|failed`, seção 7).
 
 Fatos de protocolo já verificados (README de `localsend/protocol` e `packages/core/src/multicast/mod.rs` do repo `localsend/localsend`):
 - O grupo multicast é `224.0.0.167:53317`.
@@ -41,7 +42,9 @@ Depois:
   ```rust
   Row::toggle("settings.trayLocalSend", |s| &mut s.clipboard_localsend),
   Row::note("settings.trayLocalSend.hint"),
+  Row::note("settings.trayLocalSend.applied").when(localsend_applied).child(),
   ```
+  com `fn localsend_applied(_: &NotchSettings) -> bool { crate::settings_ui::live::baseline().clipboard_localsend }`. O `Pred` recebe o rascunho; a nota usa o valor **aplicado** (`baseline()`), para não prometer descoberta antes do Apply.
 
 ### 3. Módulo novo `rust/crates/vnotch-app/src/localsend/`
 Não há equivalente no repo. O crate `localsend` oficial é proibido pelo `deny.toml` (`ring`). Declarar `mod localsend;` em `main.rs`, na lista alfabética entre `mod local_time;` e `mod log;`.
@@ -208,40 +211,44 @@ Isso vale para os dois shells: o Slint usa a mesma `ClipboardPage`, `build_rows`
   - `sending: Option<Sending>`
 - Struct nova `struct Sending { rx: std::sync::mpsc::Receiver<crate::localsend::send::Event>, alias: String, exports: Vec<String> }`.
 - **`fn sync_localsend(&self)`**
-  - Se `crate::settings_ui::live::current().clipboard_localsend` estiver desligado: `st.localsend = None; st.phones.clear();` e retorna.
+  - Se `crate::settings_ui::live::baseline().clipboard_localsend` estiver desligado: `st.localsend = None; st.phones.clear();` e retorna. **Não usar `current()`:** `live::preview` grava todo rascunho da janela de configurações em `current()` antes do Apply, e a descoberta na LAN não pode começar de um toggle não aplicado. `baseline()` devolve o valor aplicado da sessão aberta, e `current()` quando não há sessão.
   - Se `localsend_tried` estiver definido e tiver menos de 60 s: retorna.
   - Marca `localsend_tried = Some(Instant::now())`.
-  - Se `localsend` estiver vazio, chama `Discovery::start()`. `Err(key)` faz `st.show_status(i18n::tr(key))` e retorna.
+  - Se `localsend` estiver vazio, chama `Discovery::start()`. `Err(key)` faz `st.show_toast(Toast::new(Tone::Warn, i18n::tr(key)))` e retorna.
   - Por fim chama `announce()` em `localsend`.
 - **Em `set_visible`, ramo `visible`.** Antes do `return`, depois de `st.synced = None;`: `drop(st); self.sync_localsend();`.
 - **Em `fn poll(&self)`.** Depois do laço de replies, chamar `self.poll_localsend()`:
   - Se houver `localsend`, `st.phones = d.phones()`.
   - Se houver `sending`, drenar `try_iter()`:
-    - `Progress(p)` faz `show_status(tr("clipboard.sendProgress").replace("{0}", alias).replace("{1}", &p.to_string()))`.
-    - `Done` faz `show_status(tr("clipboard.sendDone").replace("{0}", alias))`.
-    - `Failed(key)` faz `show_status(tr(key).replace("{0}", alias))`.
+    - `Progress(p)` faz `show_toast(Toast::progress(tr("clipboard.sendProgress").replace("{0}", alias).replace("{1}", &p.to_string()), p))`.
+    - `Done` faz `show_toast(Toast::new(Tone::Done, tr("clipboard.sendDone").replace("{0}", alias)))`.
+    - `Failed(key)` faz `show_toast(Toast::new(tone_of(key), tr(key).replace("{0}", alias)))`: `sendRejected`/`sendFailed` → `Tone::Failed`, `sendPin`/`sendBusy` → `Tone::Warn` (ver 5b).
     - Em `Done` e `Failed`: `let s = st.sending.take()`, depois `self.feed.send(Job::Release(s.exports))` com o `borrow` liberado antes.
 - **Em `apply_other`, braço `Reply::PrepareSend(prepared)`.** Chama `self.start_send(prepared)`, definido em `actions.rs`.
 
 **`widgets/clipboard_page/menu.rs`, em `single_rows`.**
 - Depois do bloco `offers_qr` e antes de `rows.extend(management_rows(entry))`:
   ```rust
-  if offers_send(entry) {
+  if offers_send(entry) && !st.phones.is_empty() {
+      rows.push(Row::Separator);
       for phone in &st.phones {
           let label = i18n::tr("clipboard.sendTo").replace("{0}", &phone.alias);
-          rows.push(Row::Item(MenuAction::SendToPhone(phone.id), label, glyph::ARROW));
+          rows.push(Row::Item(MenuAction::SendToPhone(phone.id), label, glyph::PHONE));
       }
+      rows.push(Row::Separator);
   }
   ```
+  Se o `management_rows` já começa com `Row::Separator`, não empurrar o segundo (o menu nunca mostra dois separadores seguidos).
+- `rust/crates/vnotch-app/src/tray_icon_data.rs`: adicionar `pub const PHONE: &str`, o `DEV_PHONE` de `icon_data.rs` (canvas 256) reescalado para o canvas 16 dos outros glifos do menu (coordenadas ÷ 16), com doc `/// Phone (Phosphor DeviceMobile), the "Send to" rows of the card menu.`
 - Mais `fn offers_send(entry: &ClipboardEntry) -> bool { !entry.is_personal && !entry.is_sensitive }`. Texto, imagens e arquivos entram, mas Private e senhas nunca saem pela rede.
 - `build_rows` com várias entradas fica como está: envio só com uma entrada, que já pode ter vários arquivos.
 
 **`widgets/clipboard_page/actions.rs`.**
 - Em `menu_action`, braço `MenuAction::SendToPhone(phone) => self.send_to_phone(first, phone),`. O `multi_action` já ignora com `_ => {}`.
 - **`fn send_to_phone(&self, id: EntryId, phone: u64)`**
-  - Se `st.sending` existir: `show_status(tr("clipboard.sendInProgress"))` e retorna.
-  - Procura `st.phones` pelo `id`. Se não achar: `show_status(tr("clipboard.sendGone"))` e retorna.
-  - Senão: `show_status(tr("clipboard.sendWaiting").replace("{0}", &target.alias))`, `st.send_target = Some(target)`, solta o `borrow` e faz `self.feed.send(Job::PrepareSend(vec![id]))`.
+  - Se `st.sending` existir: `show_toast(Toast::new(Tone::Warn, tr("clipboard.sendInProgress")))` e retorna.
+  - Procura `st.phones` pelo `id`. Se não achar: `show_toast(Toast::new(Tone::Failed, tr("clipboard.sendGone")))` e retorna.
+  - Senão: `show_toast(Toast::new(Tone::Waiting, tr("clipboard.sendWaiting").replace("{0}", &target.alias)))`, `st.send_target = Some(target)`, solta o `borrow` e faz `self.feed.send(Job::PrepareSend(vec![id]))`.
 - **`pub(super) fn start_send(&self, prepared: Option<Prepared>)`**
   - Pega `st.send_target.take()`.
   - Se o alvo for `None`, ou `prepared` for `None`, ou `st.localsend` for `None`:
@@ -250,6 +257,22 @@ Isso vale para os dois shells: o Slint usa a mesma `ClipboardPage`, `build_rows`
     - retorna.
   - Monta `items = crate::localsend::items(&p.exports, p.payload.text.as_deref())`. Vazio vira `sendFailed` e libera.
   - Senão: `st.sending = Some(Sending { rx: crate::localsend::send::spawn(target.clone(), items, discovery.me()), alias: target.alias, exports: p.exports })`.
+
+Em `sync_localsend`, os `Err(key)` de `Discovery::start()` (`sendNoNetwork`, `sendPortBusy`) viram `Toast::new(Tone::Warn, ...)`.
+
+### 5b. Toast de status com estado e progresso
+Hoje o toast é só texto (`State.status: Option<(String, Instant)>`, `ClipboardView.status: Option<String>`, `StatusToast` em `ui/notch/pages/clipboard/overlays.slint`, some depois de `STATUS_TIME` = 2 s). O desenho pede, com a mesma anatomia em todos os estados: ícone de estado de 16 DIP à esquerda, texto, barra de progresso opcional à direita; largura acompanha o conteúdo até 520 DIP; o texto quebra em duas linhas no máximo (caso da porta ocupada).
+
+- `widgets/clipboard_page/mod.rs`:
+  - `pub(super) enum Tone { Info, Waiting, Progress, Done, Warn, Failed }` e `pub(super) struct Toast { text: String, tone: Tone, progress: Option<u8> }` com `Toast::new(tone, text)` e `Toast::progress(text, pct)`.
+  - `status: Option<(Toast, Instant)>`. `show_status(message)` vira `show_toast(Toast::new(Tone::Info, message))`; os chamadores existentes continuam passando só texto por `show_status`, que fica como atalho.
+  - O toast não expira enquanto `st.sending.is_some()` ou `st.send_target.is_some()` (a espera do aceite chega a 180 s). Ao terminar, `Done`/`Failed` voltam a expirar em `STATUS_TIME`.
+- `slint_api.rs`: `status: Option<String>` vira `status: Option<StatusView>` com `text`, `tone: i32` (ordem do enum) e `progress: i32` (`-1` sem barra). Repassar em `bridge.slint` (`in property <string> status` vira `status-text`, `status-tone`, `status-progress`).
+- `overlays.slint`, `StatusToast`:
+  - Ícone de 16 DIP: `Waiting` três pontos animados, `Progress` seta, `Done` check, `Warn` triângulo, `Failed` X, `Info` nenhum (o toast "Copied" atual fica igual). Cores: accent para `Waiting`/`Progress`, verde para `Done`, âmbar para `Warn`, vermelho para `Failed`. O texto sempre diz o estado; a cor nunca é a única pista.
+  - Barra de 64×4 DIP depois do texto quando `status-progress >= 0`.
+  - `max-width` sobe de 420 para 520 DIP.
+  - As cores seguem o tema atual do app; a paleta "Midnight" do board entra com o restyle geral, fora deste plano.
 
 ### 6. Textos (`Locales/*.json`, os 17 arquivos)
 Inserir logo depois de `"clipboard.qrTooLarge"`, na mesma ordem em todos, com tradução real para cada idioma:
@@ -269,12 +292,30 @@ Inserir logo depois de `"clipboard.qrTooLarge"`, na mesma ordem em todos, com tr
 Inserir depois de `"settings.trayDeleteSensitive"`:
 - `settings.trayLocalSend`: "Send to phone with LocalSend" / "Enviar para o celular com o LocalSend"
 - `settings.trayLocalSend.hint`: "Lists nearby devices running the LocalSend app in the card menu. Windows may ask to allow network access the first time." / "Mostra no menu do card os aparelhos próximos com o app LocalSend aberto. Na primeira vez, o Windows pode pedir para liberar o acesso à rede."
+- `settings.trayLocalSend.applied`: "Nearby devices appear in the card menu while the tray is open." / "Os aparelhos próximos aparecem no menu do card enquanto a bandeja está aberta."
+
+Só se a seção 7 for feita, inserir depois de `clipboard.sendInProgress`:
+- `clipboard.sendWaitingShort`: "Waiting" / "Aguardando"
+
+### 7. Opcional: envio na pílula dobrada
+Fazer só depois de 1–6 verificados. O envio sobrevive ao notch recolher (seção 5); sem isto, o usuário não vê o andamento com o notch fechado.
+- `rust/crates/vnotch-core/src/pill_status/mod.rs`: variante `Chip::Send { alias: String, state: SendState }` com `pub enum SendState { Waiting, Progress(u8), Done, Failed }`.
+- A bandeja publica o estado num `Arc<Mutex<Option<Chip>>>` lido por `pill_status` (o mesmo caminho do `Chip::Download`, `store(...)` + flag `changed`); `Done` e `Failed` saem depois de 3 s.
+- `notch_ui/pill.rs`: desenhar como o `Chip::Download` (mesma largura, recuo e coluna de texto, `pill.rs` ≈554), sem redimensionar entre estados:
+  - `Waiting`: ícone de celular, alias, três pontos accent e "Waiting".
+  - `Progress`: seta accent, alias, barra fina accent sob o texto, "62%" alinhado à direita.
+  - `Done`: check verde e "Sent to {alias}" (`clipboard.sendDone`).
+  - `Failed`: X vermelho e "Couldn't send to {alias}" (`clipboard.sendFailed`).
+  - O alias é cortado com "…" quando não cabe.
+- Prioridade: abaixo de gravação OBS, acima de download.
 
 ## Arquivos e pontos críticos
 - `rust/crates/vnotch-app/src/agents/server.rs`, `read_head`/`read_body` (≈171–204): saem daqui para `vnotch-core/src/agents/http.rs`.
 - `rust/crates/vnotch-app/src/clipboard_feed/store_jobs.rs`, `prepare` (≈395): o comportamento com `as_files = true` define o que vira arquivo e o que vira texto.
 - `rust/crates/vnotch-app/src/widgets/clipboard_page/menu.rs`, `single_rows` (≈72): ponto único de onde saem as linhas de menu dos dois shells.
 - `rust/crates/vnotch-app/src/widgets/clipboard_page/mod.rs`, `set_visible` (≈421), `poll` (≈479), `apply_other` (≈505): ciclo de vida da descoberta e do envio. `hide_private_content` não deve mexer em `sending`, para o envio sobreviver ao notch recolher.
+- `rust/crates/vnotch-app/src/widgets/clipboard_page/slint_api.rs` e `ui/notch/pages/clipboard/{bridge,overlays}.slint`: o toast muda de forma (5b); conferir os outros usos de `status` antes de trocar o tipo.
+- `rust/crates/vnotch-app/src/settings_ui/live.rs`, `baseline()`: base da nota "aplicado".
 
 ## Verificação
 Rodar em `E:/V-Notch-Next/rust`:
@@ -300,12 +341,17 @@ Rodar em `E:/V-Notch-Next/rust`:
      - Com `Item::Text("oi")`: o receptor responde 204 e o evento é `Done`. O corpo do `prepare-upload` tem `preview == "oi"` e `fileType == "text/plain"`.
 4. **Ponta a ponta manual.** Pré-requisitos: celular com o app LocalSend aberto, na mesma rede Wi-Fi do PC, e o V-Notch em execução fechado antes do passo seguinte.
    - Rodar `rust\target\debug\vnotch.exe`.
-   - Em Configurações → bandeja de arquivos, ligar "Enviar para o celular com o LocalSend".
-   - Abrir a bandeja do notch e aceitar o aviso do Firewall do Windows para redes privadas.
+   - Em Configurações → bandeja de arquivos, ligar "Enviar para o celular com o LocalSend" **sem aplicar**, e abrir a bandeja do notch com a janela de configurações ainda aberta. Esperado: nenhum aviso do Firewall, nenhuma linha "Enviar para" no menu ⋯ e nenhum `LOCALSEND` no log (a descoberta não começou).
+   - Clicar Apply e fechar a bandeja.
+   - Reabrir a bandeja do notch e aceitar o aviso do Firewall do Windows para redes privadas. Esperado: agora a descoberta começa (`LOCALSEND` no log).
    - Fechar e reabrir o menu ⋯ de um card de texto. Esperado: linha "Enviar para <nome do celular>".
    - Escolher essa linha. Esperado: o celular mostra a mensagem, e o toast mostra "Enviado para <nome>".
    - Repetir com um card de arquivo. Esperado: o celular pede aceite. Aceitando, o arquivo é salvo e o toast mostra o progresso e depois "Enviado para …". Recusando, o toast mostra "<nome> recusou".
    - Abrir o menu de um card Private ou de senha. Esperado: nenhuma linha "Enviar para".
+   - Com o toggle ligado e **sem** aplicar: a nota "aparecem no menu do card…" não aparece. Depois de Apply: aparece.
+   - O grupo de envio do menu tem ícone de celular e separadores acima e abaixo, sem separador duplo.
+   - O toast de espera fica na tela até o celular responder (mais de 2 s), com os três pontos; o de progresso mostra a barra; "Enviado" tem check verde; "recusou" tem X vermelho.
+   - Desligar o Wi-Fi e abrir a bandeja com a configuração ligada: toast âmbar "O LocalSend precisa de uma rede local".
 
 ## Premissas e contingências
 - Escopo confirmado: só envio do notch; o celular usa o app LocalSend oficial. Itens enviáveis: texto, imagens e arquivos, exceto Private e sensíveis. A descoberta é por multicast e a configuração vem desligada por padrão.

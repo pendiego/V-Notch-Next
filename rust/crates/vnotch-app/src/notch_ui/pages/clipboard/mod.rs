@@ -677,8 +677,8 @@ impl NotchPage for Clipboard {
         if first {
             push::push_static(&b);
         }
-        if fixture && let Some(spec) = std::env::var_os("VNOTCH_CLIPBOARD_SNAPSHOT") {
-            fixture::run(s, &b, scale, &spec.to_string_lossy());
+        if fixture && let Some(spec) = fixture::env_spec() {
+            fixture::run(s, &b, scale, &spec);
         }
         s.tick(&b, scale, now)
     }

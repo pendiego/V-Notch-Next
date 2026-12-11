@@ -20,8 +20,6 @@ pub(crate) const NOISE_KEYS: [&str; NOISES.len()] = NOISES;
 pub(crate) struct Look {
     /// The countdown runs: the start button shows pause on red.
     pub running: bool,
-    /// The start button was used once: it stays a flat disc.
-    pub start_touched: bool,
     /// Reset button scale (hover and press).
     pub reset_scale: f32,
     /// Start button scale (hover and press).
@@ -32,10 +30,6 @@ pub(crate) struct Look {
     pub plus_glow: [u8; 4],
     /// Glow of the capsule's lower half.
     pub minus_glow: [u8; 4],
-    /// Well border colour.
-    pub border: [u8; 4],
-    /// Digit colour.
-    pub digits_ink: [u8; 4],
     /// The countdown text.
     pub digits_text: String,
     /// The digits' opacity, rise (DIPs) and scale while they swap with the editor; `None` when hidden.
@@ -50,12 +44,8 @@ pub(crate) struct Look {
     pub caret: bool,
     /// Rejected-entry shake offset in DIPs.
     pub shake: f32,
-    /// Progress track opacity.
-    pub track_alpha: f32,
     /// Shown progress, `0..=1`.
     pub progress: f32,
-    /// Opacity of the leading dot.
-    pub edge_alpha: f32,
     /// Noise chip hover fades.
     pub chip_fade: [f32; NOISES.len()],
     /// Noise chip label scales.
@@ -160,14 +150,11 @@ impl TimerPage {
             .map_or(snapshot.progress, |p| p.value(now));
         Look {
             running: snapshot.is_running,
-            start_touched: c.start_touched,
             reset_scale: press(c.reset_scale, c.reset_pressed),
             start_scale: press(c.start_scale, c.start_pressed),
             stepper_alpha: c.stepper.value(now) as f32,
             plus_glow: c.plus_glow.at(now),
             minus_glow: c.minus_glow.at(now),
-            border: w.border.at(now),
-            digits_ink: w.digits.at(now),
             digits_text: snapshot.display_text,
             digits: swap_digits(w.swap, now).map(triple),
             editor: swap_editor(w.swap, now).map(triple),
@@ -175,9 +162,7 @@ impl TimerPage {
             selected,
             caret: entry.is_some() && !selected && blink_on,
             shake: w.shake.map_or(0.0, |t| shake_offset(now - t)) as f32,
-            track_alpha: w.track.value(now) as f32,
             progress: shown.clamp(0.0, 1.0) as f32,
-            edge_alpha: w.edge.value(now) as f32,
             chip_fade: std::array::from_fn(|i| c.chip_hover[i].value(now) as f32),
             chip_scale: std::array::from_fn(|i| c.chip_scale[i].value(now) as f32),
             playing: state.playing_kind,

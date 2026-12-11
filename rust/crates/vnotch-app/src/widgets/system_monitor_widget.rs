@@ -236,24 +236,20 @@ impl SystemMonitor {
         self.bars.iter().any(|bar| !bar.get().done(now)) || self.values.iter().any(FlowText::busy)
     }
 
+    /// The texts `[cpu, ram, down, up]` and the CPU and RAM bar fills (0 to 1) at `now` (ms), for the Slint Media page.
+    pub(crate) fn readout(&self, now: f64) -> ([String; 4], [f32; 2]) {
+        let fill = |i: usize| narrow(self.bars[i].get().value(now).clamp(0.0, 100.0) / 100.0);
+        (texts(self.stats.get()), [fill(0), fill(1)])
+    }
+
     /// Draws the widget into `column` (window pixels), centred vertically.
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
     #[cfg(windows)]
     pub fn draw(&self, cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
-        let stats = self.stats.get();
         let frame = Frame::centered(cx, column, TOTAL);
-        let cpu = format!("{}%", stats.cpu.round_ties_even());
-        let ram = if stats.ram_total > 0 {
-            format!(
-                "{} / {} GB",
-                gigabytes(stats.ram_used),
-                gigabytes(stats.ram_total)
-            )
-        } else {
-            "\u{2014}".to_owned()
-        };
+        let [cpu, ram, down, up] = texts(self.stats.get());
         self.value_block(
             cx,
             frame,
@@ -274,7 +270,7 @@ impl SystemMonitor {
                 value: &ram,
             },
         )?;
-        self.draw_rates(cx, frame, (&rate_text(stats.down), &rate_text(stats.up)))
+        self.draw_rates(cx, frame, (&down, &up))
     }
 
     /// The two rates on the bottom row: download under the left column, upload under the right.
@@ -362,6 +358,25 @@ impl SystemMonitor {
             },
         )
     }
+}
+
+/// The texts `[cpu, ram, down, up]` of `stats`: `12%`, `7.9 / 31.9 GB` (a dash before the first sample), and the rates.
+fn texts(stats: Stats) -> [String; 4] {
+    let ram = if stats.ram_total > 0 {
+        format!(
+            "{} / {} GB",
+            gigabytes(stats.ram_used),
+            gigabytes(stats.ram_total)
+        )
+    } else {
+        "\u{2014}".to_owned()
+    };
+    [
+        format!("{}%", stats.cpu.round_ties_even()),
+        ram,
+        rate_text(stats.down),
+        rate_text(stats.up),
+    ]
 }
 
 /// One value block: `top` DIPs down the column, showing `value` under `label`; `index` picks its bar and value.

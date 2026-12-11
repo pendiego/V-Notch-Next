@@ -43,6 +43,11 @@ use models::ImportResult;
 pub use models::ModelRequest;
 use status::{Status, Tone, Transfer};
 
+/// The source text of the `--fixture` states.
+const FIXTURE_TEXT: &str = "The notch remembers where you left the cursor, so the next translation starts where you stopped.";
+/// Its translation in the `ready` fixture.
+const FIXTURE_RESULT: &str = "O notch lembra onde você deixou o cursor, então a próxima tradução começa onde você parou.";
+
 /// Size of the translation window in DIPs.
 const SIZE: (f32, f32) = (560.0, 372.0);
 /// Distance of the window's top edge from the top of the work area, in DIPs.
@@ -297,13 +302,42 @@ impl Translation {
             .or_else(|| self.result.as_ref().map(|shown| shown.display.as_str()))
     }
 
-    fn language_pair(&self) -> String {
-        let source = if self.source == "auto" {
+    /// The display name of a language code: "Detect automatically" for `auto`, else its English name.
+    fn language_name(code: &str) -> String {
+        if code == "auto" {
             tr("translation.autoDetect")
         } else {
-            english_name(&self.source).to_owned()
-        };
-        format!("{source} → {}", english_name(&self.target))
+            english_name(code).to_owned()
+        }
+    }
+
+    /// Puts the model in one of the states the design board shows, for `--fixture ready|loading|error`: a source
+    /// text (unless `keep_input`) translated to Portuguese, being translated, or timed out. Nothing is translated.
+    fn apply_fixture(&mut self, name: &str, keep_input: bool) -> Result<(), String> {
+        if !keep_input {
+            self.replace_input(FIXTURE_TEXT);
+        }
+        "pt".clone_into(&mut self.target);
+        match name {
+            "ready" => {
+                self.model_installed = true;
+                self.result = Some(Shown {
+                    raw: FIXTURE_RESULT.to_owned(),
+                    display: FIXTURE_RESULT.to_owned(),
+                });
+            }
+            "loading" => {
+                self.active_job = Some(0);
+                self.status = Status::Working {
+                    since: Instant::now()
+                        .checked_sub(std::time::Duration::from_secs(3))
+                        .unwrap_or_else(Instant::now),
+                };
+            }
+            "error" => self.set_status(tr("translation.timedOut"), Tone::Error),
+            other => return Err(format!("unknown translation fixture '{other}'")),
+        }
+        Ok(())
     }
 
     fn status_line(&self) -> (String, Tone) {
@@ -383,10 +417,13 @@ pub fn write_snapshot(
     settings: &NotchSettings,
     path: &std::path::Path,
     scale: f32,
-    text: Option<&str>,
+    (text, fixture): (Option<&str>, Option<&str>),
 ) -> Result<(), String> {
     let mut model = Translation::new(settings)?;
     model.attach()?;
     model.prepare_snapshot(text);
+    if let Some(fixture) = fixture {
+        model.apply_fixture(fixture, text.is_some())?;
+    }
     session::write_snapshot(&model, path, scale)
 }
