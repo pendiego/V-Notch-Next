@@ -7,6 +7,7 @@
 //! The monitor belongs to the notch side and is reached through [`AiUsageSource`]. The live preview
 //! cards (`AiUsageNotchView`, `AiUsageStatWidget`) are not part of this page.
 
+#[cfg(windows)]
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -19,16 +20,49 @@ use vnotch_core::ai_usage::{
 };
 use vnotch_core::settings::migrator::append_csv_token_if_missing;
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use vnotch_rust::sys::m05::ai_usage::{
     find_codex_executable, inspect_claude_bridge, install_claude_bridge, uninstall_claude_bridge,
 };
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{FILETIME, HWND, SYSTEMTIME};
+#[cfg(windows)]
 use windows_sys::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
+#[cfg(windows)]
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Controls::Dialogs::{
     GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
     OPENFILENAMEW,
 };
+#[cfg(not(windows))]
+use vnotch_core::error::VnCoreError;
+
+/// Linux stand-ins for the Claude Code bridge and the Codex lookup: no bridge is written and no
+/// Codex executable is found until the Linux backend exists.
+#[cfg(not(windows))]
+fn inspect_claude_bridge() -> ClaudeBridgeSetupStatus {
+    ClaudeBridgeSetupStatus::default()
+}
+
+#[cfg(not(windows))]
+fn find_codex_executable(_configured: &str) -> Option<()> {
+    None
+}
+
+#[cfg(not(windows))]
+fn install_claude_bridge() -> Result<ClaudeBridgeSetup, VnCoreError> {
+    Err(VnCoreError::Unauthorized(
+        "the Claude Code bridge is not available on this platform",
+    ))
+}
+
+#[cfg(not(windows))]
+fn uninstall_claude_bridge() -> Result<(), VnCoreError> {
+    Err(VnCoreError::Unauthorized(
+        "the Claude Code bridge is not available on this platform",
+    ))
+}
 
 use super::actions::open_url;
 use super::schema::{ActionCx, Button, Hint, Notice, Num, Range, Row, TextKind, Tone};
@@ -39,14 +73,18 @@ use crate::{i18n, log};
 
 const CODEX_MANAGE_URL: &str = "https://chatgpt.com/codex/settings/usage";
 const CLAUDE_MANAGE_URL: &str = "https://claude.ai/settings/usage";
-const GUIDE_URL: &str = "https://github.com/pendiego/V-Notch-Next/blob/main/docs/AI_ACCOUNT_USAGE.md";
+const GUIDE_URL: &str =
+    "https://github.com/pendiego/V-Notch-Next/blob/main/docs/AI_ACCOUNT_USAGE.md";
 /// How long a read of the bridge and the Codex executable is reused before the page reads again.
 const PROBE_TTL: Duration = Duration::from_secs(2);
 /// Seconds from 1601-01-01, the `FILETIME` epoch, to 1970-01-01.
+#[cfg(windows)]
 const FILETIME_UNIX_OFFSET_SEC: i64 = 11_644_473_600;
 /// `FILETIME` ticks (100 ns each) per second.
+#[cfg(windows)]
 const FILETIME_TICKS_PER_SEC: i64 = 10_000_000;
 /// Capacity, in UTF-16 units, of the path the Codex file dialog writes.
+#[cfg(windows)]
 const PICK_BUFFER_UNITS: usize = 4096;
 
 /// The notch-side AI usage monitor as this page reads it. The notch slice implements it over its
@@ -739,6 +777,7 @@ pub const ROWS: &[Row] = &[
 ];
 
 /// Asks for a Codex executable with the C# filter, modal to `owner`. `None` when cancelled.
+#[cfg(windows)]
 fn pick_codex_executable(owner: HWND) -> Option<String> {
     let filter = dialog_filter(&[
         ("Codex executable", "codex.exe"),
@@ -765,8 +804,15 @@ fn pick_codex_executable(owner: HWND) -> Option<String> {
     file.get(..len).map(String::from_utf16_lossy)
 }
 
+/// Linux build: the Codex executable dialog is unavailable, so no path is picked.
+#[cfg(not(windows))]
+fn pick_codex_executable(_owner: super::HWND) -> Option<String> {
+    None
+}
+
 /// The `lpstrFilter` of a common file dialog: each `(description, pattern)` as two NUL-terminated
 /// strings, the list closed by one more NUL.
+#[cfg(windows)]
 fn dialog_filter(entries: &[(&str, &str)]) -> Vec<u16> {
     let mut filter = Vec::new();
     for (description, pattern) in entries {
@@ -780,10 +826,12 @@ fn dialog_filter(entries: &[(&str, &str)]) -> Vec<u16> {
 }
 
 /// `text` as a NUL-terminated UTF-16 string.
+#[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+#[cfg(windows)]
 const fn zero_time() -> SYSTEMTIME {
     SYSTEMTIME {
         wYear: 0,
@@ -798,12 +846,20 @@ const fn zero_time() -> SYSTEMTIME {
 }
 
 /// The local time of `unix_sec` in the app culture's short format, as C# `ToLocalTime().ToString("t")`.
+#[cfg(windows)]
 fn local_short_time(unix_sec: i64) -> Option<String> {
     let local = local_system_time(unix_sec)?;
     short_time_text(&local)
 }
 
+#[cfg(not(windows))]
+fn local_short_time(unix_sec: i64) -> Option<String> {
+    let text = crate::local_time::short_time(unix_sec, &i18n::culture());
+    (!text.is_empty()).then_some(text)
+}
+
 /// `unix_sec` as the local wall-clock `SYSTEMTIME`.
+#[cfg(windows)]
 fn local_system_time(unix_sec: i64) -> Option<SYSTEMTIME> {
     // FILETIME counts 100 ns ticks from 1601-01-01.
     let ticks = unix_sec
@@ -828,6 +884,7 @@ fn local_system_time(unix_sec: i64) -> Option<SYSTEMTIME> {
 }
 
 /// `local` in the app culture's short time format, without seconds.
+#[cfg(windows)]
 fn short_time_text(local: &SYSTEMTIME) -> Option<String> {
     let culture = wide(&i18n::culture());
     let mut buffer = [0u16; 64];
@@ -1013,6 +1070,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn dialog_filter_closes_each_entry_and_the_list() {
         assert_eq!(

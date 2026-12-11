@@ -3,9 +3,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[cfg(windows)]
 use vnotch_rust::events::WM_VNOTCH_WAKE;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
+#[cfg(not(windows))]
+type HWND = *mut std::ffi::c_void;
 
 /// A queue of `T` filled by worker threads and drained on the window's thread.
 pub struct Mailbox<T> {
@@ -38,6 +43,7 @@ impl<T> Mailbox<T> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(item);
+        #[cfg(windows)]
         if self.hwnd != 0 {
             // SAFETY: posting to a window handle; a window destroyed meanwhile makes this a no-op.
             unsafe {

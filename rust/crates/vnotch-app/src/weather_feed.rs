@@ -7,32 +7,52 @@
 //! Settings changes go through the host's `decide_weather_settings_change`: turning weather on or
 //! changing the city refreshes at once, turning it off clears the forecast.
 
+#[cfg(windows)]
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{Arc, Mutex};
-use std::thread::{self, Thread};
-use std::time::{Duration, Instant};
+#[cfg(windows)]
+use std::thread;
+#[cfg(windows)]
+use std::thread::Thread;
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
+#[cfg(windows)]
 use serde::{Deserialize, Serialize};
-use vnotch_core::power::{ResolvedLocation, WeatherAction, WeatherForecast};
+use vnotch_core::power::WeatherForecast;
+#[cfg(windows)]
+use vnotch_core::power::{ResolvedLocation, WeatherAction};
+#[cfg(windows)]
 use vnotch_rust::sys::m05::weather::{WeatherEngineHost, WeatherHostSettings};
 
+#[cfg(windows)]
 use crate::log;
 
 /// Base refresh period (`TickInterval` = 15 min plus up to 3 min of jitter).
+#[cfg(windows)]
 const REFRESH_BASE: Duration = Duration::from_mins(15);
+#[cfg(windows)]
 const REFRESH_JITTER_SECS: f64 = 180.0;
 /// Wait before fetching again after a failure that left no cooldown on the host (the host's own backoff and
 /// `Retry-After` otherwise set the wait, since it will not touch the network sooner).
+#[cfg(windows)]
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(30);
 
+#[cfg(windows)]
 const CACHE_FILE: &str = "weather-cache.json";
 /// A saved forecast older than this is not shown at launch.
+#[cfg(windows)]
 const CACHE_MAX_AGE_MS: i64 = 6 * 60 * 60 * 1000;
 /// A saved IP location older than this is looked up again (the network may have changed).
+#[cfg(windows)]
 const LOCATION_MAX_AGE_MS: i64 = 2 * 60 * 60 * 1000;
 
 /// The forecast and IP location of the last successful fetch.
+#[cfg(windows)]
 #[derive(Serialize, Deserialize)]
 struct DiskCache {
     saved_ms: i64,
@@ -43,16 +63,19 @@ struct DiskCache {
     location: Option<(ResolvedLocation, i64)>,
 }
 
+#[cfg(windows)]
 fn unix_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
 }
 
+#[cfg(windows)]
 fn cache_path() -> Option<PathBuf> {
     crate::settings::local_dir().map(|dir| dir.join(CACHE_FILE))
 }
 
+#[cfg(windows)]
 /// The saved fetch when it is for `city` and recent enough to show.
 fn load_cache(city: &str) -> Option<DiskCache> {
     let saved: DiskCache = serde_json::from_slice(&std::fs::read(cache_path()?).ok()?).ok()?;
@@ -60,6 +83,7 @@ fn load_cache(city: &str) -> Option<DiskCache> {
     ((0..=CACHE_MAX_AGE_MS).contains(&age) && saved.city == city.trim()).then_some(saved)
 }
 
+#[cfg(windows)]
 fn save_cache(city: &str, forecast: &WeatherForecast, location: Option<(ResolvedLocation, i64)>) {
     let Some(path) = cache_path() else {
         return;
@@ -80,6 +104,7 @@ fn save_cache(city: &str, forecast: &WeatherForecast, location: Option<(Resolved
     }
 }
 
+#[cfg(windows)]
 /// Shows the saved forecast for `city` and seeds the saved IP location, so launch needs no round trip to show it.
 fn restore_cache(shared: &Shared, host: &WeatherEngineHost, city: &str) {
     let Some(saved) = load_cache(city) else {
@@ -128,6 +153,7 @@ impl WeatherSettings {
         self.enabled && !self.local_only && self.allow_online
     }
 
+    #[cfg(windows)]
     fn host(&self) -> WeatherHostSettings {
         WeatherHostSettings {
             enable_weather: self.enabled,
@@ -141,6 +167,7 @@ impl WeatherSettings {
     }
 }
 
+#[cfg(windows)]
 struct Shared {
     state: Mutex<WeatherState>,
     pending: Mutex<Option<WeatherSettings>>,
@@ -148,12 +175,14 @@ struct Shared {
     stopped: AtomicBool,
 }
 
+#[cfg(windows)]
 /// Holds the shared weather state; the fetch loop runs on its own thread.
 pub struct WeatherFeed {
     shared: Arc<Shared>,
     worker: Thread,
 }
 
+#[cfg(windows)]
 impl WeatherFeed {
     /// Starts the fetch loop for `settings`.
     #[must_use]
@@ -213,6 +242,7 @@ impl WeatherFeed {
     }
 }
 
+#[cfg(windows)]
 impl Drop for WeatherFeed {
     fn drop(&mut self) {
         self.shared.stopped.store(true, Ordering::Release);
@@ -220,6 +250,7 @@ impl Drop for WeatherFeed {
     }
 }
 
+#[cfg(windows)]
 fn run(shared: &Shared, initial: &WeatherSettings) {
     if shared.stopped.load(Ordering::Acquire) {
         return;
@@ -254,6 +285,7 @@ fn run(shared: &Shared, initial: &WeatherSettings) {
     }
 }
 
+#[cfg(windows)]
 /// Whether the worker may fetch, and when it next does.
 struct Schedule {
     allowed: bool,
@@ -262,6 +294,7 @@ struct Schedule {
     next_fetch: Option<Instant>,
 }
 
+#[cfg(windows)]
 /// Fetches now, then schedules the next fetch: the refresh period after a forecast, else when the host allows
 /// another try (its backoff or `Retry-After`).
 fn fetch_and_schedule(host: &WeatherEngineHost, shared: &Shared, schedule: &mut Schedule) {
@@ -273,6 +306,7 @@ fn fetch_and_schedule(host: &WeatherEngineHost, shared: &Shared, schedule: &mut 
     schedule.next_fetch = Some(Instant::now() + delay);
 }
 
+#[cfg(windows)]
 /// Applies settings changed while the worker ran: off stops fetching, a start or refresh fetches now.
 fn apply_pending(
     shared: &Shared,
@@ -294,6 +328,7 @@ fn apply_pending(
     }
 }
 
+#[cfg(windows)]
 /// `base_secs` plus a random share of `jitter_secs`.
 fn jittered(base_secs: f64, jitter_secs: f64) -> Duration {
     let mut bytes = [0u8; 8];
@@ -306,6 +341,7 @@ fn jittered(base_secs: f64, jitter_secs: f64) -> Duration {
 }
 
 /// Fetches once and publishes the outcome; a missing forecast reports unavailable (`PublishWeather(null)`).
+#[cfg(windows)]
 /// Returns whether a forecast was published.
 fn fetch_once(host: &WeatherEngineHost, shared: &Shared, city: &str) -> bool {
     match host.refresh(false) {
@@ -333,6 +369,7 @@ fn fetch_once(host: &WeatherEngineHost, shared: &Shared, city: &str) -> bool {
     }
 }
 
+#[cfg(windows)]
 /// A failed fetch keeps a forecast already shown (the saved one) and otherwise reports unavailable.
 fn publish_unavailable(shared: &Shared) {
     if let Ok(mut slot) = shared.state.lock()
@@ -342,8 +379,46 @@ fn publish_unavailable(shared: &Shared) {
     }
 }
 
+#[cfg(windows)]
 fn publish(shared: &Shared, next: WeatherState) {
     if let Ok(mut slot) = shared.state.lock() {
         *slot = next;
     }
+}
+
+/// Weather needs the Windows m05 weather engine; on this platform nothing is fetched.
+#[cfg(not(windows))]
+pub struct WeatherFeed {
+    state: WeatherState,
+}
+
+#[cfg(not(windows))]
+impl WeatherFeed {
+    /// `Off` when the widget may not fetch, else `Unavailable`: no weather source exists here.
+    #[must_use]
+    pub fn start(settings: WeatherSettings) -> Self {
+        let state = if settings.allowed() {
+            WeatherState::Unavailable
+        } else {
+            WeatherState::Off
+        };
+        Self { state }
+    }
+
+    /// The fixed state of this platform.
+    #[must_use]
+    pub fn state(&self) -> WeatherState {
+        self.state.clone()
+    }
+
+    /// No fetch loop on this platform; the settings are not applied.
+    pub fn set_settings(&self, _settings: WeatherSettings) {}
+
+    /// Never retries: nothing can be fetched on this platform.
+    pub fn retry_if_unavailable(&self) -> bool {
+        false
+    }
+
+    /// Nothing is fetched, so there is nothing to wait for.
+    pub fn wait_settled(&self, _timeout: Duration) {}
 }

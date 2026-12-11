@@ -1,6 +1,5 @@
-//! Keyboard input of the settings window: Tab navigation with a focus ring, text editing with
-//! selection and clipboard, shortcut capture, and arrow keys on sliders, dropdowns, radios, swatches,
-//! lists and the sidebar.
+//! Keyboard input of the settings window: text editing with selection and clipboard, shortcut capture,
+//! and the arrow keys of sliders, radios, swatches and lists. Tab and the sidebar search belong to Slint.
 
 use super::hotkey::{self, Capture, Mods};
 use super::schema::{Control, TextKind};
@@ -50,8 +49,6 @@ pub mod vk {
     pub const V: u32 = 0x56;
     /// `X`.
     pub const X: u32 = 0x58;
-    /// F4.
-    pub const F4: u32 = 0x73;
 }
 
 /// A key press with the modifiers held.
@@ -62,8 +59,6 @@ pub struct Key {
     /// Modifiers.
     pub mods: Mods,
 }
-
-const PAGE_NOTCHES: f32 = 5.0;
 
 impl Ui {
     /// Handles a key press.
@@ -80,44 +75,16 @@ impl Ui {
             self.query.select_all();
             return Reaction::Redraw;
         }
-        if key.vk == vk::TAB {
-            self.tab(key.mods.shift);
-            return Reaction::Redraw;
-        }
         if let Some(r) = self.key_text(key) {
             return r;
         }
-        if let Some((entry, highlight)) = self.open {
-            return self.key_dropdown(entry, highlight, key);
-        }
         match self.key_focus {
             Some(target) => self.key_target(target, key),
-            None => self.key_scroll(key),
+            None => Reaction::None,
         }
-    }
-
-    /// Types `c` into the focused text box.
-    pub fn text(&mut self, c: char) -> Reaction {
-        if c.is_control() {
-            return Reaction::None;
-        }
-        match self.focus {
-            Focus::Search => {
-                self.query.insert_str(c.encode_utf8(&mut [0; 4]));
-                self.after_query_edit();
-            }
-            Focus::Field(entry) if !is_hotkey(entry) => {
-                self.field.insert_str(c.encode_utf8(&mut [0; 4]));
-                self.sync_field(false);
-            }
-            _ => return Reaction::None,
-        }
-        Reaction::Redraw
     }
 
     fn after_query_edit(&mut self) {
-        self.scroll = 0.0;
-        self.open = None;
         self.research();
     }
 
@@ -128,7 +95,6 @@ impl Ui {
             vk::TAB | vk::LEFT | vk::RIGHT => {
                 let yes = self.key_focus == Some(Target::Confirm(true));
                 self.key_focus = Some(Target::Confirm(!yes));
-                self.focus_visible = true;
                 Reaction::Redraw
             }
             vk::SPACE => match self.key_focus {
@@ -136,38 +102,6 @@ impl Ui {
                 _ => Reaction::None,
             },
             _ => Reaction::None,
-        }
-    }
-
-    /// Moves keyboard focus to the next (or previous) focusable target.
-    fn tab(&mut self, back: bool) {
-        self.blur_field();
-        self.open = None;
-        self.focus_visible = true;
-        self.reveal = true;
-        let n = self.focusables.len();
-        if n == 0 {
-            return;
-        }
-        let current = self
-            .key_focus
-            .and_then(|t| self.focusables.iter().position(|f| *f == t));
-        let next = match (current, back) {
-            (None, false) => 0,
-            (None, true) => n - 1,
-            (Some(i), false) => (i + 1) % n,
-            (Some(i), true) => (i + n - 1) % n,
-        };
-        let target = self.focusables[next];
-        self.key_focus = Some(target);
-        match target {
-            Target::Search => self.focus = Focus::Search,
-            Target::Control(entry, Part::Main)
-                if matches!(entry.row().control, Control::Text(..) | Control::Secret(_)) =>
-            {
-                self.activate(target);
-            }
-            _ => {}
         }
     }
 
@@ -221,25 +155,6 @@ impl Ui {
         Reaction::Redraw
     }
 
-    // ---- dropdown -----------------------------------------------------------------------------
-
-    fn key_dropdown(&mut self, entry: Entry, highlight: usize, key: Key) -> Reaction {
-        let count = edit::options(entry.row(), &self.draft).len();
-        let next = match key.vk {
-            vk::UP => highlight.saturating_sub(1),
-            vk::DOWN => (highlight + 1).min(count.saturating_sub(1)),
-            vk::HOME => 0,
-            vk::END => count.saturating_sub(1),
-            vk::RETURN | vk::SPACE => {
-                self.choose(entry, highlight);
-                return Reaction::Redraw;
-            }
-            _ => return Reaction::None,
-        };
-        self.open = Some((entry, next));
-        Reaction::Redraw
-    }
-
     // ---- focused control ----------------------------------------------------------------------
 
     fn key_target(&mut self, target: Target, key: Key) -> Reaction {
@@ -250,7 +165,7 @@ impl Ui {
                 self.key_control(entry, part, key)
             }
             _ if activate => self.activate(target),
-            _ => self.key_scroll(key),
+            _ => Reaction::None,
         }
     }
 
@@ -269,13 +184,12 @@ impl Ui {
         let activate = matches!(key.vk, vk::RETURN | vk::SPACE);
         match entry.row().control {
             Control::Slider(..) => self.key_slider(entry, key),
-            Control::Choice(..) => self.key_choice(entry, key),
             Control::Radio(..) | Control::Accent => self.key_options(entry, part, key),
             Control::Order(_) | Control::NavTabs | Control::Presets => {
                 self.key_list(entry, part, key)
             }
             _ if activate => self.activate(Target::Control(entry, part)),
-            _ => self.key_scroll(key),
+            _ => Reaction::None,
         }
     }
 
@@ -294,29 +208,6 @@ impl Ui {
             _ => return Reaction::None,
         }
         self.commit_draft();
-        Reaction::Redraw
-    }
-
-    fn key_choice(&mut self, entry: Entry, key: Key) -> Reaction {
-        let choices = edit::options(entry.row(), &self.draft);
-        let stored = edit::choice_value(entry.row(), &mut self.draft.clone());
-        let current = edit::selected_index(&choices, &stored);
-        let open = matches!(key.vk, vk::RETURN | vk::SPACE | vk::F4)
-            || (key.vk == vk::DOWN && key.mods.alt);
-        if open {
-            self.open = Some((entry, current));
-            return Reaction::Redraw;
-        }
-        let next = match key.vk {
-            vk::UP => current.saturating_sub(1),
-            vk::DOWN => (current + 1).min(choices.len().saturating_sub(1)),
-            vk::HOME => 0,
-            vk::END => choices.len().saturating_sub(1),
-            _ => return Reaction::None,
-        };
-        if next != current {
-            self.choose(entry, next);
-        }
         Reaction::Redraw
     }
 
@@ -342,7 +233,7 @@ impl Ui {
 
     fn key_list(&mut self, entry: Entry, part: Part, key: Key) -> Reaction {
         let current = match part {
-            Part::Item(i) | Part::Handle(i) => i,
+            Part::Item(i) => i,
             _ => self.selected_item(entry),
         };
         match key.vk {
@@ -361,32 +252,19 @@ impl Ui {
     }
 
     fn focus_item(&mut self, entry: Entry, index: usize) -> Reaction {
-        let target = Target::Control(entry, Part::Item(index));
-        if !self.focusables.contains(&target) {
+        if index >= self.list_len(entry) {
             return Reaction::None;
         }
+        let target = Target::Control(entry, Part::Item(index));
         self.key_focus = Some(target);
         if matches!(entry.row().control, Control::Order(_)) {
             self.activate(target);
         }
-        self.reveal = true;
         Reaction::Redraw
-    }
-
-    fn key_scroll(&mut self, key: Key) -> Reaction {
-        match key.vk {
-            vk::UP => self.wheel(1.0),
-            vk::DOWN => self.wheel(-1.0),
-            vk::PRIOR => self.wheel(PAGE_NOTCHES),
-            vk::NEXT => self.wheel(-PAGE_NOTCHES),
-            vk::HOME => self.wheel(f32::MAX / 1.0e30),
-            vk::END => self.wheel(-f32::MAX / 1.0e30),
-            _ => Reaction::None,
-        }
     }
 }
 
-fn is_hotkey(entry: Entry) -> bool {
+pub(super) fn is_hotkey(entry: Entry) -> bool {
     matches!(entry.row().control, Control::Text(_, TextKind::Hotkey))
 }
 

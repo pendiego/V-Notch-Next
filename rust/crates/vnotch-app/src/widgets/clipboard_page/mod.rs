@@ -8,15 +8,19 @@
 
 mod actions;
 mod canvas;
+#[cfg(windows)]
 mod dialogs;
 mod dust;
 mod field;
 mod gestures;
 mod layout;
+#[cfg(windows)]
 mod lock;
 mod menu;
 mod panels;
 mod selection;
+mod sending;
+pub(crate) mod slint_api;
 mod thumbs;
 mod view;
 
@@ -31,18 +35,23 @@ use vnotch_core::clipboard::model::{
 };
 use vnotch_core::clipboard::store::SearchPageRequest;
 use vnotch_core::clipboard::tray_ui::{ScrollStepInput, step_cards_frame, step_category_frame};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::input::KeyboardRequest;
+#[cfg(windows)]
 use super::shell::NotchSpace;
 use crate::clipboard_bitmaps::Bgra;
 use crate::clipboard_drop::DropPayload;
 use crate::clipboard_feed::naming::{self, DEFAULT_ORDER};
 use crate::clipboard_feed::{self, ClipboardFeed, Job, Prepared, Reply};
+#[cfg(windows)]
 use crate::draw::DrawCx;
 use crate::tray_icon_data as glyph;
 use crate::{i18n, ticks::now_ticks};
+#[cfg(windows)]
 use canvas::Canvas;
 use field::Field;
 use layout::{PAGE_WIDTH, Region, strip_width};
@@ -66,9 +75,52 @@ const MAX_PENDING: usize = 4;
 /// Payload bytes waiting at once (`MaxApprovalPayloadBytes`).
 const MAX_PENDING_BYTES: u64 = 192 * 1024 * 1024;
 
+/// The state a status toast shows with its leading glyph; the text always says it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tone {
+    /// Plain message, no glyph ("Copied").
+    Info,
+    /// A send waits for the phone to accept.
+    Waiting,
+    /// A send uploads.
+    Progress,
+    /// A send finished.
+    Done,
+    /// Something to know: a PIN request, a busy device, no network.
+    Warn,
+    /// A send was declined or failed.
+    Failed,
+}
+
+/// A status toast: its text, its state and, while a send uploads, its percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Toast {
+    text: String,
+    tone: Tone,
+    progress: Option<u8>,
+}
+
+impl Toast {
+    const fn new(tone: Tone, text: String) -> Self {
+        Self {
+            text,
+            tone,
+            progress: None,
+        }
+    }
+
+    const fn progress(text: String, pct: u8) -> Self {
+        Self {
+            text,
+            tone: Tone::Progress,
+            progress: Some(pct),
+        }
+    }
+}
+
 /// Which field takes typed characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Focus {
+pub(crate) enum Focus {
     None,
     Search,
     Label,
@@ -105,6 +157,7 @@ enum Panel {
         ticket: u64,
         text: String,
         image: Option<Bgra>,
+        #[cfg(windows)]
         bitmap: Option<(windows::Win32::Graphics::Direct2D::ID2D1Bitmap1, (u32, u32))>,
         sensitive: bool,
         scroll: f32,
@@ -216,13 +269,15 @@ struct State {
     approvals: VecDeque<(Box<ClipboardCapture>, i64)>,
     personal_drops: Vec<DropPayload>,
     lock: Lock,
-    status: Option<(String, Instant)>,
+    status: Option<(Toast, Instant)>,
     chip_scroll: Scroll,
     card_scroll: Scroll,
     chips_width: f32,
     pending_drag: Option<Prepared>,
     visible: bool,
     hidden_at: Option<Instant>,
+    /// LocalSend discovery, the devices offered and the send under way.
+    send: sending::Sends,
 }
 
 impl State {
@@ -257,6 +312,7 @@ impl State {
             pending_drag: None,
             visible: false,
             hidden_at: None,
+            send: sending::Sends::default(),
         }
     }
 
@@ -273,12 +329,16 @@ impl State {
     }
 
     fn show_status(&mut self, message: String) {
+        self.show_toast(Toast::new(Tone::Info, message));
+    }
+
+    fn show_toast(&mut self, toast: Toast) {
         let showing = self
             .status
             .as_ref()
-            .is_some_and(|(m, at)| *m == message && at.elapsed() < STATUS_TIME);
+            .is_some_and(|(t, at)| *t == toast && at.elapsed() < STATUS_TIME);
         if !showing {
-            self.status = Some((message, Instant::now()));
+            self.status = Some((toast, Instant::now()));
         }
     }
 
@@ -321,6 +381,7 @@ pub struct ClipboardPage {
     state: RefCell<State>,
     regions: RefCell<Vec<Region>>,
     thumbs: RefCell<Thumbs>,
+    #[cfg(windows)]
     dash: RefCell<Option<ID2D1StrokeStyle>>,
     dust: RefCell<dust::DustOverlay>,
     menu_popup: RefCell<menu::MenuPopup>,
@@ -340,6 +401,7 @@ impl ClipboardPage {
             state: RefCell::new(State::new()),
             regions: RefCell::new(Vec::new()),
             thumbs: RefCell::new(Thumbs::default()),
+            #[cfg(windows)]
             dash: RefCell::new(None),
             dust: RefCell::new(dust::DustOverlay::new()),
             menu_popup: RefCell::new(menu::MenuPopup::new()),
@@ -430,6 +492,8 @@ impl ClipboardPage {
         if visible {
             st.hidden_at = None;
             st.synced = None;
+            drop(st);
+            self.sync_localsend();
             return;
         }
         st.hidden_at = Some(Instant::now());
@@ -479,6 +543,7 @@ impl ClipboardPage {
         for reply in self.feed.poll() {
             self.apply(reply);
         }
+        self.poll_localsend();
     }
 
     fn apply(&self, reply: Reply) {
@@ -519,6 +584,7 @@ impl ClipboardPage {
             Reply::Approval(capture, size) => self.request_approval(capture, size),
             Reply::PendingPersonalDrop(payload) => self.queue_personal_drop(*payload),
             Reply::Status(key) => self.state.borrow_mut().show_status(i18n::tr(key)),
+            Reply::PrepareSend(prepared) => self.start_send(prepared),
             Reply::Partial(saved, total, failed) => {
                 let message = i18n::tr("clipboard.partialImport")
                     .replace("{0}", &saved.to_string())
@@ -566,6 +632,7 @@ impl ClipboardPage {
         st.revealed.retain(|id, _| live.contains(id));
         self.dust.borrow_mut().retain(&live);
         drop(st);
+        #[cfg(windows)]
         self.thumbs.borrow_mut().forget_images_not_in(&live);
     }
 
@@ -646,11 +713,12 @@ impl ClipboardPage {
         st.chip_scroll.set_max(chips_max);
         st.card_scroll.step(false);
         st.chip_scroll.step(true);
-        if st
+        // A send's toast stays up while it lasts; the phone may take minutes to accept.
+        let expired = st
             .status
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() >= STATUS_TIME)
-        {
+            .is_some_and(|(_, at)| at.elapsed() >= STATUS_TIME);
+        if expired && !st.send.busy() {
             st.status = None;
         }
         if st
@@ -663,11 +731,12 @@ impl ClipboardPage {
         self.load_more();
     }
 
+    #[cfg(windows)]
     /// Draws the page into the notch's expanded area.
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
+    pub(in crate::widgets) fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
         self.dirty.set(false);
         self.prepare_frame();
         self.thumbs.borrow_mut().begin(cx.dc);

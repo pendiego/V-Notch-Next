@@ -2,8 +2,12 @@
 //! shared WASAPI loopback capture, and a play/pause morph into a glyph when the play state changes. The rules
 //! live in `visualizer_math`; this module owns the capture worker and the Direct2D drawing.
 
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::AtomicI64;
+use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(windows)]
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+#[cfg(windows)]
 use std::thread;
 
 use vnotch_core::audio::dsp::{
@@ -13,33 +17,50 @@ use vnotch_core::foundation::visualizer::{
     VisualizerMorphInput, VisualizerStepInput, VisualizerStepOutput,
     visualizer_compute_morph_quads, visualizer_step_bars,
 };
+#[cfg(windows)]
 use vnotch_rust::events::{
     EventQueue, ShellEvent, acquire_shell_event_session, create_shell_event_session,
     destroy_shell_event_session,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m07::loopback::{
     LegacyCallbacks, poll_loopback_levels, start_loopback, stop_loopback,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m07::mixer::{volume_source_create, volume_source_destroy};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_FILL_MODE_WINDING,
     D2D1_GRADIENT_STOP,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, ID2D1Brush,
     ID2D1DeviceContext, ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1RenderTarget,
 };
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{Result, Vector2};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
-use crate::draw::{Color, DrawCx};
+use std::fmt::Write as _;
+
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
+use crate::widgets::canvas::Canvas;
 use crate::easing::now_ms;
+#[cfg(windows)]
+use crate::visualizer_math::{DeviceEvent, activity_needs_restart, event_restarts_capture, has_fresh_audio};
 use crate::visualizer_math::{
-    BAR_PITCH_DIP, BAR_WIDTH_DIP, DeviceEvent, FrameClock, PLAYBACK_FEEDBACK_SECONDS, RunClock,
-    VIZ_HEIGHT, VIZ_WIDTH, VisualizerState, activity_needs_restart, capture_retry_due,
-    dark_channel, event_restarts_capture, feedback_active, feedback_targets, has_fresh_audio,
+    BAR_PITCH_DIP, BAR_WIDTH_DIP, FrameClock, PLAYBACK_FEEDBACK_SECONDS, RunClock, VIZ_HEIGHT,
+    VIZ_WIDTH, VisualizerState, capture_retry_due, dark_channel, feedback_active, feedback_targets,
     morph_stop,
 };
 
@@ -53,6 +74,7 @@ const START_OPACITY: f64 = 0.2;
 const BASE_COLOR: [u8; 4] = [255, 255, 255, 255];
 /// Bars the compact pill draws: the first four of the five bands.
 const COMPACT_BARS: usize = 4;
+#[cfg(windows)]
 /// Device notifications drained per capture check.
 const EVENT_BATCH: usize = 256;
 
@@ -72,6 +94,7 @@ fn dark_color() -> [u8; 4] {
     [dark, dark, dark, BASE_COLOR[3]]
 }
 
+#[cfg(windows)]
 /// Monotonic milliseconds from the OS, the clock the loopback stamps its samples with.
 fn tick_ms() -> u64 {
     // SAFETY: `GetTickCount64` takes no arguments and has no preconditions.
@@ -83,6 +106,13 @@ fn seconds_now() -> f64 {
     now_ms() / 1000.0
 }
 
+#[cfg(not(windows))]
+/// No display refresh query on this platform yet.
+pub fn primary_refresh_hz() -> Option<u32> {
+    None
+}
+
+#[cfg(windows)]
 /// The refresh rate of the primary display in hertz, when the OS reports one above the 1 Hz "default".
 #[must_use]
 pub fn primary_refresh_hz() -> Option<u32> {
@@ -95,6 +125,7 @@ pub fn primary_refresh_hz() -> Option<u32> {
     (found != 0 && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
 }
 
+#[cfg(windows)]
 /// Work queued for the capture worker (C# `_captureUpdateRequested`, `_captureRestartRequested`,
 /// `_captureWorkerRunning`).
 struct Requests {
@@ -105,24 +136,34 @@ struct Requests {
 
 /// Leases on the shared capture (C# `_captureLeaseCount`): one per visualizer that wants audio.
 static LEASES: AtomicUsize = AtomicUsize::new(0);
+#[cfg(windows)]
 /// Handle of the running loopback session, `0` when none. The UI thread polls it without taking a lock.
 static CAPTURE_HANDLE: AtomicI64 = AtomicI64::new(0);
+#[cfg(windows)]
 /// The endpoint the capture follows; empty follows the default render device (C# `_audioDeviceId`).
 static DEVICE_ID: Mutex<String> = Mutex::new(String::new());
+#[cfg(windows)]
 /// Capture work requested by the UI thread and served by the worker.
 static REQUESTS: Mutex<Requests> = Mutex::new(Requests {
     pending: false,
     restart: false,
     worker: false,
 });
+#[cfg(windows)]
 /// Wakes the worker when work is requested.
 static WORK: Condvar = Condvar::new();
 
+#[cfg(windows)]
 /// Locks `mutex`, recovering the data if another thread panicked while holding it.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(not(windows))]
+/// No loopback capture on this platform yet: the endpoint choice has no effect.
+pub fn configure_audio_device(_device_id: &str) {}
+
+#[cfg(windows)]
 /// Applies the endpoint the capture follows (C# `ConfigureAudioDevice`). A change restarts the capture.
 pub fn configure_audio_device(device_id: &str) {
     let changed = {
@@ -139,11 +180,16 @@ pub fn configure_audio_device(device_id: &str) {
     }
 }
 
+#[cfg(windows)]
 /// The endpoint the capture follows, copied out of the lock.
 fn device_id_snapshot() -> String {
     lock(&DEVICE_ID).clone()
 }
 
+#[cfg(not(windows))]
+fn request_capture_update(_restart: bool) {}
+
+#[cfg(windows)]
 /// Asks the worker to bring the capture in line with the leases (C# `RequestCaptureUpdate`). `restart` also
 /// stops a running capture first. Starting the worker is the only spawn; it then lives for the process.
 fn request_capture_update(restart: bool) {
@@ -165,6 +211,7 @@ fn request_capture_update(restart: bool) {
     WORK.notify_one();
 }
 
+#[cfg(windows)]
 /// Blocks until work is requested, then takes it. Returns whether the capture must restart.
 fn wait_for_work() -> bool {
     let mut requests = lock(&REQUESTS);
@@ -175,6 +222,7 @@ fn wait_for_work() -> bool {
     std::mem::take(&mut requests.restart)
 }
 
+#[cfg(windows)]
 /// The loopback capture and what it was started with. Only the worker thread touches it.
 struct ActiveCapture {
     loopback: i64,
@@ -184,6 +232,7 @@ struct ActiveCapture {
     started_ms: u64,
 }
 
+#[cfg(windows)]
 /// The capture worker. It owns the capture, so starting and stopping it (which can block on the device) never
 /// runs on the UI thread. Each request re-checks the leases, the capture's health and the device events.
 fn capture_worker() {
@@ -202,6 +251,7 @@ fn capture_worker() {
     }
 }
 
+#[cfg(windows)]
 /// Maps a shell event to the device notification the rules understand.
 fn device_event(event: &ShellEvent) -> DeviceEvent {
     match event {
@@ -213,6 +263,7 @@ fn device_event(event: &ShellEvent) -> DeviceEvent {
     }
 }
 
+#[cfg(windows)]
 /// Whether the running capture must be restarted (C# `AudioCaptureNeedsRestart`). Draining the device events
 /// consumes them, as the C# poll does.
 fn needs_restart(capture: Option<&ActiveCapture>, follows_default_device: bool) -> bool {
@@ -237,6 +288,7 @@ fn needs_restart(capture: Option<&ActiveCapture>, follows_default_device: bool) 
     clippy::too_many_lines,
     reason = "Mirrors C# `StartAudioCapture`: acquire, start and publish the capture in one step"
 )]
+#[cfg(windows)]
 fn start_capture(capture: &mut Option<ActiveCapture>, device_id: &str) {
     if capture.is_some() || LEASES.load(Ordering::Acquire) == 0 {
         return;
@@ -283,6 +335,7 @@ fn start_capture(capture: &mut Option<ActiveCapture>, device_id: &str) {
     }
 }
 
+#[cfg(windows)]
 /// Stops the loopback capture and releases what it held (C# `StopAudioCapture`). Stopping joins the capture
 /// thread, which is why this runs on the worker.
 fn stop_capture(capture: &mut Option<ActiveCapture>) {
@@ -304,6 +357,16 @@ struct Levels {
     beat: f64,
 }
 
+#[cfg(not(windows))]
+fn poll_levels() -> Levels {
+    Levels {
+        values: [0.0; BAR_COUNT],
+        fresh: false,
+        beat: 0.0,
+    }
+}
+
+#[cfg(windows)]
 /// The latest levels, or silence when no capture runs or it does not answer.
 fn poll_levels() -> Levels {
     let silent = Levels {
@@ -573,6 +636,7 @@ impl Visualizer {
         }
     }
 
+#[cfg(windows)]
     /// Paints the current frame with the visualizer's top-left corner at `origin` (pixels) in `tint`, scaled by the
     /// frame's fade: the four bars, or the play/pause morph while the play state changes. The bars are drawn sharp.
     ///
@@ -593,6 +657,48 @@ impl Visualizer {
         if frame.step.morph_opacity > 0.0 {
             let alpha = cx.alpha * fade * to_f32(frame.step.morph_opacity);
             paint_morph(cx.dc, &frame, place, alpha)?;
+        }
+        if frame.step.bars_opacity > 0.0 {
+            let color = Color(
+                tint.0,
+                tint.1,
+                tint.2,
+                alpha_byte(fade * to_f32(frame.step.bars_opacity)),
+            );
+            paint_bars(cx, origin, &self.bars.draw, color)?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::draw`] on a [`Canvas`] (the Slint notch): the same bars and morph, the morph's vertical gradient painted
+    /// by [`Canvas::gradient_path`].
+    ///
+    /// # Errors
+    /// Returns the failing canvas call.
+    pub fn draw_canvas(&self, cx: &dyn Canvas, origin: (f32, f32), tint: Color) -> Result<()> {
+        let scale = f64::from(cx.scale());
+        let frame = self.frame(scale);
+        let fade = to_f32(frame.step.frame_opacity);
+        if fade <= 0.0 {
+            return Ok(());
+        }
+        let place = Placement {
+            x: f64::from(origin.0),
+            y: f64::from(origin.1),
+            scale,
+        };
+        if frame.step.morph_opacity > 0.0 {
+            let mut data = String::new();
+            for quad in frame.quads.as_chunks::<8>().0 {
+                for (i, corner) in quad.as_chunks::<2>().0.iter().enumerate() {
+                    let p = place.point((corner[0], corner[1]));
+                    let _ = write!(data, "{}{:.3},{:.3} ", if i == 0 { 'M' } else { 'L' }, p.X, p.Y);
+                }
+                data.push_str("Z ");
+            }
+            let mix = to_f32(frame.icon_mix);
+            let stops = (morph_stop(BASE_COLOR, mix), morph_stop(dark_color(), mix));
+            cx.gradient_path(&data, stops, fade * to_f32(frame.step.morph_opacity))?;
         }
         if frame.step.bars_opacity > 0.0 {
             let color = Color(
@@ -826,6 +932,7 @@ impl Drop for Visualizer {
     }
 }
 
+#[cfg(windows)]
 /// A linear gradient brush from `top` at the brush's `y = 0` to `bottom` at `y = 1`, with `alpha` opacity.
 /// Callers map the unit square onto the shape with the brush transform.
 fn vertical_gradient(
@@ -863,8 +970,8 @@ fn vertical_gradient(
 
 /// Paints the compact pill's bars (Island's look): flat, rounded bars in `color` (its alpha is the bars' opacity),
 /// one per leading `heights` entry (a fraction of the visualizer height), centred on the visualizer's middle.
-fn paint_bars(cx: &DrawCx<'_>, origin: (f32, f32), heights: &[f64], color: Color) -> Result<()> {
-    let s = cx.scale;
+fn paint_bars(cx: &dyn Canvas, origin: (f32, f32), heights: &[f64], color: Color) -> Result<()> {
+    let s = cx.scale();
     let width = BAR_WIDTH_DIP * s;
     let middle = origin.1 + VIZ_HEIGHT * s / 2.0;
     for (i, height) in heights.iter().take(COMPACT_BARS).enumerate() {
@@ -885,6 +992,7 @@ fn alpha_byte(alpha: f32) -> u8 {
     (alpha.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
+#[cfg(windows)]
 /// Paints the morph (C# `_morphGeometry`): the five bar quads as one filled path, with the morph brush blended
 /// toward white by the icon mix.
 fn paint_morph(dc: &ID2D1DeviceContext, frame: &Frame, place: Placement, alpha: f32) -> Result<()> {
@@ -919,6 +1027,7 @@ fn paint_morph(dc: &ID2D1DeviceContext, frame: &Frame, place: Placement, alpha: 
     Ok(())
 }
 
+#[cfg(windows)]
 /// The smallest and largest corner of all quads.
 fn bounds(points: &[[Vector2; 4]; BAR_COUNT]) -> (Vector2, Vector2) {
     let mut min = Vector2 {
@@ -938,6 +1047,7 @@ fn bounds(points: &[[Vector2; 4]; BAR_COUNT]) -> (Vector2, Vector2) {
     (min, max)
 }
 
+#[cfg(windows)]
 /// A path of one closed, filled, non-zero figure per quad (C# `StreamGeometry` with `FillRule.Nonzero`).
 fn morph_geometry(
     dc: &ID2D1DeviceContext,

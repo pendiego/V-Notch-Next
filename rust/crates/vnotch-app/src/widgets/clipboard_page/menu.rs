@@ -4,22 +4,33 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use vnotch_core::clipboard::model::{ClipboardEntry, ClipboardKind, EntryId};
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
 
+#[cfg(windows)]
 use super::super::shell::NotchSpace;
 use super::State;
+#[cfg(windows)]
 use super::actions::MENU_WIDTH;
+#[cfg(windows)]
 use super::canvas::{Canvas, Edge};
-use super::layout::{
-    CARD_EDGE, CARD_FILL_HOVER, DESTRUCTIVE, HOVER_FILL, Hit, MenuAction, Rect, Region, inside,
-};
+use super::layout::{MenuAction, Region};
+#[cfg(windows)]
+use super::layout::{CARD_EDGE, CARD_FILL_HOVER, DESTRUCTIVE, HOVER_FILL, Hit, Rect, inside};
+#[cfg(windows)]
 use super::panels::text;
-use crate::draw::{Anchor, Color, DrawCx};
+#[cfg(windows)]
+use crate::draw::{Anchor, Color};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::i18n;
+#[cfg(windows)]
 use crate::log;
 use crate::qr_encode;
 use crate::tray_icon_data as glyph;
+#[cfg(windows)]
 use crate::window_kit::popup::{Event, Handler, Host, MouseKind, Placement, Popup, SizeDip, Spec};
 
 /// Height of a command row with its 1 DIP margins (`MinHeight="32"`).
@@ -29,7 +40,9 @@ const SEPARATOR_HEIGHT: f32 = 11.0;
 /// Padding of the menu surface.
 const PAD: f32 = 5.0;
 /// Corner radius of the popup menu surface.
+#[cfg(windows)]
 const RADIUS: f32 = 18.0;
+#[cfg(windows)]
 /// Placeholder placement: the menu is always shown at an anchor, which overrides it.
 const ANCHORED: Placement = Placement {
     min_top: 0.0,
@@ -96,8 +109,30 @@ fn single_rows(st: &State, entry: &ClipboardEntry) -> Vec<Row> {
     if offers_qr(entry) {
         rows.push(item(MenuAction::Qr, "clipboard.showQr", glyph::IMAGES));
     }
+    push_send_rows(st, entry, &mut rows);
     rows.extend(management_rows(entry));
     rows
+}
+
+/// One "Send to <device>" row per LocalSend device, after a separator; the management rows open with the closing one.
+fn push_send_rows(st: &State, entry: &ClipboardEntry, rows: &mut Vec<Row>) {
+    if !offers_send(entry) || st.send.phones.is_empty() {
+        return;
+    }
+    rows.push(Row::Separator);
+    for phone in &st.send.phones {
+        let label = i18n::tr("clipboard.sendTo").replace("{0}", &phone.alias);
+        rows.push(Row::Item(
+            MenuAction::SendToPhone(phone.id),
+            label,
+            glyph::PHONE,
+        ));
+    }
+}
+
+/// Whether the entry may leave over the network: Private entries and passwords never do.
+const fn offers_send(entry: &ClipboardEntry) -> bool {
+    !entry.is_personal && !entry.is_sensitive
 }
 
 /// Whether the entry holds text a plain-text paste can place: anything but an image or files.
@@ -139,6 +174,7 @@ fn management_rows(entry: &ClipboardEntry) -> [Row; 6] {
     ]
 }
 
+#[cfg(windows)]
 fn measure_height(rows: &[Row]) -> f32 {
     let separators = rows.iter().filter(|r| matches!(r, Row::Separator)).count() as f32;
     let items = rows.len() as f32 - separators;
@@ -147,6 +183,7 @@ fn measure_height(rows: &[Row]) -> f32 {
 
 /// Standalone Win32 popup hosting the clipboard card context menu.
 pub(super) struct MenuPopup {
+    #[cfg(windows)]
     popup: Option<Popup>,
     model: Rc<RefCell<MenuModel>>,
 }
@@ -154,11 +191,13 @@ pub(super) struct MenuPopup {
 impl MenuPopup {
     pub(super) fn new() -> Self {
         Self {
+            #[cfg(windows)]
             popup: None,
             model: Rc::new(RefCell::new(MenuModel::default())),
         }
     }
 
+    #[cfg(windows)]
     pub(super) fn open(&mut self, screen_dip: (f32, f32), ids: Vec<EntryId>, rows: Vec<Row>) {
         let size: SizeDip = (MENU_WIDTH, measure_height(&rows));
         {
@@ -189,6 +228,7 @@ impl MenuPopup {
     }
 
     pub(super) fn close(&self) {
+        #[cfg(windows)]
         if let Some(popup) = &self.popup {
             popup.hide();
         }
@@ -197,8 +237,15 @@ impl MenuPopup {
         m.hover = None;
     }
 
+    #[cfg(windows)]
     pub(super) fn is_open(&self) -> bool {
         self.popup.as_ref().is_some_and(Popup::is_visible)
+    }
+
+    /// No native menu exists off Windows: the Slint notch draws its own from `slint_open_menu`.
+    #[cfg(not(windows))]
+    pub(super) fn is_open(&self) -> bool {
+        false
     }
 
     pub(super) fn contains(&self, id: EntryId) -> bool {
@@ -220,6 +267,7 @@ struct MenuModel {
 }
 
 impl MenuModel {
+    #[cfg(windows)]
     fn hit_at(&self, x: f32, y: f32) -> Option<MenuAction> {
         self.regions
             .borrow()
@@ -233,11 +281,14 @@ impl MenuModel {
     }
 }
 
+#[cfg(windows)]
 impl Handler for MenuModel {
+    #[cfg(windows)]
     fn attach(&mut self, _hwnd: HWND) -> std::result::Result<(), String> {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn paint(&mut self, cx: &DrawCx<'_>, size: SizeDip, _host: Host) -> Result<()> {
         let space = NotchSpace::for_popup(cx.scale, size.0, size.1);
         self.regions.borrow_mut().clear();
@@ -273,6 +324,7 @@ impl Handler for MenuModel {
 }
 
 impl MenuModel {
+    #[cfg(windows)]
     fn on_mouse(&mut self, host: Host, kind: MouseKind, (x, y): (f32, f32)) {
         let hit = self.hit_at(x, y);
         match kind {
@@ -288,6 +340,7 @@ impl MenuModel {
     }
 }
 
+#[cfg(windows)]
 fn draw_rows(c: &Canvas<'_, '_>, rows: &[Row], hover: Option<MenuAction>) -> Result<()> {
     let mut y = PAD;
     for row in rows {
@@ -310,6 +363,7 @@ fn draw_rows(c: &Canvas<'_, '_>, rows: &[Row], hover: Option<MenuAction>) -> Res
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_item(
     c: &Canvas<'_, '_>,
     hovered: bool,

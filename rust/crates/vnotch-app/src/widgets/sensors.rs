@@ -10,11 +10,18 @@ use vnotch_core::power::battery::{
 };
 use vnotch_core::privacy::PrivacyIndicatorState;
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(not(windows))]
+use super::canvas::shim::Result;
 
 use super::battery_status::{self, BatteryIndicator};
 use super::camera_page::CameraPage;
+use super::canvas::Canvas;
+#[cfg(not(windows))]
+use super::canvas::shim::D2D_RECT_F;
 use super::charging_glance::ChargingGlance;
 use super::privacy_dot::DotAnimation;
 use super::shell::NotchSpace;
@@ -22,6 +29,7 @@ use super::tooltip::Tip;
 use super::weather_widget::WeatherWidget;
 use crate::batteryhub_feed::{BatteryHubFeed, WirelessDevice};
 use crate::bluetooth_feed::BluetoothFeed;
+#[cfg(windows)]
 use crate::draw::DrawCx;
 use crate::power;
 use crate::privacy_feed::PrivacyFeed;
@@ -248,7 +256,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_glance(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
+    pub fn draw_glance(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
         self.glance.draw(cx, area)
     }
 
@@ -264,7 +272,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_battery(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
+    pub fn draw_battery(&self, cx: &dyn Canvas, space: &NotchSpace) -> Result<()> {
         self.battery.draw(cx, space, &self.battery_now.borrow())
     }
 
@@ -305,6 +313,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw_weather(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<bool> {
         let weather = self.weather.borrow();
         let Some(feed) = weather.as_ref() else {
@@ -314,8 +323,13 @@ impl Sensors {
         Ok(true)
     }
 
+    /// The weather feed's state; `None` while no feed runs (the weather is neither on nor the expanded widget).
+    pub(crate) fn weather_state(&self) -> Option<WeatherState> {
+        self.weather.borrow().as_ref().map(WeatherFeed::state)
+    }
+
     /// The forecast to show in the pill, when the weather is loaded.
-    pub(super) fn pill_forecast(&self) -> Option<vnotch_core::power::weather::WeatherForecast> {
+    pub(crate) fn pill_forecast(&self) -> Option<vnotch_core::power::weather::WeatherForecast> {
         if crate::debug_samples::pill_sample().is_some() {
             return Some(crate::debug_samples::pill_forecast());
         }
@@ -326,7 +340,7 @@ impl Sensors {
     }
 
     /// Whether the folded pill shows weather placeholders: the pill weather is on and the first forecast is pending.
-    pub(super) fn pill_weather_loading(&self) -> bool {
+    pub(crate) fn pill_weather_loading(&self) -> bool {
         crate::settings_ui::live::current().pill_show_weather
             && matches!(
                 self.weather.borrow().as_ref().map(WeatherFeed::state),
@@ -335,7 +349,7 @@ impl Sensors {
     }
 
     /// The charge of the headphones, when a connected Bluetooth headset reports one.
-    pub(super) fn headphones_battery(&self) -> Option<i32> {
+    pub(crate) fn headphones_battery(&self) -> Option<i32> {
         self.bluetooth
             .devices()
             .iter()
@@ -350,7 +364,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing `DirectWrite` call.
-    pub fn weather_temp_left(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<Option<f32>> {
+    pub fn weather_temp_left(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<Option<f32>> {
         let Some(forecast) = self.pill_forecast() else {
             return Ok(None);
         };
@@ -363,7 +377,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_weather_glance(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<bool> {
+    pub fn draw_weather_glance(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<bool> {
         let loading = self.pill_weather_loading();
         let forecast = self.pill_forecast();
         if forecast.is_none() && !loading {
@@ -371,7 +385,7 @@ impl Sensors {
         }
         let cfg = crate::settings_ui::live::current();
         let chars = super::pill_layout::clock_chars(&cfg);
-        let s = cx.scale;
+        let s = cx.scale();
         let glyph_end =
             super::pill_layout::left_edge(area, s) + super::weather_glance::GLYPH_DIP * s;
         if super::pill_layout::room_before_clock(area, s, glyph_end, chars) > 0.0 {
@@ -398,16 +412,16 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_music_weather(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
+    pub fn draw_music_weather(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
         let Some(forecast) = self.pill_forecast() else {
             if self.pill_weather_loading() {
-                let (glyph, temp) = super::music_pill::weather_areas(area, cx.scale);
+                let (glyph, temp) = super::music_pill::weather_areas(area, cx.scale());
                 super::weather_glance::draw_glyph_skeleton(cx, glyph)?;
                 super::weather_glance::draw_temp_skeleton(cx, temp)?;
             }
             return Ok(());
         };
-        let (glyph, mut temp) = super::music_pill::weather_areas(area, cx.scale);
+        let (glyph, mut temp) = super::music_pill::weather_areas(area, cx.scale());
         // The reference's `0°` is one digit; wider readings (`17°`, `-3°`) grow to the right so they never touch the glyph.
         let mut sample = forecast.clone();
         sample.temperature = 0;
@@ -424,7 +438,7 @@ impl Sensors {
     /// Returns the failing Direct2D call.
     pub fn draw_collapsed(
         &self,
-        cx: &DrawCx<'_>,
+        cx: &dyn Canvas,
         area: D2D_RECT_F,
         keep_left_of: Option<f32>,
     ) -> Result<()> {

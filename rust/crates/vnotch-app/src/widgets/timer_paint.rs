@@ -1,18 +1,29 @@
 //! Drawing helpers of the Timer page: gradients, glows and transformed icons for the countdown panel,
 //! and the countdown-complete overlay drawn on the collapsed pill.
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
     D2D1_ROUNDED_RECT, ID2D1RenderTarget,
 };
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
+#[cfg(windows)]
 use super::completion_motion::{Button, Overlay, Part, TEXT_LEFT, button_center};
+#[cfg(windows)]
 use super::shell::text;
 use super::timer_motion::Argb;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Color};
+#[cfg(windows)]
+use crate::draw::{Anchor};
+#[cfg(windows)]
+use crate::draw::DrawCx;
+#[cfg(windows)]
 use crate::theme;
 
 /// `#FF9B3D`: the completion overlay's text.
@@ -36,6 +47,7 @@ pub const fn argb(c: Argb) -> Color {
     Color(c[1], c[2], c[3], c[0])
 }
 
+#[cfg(windows)]
 fn color_f(c: Color, alpha: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F {
         r: f32::from(c.0) / 255.0,
@@ -58,6 +70,7 @@ pub enum Direction {
 ///
 /// # Errors
 /// Returns the failing Direct2D call.
+#[cfg(windows)]
 pub fn gradient(
     cx: &DrawCx<'_>,
     (at, radius): ((f32, f32, f32, f32), f32),
@@ -106,6 +119,7 @@ pub fn gradient(
 ///
 /// # Errors
 /// Returns the failing brush creation.
+#[cfg(windows)]
 pub fn glow(
     cx: &DrawCx<'_>,
     (center, radius): ((f32, f32), f32),
@@ -130,6 +144,7 @@ pub fn glow(
 ///
 /// # Errors
 /// Returns the failing brush creation.
+#[cfg(windows)]
 pub fn turned_icon(
     cx: &DrawCx<'_>,
     (data, color): (&str, Color),
@@ -161,6 +176,7 @@ pub struct PillShape {
     pub island: bool,
 }
 
+#[cfg(windows)]
 fn pill_surface(
     cx: &DrawCx<'_>,
     area: D2D_RECT_F,
@@ -193,6 +209,7 @@ fn pill_surface(
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
+#[cfg(windows)]
 pub fn completion(
     cx: &DrawCx<'_>,
     area: D2D_RECT_F,
@@ -219,6 +236,7 @@ pub fn completion(
     completion_buttons(&cx, area, (overlay, now), (size, shift))
 }
 
+#[cfg(windows)]
 fn completion_buttons(
     cx: &DrawCx<'_>,
     area: D2D_RECT_F,

@@ -1,38 +1,28 @@
-//! The What's New page's state and input: the cached update snapshot, the selected release, the
-//! notes scroll, and the clicks and keys that drive them. Updates arrive through [`Page::tick`].
+//! The What's New page's state: the cached update snapshot, the selected release, and the update
+//! action. The Slint window reads [`WhatsNew::scene`] and calls the methods here from its callbacks
+//! and its timer. Over the live service it follows the updater; built with [`WhatsNew::with_state`]
+//! (the snapshot fixture) it shows the state it was given.
 
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
 use vnotch_core::updater::ReleaseInfo;
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
 
 use super::markdown;
-use super::model::{self, UpdateAction};
+use super::model::{self, Scene, UpdateAction};
 use super::request_page;
-use super::view::{self, Scene, Zone};
-use crate::draw::{DrawCx, LocalTime, Widget};
-use crate::top_window::{Ctl, Page};
 use crate::updates::{self, CheckState, UpdateService, UpdateState};
 use crate::{log, notch};
 
-const VK_LEFT: u32 = 0x25;
-const VK_UP: u32 = 0x26;
-const VK_RIGHT: u32 = 0x27;
-const VK_DOWN: u32 = 0x28;
-const SCROLL_STEP: f32 = 24.0;
 const DOWNLOAD_SUBDIR: &str = "updates";
 
 /// The What's New page.
 pub(super) struct WhatsNew {
-    service: &'static UpdateService,
+    service: Option<&'static UpdateService>,
     local_only: bool,
     state: RefCell<UpdateState>,
     notes: RefCell<NotesCache>,
     selected: Cell<usize>,
-    scroll: Cell<f32>,
-    max_scroll: Cell<f32>,
     loaded: Cell<bool>,
     was_checking: Cell<bool>,
     action_error: RefCell<Option<String>>,
@@ -48,7 +38,19 @@ struct NotesCache {
 impl WhatsNew {
     /// Builds the page over the service's current state.
     pub(super) fn new(service: &'static UpdateService, local_only: bool) -> Self {
-        let state = service.snapshot();
+        Self::build(Some(service), service.snapshot(), local_only)
+    }
+
+    /// Builds the page over a fixed state that no service updates.
+    pub(super) fn with_state(state: UpdateState, local_only: bool) -> Self {
+        Self::build(None, state, local_only)
+    }
+
+    fn build(
+        service: Option<&'static UpdateService>,
+        state: UpdateState,
+        local_only: bool,
+    ) -> Self {
         let page = Self {
             service,
             local_only,
@@ -56,8 +58,6 @@ impl WhatsNew {
             state: RefCell::new(state),
             notes: RefCell::default(),
             selected: Cell::new(0),
-            scroll: Cell::new(0.0),
-            max_scroll: Cell::new(0.0),
             loaded: Cell::new(false),
             action_error: RefCell::new(None),
         };
@@ -65,9 +65,15 @@ impl WhatsNew {
         page
     }
 
+    /// The live snapshot, or the state the page was built with.
+    fn current_state(&self) -> UpdateState {
+        self.service
+            .map_or_else(|| self.state.borrow().clone(), UpdateService::snapshot)
+    }
+
     /// Refreshes the cached snapshot and the derived selection and notes. Never blocks.
     fn sync(&self) {
-        let state = self.service.snapshot();
+        let state = self.current_state();
         self.log_check_transition(&state);
         self.adopt_first_load(&state);
         let len = state
@@ -120,38 +126,74 @@ impl WhatsNew {
 
     /// Moves the selection one release newer or older, fetching the next page at the end.
     fn navigate(&self, older: bool) {
-        let state = self.service.snapshot();
+        let state = self.current_state();
         let len = state
             .changelog
             .as_ref()
             .map_or(0, |list| list.entries.len());
-        let next = model::moved(self.selected.get(), len, older);
-        self.selected.set(next);
-        self.scroll.set(0.0);
-        if let Some(page) = model::next_page_to_load(&state, next) {
-            request_page(self.service, page);
+        self.selected
+            .set(model::moved(self.selected.get(), len, older));
+        if let (Some(service), Some(page)) = (
+            self.service,
+            model::next_page_to_load(&state, self.selected.get()),
+        ) {
+            request_page(service, page);
         }
+        self.sync();
     }
 
-    fn scroll_by(&self, delta: f32) {
-        let limit = self.max_scroll.get();
-        self.scroll
-            .set((self.scroll.get() + delta).clamp(0.0, limit));
+    /// Selects the next newer release.
+    pub(super) fn newer(&self) {
+        self.navigate(false);
     }
 
-    /// Runs the update button's action: start the download, or launch the verified installer.
-    fn install(&self, ctl: Ctl) {
-        let state = self.service.snapshot();
+    /// Selects the next older release, fetching its page when it is not loaded yet.
+    pub(super) fn older(&self) {
+        self.navigate(true);
+    }
+
+    /// Pumps the update service and refreshes the cached snapshot.
+    pub(super) fn tick(&self) {
+        if let Some(service) = self.service {
+            service.pump();
+        }
+        self.sync();
+    }
+
+    /// The window's content for the current state and selection.
+    pub(super) fn scene(&self) -> Scene {
+        let state = self.state.borrow();
+        let notes = self.notes.borrow();
+        let error = self.action_error.borrow();
+        let input = model::Input {
+            selected: self.selected.get(),
+            notes: &notes.text,
+            action_error: error.as_deref(),
+            local_only: self.local_only,
+        };
+        model::scene(&state, &input)
+    }
+
+    /// Runs the update button's action: starts the download, or launches the verified installer.
+    /// Returns `true` when the installer launched and the window should close.
+    pub(super) fn install(&self) -> bool {
+        let Some(service) = self.service else {
+            return false;
+        };
+        let state = service.snapshot();
         match model::update_action(&state) {
-            UpdateAction::Download(release) => self.download(release),
-            UpdateAction::Install(path) => self.launch(path, ctl),
-            UpdateAction::None => {}
+            UpdateAction::Download(release) => {
+                self.download(service, release);
+                false
+            }
+            UpdateAction::Install(path) => self.launch(path),
+            UpdateAction::None => false,
         }
     }
 
-    fn download(&self, release: &ReleaseInfo) {
+    fn download(&self, service: &UpdateService, release: &ReleaseInfo) {
         let directory = std::env::temp_dir().join("V-Notch").join(DOWNLOAD_SUBDIR);
-        match self.service.start_download(release, &directory) {
+        match service.start_download(release, &directory) {
             Ok(()) => {
                 *self.action_error.borrow_mut() = None;
                 log::info("WHATSNEW", &format!("download started {}", release.version));
@@ -160,70 +202,24 @@ impl WhatsNew {
         }
     }
 
-    /// Starts the verified installer, then ends the shell and closes this window so the
-    /// installer can replace the running files.
-    fn launch(&self, installer: &Path, ctl: Ctl) {
+    /// Starts the verified installer and ends the shell so the installer can replace the running
+    /// files. Returns `true` when the installer started.
+    fn launch(&self, installer: &Path) -> bool {
         match updates::launch_installer(installer) {
             Ok(()) => {
                 log::info("WHATSNEW", "installer launched; closing the app");
                 notch::request_quit();
-                ctl.close();
+                true
             }
-            Err(error) => self.fail(&error),
+            Err(error) => {
+                self.fail(&error);
+                false
+            }
         }
     }
 
     fn fail(&self, message: &str) {
         log::error("WHATSNEW", message);
         *self.action_error.borrow_mut() = Some(message.to_owned());
-    }
-}
-
-impl Widget for WhatsNew {
-    fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, _time: &LocalTime) -> Result<()> {
-        let state = self.state.borrow();
-        let notes = self.notes.borrow();
-        let error = self.action_error.borrow();
-        let scene = Scene {
-            state: &state,
-            selected: self.selected.get(),
-            scroll: self.scroll.get(),
-            action_error: error.as_deref(),
-            notes: &notes.text,
-            local_only: self.local_only,
-        };
-        let limit = view::draw(&scene, cx, area)?;
-        self.max_scroll.set(limit);
-        Ok(())
-    }
-}
-
-impl Page for WhatsNew {
-    fn click(&self, ctl: Ctl, x: f32, y: f32) {
-        match view::zone_at(x, y) {
-            Some(Zone::Update) => self.install(ctl),
-            Some(Zone::Newer) => self.navigate(false),
-            Some(Zone::Older) => self.navigate(true),
-            None => {}
-        }
-    }
-
-    fn key(&self, _ctl: Ctl, vk: u32) {
-        match vk {
-            VK_LEFT => self.navigate(false),
-            VK_RIGHT => self.navigate(true),
-            VK_UP => self.scroll_by(-SCROLL_STEP),
-            VK_DOWN => self.scroll_by(SCROLL_STEP),
-            _ => {}
-        }
-    }
-
-    fn tick(&self, _ctl: Ctl) {
-        self.service.pump();
-        self.sync();
-    }
-
-    fn prepare_snapshot(&self) {
-        self.sync();
     }
 }

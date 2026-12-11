@@ -1,25 +1,40 @@
 //! Notification-area icon and its context menu.
 
+#[cfg(windows)]
 use std::mem::{size_of, zeroed};
 use std::path::Path;
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, POINT};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, HICON, HMENU, IDI_APPLICATION,
+    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU, IDI_APPLICATION,
     IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_CHECKED, MF_SEPARATOR,
     MF_STRING, MF_UNCHECKED, PostMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON,
     TrackPopupMenu, WM_APP, WM_NULL,
+    GetSystemMetrics, SM_CXSMICON, SM_CYSMICON,
 };
+#[cfg(windows)]
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
+#[cfg(windows)]
 use crate::i18n;
+#[cfg(windows)]
 use crate::wide::{copy_into, wide};
+#[cfg(not(windows))]
+use crate::settings_ui::HWND;
 
 /// Private callback message the shell posts for tray mouse events.
+#[cfg(windows)]
 pub const TRAY_MSG: u32 = WM_APP + 1;
+#[cfg(not(windows))]
+pub const TRAY_MSG: u32 = 0x8001;
 /// Menu command id for quitting.
 pub const CMD_QUIT: usize = 1001;
 /// Menu command id for opening the settings window.
@@ -44,6 +59,7 @@ pub const CMD_RECORD: usize = 1013;
 /// Command id that flips "Hide over full-screen programs" (the Spotlight action; not in the tray menu).
 pub const CMD_HIDE_FULLSCREEN: usize = 1020;
 
+#[cfg(windows)]
 const TOOLTIP: &str = vnotch_core::branding::DISPLAY_NAME;
 /// What the context menu shows that depends on the shell: the show/hide label.
 #[derive(Clone, Copy)]
@@ -55,31 +71,51 @@ pub struct MenuState {
 }
 
 /// Owns the tray icon handle; the icon is registered against one window.
+#[cfg(windows)]
 pub struct Tray {
     icon: HICON,
+    /// Whether `icon` came from `LoadImageW` (ours to destroy) rather than the shared stock icon.
+    owned: bool,
 }
 
+#[cfg(windows)]
 impl Tray {
-    /// Loads `logo.ico` from `exe_dir`, falling back to the stock application icon.
+    /// Loads the icon embedded in the executable (resource id 1, at the tray size), else `logo.ico` from `exe_dir`, else
+    /// the stock application icon.
     #[must_use]
     pub fn new(exe_dir: &Path) -> Self {
-        let path = wide(&exe_dir.join("logo.ico").to_string_lossy());
-        // SAFETY: `path` is NUL-terminated; a null instance with LR_LOADFROMFILE loads from disk.
+        // SAFETY: the module handle is this executable's; resource id 1 is passed as MAKEINTRESOURCE, and the metrics
+        // are plain reads.
         let mut icon = unsafe {
             LoadImageW(
-                null_mut(),
-                path.as_ptr(),
+                GetModuleHandleW(null()),
+                std::ptr::without_provenance(1),
                 IMAGE_ICON,
+                GetSystemMetrics(SM_CXSMICON),
+                GetSystemMetrics(SM_CYSMICON),
                 0,
-                0,
-                LR_LOADFROMFILE | LR_DEFAULTSIZE,
             )
         };
         if icon.is_null() {
+            let path = wide(&exe_dir.join("logo.ico").to_string_lossy());
+            // SAFETY: `path` is NUL-terminated; a null instance with LR_LOADFROMFILE loads from disk.
+            icon = unsafe {
+                LoadImageW(
+                    null_mut(),
+                    path.as_ptr(),
+                    IMAGE_ICON,
+                    0,
+                    0,
+                    LR_LOADFROMFILE | LR_DEFAULTSIZE,
+                )
+            };
+        }
+        let owned = !icon.is_null();
+        if !owned {
             // SAFETY: IDI_APPLICATION is a predefined resource id, valid with a null instance.
             icon = unsafe { LoadIconW(null_mut(), IDI_APPLICATION) };
         }
-        Self { icon }
+        Self { icon, owned }
     }
 
     fn data(&self, hwnd: HWND) -> NOTIFYICONDATAW {
@@ -139,10 +175,21 @@ impl Tray {
     }
 }
 
+#[cfg(windows)]
+impl Drop for Tray {
+    fn drop(&mut self) {
+        if self.owned {
+            // SAFETY: the handle came from `LoadImageW` and the tray is unregistered before it drops.
+            unsafe { DestroyIcon(self.icon) };
+        }
+    }
+}
+
 /// Appends one labelled item (`key` is a locale key) to `menu`.
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn item(menu: HMENU, id: usize, key: &str) {
     let text = wide(&i18n::tr(key));
     // SAFETY: `menu` is live (caller contract); the label buffer outlives the call.
@@ -153,6 +200,7 @@ unsafe fn item(menu: HMENU, id: usize, key: &str) {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn separator(menu: HMENU) {
     // SAFETY: as above; a separator takes no label buffer.
     unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
@@ -162,6 +210,7 @@ unsafe fn separator(menu: HMENU) {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn check_item(menu: HMENU, id: usize, key: &str, checked: bool) {
     let text = wide(&i18n::tr(key));
     let tick = if checked { MF_CHECKED } else { MF_UNCHECKED };
@@ -174,6 +223,7 @@ unsafe fn check_item(menu: HMENU, id: usize, key: &str, checked: bool) {
 ///
 /// # Safety
 /// `menu` must be a live popup menu on the calling thread.
+#[cfg(windows)]
 unsafe fn append_items(menu: HMENU, state: MenuState) {
     let toggle = if state.visible {
         "tray.hide"
@@ -201,4 +251,27 @@ unsafe fn append_items(menu: HMENU, state: MenuState) {
         separator(menu);
         item(menu, CMD_QUIT, "tray.exit");
     }
+}
+
+/// The notification-area icon is Windows-only; this platform has no tray icon yet.
+#[cfg(not(windows))]
+pub struct Tray;
+
+#[cfg(not(windows))]
+impl Tray {
+    /// Creates no icon on this platform.
+    pub fn new(_exe_dir: &Path) -> Self {
+        Self
+    }
+
+    /// No notification area here, so the icon is never registered.
+    pub fn add(&self, _hwnd: HWND) -> bool {
+        false
+    }
+
+    /// Nothing is registered, so nothing is removed.
+    pub fn remove(&self, _hwnd: HWND) {}
+
+    /// No context menu on this platform.
+    pub fn show_menu(_hwnd: HWND, _state: MenuState) {}
 }

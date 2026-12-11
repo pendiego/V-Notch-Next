@@ -3,18 +3,28 @@
 //! toast, plus the button row they share.
 
 use vnotch_core::clipboard::model::ClipboardCapture;
+#[cfg(windows)]
 use windows::core::Result;
 
-use super::canvas::{Canvas, Edge, Label, Paragraph};
+use super::canvas::Paragraph;
+#[cfg(windows)]
+use super::canvas::{Canvas, Edge, Label};
+#[cfg(windows)]
 use super::field::Field;
-use super::layout::{
-    accent, accent_subtle, BODY_INK, BUTTON_FILL, BUTTON_INK, Button, DESTRUCTIVE, HOVER_FILL, Hit,
-    MUTED, OVERLAY_FILL, PAGE_WIDTH, Rect, SECONDARY, ZONE,
-};
-use super::{ClipboardPage, Panel, State, category_label, dialogs};
+use super::layout::{BUTTON_FILL, BUTTON_INK, Button, DESTRUCTIVE, HOVER_FILL, Rect, SECONDARY, ZONE, accent, accent_subtle};
+#[cfg(windows)]
+use super::layout::{BODY_INK, Hit, MUTED, OVERLAY_FILL, PAGE_WIDTH};
+use super::ClipboardPage;
+#[cfg(windows)]
+use super::{Panel, State, category_label};
+#[cfg(windows)]
+use super::dialogs;
+#[cfg(windows)]
 use crate::clipboard_bitmaps::upload;
 use crate::clipboard_feed::naming;
-use crate::draw::{Anchor, Color};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::Anchor;
 use crate::i18n;
 use crate::theme;
 
@@ -85,6 +95,7 @@ fn tone_colors(tone: Tone, hovered: bool) -> (Color, Color) {
 }
 
 /// Width of `items` laid out side by side.
+#[cfg(windows)]
 pub(super) fn row_width(c: &Canvas<'_, '_>, items: &[Btn]) -> Result<f32> {
     let mut total = BUTTON_GAP * items.len().saturating_sub(1) as f32;
     for item in items {
@@ -94,6 +105,7 @@ pub(super) fn row_width(c: &Canvas<'_, '_>, items: &[Btn]) -> Result<f32> {
 }
 
 /// Draws `items` right-aligned to `at.0` at top `at.1` and height `at.2`.
+#[cfg(windows)]
 pub(super) fn button_row(
     c: &Canvas<'_, '_>,
     hover: Option<Hit>,
@@ -118,6 +130,7 @@ pub(super) fn button_row(
 }
 
 /// A single line of text in one style; returns its width.
+#[cfg(windows)]
 pub(super) fn text(
     c: &Canvas<'_, '_>,
     (text, size, color): (&str, f32, Color),
@@ -139,6 +152,7 @@ pub(super) fn para(text: &str, size: f32, color: Color, centered: bool) -> Parag
 }
 
 /// A text caret of the input fields.
+#[cfg(windows)]
 pub(super) fn caret(c: &Canvas<'_, '_>, x: f32, middle: f32, height: f32) -> Result<()> {
     c.fill((x, middle - height / 2.0, 1.5, height), 0.75, accent())
 }
@@ -148,6 +162,7 @@ pub(super) fn caret(c: &Canvas<'_, '_>, x: f32, middle: f32, height: f32) -> Res
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
 )]
+#[cfg(windows)]
 pub(super) fn input_box(
     c: &Canvas<'_, '_>,
     rect: Rect,
@@ -194,6 +209,7 @@ pub(super) fn input_box(
 }
 
 /// The panel surface over the strip.
+#[cfg(windows)]
 fn panel_surface(c: &Canvas<'_, '_>, rect: Rect, fill: Color, edge: Color) -> Result<()> {
     c.fill(rect, 18.0, fill)?;
     c.outline(
@@ -211,6 +227,7 @@ fn panel_surface(c: &Canvas<'_, '_>, rect: Rect, fill: Color, edge: Color) -> Re
 impl ClipboardPage {
     /// Frame work before drawing that changes the panel: uploads the details picture and keeps the
     /// scroll inside the text.
+    #[cfg(windows)]
     pub(super) fn prepare_panel(&self, c: &Canvas<'_, '_>) -> Result<()> {
         let mut st = self.state.borrow_mut();
         let Some(Panel::Details {
@@ -237,6 +254,7 @@ impl ClipboardPage {
 }
 
 /// Draws every panel, the status toast, the dialogs and the card menu in their stacking order.
+#[cfg(windows)]
 pub(super) fn draw_panels(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     match &st.panel {
         Some(Panel::Details { .. }) => draw_details(c, st)?,
@@ -262,6 +280,7 @@ fn close_button() -> Btn {
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
 )]
+#[cfg(windows)]
 fn draw_details(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     let Some(Panel::Details {
         id,
@@ -329,6 +348,7 @@ fn wrap_rows(widths: &[f32]) -> Vec<Vec<usize>> {
 }
 
 /// The category choices of an entry (`GroupChoices`): one check box per default group and label.
+#[cfg(windows)]
 fn draw_groups(c: &Canvas<'_, '_>, st: &State, selected: &[String]) -> Result<()> {
     panel_surface(c, ZONE, PANEL_FILL, PANEL_EDGE)?;
     let ids = ClipboardPage::group_ids(st);
@@ -361,6 +381,7 @@ fn draw_groups(c: &Canvas<'_, '_>, st: &State, selected: &[String]) -> Result<()
     button_row(c, st.hover, button_line(), &[close_button()])
 }
 
+#[cfg(windows)]
 fn draw_choice(
     c: &Canvas<'_, '_>,
     st: &State,
@@ -407,6 +428,7 @@ fn draw_choice(
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
 )]
+#[cfg(windows)]
 fn draw_reset(c: &Canvas<'_, '_>, st: &State, (confirm, busy): (&Field, bool)) -> Result<()> {
     let hint = i18n::tr("clipboard.typeDelete");
     let hint_p = para(&hint, 12.5, MUTED, false);
@@ -469,7 +491,7 @@ fn draw_reset(c: &Canvas<'_, '_>, st: &State, (confirm, busy): (&Field, bool)) -
 }
 
 /// The text of the approval prompt for a capture of `size` bytes.
-fn approval_text(capture: &ClipboardCapture, size: i64) -> String {
+pub(super) fn approval_text(capture: &ClipboardCapture, size: i64) -> String {
     i18n::tr("clipboard.largeFile")
         .replace("{0:N1}", &naming::megabytes(size))
         .replace("{1}", &naming::approval_names(&capture.file_paths))
@@ -480,6 +502,7 @@ fn approval_text(capture: &ClipboardCapture, size: i64) -> String {
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
 )]
+#[cfg(windows)]
 fn draw_approval(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     let Some((capture, size)) = st.approvals.front() else {
         return Ok(());
@@ -520,10 +543,12 @@ fn draw_approval(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
 }
 
 /// The status toast at the bottom of the strip (`StatusPanel`).
+#[cfg(windows)]
 fn draw_status(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
-    let Some((message, _)) = &st.status else {
+    let Some((toast, _)) = &st.status else {
         return Ok(());
     };
+    let message = &toast.text;
     let line = Label {
         text: message,
         size: 12.0,

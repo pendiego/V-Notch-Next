@@ -1,0 +1,47 @@
+// The "Midnight" design tokens: the only colour, radius and type source of every window.
+// Values mirror docs/design/build/theme.py.
+export global Midnight {
+    out property <color> notch: #000000;
+    out property <color> s1: #13141a;
+    out property <color> s2: #1c1e26;
+    out property <color> s3: #272a35;
+    out property <color> hair: #ffffff12;
+    out property <color> hair-strong: #ffffff24;
+    out property <color> ink: #f4f5f8;
+    out property <color> ink2: #ffffffa6;
+    out property <color> ink3: #ffffff5c;
+    out property <color> track: #ffffff1f;
+    out property <color> ok: #34d399;
+    out property <color> ok-soft: #34d3992e;
+    out property <color> warn: #ffb224;
+    out property <color> warn-soft: #ffb2242e;
+    out property <color> danger: #ff5f57;
+    out property <color> danger-soft: #ff5f572e;
+    out property <color> win-bg: #0d0e12;
+    out property <color> win-sidebar: #111218;
+    out property <color> on-accent: #050a18;
+    out property <color> scrim: #00000080;
+
+    // Set from Rust: the user's accent swatch.
+    in-out property <color> accent: #6b9bff;
+    out property <color> accent-soft: accent.transparentize(0.82);
+    out property <color> accent-ink: accent.mix(#ffffff, 0.42);
+
+    out property <length> r-xs: 6px;
+    out property <length> r-sm: 10px;
+    out property <length> r-md: 14px;
+    out property <length> r-lg: 18px;
+    out property <length> pad: 20px;
+    out property <length> top: 44px;
+    out property <length> grid: 4px;
+
+    out property <string> font: "Segoe UI";
+    out property <length> display: 40px;
+    out property <length> heading: 24px;
+    out property <length> title: 15px;
+    out property <length> body: 12.5px;
+    out property <length> label: 11.5px;
+    out property <length> caption: 10.5px;
+    out property <int> bold: 700;
+    out property <int> regular: 400;
+}

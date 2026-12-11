@@ -3,9 +3,12 @@
 //! snapshot tool forces this state with a procedural sunset, a fixed bar pose and a fixed ripple phase, so the
 //! comparison with `ref/live-pills.png` is deterministic.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::D2D_RECT_F;
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 
 use super::pill_layout::INSET_DIP;
@@ -13,7 +16,7 @@ use crate::draw::Color;
 use crate::media_art::Artwork;
 
 /// Where the clock's centre sits from the pill's centre, in DIPs (Island's music clock is left of centre).
-pub(super) const CLOCK_DX_DIP: f32 = -27.7;
+pub(crate) const CLOCK_DX_DIP: f32 = -27.7;
 /// Left edge of the weather glyph's box from the pill's centre, in DIPs.
 const GLYPH_LEFT_DIP: f32 = 0.9;
 /// Right edge of the temperature from the pill's centre, in DIPs.
@@ -21,11 +24,11 @@ const TEMP_RIGHT_DIP: f32 = 37.4;
 /// Period of the music ripple on the pill's edge, in milliseconds.
 const RIPPLE_CYCLE_MS: f64 = 700.0;
 /// Ripple phase of the snapshot pose, in radians at the pill's left edge (fitted to Island's sheet: line and sag).
-pub(super) const SAMPLE_RIPPLE_PHASE: f32 = 2.90;
+pub(crate) const SAMPLE_RIPPLE_PHASE: f32 = 2.90;
 /// Bar heights of the snapshot pose, as fractions of the visualizer height (fitted to Island's sheet, 1 px taller).
-pub(super) const SAMPLE_BAR_HEIGHTS: [f64; 4] = [0.568, 0.836, 0.702, 0.836];
+pub(crate) const SAMPLE_BAR_HEIGHTS: [f64; 4] = [0.568, 0.836, 0.702, 0.836];
 /// Tint of the snapshot's bars and edge: the reference's bar colour, fixed so the sample is deterministic.
-pub(super) const SAMPLE_TINT: Color = Color(207, 81, 113, 255);
+pub(crate) const SAMPLE_TINT: Color = Color(207, 81, 113, 255);
 /// Side of the sample artwork in pixels.
 const SAMPLE_SIDE: u32 = 96;
 /// Generation of the sample artwork, distinct from any decoded image.
@@ -33,14 +36,14 @@ const SAMPLE_GENERATION: u64 = u64::MAX - 1;
 
 /// Phase of the music ripple at `now_ms`, in radians.
 #[must_use]
-pub(super) fn ripple_phase(now_ms: f64) -> f32 {
+pub(crate) fn ripple_phase(now_ms: f64) -> f32 {
     let turns = (now_ms % RIPPLE_CYCLE_MS) / RIPPLE_CYCLE_MS;
     (turns * f64::from(TAU)) as f32
 }
 
 /// `area` moved horizontally by `dx` pixels.
 #[must_use]
-pub(super) const fn shift_x(area: D2D_RECT_F, dx: f32) -> D2D_RECT_F {
+pub(crate) const fn shift_x(area: D2D_RECT_F, dx: f32) -> D2D_RECT_F {
     D2D_RECT_F {
         left: area.left + dx,
         right: area.right + dx,
@@ -51,7 +54,7 @@ pub(super) const fn shift_x(area: D2D_RECT_F, dx: f32) -> D2D_RECT_F {
 /// The areas the weather glyph and the temperature are drawn in: each is `area` moved so its edge lands on the
 /// music layout's position, the glyph's left edge and the temperature's right edge (pixels).
 #[must_use]
-pub(super) fn weather_areas(area: D2D_RECT_F, scale: f32) -> (D2D_RECT_F, D2D_RECT_F) {
+pub(crate) fn weather_areas(area: D2D_RECT_F, scale: f32) -> (D2D_RECT_F, D2D_RECT_F) {
     let centre = f32::midpoint(area.left, area.right);
     let glyph_left = centre + GLYPH_LEFT_DIP * scale;
     let temp_right = centre + TEMP_RIGHT_DIP * scale;
@@ -62,7 +65,7 @@ pub(super) fn weather_areas(area: D2D_RECT_F, scale: f32) -> (D2D_RECT_F, D2D_RE
 
 /// The sample artwork of the snapshot's Music pill, built once.
 #[must_use]
-pub(super) fn sample_artwork() -> Arc<Artwork> {
+pub(crate) fn sample_artwork() -> Arc<Artwork> {
     static ART: LazyLock<Arc<Artwork>> = LazyLock::new(|| Arc::new(sunset(SAMPLE_SIDE)));
     Arc::clone(&ART)
 }
@@ -96,7 +99,7 @@ fn sunset(side: u32) -> Artwork {
 
 /// The ink of the line inside the pill's edge: the artwork tint at three quarters brightness.
 #[must_use]
-pub(super) fn edge_ink(tint: Color) -> Color {
+pub(crate) fn edge_ink(tint: Color) -> Color {
     let dim = |channel: u8| u8::try_from(u16::from(channel) * 3 / 4).unwrap_or(u8::MAX);
     Color(dim(tint.0), dim(tint.1), dim(tint.2), tint.3)
 }

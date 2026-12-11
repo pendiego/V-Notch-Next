@@ -4,8 +4,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use vnotch_core::settings::model::NotchSettings;
-use vnotch_rust::sys::m11::engine::TranslationEngine;
+#[cfg(windows)]
+pub use vnotch_rust::sys::m11::engine::TranslationEngine;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(not(windows))]
+use crate::settings_ui::HWND;
+#[cfg(not(windows))]
+use vnotch_core::VnCoreError;
 
 use crate::settings::local_dir;
 
@@ -40,6 +46,7 @@ impl Dirs {
     }
 }
 
+#[cfg(windows)]
 /// Creates the engine, whose wakeups are posted to `hwnd` (`null` posts none).
 ///
 /// # Errors
@@ -54,6 +61,42 @@ pub fn start(dirs: &Dirs, model_id: &str, hwnd: HWND) -> Result<TranslationEngin
     });
     TranslationEngine::create(&config.to_string())
         .map_err(|e| format!("translation engine failed to start: {e}"))
+}
+
+/// Linux: the translation engine is Windows-only, so it never starts here.
+#[cfg(not(windows))]
+pub fn start(_dirs: &Dirs, _model_id: &str, _hwnd: HWND) -> Result<TranslationEngine, String> {
+    Err("the translation engine is unavailable on this platform".to_owned())
+}
+
+/// Linux stand-in for the Windows engine. It is never created here, so its methods are unreachable.
+#[cfg(not(windows))]
+pub enum TranslationEngine {}
+
+/// What the engine answers to a translation request; never produced on Linux.
+#[cfg(not(windows))]
+pub struct TranslateSubmitOutcome {
+    pub job_id: u64,
+    pub cached_json: Option<String>,
+}
+
+#[cfg(not(windows))]
+impl TranslationEngine {
+    pub fn configure(&self, _options_json: &str) -> Result<(), VnCoreError> {
+        match *self {}
+    }
+    pub fn translate(&self, _request_json: &str) -> Result<TranslateSubmitOutcome, VnCoreError> {
+        match *self {}
+    }
+    pub fn download_model(&self, _model_id: &str) -> Result<u64, VnCoreError> {
+        match *self {}
+    }
+    pub fn cancel(&self, _job_id: u64) {
+        match *self {}
+    }
+    pub fn drain_events_json(&self, _max_events: usize) -> Result<Vec<u8>, VnCoreError> {
+        match *self {}
+    }
 }
 
 /// The options that come from settings, in the shape `TranslationEngine::configure` takes.

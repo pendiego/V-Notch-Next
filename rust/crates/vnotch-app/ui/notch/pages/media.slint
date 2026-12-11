@@ -1,0 +1,856 @@
+import { Midnight } from "../../theme/midnight.slint";
+import { MediaSlots } from "media_slots.slint";
+// The Media page on Slint (`src/notch_ui/pages/media.rs`): the artwork backdrop, the cover and its halo, the title and
+// artist rows, the progress bar, the transport row, the volume row and the widget slot (calendar strip or clock face).
+// Every coordinate is in DIPs from the notch's top-left, as measured from the C# build; Rust pushes all animated values
+// through `MediaBridge` and handles every callback, so the curves and timings stay in the Rust models.
+
+// A rectangle in page DIPs.
+export struct MediaBox {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+}
+
+// One layer of a title or artist row while it morphs or scrolls.
+export struct MediaLayer {
+    text: string,
+    opacity: float,
+    offset: length,
+}
+
+// A play or pause glyph.
+export struct MediaGlyph {
+    area: MediaBox,
+    opacity: float,
+}
+
+// A skip arrow: its clip square and the two copies that slide through it (x offset and ink alpha).
+export struct MediaArrow {
+    x: length,
+    y: length,
+    size: length,
+    dx0: length,
+    a0: float,
+    dx1: length,
+    a1: float,
+}
+
+// One day of the calendar strip.
+export struct MediaDay {
+    name: string,
+    number: string,
+}
+
+export global MediaBridge {
+    // Backdrop: the two blurred layers (radial masks baked into their alpha) and the dim over them.
+    in property <image> backdrop-a;
+    in property <MediaBox> backdrop-a-box;
+    in property <image> backdrop-b;
+    in property <MediaBox> backdrop-b-box;
+    in property <float> dim;
+    // Cover.
+    in property <bool> has-art;
+    in property <image> art;
+    in property <image> glow;
+    in property <string> fallback-icon;
+    in property <string> pin-path;
+    in property <float> pin-alpha;
+    // Rows.
+    in property <MediaLayer> title-a;
+    in property <MediaLayer> title-b;
+    in property <MediaLayer> artist-a;
+    in property <MediaLayer> artist-b;
+    in property <color> title-color: Midnight.ink;
+    in property <color> artist-color: Midnight.ink2;
+    // Progress bar. `live` is the live bar's opacity, negative for the normal bar.
+    in property <MediaBox> track;
+    in property <MediaBox> bar-hit;
+    in property <length> fill-w;
+    // The digital card's date line ("Mon 7 Dec").
+    in property <string> date-line;
+    in property <float> live: -1;
+    in property <string> time-left: "0:00";
+    in property <string> time-right: "0:00";
+    in property <length> time-size: 10.5px;
+    in property <length> time-y: 100.5px;
+    // Transport.
+    in property <float> controls-opacity: 1;
+    in property <MediaArrow> prev;
+    in property <MediaArrow> next;
+    in property <string> prev-icon;
+    in property <string> next-icon;
+    in property <MediaBox> disc;
+    in property <MediaGlyph> pause;
+    in property <MediaGlyph> play;
+    in property <string> pause-icon;
+    in property <string> play-icon;
+    // Volume row.
+    in property <float> volume-level;
+    in property <bool> volume-muted;
+    in property <float> volume-scale: 1;
+    in property <string> volume-icon;
+    // Widget slot: "calendar", "analog", "word", "digital" or "none"; the card behind it; the month label.
+    in property <string> slot: "none";
+    in property <MediaBox> slot-box;
+    in property <string> month-from;
+    in property <string> month-to;
+    in property <float> month-mix: 1;
+    // Calendar strip.
+    in property <length> cal-strip;
+    in property <length> cal-disc;
+    in property <float> cal-squash-x: 1;
+    in property <float> cal-squash-y: 1;
+    in property <int> cal-center;
+    in property <[MediaDay]> cal-days;
+    // Clock faces. The analog paths are in the 92 DIP widget square's own coordinates.
+    in property <string> ticks-major;
+    in property <string> ticks-minor;
+    in property <string> markers;
+    in property <string> hand-hour;
+    in property <string> hand-minute;
+    in property <string> hand-second;
+    in property <length> hand-hour-w;
+    in property <length> hand-minute-w;
+    in property <length> hand-second-w;
+    in property <string> date-text;
+    in property <length> date-size;
+    in property <length> date-x;
+    in property <length> date-y;
+    in property <length> hub-r;
+    in property <bool> card-on;
+    in property <bool> month-on;
+    in property <length> marker-w;
+    in property <string> clock-text;
+
+    // Cover: a press on it (opens the browser window of a playing session) and a right press (pins the session).
+    callback art-pressed();
+    callback art-right-pressed();
+    // Transport buttons: 0 previous, 1 play/pause, 2 next.
+    callback transport-pressed(int);
+    callback transport-hover(int, bool);
+    // Progress bar: page coordinates.
+    callback bar-hover(bool);
+    callback bar-pressed(float, float);
+    callback bar-moved(float);
+    callback bar-released(float, float);
+    callback bar-cancelled();
+    // Volume row.
+    callback volume-icon-pressed();
+    callback volume-icon-hover(bool);
+    callback volume-bar-pressed(float);
+    callback volume-bar-moved(float);
+    callback volume-bar-wheel(float);
+    // Widget slot: a press, its moves while held, its release (page coordinates) and the wheel.
+    callback slot-pressed(float, float);
+    callback slot-moved(float, float);
+    callback slot-released(float, float);
+    callback slot-wheel(float);
+}
+
+// The title or artist row: a clip box the two layers slide in, in the board's middle column (x 128, 195 wide).
+component Row {
+    in property <length> center-y;
+    in property <length> font-size;
+    in property <length> row-h: 22px;
+    in property <int> weight: 700;
+    in property <color> ink;
+    in property <MediaLayer> a;
+    in property <MediaLayer> b;
+
+    Rectangle {
+        x: 128px;
+        y: root.center-y - root.row-h / 2;
+        width: 195px;
+        height: root.row-h;
+        clip: true;
+        for layer in [root.a, root.b]: Text {
+            visible: layer.opacity > 0 && layer.text != "";
+            x: layer.offset;
+            y: 0;
+            height: root.row-h;
+            width: max(self.preferred-width, 1px);
+            text: layer.text;
+            opacity: layer.opacity;
+            color: root.ink;
+            font-size: root.font-size;
+            font-weight: root.weight;
+            vertical-alignment: center;
+            overflow: clip;
+        }
+    }
+}
+
+// One skip arrow: three copies in the old canvas became two sliding paths inside the clip square. The model's
+// geometry is the legacy one; `dx`/`dy` move its centre to the board's and `k` scales it (16 DIP box → 14).
+component Arrow {
+    in property <MediaArrow> arrow;
+    in property <string> icon;
+    in property <length> dx;
+    in property <length> dy;
+    in property <float> k: 0.875;
+    Rectangle {
+        width: root.arrow.size * root.k;
+        height: root.arrow.size * root.k;
+        x: root.arrow.x + root.arrow.size / 2 + root.dx - self.width / 2;
+        y: root.arrow.y + root.arrow.size / 2 + root.dy - self.height / 2;
+        clip: true;
+        Path {
+            visible: root.arrow.a0 > 0;
+            x: root.arrow.dx0 * root.k;
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 512;
+            viewbox-height: 512;
+            commands: root.icon;
+            fill: Midnight.ink2;
+            opacity: root.arrow.a0;
+        }
+        Path {
+            visible: root.arrow.a1 > 0;
+            x: root.arrow.dx1 * root.k;
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 512;
+            viewbox-height: 512;
+            commands: root.icon;
+            fill: Midnight.ink2;
+            opacity: root.arrow.a1;
+        }
+    }
+}
+
+// The previous, play/pause and next buttons, re-centred from the model's legacy columns (138, 211.5, 285 at y 122.25)
+// onto the board's (179.5, 225.5, 271.5 at y 115). A button's pointer box does not move with its hover scale.
+component Transport {
+    property <length> dy: -7.25px;
+    property <length> disc-dx: 14px;
+    // The disc is 26 DIP on the board (28 in the model), its glyph 10 DIP high (13).
+    property <float> disc-k: 26 / 28;
+    property <float> glyph-k: 10 / 13;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        opacity: MediaBridge.controls-opacity;
+        Arrow {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            arrow: MediaBridge.prev;
+            icon: MediaBridge.prev-icon;
+            dx: 41.5px;
+            dy: root.dy;
+        }
+        Arrow {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            arrow: MediaBridge.next;
+            icon: MediaBridge.next-icon;
+            dx: -13.5px;
+            dy: root.dy;
+        }
+        Rectangle {
+            width: MediaBridge.disc.w * root.disc-k;
+            height: MediaBridge.disc.h * root.disc-k;
+            x: MediaBridge.disc.x + MediaBridge.disc.w / 2 + root.disc-dx - self.width / 2;
+            y: MediaBridge.disc.y + MediaBridge.disc.h / 2 + root.dy - self.height / 2;
+            border-radius: self.width / 2;
+            background: Midnight.accent;
+        }
+        if MediaBridge.pause.opacity > 0: Path {
+            width: MediaBridge.pause.area.w * root.glyph-k;
+            height: MediaBridge.pause.area.h * root.glyph-k;
+            x: MediaBridge.pause.area.x + MediaBridge.pause.area.w / 2 + root.disc-dx - self.width / 2;
+            y: MediaBridge.pause.area.y + MediaBridge.pause.area.h / 2 + root.dy - self.height / 2;
+            commands: MediaBridge.pause-icon;
+            fill: Midnight.on-accent;
+            opacity: MediaBridge.pause.opacity;
+        }
+        if MediaBridge.play.opacity > 0: Path {
+            width: MediaBridge.play.area.w * root.glyph-k;
+            height: MediaBridge.play.area.h * root.glyph-k;
+            x: MediaBridge.play.area.x + MediaBridge.play.area.w / 2 + root.disc-dx - self.width / 2;
+            y: MediaBridge.play.area.y + MediaBridge.play.area.h / 2 + root.dy - self.height / 2;
+            commands: MediaBridge.play-icon;
+            fill: Midnight.on-accent;
+            opacity: MediaBridge.play.opacity;
+        }
+    }
+
+    // Pointer boxes: 32x26 for the skips, 32x32 for play/pause, centred on the board's row (y 115).
+    for centre[i] in [179.5px, 225.5px, 271.5px]: TouchArea {
+        x: centre - 16px;
+        y: i == 1 ? 99px : 102px;
+        width: 32px;
+        height: i == 1 ? 32px : 26px;
+        clicked => {
+            MediaBridge.transport-pressed(i);
+        }
+        changed has-hover => {
+            MediaBridge.transport-hover(i, self.has-hover);
+        }
+    }
+}
+
+// The progress bar and its two labels.
+component Progress {
+    Rectangle {
+        x: MediaBridge.track.x;
+        y: MediaBridge.track.y;
+        width: MediaBridge.track.w;
+        height: MediaBridge.track.h;
+        border-radius: self.height / 2;
+        background: Midnight.track;
+    }
+    if MediaBridge.live >= 0: Rectangle {
+        x: MediaBridge.track.x;
+        y: MediaBridge.track.y;
+        width: MediaBridge.track.w;
+        height: MediaBridge.track.h;
+        border-radius: self.height / 2;
+        background: Midnight.accent;
+        opacity: MediaBridge.live;
+    }
+    if MediaBridge.live < 0: Rectangle {
+        x: MediaBridge.track.x;
+        y: MediaBridge.track.y;
+        width: max(MediaBridge.track.h, MediaBridge.fill-w);
+        height: MediaBridge.track.h;
+        border-radius: self.height / 2;
+        background: Midnight.accent;
+    }
+    Text {
+        x: 128px;
+        y: MediaBridge.time-y - 10px;
+        height: 20px;
+        width: 60px;
+        text: MediaBridge.time-left;
+        color: Midnight.ink3;
+        font-size: MediaBridge.time-size;
+        font-weight: Midnight.regular;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 323px - 60px;
+        y: MediaBridge.time-y - 10px;
+        height: 20px;
+        width: 60px;
+        text: MediaBridge.time-right;
+        color: Midnight.ink3;
+        font-size: MediaBridge.time-size;
+        font-weight: Midnight.regular;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    bar := TouchArea {
+        x: MediaBridge.bar-hit.x;
+        y: MediaBridge.bar-hit.y;
+        width: MediaBridge.bar-hit.w;
+        height: MediaBridge.bar-hit.h;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                MediaBridge.bar-pressed((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+            } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                MediaBridge.bar-released((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+            } else if event.kind == PointerEventKind.cancel {
+                MediaBridge.bar-cancelled();
+            }
+        }
+        moved => {
+            if self.pressed {
+                MediaBridge.bar-moved((self.x + self.mouse-x) / 1px);
+            }
+        }
+        changed has-hover => {
+            MediaBridge.bar-hover(self.has-hover);
+        }
+    }
+}
+
+// The speaker and the volume slider (board: x 148, 175 wide, centre y 138; thumb 14 DIP).
+component Volume {
+    property <length> fill-w: max(7px, 175px * min(MediaBridge.volume-level, 1));
+    Rectangle {
+        x: 148px;
+        y: 136px;
+        width: 175px;
+        height: 4px;
+        border-radius: 2px;
+        background: Midnight.track;
+    }
+    if !MediaBridge.volume-muted && MediaBridge.volume-level > 0.0001: Rectangle {
+        x: 148px;
+        y: 136px;
+        width: root.fill-w;
+        height: 4px;
+        border-radius: 2px;
+        background: Midnight.accent;
+    }
+    Rectangle {
+        x: 148px + (MediaBridge.volume-muted ? 0px : root.fill-w) - 7px;
+        y: 131px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffff;
+    }
+    Path {
+        x: 134px - 6px * MediaBridge.volume-scale;
+        y: 138px - 6px * MediaBridge.volume-scale;
+        width: 12px * MediaBridge.volume-scale;
+        height: 12px * MediaBridge.volume-scale;
+        commands: MediaBridge.volume-icon;
+        fill: Midnight.ink2;
+        opacity: MediaBridge.volume-muted ? 0.5 : 1;
+    }
+    TouchArea {
+        x: 134px - 11px;
+        y: 130px;
+        width: 22px;
+        height: 16px;
+        clicked => {
+            MediaBridge.volume-icon-pressed();
+        }
+        changed has-hover => {
+            MediaBridge.volume-icon-hover(self.has-hover);
+        }
+    }
+    TouchArea {
+        x: 148px;
+        y: 130px;
+        width: 175px;
+        height: 16px;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                MediaBridge.volume-bar-pressed((self.x + self.mouse-x) / 1px);
+            }
+        }
+        moved => {
+            if self.pressed {
+                MediaBridge.volume-bar-moved((self.x + self.mouse-x) / 1px);
+            }
+        }
+        scroll-event(event) => {
+            MediaBridge.volume-bar-wheel(event.delta-y / 1px);
+            EventResult.accept
+        }
+    }
+}
+
+// The calendar strip: day names, the accent disc and the day numbers, seen through a 95x48 window in the 130x92 card.
+component Strip {
+    Rectangle {
+        x: 356.5px;
+        y: 80px;
+        width: 95px;
+        height: 48px;
+        clip: true;
+        Rectangle {
+            x: MediaBridge.cal-disc + 12px - self.width / 2;
+            y: 28px - self.height / 2;
+            width: 24px * MediaBridge.cal-squash-x;
+            height: 24px * MediaBridge.cal-squash-y;
+            border-radius: self.height / 2;
+            background: Midnight.accent;
+        }
+        for day[i] in MediaBridge.cal-days: Text {
+            x: MediaBridge.cal-strip + i * 30px;
+            y: 0px;
+            width: 30px;
+            height: 12px;
+            text: day.name;
+            color: Midnight.ink3;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        for day[i] in MediaBridge.cal-days: Text {
+            x: MediaBridge.cal-strip + i * 30px;
+            y: 28px - 10px;
+            width: 30px;
+            height: 20px;
+            text: day.number;
+            color: i == MediaBridge.cal-center ? Midnight.on-accent : Midnight.ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The clock faces: the 92 DIP widget square at (358, 44) and the 130x92 digital card at (339, 44).
+component Face {
+    in property <string> kind;
+    Rectangle {
+        x: 358px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
+        if root.kind == "analog": Rectangle {
+            Path {
+                width: 92px;
+                height: 92px;
+                viewbox-width: 92;
+                viewbox-height: 92;
+                commands: MediaBridge.ticks-minor;
+                stroke: Midnight.ink3;
+                stroke-width: 1px;
+            }
+            Path {
+                width: 92px;
+                height: 92px;
+                viewbox-width: 92;
+                viewbox-height: 92;
+                commands: MediaBridge.ticks-major;
+                stroke: Midnight.ink2;
+                stroke-width: 1.4px;
+            }
+            Path {
+                width: 92px;
+                height: 92px;
+                viewbox-width: 92;
+                viewbox-height: 92;
+                commands: MediaBridge.markers;
+                stroke: Midnight.ink;
+                stroke-width: MediaBridge.marker-w;
+                stroke-line-cap: round;
+            }
+            Text {
+                x: MediaBridge.date-x - 20px;
+                y: MediaBridge.date-y - 10px;
+                width: 40px;
+                height: 20px;
+                text: MediaBridge.date-text;
+                color: Midnight.accent-ink;
+                font-size: MediaBridge.date-size;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Path {
+                width: 92px;
+                height: 92px;
+                viewbox-width: 92;
+                viewbox-height: 92;
+                commands: MediaBridge.hand-hour;
+                stroke: Midnight.ink;
+                stroke-width: MediaBridge.hand-hour-w;
+                stroke-line-cap: round;
+            }
+            Path {
+                width: 92px;
+                height: 92px;
+                viewbox-width: 92;
+                viewbox-height: 92;
+                commands: MediaBridge.hand-minute;
+                stroke: Midnight.ink;
+                stroke-width: MediaBridge.hand-minute-w;
+                stroke-line-cap: round;
+            }
+            Path {
+                width: 92px;
+                height: 92px;
+                viewbox-width: 92;
+                viewbox-height: 92;
+                commands: MediaBridge.hand-second;
+                stroke: Midnight.accent;
+                stroke-width: MediaBridge.hand-second-w;
+                stroke-line-cap: round;
+            }
+            Rectangle {
+                x: 46px - MediaBridge.hub-r;
+                y: 46px - MediaBridge.hub-r;
+                width: MediaBridge.hub-r * 2;
+                height: MediaBridge.hub-r * 2;
+                border-radius: MediaBridge.hub-r;
+                background: Midnight.accent;
+            }
+            Rectangle {
+                x: 46px - MediaBridge.hub-r * 0.42;
+                y: 46px - MediaBridge.hub-r * 0.42;
+                width: MediaBridge.hub-r * 0.84;
+                height: MediaBridge.hub-r * 0.84;
+                border-radius: MediaBridge.hub-r * 0.42;
+                background: Midnight.s1;
+            }
+        }
+        if root.kind == "digital": Rectangle {
+            x: -19px;
+            width: 130px;
+            height: 92px;
+            Text {
+                y: 10px;
+                width: parent.width;
+                height: 54px;
+                text: MediaBridge.clock-text;
+                color: Midnight.ink;
+                font-size: Midnight.display;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                y: 64px;
+                width: parent.width;
+                height: 16px;
+                text: MediaBridge.date-line;
+                color: Midnight.accent-ink;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if root.kind == "word": Rectangle {
+            // The text scaled down to fit the square, centred on it (`FitText` with `text_fit`).
+            reference := Text {
+                visible: false;
+                text: MediaBridge.clock-text;
+                font-size: Midnight.title;
+                font-weight: Midnight.bold;
+                line-height-factor: 1;
+            }
+            property <float> fit: min(1, min(64px / max(reference.preferred-width, 1px), 64px / max(reference.preferred-height, 1px)));
+            Text {
+                x: (92px - self.width) / 2;
+                y: (92px - self.height) / 2;
+                width: reference.preferred-width * parent.fit;
+                height: reference.preferred-height * parent.fit;
+                text: MediaBridge.clock-text;
+                color: Midnight.ink;
+                font-size: Midnight.title * parent.fit;
+                font-weight: Midnight.bold;
+                line-height-factor: 1;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component MediaPage {
+    // Backdrop under everything else.
+    Image {
+        x: MediaBridge.backdrop-a-box.x;
+        y: MediaBridge.backdrop-a-box.y;
+        width: MediaBridge.backdrop-a-box.w;
+        height: MediaBridge.backdrop-a-box.h;
+        source: MediaBridge.backdrop-a;
+        image-fit: fill;
+    }
+    Image {
+        x: MediaBridge.backdrop-b-box.x;
+        y: MediaBridge.backdrop-b-box.y;
+        width: MediaBridge.backdrop-b-box.w;
+        height: MediaBridge.backdrop-b-box.h;
+        source: MediaBridge.backdrop-b;
+        image-fit: fill;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Midnight.notch;
+        opacity: MediaBridge.dim;
+    }
+
+    // Cover (92 DIP at 20, 44), its halo and its pin badge; the fallback glyph without artwork.
+    Rectangle {
+        x: 20px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
+        border-radius: Midnight.r-lg;
+        background: Midnight.s2;
+    }
+    if MediaBridge.has-art: Image {
+        x: 20px - 12.6px;
+        y: 44px - 12.6px;
+        width: 117.2px;
+        height: 117.2px;
+        source: MediaBridge.glow;
+        image-fit: fill;
+    }
+    if MediaBridge.has-art: Rectangle {
+        x: 20px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
+        border-radius: Midnight.r-lg;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: MediaBridge.art;
+            image-fit: fill;
+        }
+    }
+    if !MediaBridge.has-art: Path {
+        x: 66px - 12px;
+        y: 90px - 12px;
+        width: 24px;
+        height: 24px;
+        commands: MediaBridge.fallback-icon;
+        fill: Midnight.ink3;
+    }
+    // The badge sits on the cover's corner and reaches past it, so its box is the cover's plus 10 DIPs on every side.
+    if MediaBridge.pin-alpha > 0.001: Path {
+        x: 10px;
+        y: 34px;
+        width: 112px;
+        height: 112px;
+        viewbox-x: -10;
+        viewbox-y: -10;
+        viewbox-width: 112;
+        viewbox-height: 112;
+        commands: MediaBridge.pin-path;
+        fill: Midnight.accent;
+        opacity: MediaBridge.pin-alpha;
+    }
+    TouchArea {
+        x: 20px;
+        y: 44px;
+        width: 92px;
+        height: 92px;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.has-hover {
+                MediaBridge.art-pressed();
+            } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                MediaBridge.art-right-pressed();
+            }
+        }
+    }
+
+    Row {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        center-y: 49px;
+        font-size: Midnight.title;
+        ink: MediaBridge.title-color;
+        a: MediaBridge.title-a;
+        b: MediaBridge.title-b;
+    }
+    Row {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        center-y: 64px;
+        row-h: 16px;
+        weight: Midnight.regular;
+        font-size: Midnight.label;
+        ink: MediaBridge.artist-color;
+        a: MediaBridge.artist-a;
+        b: MediaBridge.artist-b;
+    }
+    Progress {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+    Transport {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+    Volume {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+
+    // Widget slot: the card behind it, the month, and its content.
+    if MediaBridge.card-on: Rectangle {
+        x: MediaBridge.slot-box.x;
+        y: MediaBridge.slot-box.y;
+        width: MediaBridge.slot-box.w;
+        height: MediaBridge.slot-box.h;
+        border-radius: Midnight.r-lg;
+        background: Midnight.s1;
+    }
+    if MediaBridge.month-on: Rectangle {
+        x: 404px - 30px;
+        y: 50px;
+        width: 60px;
+        height: 16px;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: MediaBridge.month-from;
+            color: Midnight.accent-ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            opacity: 1 - MediaBridge.month-mix;
+        }
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: MediaBridge.month-to;
+            color: Midnight.accent-ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            opacity: MediaBridge.month-mix;
+        }
+    }
+    if MediaBridge.slot == "calendar": Strip {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+    Face {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        kind: MediaBridge.slot;
+    }
+    MediaSlots {
+        x: MediaBridge.slot-box.x;
+        y: MediaBridge.slot-box.y;
+        width: MediaBridge.slot-box.w;
+        height: MediaBridge.slot-box.h;
+        kind: MediaBridge.slot;
+    }
+    if MediaBridge.slot-box.w > 0: TouchArea {
+        x: MediaBridge.slot-box.x;
+        y: MediaBridge.slot-box.y;
+        width: MediaBridge.slot-box.w;
+        height: MediaBridge.slot-box.h;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                MediaBridge.slot-pressed((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+            } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                MediaBridge.slot-released((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+            }
+        }
+        moved => {
+            if self.pressed {
+                MediaBridge.slot-moved((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+            }
+        }
+        scroll-event(event) => {
+            MediaBridge.slot-wheel(event.delta-y / 1px);
+            EventResult.accept
+        }
+    }
+}

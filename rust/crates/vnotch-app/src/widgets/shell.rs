@@ -1,6 +1,7 @@
 //! The expanded notch: navigation bar, status area and the page selected by the active view. Transient surfaces
 //! (the startup greeting and notification banners) replace the page while they are on screen.
 
+#[cfg(windows)]
 use std::cell::{Cell, OnceCell, RefCell};
 
 use vnotch_core::platform::nav_tabs::{
@@ -8,55 +9,108 @@ use vnotch_core::platform::nav_tabs::{
 };
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use crate::ai_feed::AiUsageFeed;
-use crate::banner::{AppNotice, Banners, Frame, Gate, Geometry, NoticeOptions, Step};
+use crate::banner::NoticeOptions;
+#[cfg(windows)]
+use crate::banner::Step;
+#[cfg(windows)]
+use crate::banner::{AppNotice, Banners, Frame, Gate, Geometry};
+#[cfg(windows)]
 use crate::banner_layout::Measure;
+#[cfg(windows)]
 use crate::debug_samples::{self, Sample};
-use crate::draw::{Anchor, Color, DrawCx, FitText, LocalTime, Weight, Widget};
+use crate::draw::{Color};
+#[cfg(windows)]
+use crate::draw::{Anchor, FitText, LocalTime, Weight};
+#[cfg(windows)]
+use crate::draw::{DrawCx, Widget};
+#[cfg(windows)]
 use crate::easing::now_ms;
+#[cfg(windows)]
 use crate::flow::{FlowText, Place};
+#[cfg(windows)]
 use crate::greeting::{Greeting, GreetingShape, NotchSize};
+#[cfg(windows)]
 use crate::media_feed::MediaConfig;
+#[cfg(windows)]
 use crate::notes::NotesPage;
 use crate::notification_feed;
+#[cfg(windows)]
 use crate::pill_status::PillStatus;
+#[cfg(windows)]
 use crate::reminders::{self, Reminders};
 use crate::settings_ui::live;
+#[cfg(windows)]
 use crate::ticks::now_ticks;
 use crate::updates::{self, DownloadState};
 use crate::visualizer::{Visualizer, configure_audio_device, primary_refresh_hz};
-use crate::visualizer_math::{ExitDebounce, THUMB_SIZE, compact_placement, target_fps};
-use crate::{app_settings, icon_data, local_time, nav, theme};
+use crate::visualizer_math::{target_fps};
+#[cfg(windows)]
+use crate::visualizer_math::{ExitDebounce, THUMB_SIZE, compact_placement};
+use crate::{icon_data, nav, theme};
+#[cfg(windows)]
+use crate::{app_settings, local_time};
 
+#[cfg(windows)]
 use super::ai_page::{self, AiAction};
+#[cfg(windows)]
 use super::ai_stat_widget::{AiStatWidget, AiView};
+#[cfg(windows)]
 use super::audio_page::AudioPage;
+#[cfg(windows)]
 use super::banner_card;
 use super::battery_page;
+#[cfg(windows)]
 use super::bluetooth_pill::BluetoothPill;
+#[cfg(windows)]
 use super::calendar_strip::CalendarStrip;
 use super::clipboard_page::ClipboardPage;
-use super::controls_page::{self, ControlsPage};
+use super::controls_page::{self};
+#[cfg(windows)]
+use super::controls_page::{ControlsPage};
+#[cfg(windows)]
 use super::effects::{self, PillLine};
-use super::input::{Drag, Key, KeyboardRequest};
+#[cfg(windows)]
+use super::input::{Drag, KeyboardRequest};
+#[cfg(windows)]
+use super::input::{Key};
+#[cfg(windows)]
 use super::media_page::MediaPage;
-use super::media_volume::{self, MediaVolume, Part, VolumeDrag};
+#[cfg(windows)]
+use super::media_volume::{MediaVolume};
+#[cfg(windows)]
+use super::media_volume::{self, Part, VolumeDrag};
+#[cfg(windows)]
 use super::pill_look::PillLook;
+#[cfg(windows)]
 use super::pill_readout::{self, PillReadout};
+#[cfg(windows)]
 use super::recording_glance;
+#[cfg(windows)]
 use super::sensors::Sensors;
+#[cfg(windows)]
 use super::system_monitor_widget::{Presence, SystemMonitor};
+#[cfg(windows)]
 use super::timer_page::{CompletionClick, TimerFrame, TimerPage};
+#[cfg(windows)]
 use super::timer_paint::PillShape;
-use super::tooltip::{Tip, Tooltip};
+#[cfg(windows)]
+use super::tooltip::{Tooltip};
+#[cfg(windows)]
+use super::tooltip::{Tip};
+#[cfg(windows)]
 use super::volume_hud::{Pill, VolumeHud, Wheel};
+#[cfg(windows)]
 use super::{AnalogClock, DigitalClock, WordClock};
+#[cfg(windows)]
 use super::{pill_garland, pill_pet};
 
-const UPDATE_GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
+pub(crate) const UPDATE_GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
 /// The keyboard focus ring around the focused navigation control.
 const FOCUS_RING: Color = Color(255, 255, 255, 0xE6);
 /// Label size of the active navigation tab, in DIPs.
@@ -67,18 +121,18 @@ const NAV_RIGHT_RESERVE: f32 = 40.0;
 const GEAR_BUTTON_DIP: f32 = 20.0;
 
 /// Centre of the status row's settings gear, in DIPs from the right edge.
-const GEAR_RIGHT: f32 = 25.6;
+pub(crate) const GEAR_RIGHT: f32 = 25.6;
 /// Centre of the status row's pin, in DIPs from the right edge: left of the gear.
-const PIN_RIGHT: f32 = 81.2;
+pub(crate) const PIN_RIGHT: f32 = 81.2;
 /// The pin's centre while the battery indicator shows: left of the battery's label and icon.
-const PIN_RIGHT_BATTERY: f32 = 57.0;
+pub(crate) const PIN_RIGHT_BATTERY: f32 = 57.0;
 /// Left of the battery: while the update icon shows (it sits at `UPDATE_RIGHT`, where the pin would overlap it) and on
 /// the Clipboard tray, whose own header icons fill the space right of the tabs.
-const PIN_RIGHT_TRAY: f32 = 178.0;
+pub(crate) const PIN_RIGHT_TRAY: f32 = 178.0;
 /// Centre of the update icon, in DIPs from the right edge.
-const UPDATE_RIGHT: f32 = 53.4;
+pub(crate) const UPDATE_RIGHT: f32 = 53.4;
 /// Centre height of the status row's icons, in DIPs from the top.
-const STATUS_TOP: f32 = 14.3;
+pub(crate) const STATUS_TOP: f32 = 14.3;
 /// Pointer target around a status icon, in DIPs: larger than the 16 DIP glyph so it is easy to hit.
 const STATUS_TARGET: f32 = 24.0;
 
@@ -94,7 +148,7 @@ fn status_target(center_x: f32) -> (f32, f32, f32, f32) {
 }
 
 /// Whether `(x, y)` lies within the pointer target of a status icon centred on `center_x`.
-fn status_target_hit(x: f32, y: f32, center_x: f32) -> bool {
+pub(crate) fn status_target_hit(x: f32, y: f32, center_x: f32) -> bool {
     let (left, top, width, height) = status_target(center_x);
     (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
 }
@@ -199,6 +253,7 @@ impl Slot {
     }
 }
 
+#[cfg(windows)]
 /// A press on the expanded widget. A horizontal swipe of [`WIDGET_SWIPE_DIP`] cycles the widget (C#
 /// `OnCalendarWidgetMouseMoveDrag`); a press that never leaves [`WIDGET_TAP_DIP`] is a click.
 struct WidgetDrag {
@@ -207,6 +262,7 @@ struct WidgetDrag {
     switched: bool,
 }
 
+#[cfg(windows)]
 impl Drag for WidgetDrag {
     fn update(&mut self, _shell: &Shell, x: f32, y: f32) -> bool {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
@@ -214,7 +270,7 @@ impl Drag for WidgetDrag {
         if self.switched || dx.abs() < WIDGET_SWIPE_DIP {
             return false;
         }
-        Shell::cycle_expanded_widget(dx < 0.0);
+        cycle_expanded_widget(dx < 0.0);
         self.switched = true;
         true
     }
@@ -224,6 +280,7 @@ impl Drag for WidgetDrag {
     }
 }
 
+#[cfg(windows)]
 /// The expanded widget's drag, when the press at `(x, y)` lands on the widget shown in `slot`.
 fn widget_drag(slot: Slot, x: f32, y: f32) -> Option<Box<dyn Drag>> {
     if !slot.hit(x, y) {
@@ -236,6 +293,7 @@ fn widget_drag(slot: Slot, x: f32, y: f32) -> Option<Box<dyn Drag>> {
     }))
 }
 
+#[cfg(windows)]
 /// Shell state that starts empty: the banner queue, the pointer and focus bookkeeping, and the page volume row.
 #[derive(Default)]
 struct Transient {
@@ -266,6 +324,7 @@ struct Transient {
 /// from the window procedure: presses and releases (`press_page`, `drag_start`, `drag_move`, `drag_end`),
 /// the wheel (`wheel`), keys (`key`, `focus_lost`), and the periodic `tick`. The page's requests back to the
 /// window (`take_keyboard`, `take_collapse`) are polled after each of those.
+#[cfg(windows)]
 pub struct Shell {
     /// The widget shown in the Media page's clock slot, from the `ExpandedWidget` setting.
     slot: Cell<Slot>,
@@ -363,7 +422,7 @@ const fn key_for(view: NotchView) -> &'static str {
 
 /// Saves the tab order with `dragged` moved to `target`'s place (C# `PersistNavTabOrderFromUI`), unless the saved
 /// order already matches.
-fn persist_tab_order(dragged: NotchView, target: NotchView) {
+pub(crate) fn persist_tab_order(dragged: NotchView, target: NotchView) {
     let cfg = crate::settings_ui::live::current();
     let order = resolve_full_nav_tab_order(Some(&cfg.nav_tab_order), Some(&NAV_TAB_KEYS));
     let saved = nav::moved_order(&order, key_for(dragged), key_for(target)).join(",");
@@ -382,6 +441,7 @@ fn persist_tab_order(dragged: NotchView, target: NotchView) {
 const NAV_ICON: f32 = 18.0;
 
 /// Fills a Phosphor icon on its 256 unit canvas into `dest` (`left, top, width, height`).
+#[cfg(windows)]
 fn nav_glyph(cx: &DrawCx<'_>, path: &str, dest: (f32, f32, f32, f32), color: Color) -> Result<()> {
     let view = crate::icons::Viewbox {
         canvas: (256.0, 256.0),
@@ -395,7 +455,8 @@ fn tab_ink(active: bool) -> Color {
     if active { theme::PANEL } else { theme::INK_DIM }
 }
 
-fn icon_for(view: NotchView) -> &'static str {
+/// The Phosphor path of the tab icon of `view`.
+pub(crate) fn icon_for(view: NotchView) -> &'static str {
     match view {
         NotchView::Secondary => icon_data::NAV_TRAY,
         NotchView::Timer => icon_data::NAV_TIMER,
@@ -454,7 +515,7 @@ pub fn page_size(view: NotchView, island: bool) -> (f64, f64) {
 pub const MAX_PAGE_SIZE: (f64, f64) = (620.0, 378.0);
 
 /// A visualizer on the settings' capture device, capped to the animation rate.
-fn visualizer_for(cfg: &NotchSettings) -> Visualizer {
+pub(crate) fn visualizer_for(cfg: &NotchSettings) -> Visualizer {
     configure_audio_device(&cfg.visualizer_audio_device_id);
     let mut visualizer = Visualizer::new();
     visualizer.set_target_fps(animation_rate(cfg));
@@ -462,7 +523,7 @@ fn visualizer_for(cfg: &NotchSettings) -> Visualizer {
 }
 
 /// The navigation tabs the settings show, in their saved order.
-fn initial_tabs(cfg: &NotchSettings) -> Vec<NotchView> {
+pub(crate) fn initial_tabs(cfg: &NotchSettings) -> Vec<NotchView> {
     visible_tabs(
         &cfg.nav_tab_order,
         &crate::settings_ui::live::visible_nav_tabs(cfg),
@@ -478,6 +539,7 @@ fn notice_options(cfg: &NotchSettings) -> NoticeOptions {
     }
 }
 
+#[cfg(windows)]
 impl Shell {
     /// Creates the shell from the settings. `timer_clock` is the Timer page's face; the Media page's widget follows
     /// the expanded widget setting.
@@ -538,6 +600,7 @@ impl Shell {
     }
 
     /// Draws the compact media thumbnail and the visualizer, when the compact content shows.
+    #[cfg(windows)]
     fn draw_compact(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
         if !self.update_compact() {
             return Ok(());
@@ -704,6 +767,10 @@ impl Shell {
 
     /// Applies the tab order, tab visibility, clock faces and device settings of `cfg` to the running shell.
     /// A hidden camera tab stops the camera at once (`StopCameraPreviewForViewExit`).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one flat list of setting-to-service hand-offs"
+    )]
     pub fn apply_settings(&self, cfg: &NotchSettings) {
         let tabs = visible_tabs(
             &cfg.nav_tab_order,
@@ -718,8 +785,7 @@ impl Shell {
         }
         *self.tabs.borrow_mut() = tabs;
         self.slot.set(Slot::of(&cfg.expanded_widget));
-        self.clock_face
-            .set(Slot::clock_face(&cfg.clock_page_style));
+        self.clock_face.set(Slot::clock_face(&cfg.clock_page_style));
         self.ai_compact.set(cfg.ai_usage_compact);
         self.pill.sync(cfg);
         *self.timer_clock.borrow_mut() = super::clock_for_style(&cfg.clock_page_style, false);
@@ -938,6 +1004,7 @@ impl Shell {
     }
 
     /// Draws the download card in the folded pill, with the pill line and the timer's completion over it.
+    #[cfg(windows)]
     fn draw_download_pill(
         &self,
         cx: &DrawCx<'_>,
@@ -950,6 +1017,7 @@ impl Shell {
     }
 
     /// Draws the shelf's count between the weather glyph and the clock, when files are on the shelf.
+    #[cfg(windows)]
     fn draw_shelf_count(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
         match self.pill_shelf_count() {
             0 => Ok(()),
@@ -1581,6 +1649,7 @@ impl Shell {
 
     /// The folded pill's clock. While music plays it sits left of centre with the weather beside it (Island's music
     /// layout); otherwise it is centred.
+    #[cfg(windows)]
     fn draw_clock(
         &self,
         (cx, area): (&DrawCx<'_>, D2D_RECT_F),
@@ -1604,33 +1673,14 @@ impl Shell {
     }
 
     /// The folded pill's resting content: the time, centred (Island's folded pill).
+    #[cfg(windows)]
     pub(super) fn draw_idle_clock(
         cx: &DrawCx<'_>,
         area: D2D_RECT_F,
         time: &LocalTime,
         charge: Option<&super::idle_pill::Charge>,
     ) -> Result<()> {
-        let cfg = crate::settings_ui::live::current();
-        let (hour, suffix) = if cfg.pill_clock_24h {
-            (time.hour, "")
-        } else {
-            let h = time.hour % 12;
-            (
-                if h == 0 { 12 } else { h },
-                if time.hour < 12 { " AM" } else { " PM" },
-            )
-        };
-        let seconds = if cfg.pill_clock_seconds {
-            format!(":{:02}", time.second)
-        } else {
-            String::new()
-        };
-        let text = if cfg.pill_clock_24h {
-            format!("{hour:02}:{:02}{seconds}", time.minute)
-        } else {
-            format!("{hour}:{:02}{seconds}{suffix}", time.minute)
-        };
-        super::idle_pill::draw_clock(cx, area, &text, charge)
+        super::idle_pill::draw_clock(cx, area, &pill_readout::clock_text(time), charge)
     }
 
     /// Whether the expanded notch shows the Media page, whose widget slot is drawn.
@@ -2011,46 +2061,46 @@ impl Shell {
         }
         true
     }
+}
 
-    /// Moves the expanded widget one step along the C# order and saves it (C# `CycleExpandedWidget`).
-    pub fn cycle_expanded_widget(forward: bool) {
-        const ORDER: [&str; 7] = [
-            "calendar",
-            "clock",
-            "wordclock",
-            "digitalclock",
-            "weather",
-            "sysmon",
-            "aiusage",
-        ];
-        let mut next = (*live::current()).clone();
-        let len = ORDER.len();
-        let current = ORDER
-            .iter()
-            .position(|w| w.eq_ignore_ascii_case(&next.expanded_widget))
-            .unwrap_or(0);
-        let index = if forward {
-            (current + 1) % len
-        } else {
-            (current + len - 1) % len
-        };
-        ORDER[index].clone_into(&mut next.expanded_widget);
-        live::preview(&next);
-        if let Err(e) = live::apply() {
-            crate::log::error("WIDGET", &e);
-        }
+/// Moves the expanded widget one step along the C# order and saves it (C# `CycleExpandedWidget`).
+pub(crate) fn cycle_expanded_widget(forward: bool) {
+    const ORDER: [&str; 7] = [
+        "calendar",
+        "clock",
+        "wordclock",
+        "digitalclock",
+        "weather",
+        "sysmon",
+        "aiusage",
+    ];
+    let mut next = (*live::current()).clone();
+    let len = ORDER.len();
+    let current = ORDER
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case(&next.expanded_widget))
+        .unwrap_or(0);
+    let index = if forward {
+        (current + 1) % len
+    } else {
+        (current + len - 1) % len
+    };
+    ORDER[index].clone_into(&mut next.expanded_widget);
+    live::preview(&next);
+    if let Err(e) = live::apply() {
+        crate::log::error("WIDGET", &e);
     }
 }
 
-pub(super) struct NotchSpace {
+pub(crate) struct NotchSpace {
     left: f32,
     scale: f32,
-    pub(super) width: f32,
+    pub(crate) width: f32,
     height: f32,
 }
 
 impl NotchSpace {
-    pub(super) const fn for_popup(scale: f32, width: f32, height: f32) -> Self {
+    pub(crate) const fn for_popup(scale: f32, width: f32, height: f32) -> Self {
         Self {
             left: 0.0,
             scale,
@@ -2059,19 +2109,19 @@ impl NotchSpace {
         }
     }
 
-    pub(super) fn x(&self, dip: f32) -> f32 {
+    pub(crate) fn x(&self, dip: f32) -> f32 {
         self.left + dip * self.scale
     }
 
-    pub(super) fn y(&self, dip: f32) -> f32 {
+    pub(crate) fn y(&self, dip: f32) -> f32 {
         dip * self.scale
     }
 
-    pub(super) fn height(&self) -> f32 {
+    pub(crate) fn height(&self) -> f32 {
         self.height
     }
 
-    pub(super) fn rect(&self, left_top: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
+    pub(crate) fn rect(&self, left_top: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
         (
             self.x(left_top.0),
             self.y(left_top.1),
@@ -2080,11 +2130,12 @@ impl NotchSpace {
         )
     }
 
-    pub(super) fn centered(&self, center: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
+    pub(crate) fn centered(&self, center: (f32, f32), size: (f32, f32)) -> (f32, f32, f32, f32) {
         self.rect((center.0 - size.0 / 2.0, center.1 - size.1 / 2.0), size)
     }
 }
 
+#[cfg(windows)]
 pub(super) fn text<'a>(text: &'a str, size_dip: f32, color: Color, cx: &DrawCx<'_>) -> FitText<'a> {
     FitText {
         text,
@@ -2096,8 +2147,10 @@ pub(super) fn text<'a>(text: &'a str, size_dip: f32, color: Color, cx: &DrawCx<'
     }
 }
 
+#[cfg(windows)]
 impl Shell {
     /// The keyboard focus ring around a navigation tab, or around the gear past the last tab (C# WPF focus visual).
+    #[cfg(windows)]
     fn draw_focus_ring(&self, cx: &DrawCx<'_>, space: &NotchSpace, stop: usize) -> Result<()> {
         let (ring, radius) = if let Some((left, top, width, height)) = self.tab_rect(stop) {
             (
@@ -2114,6 +2167,7 @@ impl Shell {
 
     /// The thin line inside the folded pill's liquid bottom edge: dark grey at rest, inked by the artwork while music
     /// plays (the edge carries the ripple).
+    #[cfg(windows)]
     fn draw_pill_line(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
         let cfg = crate::settings_ui::live::current();
         if !cfg.pill_show_line || self.pill_content() == super::pill_width::PillContent::Pet {
@@ -2168,6 +2222,7 @@ impl Shell {
     }
 
     /// The tab strip, then the focus ring of the focused tab or the gear.
+    #[cfg(windows)]
     fn draw_nav(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
         self.draw_tabs(cx, space)?;
         let stop = self.focus.get();
@@ -2179,6 +2234,7 @@ impl Shell {
 
     /// The tab icons, the active tab's pill with its label when the label fits, and the cells the pointer hits. A tab
     /// that is pressed or gliding shows the plain layout, so the reorder keeps its fixed slots.
+    #[cfg(windows)]
     fn draw_tabs(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
         let now = self.frame_now.get();
         let active = self.view.get();
@@ -2217,6 +2273,7 @@ impl Shell {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn draw_status(&self, cx: &DrawCx<'_>, space: &NotchSpace, view: NotchView) -> Result<()> {
         let from_right = |dip: f32| space.width - dip;
         if self.sensors.show_battery() && view != NotchView::AiUsage {
@@ -2247,6 +2304,7 @@ impl Shell {
 }
 
 /// The label shown in a tab's pill when `shown` and it fits before `limit`, and the pill's width at `left`.
+#[cfg(windows)]
 fn tab_label(
     cx: &DrawCx<'_>,
     tab: NotchView,
@@ -2262,6 +2320,7 @@ fn tab_label(
 
 /// Width of an active tab's label in DIPs.
 /// The width of the active tab's pill: the icon slot, plus the label when there is one.
+#[cfg(windows)]
 fn label_pill(cx: &DrawCx<'_>, label: Option<&str>) -> Result<f32> {
     let Some(name) = label else {
         return Ok(nav::SLOT);
@@ -2270,12 +2329,14 @@ fn label_pill(cx: &DrawCx<'_>, label: Option<&str>) -> Result<f32> {
 }
 
 /// Fills the active tab's pill, `width` DIPs wide from `left`.
+#[cfg(windows)]
 fn fill_tab_pill(cx: &DrawCx<'_>, space: &NotchSpace, left: f32, width: f32) -> Result<()> {
     let rect = space.rect((left, nav::TOP), (width, nav::SLOT));
     cx.rounded_rect(rect, nav::SLOT / 2.0 * cx.scale, theme::TAB_PILL)
 }
 
 /// Draws a tab's label beside its icon, at the pill's text position.
+#[cfg(windows)]
 fn draw_tab_label(cx: &DrawCx<'_>, space: &NotchSpace, left: f32, name: &str) -> Result<()> {
     let at = (
         space.x(left + nav::SLOT + nav::PILL_GAP),
@@ -2288,13 +2349,14 @@ fn draw_tab_label(cx: &DrawCx<'_>, space: &NotchSpace, left: f32, name: &str) ->
     )
 }
 
+#[cfg(windows)]
 fn label_width(cx: &DrawCx<'_>, name: &str) -> Result<f32> {
     Ok(cx.text_width(&text(name, NAV_LABEL_DIP, theme::INK, cx))? / cx.scale)
 }
 
 /// Whether an update is on offer: a newer release exists, or its installer is downloading or ready (C#
 /// `UpdateNotificationButton` is shown only then).
-fn update_offered() -> bool {
+pub(crate) fn update_offered() -> bool {
     updates::service().is_some_and(|service| {
         let (check, download) = service.status();
         matches!(check, updates::CheckState::Available(_))
@@ -2307,7 +2369,7 @@ fn update_offered() -> bool {
 
 /// The text beside the update icon while the installer downloads: the percent once the size is known (C#
 /// `UpdateNotificationButton` tooltip), else `Preparing...` or `Downloading...`.
-fn update_progress_label() -> Option<String> {
+pub(crate) fn update_progress_label() -> Option<String> {
     let (_, DownloadState::Running { downloaded, total }) = updates::service()?.status() else {
         return None;
     };
@@ -2333,9 +2395,11 @@ pub(super) fn ellipsize(name: &str, size_dip: f32, width_dip: f32) -> String {
     format!("{kept}\u{2026}")
 }
 
+#[cfg(windows)]
 impl Shell {
     /// The Media page's widget slot (C# `ClockWidgetPresenter.ApplyExpandedWidgetMode`): the calendar strip, a clock
     /// face, the weather, or nothing for `none`.
+    #[cfg(windows)]
     fn draw_media_page(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         self.media.draw(cx, space)?;
         self.draw_slot_card(cx, space)?;
@@ -2367,6 +2431,7 @@ impl Shell {
 
     /// The rounded card behind the widget slot: the calendar strip and the clock and weather faces sit on it. The
     /// system monitor and AI usage columns keep the panel's black.
+    #[cfg(windows)]
     fn draw_slot_card(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
         let (rect, radius) = match self.slot.get() {
             Slot::Calendar => (CALENDAR_CARD, theme::RADIUS_TILE),
@@ -2381,6 +2446,7 @@ impl Shell {
 
     /// The month beside the calendar and the clock faces. C# hides it under the weather, the system monitor, the AI
     /// usage and `none`.
+    #[cfg(windows)]
     fn draw_month(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         if !matches!(
             self.slot.get(),
@@ -2401,6 +2467,7 @@ impl Shell {
     }
 
     /// The clock face of the slot: word and digital clocks, else the analog clock.
+    #[cfg(windows)]
     fn draw_face(cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime, slot: Slot) -> Result<()> {
         match slot {
             Slot::WordClock => WordClock.draw(cx, area, time),
@@ -2425,6 +2492,7 @@ impl Shell {
     }
 
     /// The AI usage stat in the widget slot, drawn from the composed model at the current time.
+    #[cfg(windows)]
     fn draw_ai_stat(&self, cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
         let model = self.ai.model();
         let view = AiView {
@@ -2436,6 +2504,7 @@ impl Shell {
         self.ai_stat.draw(cx, column, &view)
     }
 
+    #[cfg(windows)]
     fn draw_page(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         match self.view.get() {
             NotchView::Media => self.draw_media_page(cx, space, time),
@@ -2480,6 +2549,7 @@ pub fn animation_rate(cfg: &NotchSettings) -> f64 {
     )
 }
 
+#[cfg(windows)]
 impl Shell {
     /// Follows the media into the compact content: it shows while media is wanted and for the exit delay
     /// after it stops. Returns whether the compact content is shown.
@@ -2519,7 +2589,9 @@ impl Shell {
     }
 }
 
+#[cfg(windows)]
 impl Widget for Shell {
+    #[cfg(windows)]
     fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         let now = self.frame_now.get();
         if let Some(greeting) = self.greeting.borrow().as_ref()
@@ -2552,6 +2624,7 @@ impl Widget for Shell {
         self.transient.tooltip.draw(cx, &space)
     }
 
+    #[cfg(windows)]
     fn draw_collapsed(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         let sampled = debug_samples::pill_sample().map(|_| debug_samples::pill_time(*time));
         let time = sampled.as_ref().unwrap_or(time);
@@ -2602,9 +2675,11 @@ fn start_feeds(cfg: &NotchSettings) -> AiUsageFeed {
     start_ai_feed(cfg)
 }
 
+#[cfg(windows)]
 impl Shell {
     /// Draws the timer or computer-load row in place of the idle clock, with the privacy dot, the pill line and the
     /// timer's completion overlay.
+    #[cfg(windows)]
     fn draw_readout(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         let cfg = crate::settings_ui::live::current();
         let live = pill_readout::Live {
@@ -2636,6 +2711,7 @@ impl Shell {
 
     /// The privacy dot, hidden while the greeting plays and faded back in when it ends (C#
     /// `RestorePrivacyDotVisibility`); it keeps left of the temperature at `temp_left`, when one shows.
+    #[cfg(windows)]
     fn draw_privacy_dot(
         &self,
         cx: &DrawCx<'_>,
@@ -2667,6 +2743,7 @@ impl Shell {
 
     /// Draws the content that fills the whole folded pill (a glance, the volume HUD, the timer or sensors row, a
     /// download); returns whether one did.
+    #[cfg(windows)]
     fn draw_takeover(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<bool> {
         let now = self.frame_now.get();
         if self.bluetooth_pill.borrow().is_visible() {
@@ -2695,6 +2772,7 @@ impl Shell {
     }
 
     /// Draws what the garland adds to the folded pill; returns whether the pet shows instead of the idle clock.
+    #[cfg(windows)]
     fn draw_pill_decor(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<bool> {
         use super::pill_width::PillContent;
         let content = self.pill_content();
@@ -2705,6 +2783,7 @@ impl Shell {
     }
 
     /// Left edge of the temperature the privacy dot keeps clear of: the pet's, or the idle pill's.
+    #[cfg(windows)]
     fn pill_temp_left(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, pet: bool) -> Result<Option<f32>> {
         if pet {
             return pill_pet::temp_left(cx, area, self.sensors.pill_forecast().as_ref());
@@ -2713,6 +2792,7 @@ impl Shell {
     }
 
     /// The weather of the folded pill: beside the clock for the pet, at the ends of the idle pill otherwise.
+    #[cfg(windows)]
     fn draw_pill_weather(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, pet: bool) -> Result<()> {
         if pet {
             return pill_pet::draw_weather(
@@ -2749,6 +2829,7 @@ impl Shell {
     }
 
     /// Draws the Media page's volume row (C# `VolumeControlArea`).
+    #[cfg(windows)]
     fn draw_media_volume(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
         self.transient
             .media_volume
@@ -2825,14 +2906,14 @@ impl Shell {
 }
 
 /// The Width setting's default, the width at which each content keeps its own resting width.
-const DEFAULT_PILL_SETTING_WIDTH: f64 = 230.0;
+pub(crate) const DEFAULT_PILL_SETTING_WIDTH: f64 = 230.0;
 
 /// The Dynamic Island width setting's default.
-const ISLAND_DEFAULT_SETTING_WIDTH: f64 = 220.0;
+pub(crate) const ISLAND_DEFAULT_SETTING_WIDTH: f64 = 220.0;
 
 /// `base` moved by the active width setting's distance from its `default`, never below `floor` times `base` and never
 /// wider than the window the notch draws in (`MAX_PAGE_SIZE.0`; the swap chain would cut the rest).
-fn pill_width_for_setting(base: f64, setting: f64, default: f64, floor: f64) -> f64 {
+pub(crate) fn pill_width_for_setting(base: f64, setting: f64, default: f64, floor: f64) -> f64 {
     (base + setting - default)
         .max(base * floor)
         .min(MAX_PAGE_SIZE.0)

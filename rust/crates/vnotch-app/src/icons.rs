@@ -1,12 +1,16 @@
 //! Vector icons from XAML path data, cached as Direct2D geometries.
 
+#[cfg(windows)]
 use std::cell::RefCell;
+#[cfg(windows)]
 use std::collections::HashMap;
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_F, D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
     D2D1_FIGURE_END_OPEN, D2D1_FILL_MODE_ALTERNATE, D2D1_FILL_MODE_WINDING,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_CAP_STYLE_FLAT,
     D2D1_DASH_STYLE_SOLID, D2D1_LINE_JOIN_MITER, D2D1_LINE_JOIN_ROUND,
@@ -14,23 +18,31 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1Factory, ID2D1GeometrySink, ID2D1PathGeometry,
     ID2D1StrokeStyle,
 };
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
+#[cfg(windows)]
 use crate::pathdata::{self, Path, Seg};
 
+#[cfg(windows)]
 struct Icon {
     geometry: ID2D1PathGeometry,
     bounds: (f32, f32, f32, f32),
 }
 
+#[cfg(windows)]
 /// Geometries by path-data string, created on first use.
 pub struct PathCache {
     factory: ID2D1Factory,
     icons: RefCell<HashMap<String, Option<Icon>>>,
 }
 
+#[cfg(windows)]
 impl PathCache {
     /// Creates an empty cache building geometries with `factory`.
     #[must_use]
@@ -48,10 +60,12 @@ impl PathCache {
     }
 }
 
+#[cfg(windows)]
 fn point(p: [f32; 2]) -> Vector2 {
     Vector2 { X: p[0], Y: p[1] }
 }
 
+#[cfg(windows)]
 fn arc_segment(arc: pathdata::Arc) -> D2D1_ARC_SEGMENT {
     D2D1_ARC_SEGMENT {
         point: point(arc.to),
@@ -73,6 +87,7 @@ fn arc_segment(arc: pathdata::Arc) -> D2D1_ARC_SEGMENT {
     }
 }
 
+#[cfg(windows)]
 /// Adds `seg` to `sink`; returns whether a figure is open afterwards.
 ///
 /// # Safety
@@ -115,6 +130,7 @@ unsafe fn add_segment(sink: &ID2D1GeometrySink, seg: Seg, open: bool) -> bool {
     }
 }
 
+#[cfg(windows)]
 fn build_geometry(factory: &ID2D1Factory, path: &Path) -> Result<ID2D1PathGeometry> {
     // SAFETY: plain COM calls on live objects; the sink is closed before the geometry is used.
     unsafe {
@@ -137,6 +153,7 @@ fn build_geometry(factory: &ID2D1Factory, path: &Path) -> Result<ID2D1PathGeomet
     }
 }
 
+#[cfg(windows)]
 fn build_icon(factory: &ID2D1Factory, data: &str) -> Option<Icon> {
     let path = pathdata::parse(data)?;
     let geometry = build_geometry(factory, &path).ok()?;
@@ -177,6 +194,7 @@ pub struct Viewbox {
     pub dest: (f32, f32, f32, f32),
 }
 
+#[cfg(windows)]
 /// The uniform scale-and-centre transform of `bounds` into `dest` (a `Viewbox` with `Stretch="Uniform"`).
 fn fit_matrix(bounds: (f32, f32, f32, f32), dest: (f32, f32, f32, f32)) -> Option<Matrix3x2> {
     let (min_x, min_y, max_x, max_y) = bounds;
@@ -195,6 +213,7 @@ fn fit_matrix(bounds: (f32, f32, f32, f32), dest: (f32, f32, f32, f32)) -> Optio
     })
 }
 
+#[cfg(windows)]
 impl DrawCx<'_> {
     /// The cached geometry and bounds of `data`, built on first use; `None` for malformed data.
     fn cached_path(&self, data: &str) -> Option<(ID2D1PathGeometry, (f32, f32, f32, f32))> {
@@ -331,56 +350,6 @@ impl DrawCx<'_> {
             self.dc.SetTransform(&raw const identity);
         }
         Ok(())
-    }
-
-    /// Strokes the arc of a ring `(center, radius, width)` in pixels, `fraction` (0 to 1) of the circle
-    /// from the top, clockwise. The geometry is a 100 unit circle in 0.5% steps, so the path cache stays small.
-    ///
-    /// # Errors
-    /// Returns the failing brush or stroke-style creation.
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "the step count is clamped to 0..=200"
-    )]
-    pub fn ring_arc(
-        &self,
-        (center, radius, width): ((f32, f32), f32, f32),
-        fraction: f32,
-        color: Color,
-    ) -> Result<()> {
-        let steps = (fraction.clamp(0.0, 1.0) * 200.0).round() as u32;
-        if steps == 0 {
-            return Ok(());
-        }
-        let data = if steps >= 200 {
-            "M0,-100 A100,100 0 1 1 0,100 A100,100 0 1 1 0,-100 Z".to_owned()
-        } else {
-            let angle = f64::from(steps) / 200.0 * std::f64::consts::TAU;
-            format!(
-                "M0,-100 A100,100 0 {} 1 {:.3},{:.3}",
-                u8::from(steps > 100),
-                100.0 * angle.sin(),
-                -100.0 * angle.cos()
-            )
-        };
-        let scale = radius / 100.0;
-        let matrix = Matrix3x2 {
-            M11: scale,
-            M22: scale,
-            M31: center.0,
-            M32: center.1,
-            ..Matrix3x2::identity()
-        };
-        let paint = PathPaint {
-            fill: None,
-            stroke: Some(PathStroke {
-                width: width / scale,
-                color,
-                round_join: false,
-            }),
-        };
-        self.path(&data, matrix, &paint)
     }
 
     /// Fills the path `data` stretched to exactly fill `dest` `(left, top, width, height)`, like a XAML

@@ -1,13 +1,13 @@
-//! Settings window state and pointer input: page and search, the edited draft, focus, hover and
-//! pressed states, scrolling, drags, dropdowns, confirmations and banners. Painting reads this state
-//! and records the clickable regions it drew into [`Ui::hits`], so input always matches the picture.
+//! Settings window state and input: page and search, the edited draft, focus, the text being typed,
+//! confirmations, banners and what each row's controls do. The Slint view ([`super::slint`]) reads this
+//! state and reports every user action through [`Ui::activate`] and the other entry points.
 
 use std::time::{Duration, Instant};
 
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::normalize_process_priority;
 use vnotch_core::settings::store::PresetSessionState;
-use windows_sys::Win32::Foundation::HWND;
+use super::HWND;
 
 use super::pages::PAGES;
 use super::schema::{ActionCx, ActionFn, Button, Confirm, Control, Notice, Tone};
@@ -16,33 +16,8 @@ use super::textbuf::TextBuf;
 use super::{actions, edit, live};
 use crate::i18n;
 
-/// Pixels per wheel notch, in DIP.
-const WHEEL_STEP: f32 = 56.0;
-/// How long the pointer rests on a sidebar page before its tooltip shows (WPF `ToolTipService`).
-const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
 /// How long a button's feedback stays under its row (C# fade 120 + 160 + hold 1300 + fades).
 const NOTICE_LIFETIME: Duration = Duration::from_millis(2400);
-
-/// A rectangle in DIPs, relative to the settings window's client area.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rect {
-    /// Left edge.
-    pub x: f32,
-    /// Top edge.
-    pub y: f32,
-    /// Width.
-    pub w: f32,
-    /// Height.
-    pub h: f32,
-}
-
-impl Rect {
-    /// Whether the point `(x, y)` lies inside the rectangle.
-    #[must_use]
-    pub fn contains(self, x: f32, y: f32) -> bool {
-        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
-    }
-}
 
 /// Which part of a row's control a region is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,8 +28,6 @@ pub enum Part {
     Option(usize),
     /// List item `n` (navigation tab check, ordered item, preset).
     Item(usize),
-    /// Drag handle of list item `n`.
-    Handle(usize),
     /// Move the selected list item up.
     Up,
     /// Move the selected list item down.
@@ -88,8 +61,6 @@ pub enum BannerKey {
 pub enum Target {
     /// Sidebar page button.
     Nav(usize),
-    /// Sidebar search box.
-    Search,
     /// The search box's clear button, or the empty-state "Clear search" button.
     SearchClear,
     /// A row's control.
@@ -104,30 +75,6 @@ pub enum Target {
     Row(Entry),
     /// The red Quit row under the sidebar pages.
     Quit,
-    /// The scrollbar thumb.
-    Thumb,
-    /// Area that swallows clicks (a dialog's backdrop and card).
-    Block,
-}
-
-impl Target {
-    /// The row this target belongs to, if any.
-    #[must_use]
-    pub const fn entry(self) -> Option<Entry> {
-        match self {
-            Self::Control(e, _) | Self::Row(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
-/// One clickable region produced by the last paint.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Hit {
-    /// Where the region is, in DIPs.
-    pub rect: Rect,
-    /// What it does.
-    pub target: Target,
 }
 
 /// Which text the keyboard types into.
@@ -139,58 +86,6 @@ pub enum Focus {
     Search,
     /// A text, secret or shortcut box.
     Field(Entry),
-}
-
-/// A pointer drag in progress.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Drag {
-    /// A slider's thumb, with its track in DIPs.
-    Slider(Entry, Rect),
-    /// A list item being moved: list row, item index, pointer y at the start, item pitch.
-    Reorder {
-        /// The list row.
-        entry: Entry,
-        /// Index of the dragged item.
-        from: usize,
-        /// Pointer y where the drag started.
-        y0: f32,
-        /// Current pointer y.
-        y: f32,
-        /// Distance between item tops.
-        pitch: f32,
-        /// Number of items.
-        count: usize,
-    },
-    /// The scrollbar thumb: pointer y and scroll offset at the start, scroll per DIP of travel.
-    Thumb {
-        /// Pointer y at the start.
-        y0: f32,
-        /// Scroll offset at the start.
-        scroll0: f32,
-        /// Content scrolled per DIP the thumb moves.
-        ratio: f32,
-    },
-}
-
-impl Drag {
-    /// Slot a reorder drag currently targets.
-    #[must_use]
-    pub fn reorder_slot(self) -> Option<(Entry, usize, usize)> {
-        let Self::Reorder {
-            entry,
-            from,
-            y0,
-            y,
-            pitch,
-            count,
-        } = self
-        else {
-            return None;
-        };
-        let shift = ((y - y0) / pitch.max(1.0)).round() as isize;
-        let to = (from as isize + shift).clamp(0, count as isize - 1) as usize;
-        Some((entry, from, to))
-    }
 }
 
 /// What the window must do after an input.
@@ -242,22 +137,7 @@ const DISCARD_CONFIRM: Confirm = Confirm {
     danger: true,
 };
 
-/// Where a sidebar tooltip is in its show delay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tip {
-    /// No sidebar page is hovered.
-    Idle,
-    /// The pointer entered a page at this time; the tooltip is not due yet.
-    Waiting(Instant),
-    /// The tooltip is showing.
-    Shown,
-}
-
 /// The settings window's state.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "independent view flags: focus ring, reveal, banners and scroll repaint"
-)]
 pub struct Ui {
     /// Selected page index into [`PAGES`].
     pub page: usize,
@@ -272,34 +152,8 @@ pub struct Ui {
     pub focus: Focus,
     /// Buffer of the focused field.
     pub field: TextBuf,
-    /// Keyboard focus for Tab navigation.
+    /// The control keyboard input is aimed at.
     pub key_focus: Option<Target>,
-    /// Whether to draw the focus ring (after keyboard use, until the next click).
-    pub focus_visible: bool,
-    /// Row whose dropdown is open, and the highlighted option.
-    pub open: Option<(Entry, usize)>,
-    /// Scroll offset of the content, in DIPs.
-    pub scroll: f32,
-    /// Height of the content as laid out by the last paint, in DIPs.
-    pub content_h: f32,
-    /// Height of the visible content area, in DIPs.
-    pub viewport_h: f32,
-    /// Rectangles of [`Self::focusables`], in the same order.
-    pub focus_rects: Vec<Rect>,
-    /// The last paint scrolled the view and must be drawn again.
-    pub repaint: bool,
-    /// Region under the pointer.
-    pub hover: Option<Target>,
-    /// State of the hovered sidebar page's tooltip.
-    pub tip: Tip,
-    /// Region being pressed.
-    pub pressed: Option<Target>,
-    /// Drag in progress.
-    pub drag: Option<Drag>,
-    /// Clickable regions of the last paint, in paint order.
-    pub hits: Vec<Hit>,
-    /// Keyboard-focusable targets of the last paint, in tab order.
-    pub focusables: Vec<Target>,
     /// Secret rows whose key is shown in clear.
     pub revealed: Vec<Entry>,
     /// Feedback under rows, with when it was posted.
@@ -314,8 +168,6 @@ pub struct Ui {
     pub presets: Option<PresetSessionState>,
     /// The preset this PC's hardware fits (`-1` until detected).
     pub recommended: i32,
-    /// Scroll the keyboard-focused control into view on the next paint.
-    pub reveal: bool,
     /// Foldable sections whose state differs from their default.
     pub flipped: Vec<Entry>,
     /// The settings window (owner of dialogs).
@@ -336,19 +188,6 @@ impl Ui {
             focus: Focus::None,
             field: TextBuf::default(),
             key_focus: None,
-            focus_visible: false,
-            open: None,
-            scroll: 0.0,
-            content_h: 0.0,
-            viewport_h: 0.0,
-            hover: None,
-            tip: Tip::Idle,
-            pressed: None,
-            drag: None,
-            hits: Vec::new(),
-            focusables: Vec::new(),
-            focus_rects: Vec::new(),
-            repaint: false,
             revealed: Vec::new(),
             notices: Vec::new(),
             selected: Vec::new(),
@@ -356,7 +195,6 @@ impl Ui {
             restart_banner: false,
             presets,
             recommended: -1,
-            reveal: false,
             flipped: Vec::new(),
             hwnd,
         }
@@ -475,12 +313,6 @@ impl Ui {
         entry.row().enabled.is_none_or(|p| p(&self.draft))
     }
 
-    /// The largest scroll offset that keeps the content filling the viewport.
-    #[must_use]
-    pub fn max_scroll(&self) -> f32 {
-        (self.content_h - self.viewport_h).max(0.0)
-    }
-
     /// The selected item of list row `entry`.
     #[must_use]
     pub fn selected_item(&self, entry: Entry) -> usize {
@@ -570,199 +402,14 @@ impl Ui {
         }
     }
 
-    // ---- pointer ------------------------------------------------------------------------------
-
-    pub(super) fn hit_at(&self, x: f32, y: f32) -> Option<Target> {
-        self.hits
-            .iter()
-            .rev()
-            .find(|h| h.rect.contains(x, y))
-            .map(|h| h.target)
-    }
-
-    /// Records the pointer position; returns whether the hovered region changed.
-    pub fn hover_at(&mut self, x: f32, y: f32) -> bool {
-        let hit = self.hit_at(x, y);
-        let changed = hit != self.hover;
-        if changed {
-            self.tip = if matches!(hit, Some(Target::Nav(_))) {
-                Tip::Waiting(Instant::now())
-            } else {
-                Tip::Idle
-            };
-        }
-        self.hover = hit;
-        changed
-    }
-
-    /// Shows the hovered sidebar page's tooltip once the pointer rested on it for [`TOOLTIP_DELAY`];
-    /// returns whether it just appeared (the window must repaint).
-    pub fn tooltip_due(&mut self) -> bool {
-        let Tip::Waiting(since) = self.tip else {
-            return false;
-        };
-        let due = since.elapsed() >= TOOLTIP_DELAY;
-        if due {
-            self.tip = Tip::Shown;
-        }
-        due
-    }
-
-    /// Clears the pointer state when it leaves the window.
-    pub fn pointer_left(&mut self) -> bool {
-        self.tip = Tip::Idle;
-        self.hover.take().is_some()
-    }
-
-    /// Scrolls by `notches` wheel steps (positive is up); scrolls an open dropdown's list too.
-    pub fn wheel(&mut self, notches: f32) -> Reaction {
-        let before = self.scroll;
-        self.scroll = (self.scroll - notches * WHEEL_STEP).clamp(0.0, self.max_scroll());
-        self.open = None;
-        if (self.scroll - before).abs() < f32::EPSILON {
-            Reaction::None
-        } else {
-            Reaction::Redraw
-        }
-    }
-
-    /// Handles a left press at `(x, y)`.
-    pub fn press(&mut self, x: f32, y: f32) -> Reaction {
-        self.focus_visible = false;
-        let target = self.hit_at(x, y);
-        if self.confirm.is_some() && !matches!(target, Some(Target::Confirm(_))) {
-            return Reaction::None;
-        }
-        let Some(target) = target else {
-            return self.press_background();
-        };
-        if !matches!(target, Target::Control(_, Part::Option(_))) && self.open.is_some() {
-            let inside = self.open.is_some_and(|(e, _)| target.entry() == Some(e));
-            self.open = None;
-            if !inside {
-                self.blur_field();
-                return Reaction::Redraw;
-            }
-            return Reaction::Redraw;
-        }
-        if !matches!(
-            target,
-            Target::Search | Target::Control(_, Part::Main | Part::Reveal)
-        ) {
-            self.blur_field();
-        }
-        self.pressed = Some(target);
-        self.key_focus = (!matches!(target, Target::Row(_))).then_some(target);
-        self.begin_drag(target, x, y);
-        Reaction::Redraw
-    }
-
-    fn begin_drag(&mut self, target: Target, x: f32, y: f32) {
-        match target {
-            Target::Control(entry, Part::Main) if self.enabled(entry) => {
-                if let Some(track) = self.slider_track(entry) {
-                    self.drag = Some(Drag::Slider(entry, track));
-                    self.slide(entry, track, x);
-                }
-            }
-            Target::Control(entry, Part::Handle(i)) if self.enabled(entry) => {
-                self.drag = Some(Drag::Reorder {
-                    entry,
-                    from: i,
-                    y0: y,
-                    y,
-                    pitch: super::paint::LIST_PITCH,
-                    count: self.list_len(entry),
-                });
-            }
-            Target::Thumb => {
-                let ratio = if self.viewport_h > 0.0 {
-                    self.content_h / self.viewport_h
-                } else {
-                    1.0
-                };
-                self.drag = Some(Drag::Thumb {
-                    y0: y,
-                    scroll0: self.scroll,
-                    ratio,
-                });
-            }
-            _ => {}
-        }
-    }
-
-    fn slider_track(&self, entry: Entry) -> Option<Rect> {
-        if !matches!(entry.row().control, Control::Slider(..)) {
-            return None;
-        }
-        self.hits.iter().find_map(|h| match h.target {
-            Target::Control(e, Part::Main) if e == entry => Some(super::paint::track_of(h.rect)),
-            _ => None,
-        })
-    }
-
-    fn slide(&mut self, entry: Entry, track: Rect, x: f32) {
+    /// Sets slider `entry` to `fraction` (0 = min, 1 = max) of its range and commits the preview.
+    pub fn slide_to(&mut self, entry: Entry, fraction: f64) {
         let Control::Slider(_, range) = entry.row().control else {
             return;
         };
-        let t = f64::from(((x - track.x) / track.w.max(1.0)).clamp(0.0, 1.0));
-        let shown = range.min + t * (range.max - range.min);
+        let shown = range.min + fraction.clamp(0.0, 1.0) * (range.max - range.min);
         edit::set_slider(entry.row(), &mut self.draft, shown);
         self.commit_draft();
-    }
-
-    /// Pointer movement while a button is held.
-    pub fn drag_to(&mut self, x: f32, y: f32) -> Reaction {
-        let Some(drag) = self.drag else {
-            return Reaction::None;
-        };
-        match drag {
-            Drag::Slider(entry, track) => self.slide(entry, track, x),
-            Drag::Reorder { .. } => {
-                if let Some(Drag::Reorder { y: cur, .. }) = self.drag.as_mut() {
-                    *cur = y;
-                }
-            }
-            Drag::Thumb { y0, scroll0, ratio } => {
-                self.scroll = (scroll0 + (y - y0) * ratio).clamp(0.0, self.max_scroll());
-            }
-        }
-        Reaction::Redraw
-    }
-
-    /// Ends a press: finishes drags, or runs the pressed target when released over it.
-    pub fn release(&mut self, x: f32, y: f32) -> Reaction {
-        let pressed = self.pressed.take();
-        match self.drag.take() {
-            Some(drag @ Drag::Reorder { .. }) => {
-                if let Some((entry, from, to)) = drag.reorder_slot() {
-                    if from == to {
-                        self.select_item(entry, from);
-                    } else {
-                        self.move_item(entry, from, to);
-                    }
-                }
-                return Reaction::Redraw;
-            }
-            Some(_) => return Reaction::Redraw,
-            None => {}
-        }
-        match pressed {
-            Some(target) if self.hit_at(x, y) == Some(target) => self.activate(target),
-            _ => Reaction::Redraw,
-        }
-    }
-
-    fn press_background(&mut self) -> Reaction {
-        self.blur_field();
-        let was = self.open.is_some() || self.key_focus.is_some();
-        self.open = None;
-        self.key_focus = None;
-        if was {
-            Reaction::Redraw
-        } else {
-            Reaction::None
-        }
     }
 
     // ---- activation (pointer release, Enter or Space) ----------------------------------------
@@ -771,10 +418,6 @@ impl Ui {
     pub fn activate(&mut self, target: Target) -> Reaction {
         match target {
             Target::Nav(i) => self.select_page(i),
-            Target::Search => {
-                self.focus = Focus::Search;
-                Reaction::Redraw
-            }
             Target::SearchClear => {
                 self.query = TextBuf::default();
                 self.research();
@@ -792,9 +435,7 @@ impl Ui {
                 crate::notch::request_quit();
                 Reaction::Redraw
             }
-            Target::Control(..) | Target::Row(_) | Target::Thumb | Target::Block => {
-                Reaction::Redraw
-            }
+            Target::Control(..) | Target::Row(_) => Reaction::Redraw,
         }
     }
 
@@ -809,8 +450,6 @@ impl Ui {
         self.page = index;
         self.query = TextBuf::default();
         self.results.clear();
-        self.scroll = 0.0;
-        self.open = None;
         crate::log::info("SETTINGS", &format!("page {}", PAGES[index].id));
         Reaction::Redraw
     }
@@ -835,7 +474,6 @@ impl Ui {
                 edit::set_toggle(row, &mut self.draft, i == 1);
                 self.commit_draft();
             }
-            (Control::Choice(..), Part::Main) => self.toggle_open(entry),
             (Control::Choice(..), Part::Option(i)) => self.choose(entry, i),
             (Control::Text(..) | Control::Secret(_), Part::Main) => self.focus_field(entry),
             (Control::Secret(_), Part::Reveal) => self.toggle_reveal(entry),
@@ -874,19 +512,8 @@ impl Ui {
         self.commit_draft();
     }
 
-    fn toggle_open(&mut self, entry: Entry) {
-        if self.open.is_some_and(|(e, _)| e == entry) {
-            self.open = None;
-            return;
-        }
-        let choices = edit::options(entry.row(), &self.draft);
-        let stored = edit::choice_value(entry.row(), &mut self.draft.clone());
-        self.open = Some((entry, edit::selected_index(&choices, &stored)));
-    }
-
     /// Selects option `index` of dropdown `entry`.
     pub fn choose(&mut self, entry: Entry, index: usize) {
-        self.open = None;
         let choices = edit::options(entry.row(), &self.draft);
         if let Some(choice) = choices.get(index) {
             edit::choose(entry.row(), &mut self.draft, &choice.value);
@@ -904,14 +531,14 @@ impl Ui {
 
     /// C# `UpdateNavTabVisibility`: the Camera tab mirrors `HideCamera`; Media cannot be hidden.
     fn flip_tab(&mut self, index: usize) {
-        let order = super::paint::nav_tab_order(&self.draft);
+        let order = edit::nav_tab_order(&self.draft);
         let Some(token) = order.get(index) else {
             return;
         };
         if token.eq_ignore_ascii_case("Media") {
             return;
         }
-        let visible = super::paint::nav_tab_visible(&self.draft, token);
+        let visible = edit::nav_tab_visible(&self.draft, token);
         if token == "Camera" {
             self.draft.hide_camera = visible;
         }
@@ -920,10 +547,10 @@ impl Ui {
         self.commit_draft();
     }
 
-    fn list_len(&self, entry: Entry) -> usize {
+    pub(super) fn list_len(&self, entry: Entry) -> usize {
         match entry.row().control {
             Control::Order(list) => (list.items)(&self.draft).len(),
-            Control::NavTabs => super::paint::nav_tab_order(&self.draft).len(),
+            Control::NavTabs => edit::nav_tab_order(&self.draft).len(),
             _ => 0,
         }
     }
@@ -939,7 +566,7 @@ impl Ui {
                 edit::set_order(entry.row(), &mut self.draft, &items);
             }
             Control::NavTabs => {
-                let items = edit::moved(super::paint::nav_tab_order(&self.draft), from, to);
+                let items = edit::moved(edit::nav_tab_order(&self.draft), from, to);
                 self.draft.nav_tab_order = items.join(",");
             }
             _ => return,
@@ -968,6 +595,20 @@ impl Ui {
         let text = edit::text_value(entry.row(), &mut self.draft.clone());
         self.field = TextBuf::new(&text);
         self.focus = Focus::Field(entry);
+    }
+
+    /// Focuses text row `entry` and replaces its text with `text`, then writes it into the draft.
+    pub fn edit_field(&mut self, entry: Entry, text: &str) {
+        self.focus_field(entry);
+        self.field = TextBuf::new(text);
+        self.sync_field(false);
+    }
+
+    /// Replaces the search text with `text` and focuses the search box.
+    pub fn set_query(&mut self, text: &str) {
+        self.query = TextBuf::new(text);
+        self.focus = Focus::Search;
+        self.research();
     }
 
     /// Writes the focused field into the draft (every keystroke for plain text, as C# previews
@@ -1054,7 +695,7 @@ impl Ui {
     )]
     fn pick_preset(&mut self, entry: Entry, index: usize) {
         let has_backup = self.presets.as_ref().is_some_and(|p| p.has_user_backup);
-        let id = super::paint::preset_ids(has_backup)
+        let id = edit::preset_ids(has_backup)
             .get(index)
             .copied()
             .unwrap_or(-1);
@@ -1164,9 +805,9 @@ impl Ui {
         Reaction::Redraw
     }
 
-    /// Escape: closes the innermost layer (dialog, dropdown, field, search), else the window.
+    /// Escape: closes the innermost layer (dialog, field, search), else the window.
     pub fn escape(&mut self) -> Reaction {
-        if self.confirm.take().is_some() || self.open.take().is_some() {
+        if self.confirm.take().is_some() {
             return Reaction::Redraw;
         }
         if self.focus == Focus::Search && !self.query.is_empty() {

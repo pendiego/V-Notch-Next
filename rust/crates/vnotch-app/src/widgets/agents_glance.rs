@@ -1,28 +1,32 @@
 //! The collapsed pill's agent glance: a coloured dot and the most urgent status of the coding agents, with the number of
 //! busy sessions at the right when there are several.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use vnotch_core::agents::board::Status;
 
+use super::canvas::{Canvas, text};
 use super::pill_layout::{GAP_DIP, SECONDARY_DIP, left_edge, mid_y, right_edge};
-use super::shell::text;
 use crate::agents::glance::Glance;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Anchor, Color};
 use crate::i18n;
 use crate::theme;
 
 const DOT_DIP: f32 = 3.0;
-const AMBER: Color = Color(0xF5, 0xB8, 0x4B, 255);
-const GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
+const AMBER: Color = theme::WARN;
+const GREEN: Color = theme::OK;
 
 /// Draws `glance` inside the collapsed notch `area` (window pixels).
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
-pub(super) fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, glance: &Glance) -> Result<()> {
-    let s = cx.scale;
+pub(crate) fn draw(cx: &dyn Canvas, area: D2D_RECT_F, glance: &Glance) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     let (dot, key) = match glance.status {
         Status::NeedsAttention => (AMBER, "agents.needsYou"),

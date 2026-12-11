@@ -1,36 +1,16 @@
-//! Keyboard and pointer input for the translation window.
+//! Commands the translation window sends to its model: the languages, the clipboard and the
+//! buttons. Text editing itself is the window's text field.
 
-use vnotch_core::translation::SUPPORTED_LANGUAGE_CODES;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_BACK, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB,
-    VK_UP,
-};
+use std::sync::LazyLock;
+
+use vnotch_core::translation::{SUPPORTED_LANGUAGE_CODES, english_name};
 
 use crate::i18n::tr;
 use crate::log;
 use crate::window_kit::clipboard;
-use crate::window_kit::input;
-use crate::window_kit::popup::{Host, Modifiers, MouseKind};
 
 use super::Translation;
-use super::models::Action;
 use super::status::{Status, Tone};
-use super::view;
-
-/// Virtual-key code of `A`.
-const KEY_A: u16 = 0x41;
-/// Virtual-key code of `C`.
-const KEY_C: u16 = 0x43;
-/// Virtual-key code of `D`.
-const KEY_D: u16 = 0x44;
-/// Virtual-key code of `O`.
-const KEY_O: u16 = 0x4F;
-/// Virtual-key code of `P`.
-const KEY_P: u16 = 0x50;
-/// Virtual-key code of `V`.
-const KEY_V: u16 = 0x56;
-/// Virtual-key code of `X`.
-const KEY_X: u16 = 0x58;
 
 /// Puts `text` on the clipboard, logging a refusal; returns whether it was stored.
 fn to_clipboard(text: &str) -> bool {
@@ -41,154 +21,68 @@ fn to_clipboard(text: &str) -> bool {
     stored
 }
 
+/// The supported language codes by English name: the order of the window's language lists.
+pub(super) fn sorted_codes() -> &'static [&'static str] {
+    static SORTED: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+        let mut codes = SUPPORTED_LANGUAGE_CODES.to_vec();
+        codes.sort_by_key(|code| english_name(code));
+        codes
+    });
+    &SORTED
+}
+
 impl Translation {
-    /// Handles a key press: plain keys edit or move, Ctrl keys run commands.
-    pub(super) fn on_key(&mut self, host: Host, key: u16, mods: Modifiers) {
-        if mods.ctrl {
-            self.on_ctrl_key(key, mods.shift);
-        } else {
-            self.on_plain_key(host, key, mods.shift);
-        }
-        self.follow_caret();
-    }
-
-    fn on_plain_key(&mut self, host: Host, key: u16, shift: bool) {
-        match key {
-            VK_ESCAPE => host.hide(),
-            VK_RETURN if shift => self.input.insert_str("\n"),
-            VK_RETURN => self.submit(host),
-            VK_BACK => self.input.backspace(),
-            VK_DELETE => self.input.delete_forward(),
-            VK_LEFT => self.input.move_left(shift),
-            VK_RIGHT => self.input.move_right(shift),
-            VK_UP => self.move_vertically(-1, shift),
-            VK_DOWN => self.move_vertically(1, shift),
-            VK_HOME => self.input.move_home(shift),
-            VK_END => self.input.move_end(shift),
-            _ => {}
-        }
-    }
-
-    fn on_ctrl_key(&mut self, key: u16, shift: bool) {
-        match key {
-            VK_TAB => self.cycle_target(),
-            VK_BACK => self.input.delete_word_back(),
-            VK_LEFT => self.input.move_word_left(shift),
-            VK_RIGHT => self.input.move_word_right(shift),
-            KEY_A => self.input.select_all(),
-            KEY_C if shift => self.copy_result(),
-            KEY_C => self.copy_selection(),
-            KEY_X => self.cut_selection(),
-            KEY_V => self.paste(),
-            KEY_D => self.run_action(Action::Download),
-            KEY_O => self.run_action(Action::Import),
-            KEY_P => self.run_action(Action::Format),
-            _ => {}
-        }
-    }
-
-    /// Inserts a typed character at the caret.
-    pub(super) fn on_char(&mut self, c: char) {
-        let mut buf = [0; 4];
-        self.insert_text(c.encode_utf8(&mut buf));
-    }
-
-    /// Inserts `text` (typed, or committed by an input method) at the caret.
-    pub(super) fn insert_text(&mut self, text: &str) {
-        self.input.insert_str(text);
-        self.follow_caret();
-    }
-
-    /// Handles a pointer event in DIPs: placing and extending the caret, or copying the result.
-    pub(super) fn on_mouse(&mut self, kind: MouseKind, point: (f32, f32), shift: bool) {
-        let (x, y) = point;
-        match kind {
-            MouseKind::Down => self.on_press(x, y, shift),
-            MouseKind::Drag if self.dragging => self.place_caret_at(x, y, true),
-            MouseKind::Drag | MouseKind::Move => {}
-            MouseKind::Up => self.dragging = false,
-        }
-        self.follow_caret();
-    }
-
-    fn on_press(&mut self, x: f32, y: f32, shift: bool) {
-        if self.press_button(x, y) {
-            return;
-        }
-        if view::contains(view::INPUT_BOX, x, y) {
-            self.dragging = true;
-            self.place_caret_at(x, y, shift);
-        } else if view::contains(view::RESULT_BOX, x, y) {
-            self.copy_result();
-        }
-    }
-
-    fn place_caret_at(&mut self, x: f32, y: f32, extend: bool) {
-        let origin = view::input_origin(self.input_scroll);
-        let field = view::input_field(
-            &self.input,
-            view::PLACEHOLDER_TEXT,
-            self.caret_visible,
-            None,
-        );
-        let at = input::hit(&field, origin, x, y).ok();
-        if let Some(at) = at {
-            self.input.place_caret(at, extend);
-        }
-    }
-
-    fn move_vertically(&mut self, direction: i32, extend: bool) {
-        let field = view::input_field(
-            &self.input,
-            view::PLACEHOLDER_TEXT,
-            self.caret_visible,
-            None,
-        );
-        let target = input::vertical_target(&field, direction).ok();
-        if let Some(at) = target {
-            self.input.place_caret(at, extend);
-        }
-    }
-
-    /// Scrolls the result by `delta` DIPs, clamped to its content.
-    pub(super) fn scroll_result(&mut self, delta: f32) {
-        let content = self.result_content_height().unwrap_or(0.0);
-        let max = (content - view::RESULT_INNER.3).max(0.0);
-        self.result_scroll = (self.result_scroll + delta).clamp(0.0, max);
-    }
-
     /// Moves the target language to the next supported code, cancelling any running translation.
-    fn cycle_target(&mut self) {
+    pub(super) fn cycle_target(&mut self) {
         let codes = &SUPPORTED_LANGUAGE_CODES;
         let current = codes.iter().position(|code| *code == self.target.as_str());
-        let next = codes[current.map_or(0, |i| (i + 1) % codes.len())];
-        next.clone_into(&mut self.target);
+        self.set_target(codes[current.map_or(0, |i| (i + 1) % codes.len())]);
+    }
+
+    /// Sets the target language, cancelling any running translation and dropping its result.
+    fn set_target(&mut self, code: &str) {
+        code.clone_into(&mut self.target);
         self.cancel_translation();
         self.clear_result();
-        log::info("TRANSLATION", &format!("target language set to {next}"));
+        log::info("TRANSLATION", &format!("target language set to {code}"));
     }
 
-    /// Copies the selected input text; with no selection nothing is copied.
-    fn copy_selection(&self) {
-        let text = self.input.selected_text();
-        if !text.is_empty() && to_clipboard(text) {
-            log::info("TRANSLATION", "selection copied");
-        }
-    }
-
-    /// Cuts the selected input text to the clipboard; the text stays when the clipboard refuses it.
-    fn cut_selection(&mut self) {
-        let text = self.input.selected_text().to_owned();
-        if !text.is_empty() && to_clipboard(&text) {
-            self.input.take_selection();
-        }
-    }
-
-    fn paste(&mut self) {
-        let Some(text) = clipboard::get_text() else {
-            return;
+    /// The window's source list picked row `index`: row 0 is automatic detection, the rest follow [`sorted_codes`].
+    pub(super) fn pick_source(&mut self, index: usize) {
+        let code = match index.checked_sub(1) {
+            None => "auto",
+            Some(i) => match sorted_codes().get(i) {
+                Some(code) => code,
+                None => return,
+            },
         };
-        self.input.insert_str(&text.replace("\r\n", "\n"));
+        code.clone_into(&mut self.source);
+        self.cancel_translation();
+        self.clear_result();
+        log::info("TRANSLATION", &format!("source language set to {code}"));
+    }
+
+    /// The window's target list picked row `index` of [`sorted_codes`].
+    pub(super) fn pick_target(&mut self, index: usize) {
+        if let Some(code) = sorted_codes().get(index) {
+            self.set_target(code);
+        }
+    }
+
+    /// Exchanges the languages; with a result, the input and the result swap places too, and the new input is
+    /// translated again. Does nothing while the source is auto-detected.
+    pub(super) fn swap_languages(&mut self) {
+        if self.source == "auto" {
+            return;
+        }
+        std::mem::swap(&mut self.source, &mut self.target);
+        if let Some(shown) = self.result.take() {
+            self.replace_input(&shown.raw);
+        } else {
+            self.cancel_translation();
+            self.clear_result();
+        }
+        self.submit();
     }
 
     /// Copies the translation result, if there is one.
@@ -208,5 +102,58 @@ impl Translation {
                 tone: Tone::Error,
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vnotch_core::settings::model::NotchSettings;
+
+    use super::super::Shown;
+    use super::*;
+
+    fn model(source: &str, target: &str, result: Option<&str>) -> Translation {
+        let mut model = Translation::new(&NotchSettings::default()).expect("model");
+        source.clone_into(&mut model.source);
+        target.clone_into(&mut model.target);
+        "hello".clone_into(&mut model.input);
+        model.result = result.map(|raw| Shown {
+            raw: raw.to_owned(),
+            display: raw.to_owned(),
+        });
+        model
+    }
+
+    #[test]
+    fn swap_is_ignored_while_the_source_is_auto_detected() {
+        let mut m = model("auto", "pt", Some("olá"));
+        m.swap_languages();
+        assert_eq!((m.source.as_str(), m.target.as_str()), ("auto", "pt"));
+        assert_eq!(m.input, "hello");
+    }
+
+    #[test]
+    fn swap_exchanges_languages_and_puts_the_result_in_the_input() {
+        let mut m = model("en", "pt", Some("olá"));
+        m.swap_languages();
+        assert_eq!((m.source.as_str(), m.target.as_str()), ("pt", "en"));
+        assert_eq!(m.input, "olá");
+    }
+
+    #[test]
+    fn language_lists_follow_the_english_names_and_picks_map_back_to_codes() {
+        let codes = sorted_codes();
+        assert!(
+            codes
+                .windows(2)
+                .all(|w| english_name(w[0]) <= english_name(w[1]))
+        );
+        let mut m = model("en", "pt", None);
+        m.pick_target(0);
+        assert_eq!(m.target, codes[0]);
+        m.pick_source(0);
+        assert_eq!(m.source, "auto");
+        m.pick_source(2);
+        assert_eq!(m.source, codes[1]);
     }
 }

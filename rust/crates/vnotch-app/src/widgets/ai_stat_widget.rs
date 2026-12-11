@@ -11,17 +11,31 @@ use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaWindow, AiQuotaWindowVisual, AiUsageState, AiUsageWindowEntry,
     ClaudeBridgeSetupStatus, WindowVisualInput, compute_window_visual, resolve_account_windows,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::text;
+#[cfg(windows)]
 use super::system_monitor_widget::Presence;
 use crate::ai_feed::{AiAppearance, AiModel};
-use crate::draw::{Anchor, Color, DrawCx};
-use crate::easing::{APPLE_OUT, Anim, Ease, Motion, now_ms};
-use crate::flow::{FlowText, Place};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::Anchor;
+#[cfg(windows)]
+use crate::draw::DrawCx;
+use crate::easing::{Ease, Motion};
+#[cfg(windows)]
+use crate::easing::{APPLE_OUT, Anim, now_ms};
+use crate::flow::FlowText;
+#[cfg(windows)]
+use crate::flow::Place;
 use crate::local_time::dotnet_ticks;
 use crate::{i18n, icon_data};
+
+pub(crate) mod view;
 
 /// Column width in DIPs (C# `ColumnWidth`).
 const COLUMN: f32 = 130.0;
@@ -101,7 +115,10 @@ impl AiStatWidget {
             weekly: std::array::from_fn(|_| FlowText::default()),
         }
     }
+}
 
+#[cfg(windows)]
+impl AiStatWidget {
     /// Whether `model` is not the one last drawn, so the owner must request a frame.
     #[must_use]
     pub fn changed(&self, model: &Arc<AiModel>) -> bool {
@@ -142,6 +159,7 @@ impl AiStatWidget {
             || self.numbers.iter().chain(&self.weekly).any(FlowText::busy)
     }
 
+    #[cfg(windows)]
     /// Draws the widget into `column` (window pixels), centred vertically.
     ///
     /// # Errors
@@ -214,7 +232,7 @@ impl AiStatWidget {
             return self.draw_row(ctx, account, (true, weekly));
         }
         let track = top + ctx.m.head() + ctx.m.track_gap();
-        self.draw_track(ctx, &account.bar(ctx, false), track)?;
+        self.draw_track(ctx, &account.bar(&ctx.read(), false), track)?;
         let summary = top + ctx.m.head() + ctx.m.bar_block() + ctx.m.summary_gap();
         self.draw_summary(ctx, account, summary)
     }
@@ -241,7 +259,7 @@ impl AiStatWidget {
                 .cx
                 .text_anchored(&plan, ctx.frame.px(COLUMN, center), Anchor::Right);
         }
-        let reading = account.reading(ctx, false);
+        let reading = account.reading(&ctx.read(), false);
         self.draw_allowance(
             ctx,
             Allowance {
@@ -269,7 +287,7 @@ impl AiStatWidget {
         let name = text(&label, ctx.m.label(), LABEL, ctx.cx);
         ctx.cx
             .text_anchored(&name, ctx.frame.px(0.0, center), Anchor::Left)?;
-        let reading = account.reading(ctx, weekly);
+        let reading = account.reading(&ctx.read(), weekly);
         self.draw_allowance(
             ctx,
             Allowance {
@@ -280,21 +298,21 @@ impl AiStatWidget {
             },
         )?;
         let track = top + ctx.m.head() + ctx.m.track_gap();
-        self.draw_track(ctx, &account.bar(ctx, weekly), track)
+        self.draw_track(ctx, &account.bar(&ctx.read(), weekly), track)
     }
 
     /// The summary line: the plan and window duration (or the status) on the left, the weekly percent on the right.
     fn draw_summary(&self, ctx: &Ctx<'_, '_>, account: &Account<'_>, top: f32) -> Result<()> {
         let center = top + Metrics::summary_line() / 2.0;
         let size = ctx.m.summary_size();
-        let line = summary_text(account, ctx);
+        let line = summary_text(account, &ctx.read());
         let left = text(&line, size, LABEL, ctx.cx);
         ctx.cx
             .text_anchored(&left, ctx.frame.px(0.0, center), Anchor::Left)?;
         if !ctx.appearance.show_weekly || account.usage.state != AiUsageState::Ready {
             return Ok(());
         }
-        let weekly = account.reading(ctx, true);
+        let weekly = account.reading(&ctx.read(), true);
         let value = weekly.percent.map_or_else(
             || weekly.placeholder.to_owned(),
             |percent| format!("{}%", percent_number(percent)),
@@ -426,7 +444,9 @@ struct Bar {
 }
 
 /// What every block is laid out and drawn with.
+#[cfg(windows)]
 struct Ctx<'a, 'd> {
+    #[cfg(windows)]
     cx: &'a DrawCx<'d>,
     frame: Frame,
     m: Metrics,
@@ -435,6 +455,27 @@ struct Ctx<'a, 'd> {
     setup: ClaudeBridgeSetupStatus,
     expanded: bool,
     reduce: bool,
+}
+
+#[cfg(windows)]
+impl<'a> Ctx<'a, '_> {
+    /// The inputs a reading needs, without the drawing context.
+    fn read(&self) -> Read<'a> {
+        Read {
+            now: self.now,
+            appearance: self.appearance,
+            setup: self.setup,
+        }
+    }
+}
+
+/// What a reading of a window needs: the time, the appearance and the Claude bridge state. Shared by the Direct2D
+/// drawing and the Slint view (`view.rs`).
+#[derive(Clone, Copy)]
+struct Read<'a> {
+    now: i64,
+    appearance: &'a AiAppearance,
+    setup: ClaudeBridgeSetupStatus,
 }
 
 /// A right-aligned allowance: its slot, what it reads, and where its right edge and centre sit, in DIPs.
@@ -474,18 +515,18 @@ impl Account<'_> {
         self.index * 2 + usize::from(weekly)
     }
 
-    fn reading(&self, ctx: &Ctx<'_, '_>, weekly: bool) -> Reading {
+    fn reading(&self, read: &Read<'_>, weekly: bool) -> Reading {
         read_window(
             self.usage,
             self.window(weekly),
-            ctx.now,
-            ctx.appearance.show_used,
+            read.now,
+            read.appearance.show_used,
         )
     }
 
     /// The bar of a row: its slot, the percent it shows (none is an empty bar), and the provider's colour.
-    fn bar(&self, ctx: &Ctx<'_, '_>, weekly: bool) -> Bar {
-        let reading = self.reading(ctx, weekly);
+    fn bar(&self, read: &Read<'_>, weekly: bool) -> Bar {
+        let reading = self.reading(read, weekly);
         Bar {
             slot: self.slot(weekly),
             percent: reading.percent.unwrap_or(0.0),
@@ -596,6 +637,7 @@ struct Frame {
 }
 
 impl Frame {
+    #[cfg(windows)]
     /// The frame whose `height` DIPs of content are centred vertically in `column`.
     fn centered(cx: &DrawCx<'_>, column: D2D_RECT_F, height: f32) -> Self {
         let y = column.top + (column.bottom - column.top - height * cx.scale) / 2.0;
@@ -834,21 +876,21 @@ fn read_window(
 }
 
 /// The summary line of an account (C# `Summary`): the plan and window, or the wait or status it is in.
-fn summary_text(account: &Account<'_>, ctx: &Ctx<'_, '_>) -> String {
+fn summary_text(account: &Account<'_>, read: &Read<'_>) -> String {
     let usage = account.usage;
     if usage.state != AiUsageState::Ready {
-        return i18n::tr(&status_key(usage, ctx.setup));
+        return i18n::tr(&status_key(usage, read.setup));
     }
     let expired = account
         .primary
-        .is_some_and(|window| visual(usage, window, ctx.now).is_expired != 0);
+        .is_some_and(|window| visual(usage, window, read.now).is_expired != 0);
     if expired {
         return i18n::tr("aiUsage.waitingShort");
     }
     if account.primary.is_none() {
         return i18n::tr("aiUsage.chooseProviders");
     }
-    let plan = plan_name(usage, ctx.appearance.show_plan);
+    let plan = plan_name(usage, read.appearance.show_plan);
     let prefix = if plan.is_empty() {
         String::new()
     } else {
@@ -903,6 +945,7 @@ fn percent_number(value: f64) -> String {
     format!("{rounded:.1}").trim_end_matches(".0").to_owned()
 }
 
+#[cfg(windows)]
 /// The placeholder drawn when no provider is shown.
 fn draw_empty(cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
     let message = i18n::tr("aiUsage.chooseProviders");

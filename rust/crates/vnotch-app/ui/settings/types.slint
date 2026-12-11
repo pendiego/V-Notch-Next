@@ -1,0 +1,120 @@
+// Slint mirrors of the settings view model. Field and variant names match the Rust side.
+
+export enum RowKind {
+    section,
+    note,
+    warning,
+    toggle,
+    slider,
+    dropdown,
+    radio,
+    text,
+    color,
+    hotkey,
+    secret,
+    swatches,
+    nav-tabs,
+    order,
+    presets,
+    button,
+    status,
+}
+
+export enum ToneKind {
+    muted,
+    success,
+    warning,
+    error,
+}
+
+export struct Line {
+    text: string,
+    tone: ToneKind,
+}
+
+export struct ListItem {
+    title: string,
+    detail: string,
+    status: string,
+    status-accent: bool,
+    checked: bool,
+    selected: bool,
+    locked: bool,
+    separator-after: bool,
+}
+
+export struct RowData {
+    page: int,
+    row: int,
+    kind: RowKind,
+    enabled: bool,
+    child: bool,
+    label: string,
+    badge: string,
+    lines: [Line],
+    foldable: bool,
+    folded: bool,
+    count: int,
+    on: bool,
+    options: [string],
+    value: float,
+    min: float,
+    max: float,
+    value-text: string,
+    selected: int,
+    text: string,
+    placeholder: string,
+    revealed: bool,
+    focused: bool,
+    swatches: [color],
+    caption: string,
+    primary: bool,
+    items: [ListItem],
+}
+
+export struct BlockData {
+    pair: bool,
+    wide: RowData,
+    left: [RowData],
+    right: [RowData],
+}
+
+export struct NavData {
+    label: string,
+    tooltip: string,
+    icon: string,
+    customized: bool,
+    divider-before: bool,
+}
+
+export enum TargetKind {
+    nav,
+    search-clear,
+    control,
+    footer-reset,
+    footer-apply,
+    footer-save,
+    banner-later,
+    banner-now,
+    confirm-yes,
+    confirm-no,
+    row,
+    quit,
+}
+
+export enum PartKind {
+    main,
+    option,
+    item,
+    up,
+    down,
+    reveal,
+}
+
+export struct Tgt {
+    kind: TargetKind,
+    page: int,
+    row: int,
+    part: PartKind,
+    index: int,
+}

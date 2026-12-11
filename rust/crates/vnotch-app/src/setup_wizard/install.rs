@@ -1,24 +1,20 @@
 //! The installation: the core engine runs as an install job of an `AppSession`. This module
-//! starts the job, polls its events into the progress, stops it when the window closes, and
-//! draws the installation page.
+//! starts the job, polls its events into the progress, and stops it when the window closes.
 
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
+use app_session::{AppSession, AppSessionEvent};
 use vnotch_core::setup::install::SetupInstallOptions;
+#[cfg(windows)]
 use vnotch_rust::sys::app_session::{AppSession, AppSessionEvent};
-use windows::core::Result;
 
-use crate::draw::{DrawCx, LocalTime};
 use crate::i18n;
 use crate::log;
 
-use super::geom::{COL_W, COL_X, COL_Y, GREEN, MUTED, RED, Rect, TEXT, View};
-use super::pages;
-use super::paint;
 use super::system;
-use super::text::{self, Face, Style};
 use super::wizard::{FINISH, INSTALL, Wizard};
 
 /// Events drained per poll.
@@ -27,11 +23,6 @@ const EVENT_BATCH: usize = 64;
 const STOP_WAIT: Duration = Duration::from_secs(120);
 /// Pause between polls while waiting for a cancelled install.
 const STOP_POLL: Duration = Duration::from_millis(50);
-/// Period of the indeterminate bar, in milliseconds.
-const BAR_PERIOD_MS: i32 = 1200;
-/// Top of the status text.
-const STATUS_Y: f32 = COL_Y + 40.0;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Idle,
@@ -112,6 +103,20 @@ impl Install {
 }
 
 impl Wizard {
+    /// Puts the install page in a state for snapshots: running (indeterminate) or failed.
+    pub(super) fn fixture_install(&self, failed: bool) {
+        if failed {
+            self.fail("Access is denied.");
+            return;
+        }
+        let mut install = self.install.borrow_mut();
+        install.phase = Phase::Running;
+        install.progress = Progress {
+            text: i18n::tr("setup.install.copying"),
+            bar: Bar::Indeterminate,
+        };
+    }
+
     /// Starts the install job unless one is running or already succeeded.
     pub(super) fn begin_install(&self) {
         if self.install.borrow().running() || self.install.borrow().succeeded() {
@@ -304,38 +309,77 @@ fn percent(current: u32, total: u32) -> u16 {
     u16::try_from(value).unwrap_or(100)
 }
 
-/// Position of the indeterminate bar's segment, from 0 to 1 over one period.
-fn phase(time: &LocalTime) -> f32 {
-    let elapsed = (time.second * 1000 + time.millisecond).rem_euclid(BAR_PERIOD_MS);
-    let period = u16::try_from(BAR_PERIOD_MS).unwrap_or(1);
-    f32::from(u16::try_from(elapsed).unwrap_or(0)) / f32::from(period)
+impl Install {
+    /// The progress as the window shows it: the status text, the bar kind (0 indeterminate,
+    /// 1 percent, 2 failed) and the percent when the bar is a percent bar.
+    pub(super) fn progress_view(&self) -> (String, i32, u16) {
+        let (kind, percent) = match self.progress.bar {
+            Bar::Indeterminate => (0, 0),
+            Bar::Percent(value) => (1, value),
+            Bar::Failed => (2, 0),
+        };
+        (self.progress.text.clone(), kind, percent)
+    }
 }
 
-/// Draws the installation page: its header, the status line, the progress bar and any notice.
-pub(super) fn draw(wiz: &Wizard, cx: &DrawCx<'_>, view: View, time: &LocalTime) -> Result<()> {
-    pages::header(cx, view, "setup.install.headline", None)?;
-    let (status, bar, failed) = {
-        let install = wiz.install.borrow();
-        (
-            install.progress.text.clone(),
-            install.progress.bar,
-            install.failed(),
-        )
-    };
-    let ink = if failed { RED } else { TEXT };
-    let style = Style::new(13.5, 20.0, Face::Semibold, ink);
-    let status_h = text::draw(cx, view, &status, style, (COL_X, STATUS_Y), COL_W)?;
-    let bar_y = STATUS_Y + status_h + 18.0;
-    let (fraction, color) = match bar {
-        Bar::Indeterminate => (None, GREEN),
-        Bar::Percent(value) => (Some(f32::from(value) / 100.0), GREEN),
-        Bar::Failed => (Some(0.0), RED),
-    };
-    let track = Rect::new(COL_X, bar_y, COL_W, 8.0);
-    paint::progress(cx, view, track, (fraction, phase(time), color))?;
-    if let Some(notice) = wiz.notice.borrow().as_deref() {
-        let style = Style::new(12.0, 17.0, Face::Semibold, MUTED);
-        text::draw(cx, view, notice, style, (COL_X, bar_y + 22.0), COL_W)?;
+/// Linux stand-in for the Windows installer session. The session cannot be created here, so the
+/// install job fails at its first step and no method below is reached.
+#[cfg(not(windows))]
+mod app_session {
+    use std::sync::Arc;
+
+    use vnotch_core::VnCoreError;
+    use vnotch_core::setup::install::SetupInstallOptions;
+
+    pub enum AppSession {}
+
+    impl AppSession {
+        pub fn create(_width: u32, _height: u32, _owner: Option<()>) -> Result<i64, VnCoreError> {
+            Err(VnCoreError::Failure(
+                "the installer is unavailable on this platform".to_owned(),
+            ))
+        }
+
+        pub fn acquire(_handle: i64) -> Option<Arc<Self>> {
+            None
+        }
+
+        pub fn start_install_job(&self, _options: SetupInstallOptions) -> Result<u64, VnCoreError> {
+            match *self {}
+        }
+
+        pub fn drain_events(&self, _events: &mut Vec<AppSessionEvent>, _max: usize) {
+            match *self {}
+        }
+
+        pub fn cancel_install_job(&self, _job: u64) -> bool {
+            match *self {}
+        }
+
+        pub fn destroy(_handle: i64) -> bool {
+            false
+        }
     }
-    Ok(())
+
+    pub enum AppSessionEvent {
+        InstallProgress {
+            job_id: u64,
+            stage_code: u8,
+            status_key: &'static str,
+            detail: Option<String>,
+            current_step: u32,
+            total_steps: u32,
+            is_indeterminate: bool,
+        },
+        InstallFinished {
+            job_id: u64,
+            succeeded: bool,
+            outcome: Option<InstallOutcome>,
+            error: Option<String>,
+        },
+    }
+
+    pub struct InstallOutcome {
+        pub installed_file_count: usize,
+    }
 }

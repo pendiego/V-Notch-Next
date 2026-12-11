@@ -26,10 +26,12 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, optional = true }
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, optional = true, features = ["UI_Notifications_Management"] }
 windows-core = { workspace = true, optional = true }
 windows-sys.workspace = true
-zeroize.workspace = true
 
 [dev-dependencies]
 p256.workspace = true

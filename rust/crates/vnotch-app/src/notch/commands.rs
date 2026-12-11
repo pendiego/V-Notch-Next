@@ -2,17 +2,21 @@
 //! for keyboard use (C# `MainWindow` `ToggleNotch_Click`, `ResetPosition_Click` and
 //! `OpenNotchForKeyboard_Click`).
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
 
+#[cfg(windows)]
 use super::{State, autohide, place, request_frame, set_expanded, set_keyboard, state_ref};
 use crate::log;
 use crate::settings_ui::live;
+#[cfg(windows)]
 use crate::tray::{
     CMD_EXPAND, CMD_HIDE_FULLSCREEN, CMD_INVISIBLE, CMD_RECORD, CMD_RESET, CMD_SETTINGS,
     CMD_TOGGLE, MenuState, Tray,
 };
 
 /// Whether a greeting is playing, during which the shell ignores commands (`IsGreetingInteractionBlocked`).
+#[cfg(windows)]
 fn blocked(st: &State) -> bool {
     st.shell.greeting_active(st.rt.borrow().now_ms())
 }
@@ -21,6 +25,7 @@ fn blocked(st: &State) -> bool {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by the notch module, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn run(hwnd: HWND, id: usize) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {
@@ -52,7 +57,7 @@ pub(super) unsafe fn run(hwnd: HWND, id: usize) {
 }
 
 /// Flips Invisible mode, makes it live and saves it (C# `ToggleInvisibleModeAsync`).
-pub(super) fn toggle_invisible() {
+pub(crate) fn toggle_invisible() {
     let mut next = (*live::current()).clone();
     next.invisible_mode = !next.invisible_mode;
     live::preview(&next);
@@ -62,7 +67,7 @@ pub(super) fn toggle_invisible() {
 }
 
 /// Flips "Hide over full-screen programs" for exclusive and windowed programs together, makes it live and saves it.
-pub(super) fn toggle_hide_fullscreen() {
+pub(crate) fn toggle_hide_fullscreen() {
     let mut next = (*live::current()).clone();
     let hidden = next.hide_on_exclusive_fullscreen || next.hide_on_windowed_fullscreen;
     next.hide_on_exclusive_fullscreen = !hidden;
@@ -77,6 +82,7 @@ pub(super) fn toggle_hide_fullscreen() {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by the notch module, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn toggle_visible(hwnd: HWND, st: &State) {
     if blocked(st) {
         return;
@@ -90,6 +96,7 @@ pub(super) unsafe fn toggle_visible(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by the notch module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn expand_for_keyboard(hwnd: HWND, st: &State) {
     if blocked(st) || st.rt.borrow().animating() {
         return;
@@ -114,6 +121,7 @@ unsafe fn expand_for_keyboard(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by the notch module, called on its UI thread.
+#[cfg(windows)]
 unsafe fn reset_position(hwnd: HWND, st: &State) {
     if blocked(st) {
         return;
@@ -139,6 +147,7 @@ unsafe fn reset_position(hwnd: HWND, st: &State) {
 ///
 /// # Safety
 /// `hwnd` must be a live window owned by the notch module, called on its UI thread.
+#[cfg(windows)]
 pub(super) unsafe fn show_tray_menu(hwnd: HWND) {
     // SAFETY: forwarded caller contract.
     let Some(st) = (unsafe { state_ref(hwnd) }) else {

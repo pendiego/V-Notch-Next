@@ -1445,7 +1445,7 @@ mod tests {
 
     #[test]
     fn ffi_m02_abi22_integrity_parse_zone_and_eval_url_work_under_miri() {
-        let zone = b"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/w0otdev/V-Notch\r\n";
+        let zone = b"[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/pendiego/V-Notch-Next\r\n";
         let mut zone_json = VnOwnedBytes::empty();
         let zone_len = u32::try_from(zone.len()).unwrap();
         assert_eq!(
@@ -1455,7 +1455,7 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&take_owned_string(zone_json)).unwrap();
         assert_eq!(parsed["zoneId"], 3);
-        assert_eq!(parsed["hostUrl"], "https://github.com/w0otdev/V-Notch");
+        assert_eq!(parsed["hostUrl"], "https://github.com/pendiego/V-Notch-Next");
 
         let url = b"https://objects.githubusercontent.com/a/b";
         let url_req = VnUrlEvalRequest {

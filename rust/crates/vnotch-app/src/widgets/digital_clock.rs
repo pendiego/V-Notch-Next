@@ -1,9 +1,15 @@
 //! Digital clock, ported from `Controls/DigitalClock.cs` (without the number-roll animation).
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
-use crate::draw::{Color, DrawCx, FitText, LocalTime, Weight, Widget};
+use crate::draw::{Color, FitText, LocalTime, Weight};
+#[cfg(windows)]
+use crate::draw::{DrawCx, Widget};
 
 const BOX_DIP: f32 = 92.0;
 const FONT_DIP: f32 = 48.0;
@@ -23,6 +29,7 @@ pub fn format_time(time: &LocalTime, stacked: bool) -> String {
     format!("{:02}{separator}{:02}", time.hour, time.minute)
 }
 
+#[cfg(windows)]
 impl Widget for DigitalClock {
     fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         let text = format_time(time, self.stacked);

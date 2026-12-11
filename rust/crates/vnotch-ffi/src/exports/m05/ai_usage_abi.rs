@@ -348,21 +348,26 @@ pub extern "system" fn vn_ai_usage_has_codex(
     })
 }
 
-/// Formats the PowerShell status-line bridge command for `script_utf8` (`vn_claude_bridge_build_command_v2`).
+/// Formats the status-line bridge command that runs `exe_utf8` and records into `dir_utf8`
+/// (`vn_claude_bridge_build_command_v2`).
 #[unsafe(no_mangle)]
 #[allow(
     clippy::not_unsafe_ptr_arg_deref,
-    reason = "FFI entry validates UTF-8 slice and aligned VnOwnedBytes output inside ffi_guard"
+    reason = "FFI entry validates UTF-8 slices and aligned VnOwnedBytes output inside ffi_guard"
 )]
 pub extern "system" fn vn_claude_bridge_build_command_v2(
-    script_utf8: *const u8,
-    script_len: u32,
+    exe_utf8: *const u8,
+    exe_len: u32,
+    dir_utf8: *const u8,
+    dir_len: u32,
     out_utf8: *mut VnOwnedBytes,
 ) -> i32 {
     ffi_guard(|| {
         // SAFETY: `read_utf8_slice` validates pointer bounds and UTF-8.
-        let script = unsafe { read_utf8_slice(script_utf8, script_len) }?;
-        let cmd = build_claude_bridge_command_utf8(script);
+        let exe = unsafe { read_utf8_slice(exe_utf8, exe_len) }?;
+        // SAFETY: `read_utf8_slice` validates pointer bounds and UTF-8.
+        let dir = unsafe { read_utf8_slice(dir_utf8, dir_len) }?;
+        let cmd = build_claude_bridge_command_utf8(exe, dir);
         // SAFETY: `write_owned_string` validates non-null and natural alignment on `out_utf8`.
         unsafe { write_owned_string(out_utf8, cmd) }
     })

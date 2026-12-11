@@ -273,6 +273,9 @@ pub fn validate_delete_path(
     let raw = path
         .to_str()
         .ok_or(VnCoreError::InvalidArg("path must be valid UTF-8"))?;
+    if raw.starts_with('/') && !raw.starts_with("//") {
+        return validate_posix_path(raw, inspector);
+    }
     if !is_fully_qualified_windows_path(raw) {
         return Err(VnCoreError::Failure(
             "refusing deletion at non-qualified path".to_owned(),
@@ -300,6 +303,23 @@ pub fn validate_delete_path(
         ));
     }
     validate_ancestors(trimmed, trim_ending_separators(root), inspector)
+}
+
+/// POSIX counterpart of the checks above for an absolute `/...` path: no relative components, not the filesystem
+/// root, and no blocked link on the path or any ancestor.
+fn validate_posix_path(raw: &str, inspector: &dyn FileReparseInspector) -> Result<(), VnCoreError> {
+    if has_relative_traversal(raw) {
+        return Err(VnCoreError::Failure(
+            "refusing deletion with relative traversal component".to_owned(),
+        ));
+    }
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(VnCoreError::Failure(
+            "refusing deletion at filesystem root".to_owned(),
+        ));
+    }
+    validate_ancestors(trimmed, "/", inspector)
 }
 
 fn validate_ancestors(

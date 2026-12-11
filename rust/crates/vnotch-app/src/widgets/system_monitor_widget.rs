@@ -7,16 +7,47 @@
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::perf::SystemMonitorState;
+#[cfg(windows)]
 use vnotch_rust::sys::m03::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
+#[cfg(not(windows))]
+use platform_stub::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::text;
-use crate::draw::{Anchor, Color, DrawCx};
+use crate::draw::{Color};
+#[cfg(windows)]
+use crate::draw::{Anchor};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
-use crate::flow::{FlowText, Place};
+use crate::flow::{FlowText};
+#[cfg(windows)]
+use crate::flow::{Place};
+#[cfg(windows)]
 use crate::icons::Viewbox;
 use crate::theme;
+
+/// Linux stand-in for the Windows perf counters: no samples are available, so every read is unavailable.
+#[cfg(not(windows))]
+mod platform_stub {
+    use vnotch_core::perf::{SystemMemoryInfo, SystemMonitorState};
+
+    pub fn sysmon_sample_cpu(_state: &mut SystemMonitorState) -> f64 {
+        0.0
+    }
+
+    pub fn sysmon_sample_network(_state: &mut SystemMonitorState) -> Result<(f64, f64), ()> {
+        Err(())
+    }
+
+    pub fn sysmon_read_memory(_include_installed: bool) -> Result<SystemMemoryInfo, ()> {
+        Err(())
+    }
+}
 
 /// Sampling period in ms (C# `SystemMonitorModule.TickInterval`).
 const SAMPLE_MS: f64 = 1000.0;
@@ -205,23 +236,20 @@ impl SystemMonitor {
         self.bars.iter().any(|bar| !bar.get().done(now)) || self.values.iter().any(FlowText::busy)
     }
 
+    /// The texts `[cpu, ram, down, up]` and the CPU and RAM bar fills (0 to 1) at `now` (ms), for the Slint Media page.
+    pub(crate) fn readout(&self, now: f64) -> ([String; 4], [f32; 2]) {
+        let fill = |i: usize| narrow(self.bars[i].get().value(now).clamp(0.0, 100.0) / 100.0);
+        (texts(self.stats.get()), [fill(0), fill(1)])
+    }
+
     /// Draws the widget into `column` (window pixels), centred vertically.
     ///
     /// # Errors
     /// Returns the failing Direct2D / `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw(&self, cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
-        let stats = self.stats.get();
         let frame = Frame::centered(cx, column, TOTAL);
-        let cpu = format!("{}%", stats.cpu.round_ties_even());
-        let ram = if stats.ram_total > 0 {
-            format!(
-                "{} / {} GB",
-                gigabytes(stats.ram_used),
-                gigabytes(stats.ram_total)
-            )
-        } else {
-            "\u{2014}".to_owned()
-        };
+        let [cpu, ram, down, up] = texts(self.stats.get());
         self.value_block(
             cx,
             frame,
@@ -242,10 +270,11 @@ impl SystemMonitor {
                 value: &ram,
             },
         )?;
-        self.draw_rates(cx, frame, (&rate_text(stats.down), &rate_text(stats.up)))
+        self.draw_rates(cx, frame, (&down, &up))
     }
 
     /// The two rates on the bottom row: download under the left column, upload under the right.
+    #[cfg(windows)]
     fn draw_rates(&self, cx: &DrawCx<'_>, frame: Frame, (down, up): (&str, &str)) -> Result<()> {
         let y = 2.0 * BLOCK + RATE_LINE / 2.0;
         self.rate(
@@ -273,6 +302,7 @@ impl SystemMonitor {
     }
 
     /// One value block: the label and value on the top row, and the bar under them.
+    #[cfg(windows)]
     fn value_block(&self, cx: &DrawCx<'_>, frame: Frame, block: &Block<'_>) -> Result<()> {
         let label = text(block.label, 10.5, LABEL, cx);
         cx.text_anchored(
@@ -310,6 +340,7 @@ impl SystemMonitor {
     }
 
     /// One rate: its arrow, then its value.
+    #[cfg(windows)]
     fn rate(&self, cx: &DrawCx<'_>, frame: Frame, rate: &Rate<'_>) -> Result<()> {
         let arrow = Viewbox {
             canvas: (24.0, 24.0),
@@ -327,6 +358,25 @@ impl SystemMonitor {
             },
         )
     }
+}
+
+/// The texts `[cpu, ram, down, up]` of `stats`: `12%`, `7.9 / 31.9 GB` (a dash before the first sample), and the rates.
+fn texts(stats: Stats) -> [String; 4] {
+    let ram = if stats.ram_total > 0 {
+        format!(
+            "{} / {} GB",
+            gigabytes(stats.ram_used),
+            gigabytes(stats.ram_total)
+        )
+    } else {
+        "\u{2014}".to_owned()
+    };
+    [
+        format!("{}%", stats.cpu.round_ties_even()),
+        ram,
+        rate_text(stats.down),
+        rate_text(stats.up),
+    ]
 }
 
 /// One value block: `top` DIPs down the column, showing `value` under `label`; `index` picks its bar and value.
@@ -356,6 +406,7 @@ struct Frame {
 
 impl Frame {
     /// The frame whose `height` DIPs of content are centred vertically in `column`.
+    #[cfg(windows)]
     fn centered(cx: &DrawCx<'_>, column: D2D_RECT_F, height: f32) -> Self {
         let y = column.top + (column.bottom - column.top - height * cx.scale) / 2.0;
         Self {

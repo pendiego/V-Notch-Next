@@ -12,6 +12,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
+#[cfg(not(windows))]
+use platform_stub::{
+    audio_mixer_create, audio_mixer_destroy, audio_mixer_snapshot, resolve_source_process_ids,
+    set_session_volume, toggle_session_mute,
+};
 use vnotch_core::audio::mixer::AudioMixerSnapshot;
 use vnotch_core::foundation::math::{
     VolumeHudLayout, VolumeHudOverscroll, VolumeHudPaletteInput, VolumeHudStateInput,
@@ -19,19 +24,29 @@ use vnotch_core::foundation::math::{
     volume_overscroll_spring,
 };
 use vnotch_core::platform::{VolumeWheelState, step_volume_wheel};
+#[cfg(windows)]
 use vnotch_rust::sys::m07::mixer_sessions::{
     audio_mixer_create, audio_mixer_destroy, audio_mixer_snapshot, set_session_volume,
     toggle_session_mute,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m10::resolve_source_process_ids;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, Weight};
+#[cfg(windows)]
+use crate::draw::Anchor;
+#[cfg(windows)]
+use crate::draw::DrawCx;
+use crate::draw::{Color, FitText, Weight};
 use crate::easing::{APPLE_OUT, Ease, Motion};
+#[cfg(windows)]
+use crate::icon_data;
+use crate::log;
 use crate::theme;
 use crate::ticks::now_ticks;
-use crate::{icon_data, log};
 
 /// Volume change per wheel notch (C# `VolumeScrollStep`).
 const SCROLL_STEP: f32 = 0.05;
@@ -55,6 +70,13 @@ const LABEL_SIZE: f32 = 12.0;
 /// Size of one tick (C# tick `Border`).
 const TICK_WIDTH: f32 = 2.4;
 const TICK_HEIGHT: f32 = 9.2;
+/// The Slint HUD's one row (board `Part/VolumeHud`): side inset, the gap from the speaker to the bar, the gap from the
+/// bar to the percentage, the percentage's right-aligned box and the bar's height, in DIPs.
+const ROW_SIDE: f32 = 16.0;
+const BAR_GAP: f32 = 9.0;
+const LABEL_GAP: f32 = 6.0;
+const LABEL_BOX: f32 = 30.0;
+const BAR_HEIGHT: f32 = 4.0;
 /// The bar follows the volume over this long (C# `_dur150`, `_easeAppleOut`).
 const DISPLAY_MS: f64 = 150.0;
 /// Overscroll pulse: it rises to its peak over the first stage, then springs back (C# `durPeak`, `durSettle`).
@@ -203,6 +225,36 @@ fn perform(mixer: &mut Option<i64>, job: &Job) -> Done {
         Job::ToggleMute { source } => Done::Mute {
             ok: toggle_mute(source),
         },
+    }
+}
+
+/// Linux stand-in for the Windows audio mixer and process lookups: no audio session is reachable, so the HUD stays idle.
+#[cfg(not(windows))]
+mod platform_stub {
+    use vnotch_core::audio::mixer::AudioMixerSnapshot;
+
+    pub fn audio_mixer_create(_queue: Option<()>) -> Result<i64, ()> {
+        Err(())
+    }
+
+    pub fn audio_mixer_destroy(_handle: i64) -> bool {
+        false
+    }
+
+    pub fn audio_mixer_snapshot(_handle: i64) -> Result<AudioMixerSnapshot, ()> {
+        Err(())
+    }
+
+    pub fn set_session_volume(_process_id: u32, _scalar: f32) -> i32 {
+        -1
+    }
+
+    pub fn toggle_session_mute(_process_id: u32) -> (bool, i32) {
+        (false, -1)
+    }
+
+    pub fn resolve_source_process_ids(_source_app_id: &str) -> Vec<u32> {
+        Vec::new()
     }
 }
 
@@ -377,6 +429,13 @@ impl VolumeHud {
         answered
     }
 
+    /// Shows the HUD at `volume` (`0..=1`) without a session, for the offscreen snapshot only.
+    pub fn show_sample(&self, now: f64, volume: f32) {
+        self.volume.set(volume);
+        *self.display.borrow_mut() = Motion::at(f64::from(volume));
+        self.show(now, true);
+    }
+
     /// Takes the HUD down at once, without its exit morph (C# `DismissVolumeIndicatorImmediate`).
     pub fn dismiss(&self) {
         self.shown.set(false);
@@ -488,6 +547,7 @@ impl VolumeHud {
     ///
     /// # Errors
     /// Returns the failing Direct2D or `DirectWrite` call.
+    #[cfg(windows)]
     pub fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<()> {
         let alpha = self.fade.borrow().value(now).clamp(0.0, 1.0) as f32;
         if alpha <= 0.0 {
@@ -743,6 +803,7 @@ impl VolumeHud {
     }
 
     /// The HUD's content: the speaker, the percentage and the level bar, in DIPs relative to the pill.
+    #[cfg(windows)]
     fn draw_content(cx: &DrawCx<'_>, f: Frame) -> Result<()> {
         let text = percent_text(f.volume, f.muted);
         let measured = cx.text_width(&label(&text, cx.scale))? / cx.scale;
@@ -763,6 +824,71 @@ impl VolumeHud {
         )?;
         let (argb, scale) = palette(layout.active_ticks);
         draw_ticks(cx, f, &argb, &scale)
+    }
+}
+
+/// The level bar of the Slint HUD, in DIPs relative to the pill: its box and the filled share of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HudBar {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub w: f32,
+    /// Height.
+    pub h: f32,
+    /// The level shown, `0..=1` of the width (`0` while muted).
+    pub level: f32,
+}
+
+/// The HUD of one frame as the Slint notch paints it, in DIPs relative to the pill's top-left corner.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HudScene {
+    /// Content opacity.
+    pub alpha: f32,
+    /// Overscroll pulse: horizontal scale about `origin_x` (`0..=1` of the width).
+    pub pulse_scale: f64,
+    /// Pivot of the pulse, `0..=1` of the pill's width.
+    pub origin_x: f64,
+    /// Speaker icon: left, top and side.
+    pub icon: (f32, f32, f32),
+    /// The percentage as shown, its right edge and the middle of its row, and its font size.
+    pub label: (String, f32, f32, f32),
+    /// The level bar.
+    pub bar: HudBar,
+}
+
+impl VolumeHud {
+    /// The HUD to paint at `now` in a pill `size` DIPs wide and tall; `None` while it is invisible.
+    #[must_use]
+    pub fn scene(&self, now: f64, size: (f32, f32)) -> Option<HudScene> {
+        let alpha = self.fade.borrow().value(now).clamp(0.0, 1.0) as f32;
+        if alpha <= 0.0 {
+            return None;
+        }
+        let (pulse_scale, pulse_x) = self.pulse(now);
+        let origin_x = self.overscroll.get().map_or(0.5, |(_, over)| over.origin_x);
+        let volume = self.display.borrow().value(now).clamp(0.0, 1.0) as f32;
+        let muted = self.muted.get();
+        let mid = size.1 / 2.0;
+        let left = ROW_SIDE + pulse_x as f32;
+        let right = size.0 - ROW_SIDE + pulse_x as f32;
+        let bar_left = left + ICON_SIZE + BAR_GAP;
+        Some(HudScene {
+            alpha,
+            pulse_scale,
+            origin_x,
+            icon: (left, mid - ICON_SIZE / 2.0, ICON_SIZE),
+            label: (percent_text(volume, muted), right, mid, LABEL_SIZE),
+            bar: HudBar {
+                x: bar_left,
+                y: mid - BAR_HEIGHT / 2.0,
+                w: (right - LABEL_BOX - LABEL_GAP - bar_left).max(1.0),
+                h: BAR_HEIGHT,
+                level: if muted { 0.0 } else { volume },
+            },
+        })
     }
 }
 
@@ -829,6 +955,7 @@ impl Board {
 }
 
 /// Draws the level bar: one tick per segment, lit or dimmed and scaled by the core's palette.
+#[cfg(windows)]
 fn draw_ticks(cx: &DrawCx<'_>, f: Frame, argb: &[u32; TICKS], scale: &[f64; TICKS]) -> Result<()> {
     let pitch = f.track() / TICK_COUNT as f32;
     let y = f.tick_y();
@@ -929,4 +1056,30 @@ fn two_stage(peak: f64, rest: f64, elapsed: f64) -> f64 {
 /// Linear interpolation from `from` to `to` by `t`.
 fn lerp(from: f64, to: f64, t: f64) -> f64 {
     from + (to - from) * t
+}
+
+#[cfg(test)]
+mod scene_tests {
+    use super::*;
+
+    #[test]
+    fn the_scene_is_empty_until_the_hud_fades_in_and_then_shows_the_bar() {
+        let hud = VolumeHud::new();
+        assert!(hud.scene(0.0, (200.0, 60.0)).is_none());
+        hud.show_sample(0.0, 0.5);
+        let scene = hud.scene(5_000.0, (200.0, 60.0)).expect("faded in");
+        assert_eq!(scene.label.0, "50%");
+        assert!((scene.bar.level - 0.5).abs() < 1e-3);
+        assert!((scene.pulse_scale - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_speaker_bar_and_percentage_sit_in_one_row_without_overlap() {
+        let hud = VolumeHud::new();
+        hud.show_sample(0.0, 0.0);
+        let scene = hud.scene(5_000.0, (144.0, 60.0)).expect("faded in");
+        assert!(scene.bar.x >= scene.icon.0 + scene.icon.2);
+        assert!(scene.bar.x + scene.bar.w <= scene.label.1 - LABEL_BOX);
+        assert!((scene.bar.y + scene.bar.h / 2.0 - scene.label.2).abs() < 1e-3);
+    }
 }

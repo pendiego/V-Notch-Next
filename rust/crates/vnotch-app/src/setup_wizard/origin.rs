@@ -81,7 +81,7 @@ fn confirm(origin: &str) -> Result<bool, i32> {
 }
 
 fn open_official_releases() {
-    let url = w!("https://github.com/w0otdev/V-Notch/releases");
+    let url = w!("https://github.com/pendiego/V-Notch-Next/releases");
     // SAFETY: The verb and fixed URL are NUL-terminated; other arguments are optional.
     let result =
         unsafe { ShellExecuteW(null_mut(), w!("open"), url, null(), null(), SW_SHOWNORMAL) };

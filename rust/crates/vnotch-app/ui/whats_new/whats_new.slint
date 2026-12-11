@@ -1,0 +1,305 @@
+import { Midnight } from "../theme/midnight.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Icon } from "../settings/icons.slint";
+import { MButton } from "../theme/components.slint";
+
+// A 28 DIP round navigation button with a chevron; dimmed while it cannot move.
+component NavButton inherits Rectangle {
+    in property <string> chevron;
+    in property <bool> active;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: ta.has-hover && root.active ? Midnight.s3 : Midnight.s2;
+    opacity: root.active ? 1.0 : 0.4;
+    Icon {
+        x: 8px;
+        y: 8px;
+        width: 12px;
+        height: 12px;
+        d: root.chevron;
+        stroke: Midnight.ink;
+        stroke-width: 2px;
+    }
+    ta := TouchArea {
+        enabled: root.active;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Geometry in DIPs from the window's top-left, from docs/design/build/parts/win_setup_whatsnew.py.
+export component WhatsNewWindow inherits Window {
+    in property <string> window-title;
+    in property <string> heading;
+    in property <string> subtitle;
+    in property <bool> update-visible;
+    in property <string> update-label;
+    in property <bool> update-enabled;
+    in property <string> status;
+    in property <string> version;
+    in property <bool> prerelease;
+    in property <[string]> badges;
+    in property <string> date;
+    in property <string> notes;
+    in property <string> message;
+    in property <bool> has-list;
+    in property <string> counter;
+    in property <bool> newer-enabled;
+    in property <bool> older-enabled;
+    in property <string> close-label;
+
+    callback close-requested();
+
+    title: root.window-title;
+    min-width: 520px;
+    max-width: 520px;
+    min-height: 400px;
+    max-height: 400px;
+    background: Midnight.win-bg;
+    default-font-family: Midnight.font;
+
+    changed version => {
+        body.content-y = 0px;
+    }
+
+    // Window hairline.
+    Rectangle {
+        border-radius: Midnight.r-lg;
+        border-width: 1px;
+        border-color: Midnight.hair;
+    }
+
+    scope := FocusScope {
+        width: root.width;
+        height: root.height;
+
+        init => {
+            self.focus();
+        }
+
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                WhatsNewBridge.newer();
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                WhatsNewBridge.older();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                body.content-y = min(0px, body.content-y + 24px);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                body.content-y = max(min(0px, body.visible-height - body.content-height), body.content-y - 24px);
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                root.close-requested();
+                return accept;
+            }
+            reject
+        }
+
+        Text {
+            x: 24px;
+            y: 16px;
+            width: 472px;
+            text: root.heading;
+            color: Midnight.ink;
+            font-size: Midnight.heading;
+            font-weight: Midnight.bold;
+            overflow: elide;
+        }
+
+        Text {
+            x: 24px;
+            y: 72px;
+            width: 472px;
+            text: root.subtitle;
+            color: Midnight.ink2;
+            font-size: Midnight.body;
+            font-weight: Midnight.regular;
+            overflow: elide;
+        }
+
+        // The latest update failure; empty when there is none.
+        Text {
+            x: 24px;
+            y: 88px;
+            width: 472px;
+            height: 14px;
+            text: root.status;
+            color: Midnight.danger;
+            font-size: Midnight.caption;
+            font-weight: Midnight.bold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Version chip and its badges.
+        if root.has-list : HorizontalLayout {
+            x: 24px;
+            y: 104px;
+            width: 472px;
+            height: 24px;
+            spacing: 6px;
+            alignment: start;
+
+            Rectangle {
+                width: version-text.preferred-width + 24px;
+                border-radius: 12px;
+                background: root.prerelease ? Midnight.warn-soft : Midnight.accent-soft;
+                version-text := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.version;
+                    color: root.prerelease ? Midnight.warn : Midnight.accent-ink;
+                    font-size: 11px;
+                    font-weight: Midnight.bold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            for badge in root.badges : Rectangle {
+                width: badge-text.preferred-width + 24px;
+                border-radius: 12px;
+                background: Midnight.s2;
+                badge-text := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: badge;
+                    color: Midnight.ink2;
+                    font-size: 11px;
+                    font-weight: Midnight.regular;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        if root.has-list && root.date != "" : Text {
+            x: 396px;
+            y: 104px;
+            width: 100px;
+            height: 24px;
+            text: root.date;
+            color: Midnight.ink3;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            x: 24px;
+            y: 144px;
+            width: 472px;
+            height: 1px;
+            background: Midnight.hair;
+        }
+
+        body := ScrollView {
+            x: 24px;
+            y: 156px;
+            width: 472px;
+            height: 196px;
+            visible: root.message == "";
+            vertical-scrollbar-policy: always-off;
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: body.width - 10px;
+                text: root.notes;
+                color: Midnight.ink;
+                font-size: Midnight.body;
+                font-weight: Midnight.regular;
+                wrap: word-wrap;
+                vertical-alignment: top;
+            }
+        }
+
+        Rectangle {
+            visible: root.message == "" && body.content-height > body.visible-height;
+            x: 24px + 472px - 5px;
+            y: 156px + (body.height - self.height) * (-body.content-y) / max(1px, body.content-height - body.visible-height);
+            width: 3px;
+            height: max(20px, body.height * body.visible-height / max(1px, body.content-height));
+            border-radius: 1.5px;
+            background: Midnight.ink3;
+        }
+
+        if root.message != "" : Text {
+            x: 24px;
+            y: 156px;
+            width: 472px;
+            height: 196px;
+            text: root.message;
+            color: Midnight.ink2;
+            font-size: Midnight.body;
+            font-weight: Midnight.regular;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        // Footer: newer and older arrows, the position counter, the update button and Close.
+        if root.has-list : NavButton {
+            x: 24px;
+            y: 364px;
+            chevron: "M15,6 L9,12 L15,18";
+            active: root.newer-enabled;
+            clicked => { WhatsNewBridge.newer(); }
+        }
+
+        if root.has-list : NavButton {
+            x: 60px;
+            y: 364px;
+            chevron: "M9,6 L15,12 L9,18";
+            active: root.older-enabled;
+            clicked => { WhatsNewBridge.older(); }
+        }
+
+        if root.has-list : Text {
+            x: 100px;
+            y: 364px;
+            width: 120px;
+            height: 28px;
+            text: root.counter;
+            color: Midnight.ink2;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            vertical-alignment: center;
+        }
+
+        if root.update-visible : MButton {
+            x: 396px - 8px - 160px;
+            y: 364px;
+            width: 160px;
+            height: 28px;
+            kind: 0;
+            label: root.update-label;
+            enabled: root.update-enabled;
+            clicked => { WhatsNewBridge.update(); }
+        }
+
+        MButton {
+            x: 396px;
+            y: 364px;
+            width: 100px;
+            height: 28px;
+            kind: 1;
+            label: root.close-label;
+            clicked => { root.close-requested(); }
+        }
+    }
+}
+
+export global WhatsNewBridge {
+    callback update();
+    callback newer();
+    callback older();
+}

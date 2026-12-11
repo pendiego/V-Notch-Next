@@ -8,18 +8,28 @@
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::power::battery::BatterySnapshot;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::controls_glyphs as glyph;
 use super::input::Drag;
+#[cfg(windows)]
 use super::shell::{NotchSpace, Shell, text};
+#[cfg(windows)]
 use crate::controls::brightness;
 use crate::controls::confirm::{Confirm, Press};
 use crate::controls::feed::{Command, Feed, List, Snapshot};
+#[cfg(windows)]
 use crate::controls::stats::format_rate;
-use crate::draw::{Anchor, Color, DrawCx, Stroke, TextOptions};
+use crate::draw::{Anchor, Color};
+#[cfg(windows)]
+use crate::draw::{Stroke, TextOptions};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::now_ms;
-use crate::{i18n, icon_data, theme};
+use crate::{i18n, theme};
+#[cfg(windows)]
+use crate::icon_data;
 
 /// Page height in DIPs, read by `shell::page_size`.
 pub const PAGE_HEIGHT: f64 = 332.0;
@@ -129,6 +139,7 @@ impl Rect {
         (self.left..=self.right()).contains(&x) && (self.top..=self.bottom()).contains(&y)
     }
 
+    #[cfg(windows)]
     /// The rectangle in window pixels, through `space`.
     fn px(self, space: &NotchSpace) -> (f32, f32, f32, f32) {
         space.rect((self.left, self.top), (self.width, self.height))
@@ -278,7 +289,7 @@ fn row_rect(index: usize) -> Rect {
 }
 
 /// Rows the open list shows for `snap`.
-fn row_count(snap: &Snapshot, list: Option<List>) -> usize {
+pub(crate) fn row_count(snap: &Snapshot, list: Option<List>) -> usize {
     let total = match list {
         Some(List::Wifi) => snap.networks.len(),
         Some(List::Bluetooth) => snap.devices.len(),
@@ -333,6 +344,7 @@ struct BrightnessDrag {
 }
 
 impl Drag for BrightnessDrag {
+    #[cfg(windows)]
     fn update(&mut self, _shell: &Shell, x: f32, _y: f32) -> bool {
         let percent = fraction_percent(x - self.track.left, self.track.width);
         if self.last == Some(percent) {
@@ -395,11 +407,15 @@ impl Ink {
 }
 
 /// The canvas of one frame: the Direct2D context and the notch's coordinate space.
+#[cfg(windows)]
 struct Painter<'p, 'c> {
+    #[cfg(windows)]
     cx: &'p DrawCx<'c>,
+    #[cfg(windows)]
     space: &'p NotchSpace,
 }
 
+#[cfg(windows)]
 impl Painter<'_, '_> {
     /// Draws the whole page for `view`.
     fn frame(&self, view: &View<'_>) -> Result<()> {
@@ -419,6 +435,7 @@ impl Painter<'_, '_> {
         self.error(view.snap)
     }
 
+    #[cfg(windows)]
     /// A line of text whose vertical centre is at `at` (DIPs).
     fn label(&self, content: &str, at: (f32, f32), ink: Ink) -> Result<()> {
         let block = text(content, ink.size, ink.color, self.cx);
@@ -692,7 +709,11 @@ impl Painter<'_, '_> {
         };
         let (name, detail, connected) = row_text(view.snap, list, index);
         let center_y = row.top + row.height / 2.0;
-        let color = if connected { theme::accent() } else { theme::INK };
+        let color = if connected {
+            theme::accent()
+        } else {
+            theme::INK
+        };
         let name_width = Some(row.width - 2.0 * INSET - 120.0);
         self.label(
             name,
@@ -755,7 +776,7 @@ impl Painter<'_, '_> {
 }
 
 /// The name, the detail (state or signal) and whether the row is the joined network or a connected device.
-fn row_text(snap: &Snapshot, list: List, index: usize) -> (&str, String, bool) {
+pub(crate) fn row_text(snap: &Snapshot, list: List, index: usize) -> (&str, String, bool) {
     match list {
         List::Wifi => {
             let network = &snap.networks[index];
@@ -783,7 +804,7 @@ fn row_text(snap: &Snapshot, list: List, index: usize) -> (&str, String, bool) {
 const CONFIRM_TEXT: Color = theme::DANGER;
 
 /// The title key, the state text and whether the tile is on.
-fn tile_text(
+pub(crate) fn tile_text(
     tile: Tile,
     snap: &Snapshot,
     battery: &BatterySnapshot,
@@ -1010,6 +1031,7 @@ impl ControlsPage {
             })
     }
 
+    #[cfg(windows)]
     /// Draws the page. `battery` is the current battery reading.
     ///
     /// # Errors

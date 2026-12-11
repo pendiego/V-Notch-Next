@@ -7,7 +7,7 @@ use serde_json::Value;
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaAlert, AiQuotaNotificationsTracker, AiQuotaWindow, AiUsagePollPolicy,
     AiUsageState, WindowVisualInput, build_claude_bridge_command_utf8, compute_window_visual,
-    parse_claude_usage, parse_codex_usage, unix_sec_to_utc_ticks,
+    is_claude_bridge_command, parse_claude_usage, parse_codex_usage, unix_sec_to_utc_ticks,
 };
 use vnotch_core::power::{
     BatterySnapshot, BluetoothBatteryDevice, CountdownEngine, NtBatteryStateInput,
@@ -473,13 +473,30 @@ fn check_window_visuals(root: &Value, now_ticks: i64) -> TestResult {
     Ok(())
 }
 
+fn decode_utf16le_base64(text: &str) -> TestResult<String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(text)?;
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| u16::from_le_bytes(*p))
+        .collect();
+    Ok(String::from_utf16(&units)?)
+}
+
 fn check_bridge_and_poll_policy(root: &Value) -> TestResult {
     for item in jarr(root, "claudeBridgeCommandCases")? {
-        let cmd = build_claude_bridge_command_utf8(jstr(item, "script")?);
-        if let Some(exp) = item.get("expectedCommand").and_then(Value::as_str) {
-            assert_eq!(cmd, exp);
-        }
-        assert!(cmd.starts_with("powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "));
+        let cmd = build_claude_bridge_command_utf8(jstr(item, "exe")?, jstr(item, "dir")?);
+        let prefix = "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+        let encoded = cmd.strip_prefix(prefix).ok_or("command prefix")?;
+        assert_eq!(
+            decode_utf16le_base64(encoded)?,
+            jstr(item, "expectedPayload")?,
+            "{}",
+            jstr(item, "name")?
+        );
+        assert!(is_claude_bridge_command(&cmd, std::path::Path::new(jstr(item, "dir")?)));
     }
     for item in jarr(root, "pollPolicyCases")? {
         let mut policy = AiUsagePollPolicy::default();

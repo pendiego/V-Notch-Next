@@ -4,6 +4,8 @@
 //! quota rows follow `Controls/AiUsageNotchView.cs`. One layout pass feeds drawing, hit tests and the page
 //! height, so they cannot disagree. Coordinates are DIPs from the notch's top-left corner.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use vnotch_core::ai_usage::AiProviderCardSummary;
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaWindow, AiQuotaWindowVisual, AiUsageState,
@@ -11,11 +13,15 @@ use vnotch_core::ai_usage::{
     CLAUDE_SETUP_MATCHES_BRIDGE, CardSummaryInput, ClaudeBridgeSetupStatus, ClaudeSetupStateInput,
     WindowVisualInput, compute_card_summary, compute_window_visual, resolve_claude_setup_state,
 };
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use crate::ai_feed::{AiAppearance, AiModel, window_label};
-use crate::draw::{Anchor, Color, DrawCx, weekday_abbreviation};
+use crate::draw::{Anchor, Color, weekday_abbreviation};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::i18n::fill;
 use crate::local_time::{dotnet_ticks, local_parts, short_time};
 use crate::theme;
@@ -76,12 +82,13 @@ pub enum AiAction {
     OpenSettings,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Rect {
-    left: f32,
-    top: f32,
-    width: f32,
-    height: f32,
+/// A rectangle in DIPs from the notch's top-left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Rect {
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
 }
 
 impl Rect {
@@ -92,37 +99,75 @@ impl Rect {
 }
 
 /// One quota row, positioned inside its pane.
-struct RowLayout {
-    top: f32,
-    line: f32,
-    percent_size: f32,
-    reset_top: f32,
-    bar_top: f32,
-    bar_height: f32,
-    opacity: f32,
-    fill: f32,
-    label: String,
-    reset: Option<String>,
-    percent: String,
+#[derive(Clone, PartialEq)]
+pub(crate) struct RowLayout {
+    pub(crate) top: f32,
+    pub(crate) line: f32,
+    pub(crate) percent_size: f32,
+    pub(crate) reset_top: f32,
+    pub(crate) bar_top: f32,
+    pub(crate) bar_height: f32,
+    pub(crate) opacity: f32,
+    pub(crate) fill: f32,
+    pub(crate) label: String,
+    pub(crate) reset: Option<String>,
+    pub(crate) percent: String,
+    /// The shown number as `"{n}%"` (a dash once expired), the focal figure of a card.
+    pub(crate) number: String,
+    /// Bar colour class, see [`quota_state`].
+    pub(crate) state: QuotaState,
+}
+
+/// The colour class of a quota bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuotaState {
+    Ok,
+    Warn,
+    Danger,
+    /// Status colours are off: the bar uses the accent.
+    Accent,
+}
+
+/// Bar colour class from the share still left: above 30% ok, down to 10% warn, below danger.
+pub(crate) fn quota_state(remaining: f64, status_colors: bool) -> QuotaState {
+    if !status_colors {
+        QuotaState::Accent
+    } else if remaining > 30.0 {
+        QuotaState::Ok
+    } else if remaining > 10.0 {
+        QuotaState::Warn
+    } else {
+        QuotaState::Danger
+    }
 }
 
 /// One provider column with everything it shows.
-struct PaneLayout {
-    name: String,
-    plan: Option<String>,
-    logo: &'static str,
-    rgb: [u8; 3],
-    show_logo: bool,
+#[derive(Clone, PartialEq)]
+pub(crate) struct PaneLayout {
+    pub(crate) name: String,
+    pub(crate) plan: Option<String>,
+    pub(crate) logo: &'static str,
+    pub(crate) rgb: [u8; 3],
+    pub(crate) show_logo: bool,
     /// Narrow pane (three providers): smaller type and no plan name.
-    compact: bool,
-    left: f32,
-    width: f32,
-    opens_settings: bool,
-    rows: Vec<RowLayout>,
-    status: Option<String>,
-    button: Option<Rect>,
-    footer: Option<(String, f32)>,
-    bottom: f32,
+    pub(crate) compact: bool,
+    pub(crate) left: f32,
+    pub(crate) width: f32,
+    pub(crate) opens_settings: bool,
+    pub(crate) rows: Vec<RowLayout>,
+    pub(crate) status: Option<String>,
+    pub(crate) button: Option<Rect>,
+    pub(crate) footer: Option<(String, f32)>,
+    pub(crate) bottom: f32,
+}
+
+/// X of the dividers between the cards of `panes` panes.
+pub(crate) const fn divider_xs(panes: usize) -> &'static [f32] {
+    match panes {
+        2 => &[DIVIDER_X],
+        3 => &DIVIDERS_THREE,
+        _ => &[],
+    }
 }
 
 /// The provider slot a pane is built into.
@@ -153,10 +198,12 @@ struct Spot {
 /// Height of the AI page for `model` at `now` (.NET ticks), never below [`MIN_PAGE_HEIGHT`].
 #[must_use]
 pub fn page_height(model: &AiModel, now: i64) -> f64 {
-    let bottom = layout(model, now)
-        .iter()
-        .map(|pane| pane.bottom)
-        .fold(0.0_f32, f32::max);
+    page_height_of(&layout(model, now))
+}
+
+/// Height of the AI page whose panes are `panes`, never below [`MIN_PAGE_HEIGHT`].
+pub(crate) fn page_height_of(panes: &[PaneLayout]) -> f64 {
+    let bottom = panes.iter().map(|pane| pane.bottom).fold(0.0_f32, f32::max);
     MIN_PAGE_HEIGHT.max(f64::from(bottom + PAGE_BOTTOM_PAD))
 }
 
@@ -181,6 +228,7 @@ pub fn press(model: &AiModel, now: i64, x: f32, y: f32) -> Option<AiAction> {
     })
 }
 
+#[cfg(windows)]
 /// Draws the page.
 ///
 /// # Errors
@@ -199,11 +247,7 @@ pub(super) fn draw(cx: &DrawCx<'_>, space: &NotchSpace, model: &AiModel, now: i6
     panes
         .iter()
         .try_for_each(|pane| draw_card(cx, space, pane))?;
-    let dividers: &[f32] = match panes.len() {
-        2 => &[DIVIDER_X],
-        3 => &DIVIDERS_THREE,
-        _ => &[],
-    };
+    let dividers = divider_xs(panes.len());
     let bottom = panes.iter().map(|p| p.bottom).fold(0.0_f32, f32::max);
     for &x in dividers {
         let divider = space.rect((x, DIVIDER_TOP), (1.0, (bottom - DIVIDER_TOP).max(0.0)));
@@ -212,6 +256,7 @@ pub(super) fn draw(cx: &DrawCx<'_>, space: &NotchSpace, model: &AiModel, now: i6
     panes.iter().try_for_each(|pane| draw_pane(cx, space, pane))
 }
 
+#[cfg(windows)]
 /// The card behind one pane (`theme::CARD`), inset `CARD_INSET` past its text on every side.
 fn draw_card(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<()> {
     let rect = space.rect(
@@ -224,7 +269,8 @@ fn draw_card(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<(
     cx.rounded_rect(rect, theme::RADIUS_CARD * cx.scale, theme::CARD)
 }
 
-fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
+/// The panes of the page for `model` at `now` (.NET ticks), one per shown provider.
+pub(crate) fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
     let shown = shown_providers(model);
     let frames: &[(f32, f32)] = match shown.len() {
         1 => &[(PANE_LEFT_ONE, PANE_WIDTH_ONE)],
@@ -466,6 +512,8 @@ fn build_row(window: &AiQuotaWindow, spot: Spot, updated: Option<i64>, ctx: &Ctx
             .show_resets
             .then(|| reset_text(window, &visual)),
         percent: percent_label((!expired).then_some(shown), ctx.appearance.show_used),
+        number: number_label((!expired).then_some(shown)),
+        state: quota_state(visual.clamped_remaining_percent, ctx.appearance.status_colors),
     }
 }
 
@@ -577,13 +625,22 @@ fn weekday_and_time(unix_sec: i64) -> String {
     )
 }
 
-fn percent_text(value: f64, show_used: bool) -> String {
+/// The focal `"{n}%"` of a card, or a dash once its window has expired (`None`).
+fn number_label(shown: Option<f64>) -> String {
+    shown.map_or_else(|| "—".to_owned(), |v| format!("{}%", number_text(v)))
+}
+
+fn number_text(value: f64) -> String {
     let rounded = (value * 10.0).round() / 10.0;
-    let number = if (rounded - rounded.round()).abs() < f64::EPSILON {
+    if (rounded - rounded.round()).abs() < f64::EPSILON {
         format!("{}", rounded.round() as i64)
     } else {
         format!("{rounded:.1}")
-    };
+    }
+}
+
+fn percent_text(value: f64, show_used: bool) -> String {
+    let number = number_text(value);
     let key = if show_used {
         "aiUsage.used"
     } else {
@@ -600,11 +657,12 @@ fn capitalized(text: &str) -> String {
 }
 
 /// Lines a status text wraps to at `width`, estimated from its length (at least one).
-fn wrapped_lines(status: &str, width: f32) -> f32 {
+pub(crate) fn wrapped_lines(status: &str, width: f32) -> f32 {
     let per_line = (width / (STATUS_SIZE * CHARS_PER_EM)).max(1.0);
     (status.chars().count() as f32 / per_line).ceil().max(1.0)
 }
 
+#[cfg(windows)]
 fn draw_pane(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<()> {
     draw_header(cx, space, pane)?;
     for row in &pane.rows {
@@ -624,6 +682,7 @@ fn draw_pane(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_header(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result<()> {
     if pane.show_logo {
         let logo = space.centered((pane.left + 7.4, HEADER_CENTER_Y), (21.0, 21.0));
@@ -655,6 +714,7 @@ fn draw_header(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout) -> Result
     }
 }
 
+#[cfg(windows)]
 /// The four-bar settings glyph (`AiUsageNotchView.TuneGeometry`), drawn in a 12 DIP box around `center`.
 fn draw_tune(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<()> {
     let (ox, oy) = (center.0 - 6.0, center.1 - 6.0);
@@ -671,6 +731,7 @@ fn draw_tune(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<
     Ok(())
 }
 
+#[cfg(windows)]
 /// The refresh glyph (`AiUsageNotchView.RefreshGeometry`): a 294 degree ring with its arrowhead.
 fn draw_refresh(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<()> {
     let glyph = refresh_glyph();
@@ -681,7 +742,8 @@ fn draw_refresh(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Resu
 const ARROWHEAD: &str =
     "M20.4,2.7 Q21.5,1.6 21.5,3.2 L21.5,9 Q21.5,10 20.5,10 L14.7,10 Q13.1,10 14.2,8.9 Z";
 
-fn refresh_glyph() -> String {
+/// The refresh glyph's path data on a 24 unit canvas.
+pub(crate) fn refresh_glyph() -> String {
     const CENTER: f32 = 12.0;
     const R_OUTER: f32 = 9.6;
     const R_INNER: f32 = 6.4;
@@ -697,6 +759,7 @@ fn refresh_glyph() -> String {
     )
 }
 
+#[cfg(windows)]
 fn draw_row(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, row: &RowLayout) -> Result<()> {
     let rgb = Color(pane.rgb[0], pane.rgb[1], pane.rgb[2], 255);
     let cx = &cx.faded(row.opacity);
@@ -728,6 +791,7 @@ fn draw_row(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, row: &RowLay
     Ok(())
 }
 
+#[cfg(windows)]
 /// The reset line under a quota row's label, when the row shows one.
 fn draw_reset(
     cx: &DrawCx<'_>,
@@ -746,6 +810,7 @@ fn draw_reset(
     cx.text_anchored(&reset_label, at, Anchor::Left)
 }
 
+#[cfg(windows)]
 fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, button: Rect) -> Result<()> {
     let Some(status) = pane.status.as_deref() else {
         return Ok(());
@@ -767,4 +832,18 @@ fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace, pane: &PaneLayout, button: Re
         space.y(button.top + button.height / 2.0),
     );
     cx.text_anchored(&label, center, Anchor::Center)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QuotaState, quota_state};
+
+    #[test]
+    fn quota_bar_state_follows_the_share_left() {
+        assert_eq!(quota_state(31.0, true), QuotaState::Ok);
+        assert_eq!(quota_state(30.0, true), QuotaState::Warn);
+        assert_eq!(quota_state(11.0, true), QuotaState::Warn);
+        assert_eq!(quota_state(10.0, true), QuotaState::Danger);
+        assert_eq!(quota_state(5.0, false), QuotaState::Accent);
+    }
 }

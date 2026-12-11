@@ -8,15 +8,155 @@ use vnotch_core::settings::store::{
     PRESET_BACKUP_FILE_NAME, PerformancePresetSession, PresetSelectParams, PresetSessionState,
     SettingsStoreCore, StoreContext, StoreLoadResult,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::dpapi::Win32DpapiProtector;
+#[cfg(windows)]
 use vnotch_rust::sys::fs::Win32ReparseInspector;
+#[cfg(windows)]
 use vnotch_rust::sys::m03::win32::{Win32Clock, Win32CrossProcessLock, Win32FileReplacer};
 
+#[cfg(windows)]
 static PROTECTOR: Win32DpapiProtector = Win32DpapiProtector;
+#[cfg(windows)]
 static LOCK: Win32CrossProcessLock = Win32CrossProcessLock;
+#[cfg(windows)]
 static REPLACER: Win32FileReplacer = Win32FileReplacer;
+#[cfg(windows)]
 static CLOCK: Win32Clock = Win32Clock;
+#[cfg(windows)]
 static INSPECTOR: Win32ReparseInspector = Win32ReparseInspector;
+
+/// Linux seams for the settings store. Sealing secrets with DPAPI is unavailable, so protection
+/// fails instead of writing plaintext; the lock is a `flock` on a file in the local data folder,
+/// replacement is a rename, and the clock and reparse inspection use std.
+#[cfg(not(windows))]
+mod seams {
+    use std::fs::File;
+    use std::path::Path;
+    use std::sync::LazyLock;
+    use std::fs::TryLockError;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    use vnotch_core::error::VnCoreError;
+    use vnotch_core::seam::{
+        Clock, CrossProcessLock, FileEntryMeta, FileReparseInspector, FileReplacer, SecretProtector,
+    };
+
+    const SEALING_UNAVAILABLE: &str = "secret sealing is not available on this platform";
+
+    pub struct Protector;
+    impl SecretProtector for Protector {
+        fn protect(&self, _plaintext: &[u8]) -> Result<Vec<u8>, VnCoreError> {
+            Err(VnCoreError::Unauthorized(SEALING_UNAVAILABLE))
+        }
+
+        fn unprotect(&self, _ciphertext: &[u8]) -> Result<Vec<u8>, VnCoreError> {
+            Err(VnCoreError::Unauthorized(SEALING_UNAVAILABLE))
+        }
+    }
+
+    pub struct Lock;
+    impl CrossProcessLock for Lock {
+        fn acquire(&self, name: &str, timeout_ms: u32) -> Result<Box<dyn Send + Sync>, VnCoreError> {
+            let dir = crate::settings::local_dir()
+                .ok_or_else(|| VnCoreError::Failure("no local data folder".to_owned()))?;
+            std::fs::create_dir_all(&dir).map_err(|e| VnCoreError::Failure(e.to_string()))?;
+            let file = File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(dir.join(format!("{name}.lock")))
+                .map_err(|e| VnCoreError::Failure(e.to_string()))?;
+            let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+            loop {
+                match file.try_lock() {
+                    Ok(()) => return Ok(Box::new(file)),
+                    Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(TryLockError::WouldBlock) => {
+                        return Err(VnCoreError::TimedOut("settings lock"));
+                    }
+                    Err(TryLockError::Error(e)) => return Err(VnCoreError::Failure(e.to_string())),
+                }
+            }
+        }
+    }
+
+    pub struct Replacer;
+    impl FileReplacer for Replacer {
+        fn replace_file(&self, temp_source: &str, destination: &str) -> Result<(), VnCoreError> {
+            std::fs::rename(temp_source, destination).map_err(|e| VnCoreError::Failure(e.to_string()))
+        }
+
+        fn replace_file_with_backup(
+            &self,
+            temp_source: &str,
+            destination: &str,
+            backup_destination: Option<&str>,
+        ) -> Result<(), VnCoreError> {
+            if let Some(backup) = backup_destination {
+                match std::fs::copy(destination, backup) {
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(VnCoreError::Failure(e.to_string())),
+                }
+            }
+            self.replace_file(temp_source, destination)
+        }
+    }
+
+    pub struct StoreClock;
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    impl Clock for StoreClock {
+        fn monotonic_ms(&self) -> u64 {
+            let start: &Instant = &START;
+            u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+        }
+
+        fn utc_ticks(&self) -> i64 {
+            const UNIX_EPOCH_TICKS: i64 = 621_355_968_000_000_000;
+            let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            i64::try_from(since.as_nanos() / 100)
+                .unwrap_or(i64::MAX)
+                .saturating_add(UNIX_EPOCH_TICKS)
+        }
+    }
+
+    pub struct Inspector;
+    impl FileReparseInspector for Inspector {
+        fn inspect_entry(&self, path: &Path) -> Result<Option<FileEntryMeta>, VnCoreError> {
+            const DIRECTORY: u32 = 0x10;
+            const REPARSE_POINT: u32 = 0x400;
+            const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
+            let meta = match std::fs::symlink_metadata(path) {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(VnCoreError::Failure(e.to_string())),
+            };
+            let is_link = meta.file_type().is_symlink();
+            let mut attributes = if meta.is_dir() { DIRECTORY } else { 0 };
+            if is_link {
+                attributes |= REPARSE_POINT;
+            }
+            Ok(Some(FileEntryMeta {
+                attributes,
+                reparse_tag: if is_link { IO_REPARSE_TAG_SYMLINK } else { 0 },
+            }))
+        }
+    }
+
+    pub static PROTECTOR: Protector = Protector;
+    pub static LOCK: Lock = Lock;
+    pub static REPLACER: Replacer = Replacer;
+    pub static CLOCK: StoreClock = StoreClock;
+    pub static INSPECTOR: Inspector = Inspector;
+}
+
+#[cfg(not(windows))]
+pub(super) use seams::{INSPECTOR, PROTECTOR};
+#[cfg(not(windows))]
+use seams::{CLOCK, LOCK, REPLACER};
 
 fn context() -> StoreContext<'static> {
     StoreContext {

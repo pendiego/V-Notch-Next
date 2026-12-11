@@ -10,23 +10,33 @@
 use std::cell::OnceCell;
 
 use vnotch_core::platform::greeting_uses_vietnamese;
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::D2D_RECT_F;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_F, D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
     D2D1_FIGURE_END_OPEN,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL, D2D1_CAP_STYLE_FLAT,
     D2D1_DASH_STYLE_CUSTOM, D2D1_LINE_JOIN_MITER, D2D1_STROKE_STYLE_PROPERTIES,
     D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1Factory,
     ID2D1GeometrySink, ID2D1PathGeometry, ID2D1StrokeStyle,
 };
+#[cfg(windows)]
 use windows::core::Result;
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
+#[cfg(windows)]
 use crate::draw::{Color, DrawCx};
-use crate::pathdata::{self, Seg};
+use crate::pathdata;
+#[cfg(windows)]
+use crate::pathdata::Seg;
 
 mod timeline;
+mod trace;
 
 use timeline::{Outline, Timeline};
 
@@ -179,15 +189,30 @@ pub struct GreetingShape {
     pub notch_alpha: f32,
 }
 
+/// The handwriting of one frame in DIPs: polylines per stroke, the stroke width and the Vietnamese dot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trace {
+    /// Per stroke, the written figures as points.
+    pub strokes: Vec<Vec<Vec<(f32, f32)>>>,
+    /// Stroke width in DIPs.
+    pub stroke_width: f32,
+    /// The dot's centre, radius and opacity, while it shows.
+    pub dot: Option<((f32, f32), f32, f32)>,
+}
+
 /// A greeting in progress; all times are monotonic milliseconds.
 pub struct Greeting {
     start_ms: f64,
     script: Script,
     timeline: Timeline,
+    #[cfg(windows)]
     /// Stroke geometry, built on the first draw; `None` for a path that failed to parse.
     glyphs: OnceCell<Vec<Option<Glyph>>>,
+    /// The strokes flattened for the Slint notch, built on the first [`Greeting::trace`].
+    figures: OnceCell<Vec<Vec<trace::Polyline>>>,
 }
 
+#[cfg(windows)]
 /// A stroke's path geometry and its length in canvas units.
 struct Glyph {
     geometry: ID2D1PathGeometry,
@@ -213,7 +238,9 @@ impl Greeting {
                 outline(expanded),
                 script.last_stroke_end_ms(),
             ),
+            #[cfg(windows)]
             glyphs: OnceCell::new(),
+            figures: OnceCell::new(),
         }
     }
 
@@ -221,6 +248,12 @@ impl Greeting {
     #[must_use]
     pub fn is_active(&self, now_ms: f64) -> bool {
         self.timeline.is_active(now_ms - self.start_ms)
+    }
+
+    /// Milliseconds until the greeting's hold ends at `now_ms`, while nothing on screen changes; `None` otherwise.
+    #[must_use]
+    pub fn hold_for(&self, now_ms: f64) -> Option<f64> {
+        self.timeline.hold_for(now_ms - self.start_ms)
     }
 
     /// Whether the privacy dot is still fading back in after the greeting at `now_ms`.
@@ -249,6 +282,60 @@ impl Greeting {
         })
     }
 
+    /// The handwriting at `now_ms` as polylines in DIPs inside an `area` (width, height) DIPs, for the Slint notch:
+    /// every stroke cut to the part written so far, the stroke width, and the Vietnamese dot. `None` outside the
+    /// time the strokes show.
+    #[must_use]
+    pub fn trace(&self, now_ms: f64, area: (f32, f32)) -> Option<Trace> {
+        let since = self.timeline.strokes_since(now_ms - self.start_ms)?;
+        let canvas = Canvas::fit(
+            1.0,
+            D2D_RECT_F {
+                left: 0.0,
+                top: 0.0,
+                right: area.0,
+                bottom: area.1,
+            },
+            self.script.canvas_width(),
+        )?;
+        let figures = self.flattened();
+        let strokes = self
+            .script
+            .strokes()
+            .iter()
+            .zip(figures)
+            .map(|(spec, figs)| {
+                let written = timeline::stroke_reveal(spec.begin_ms, spec.duration_ms, since);
+                trace::trim(figs, written)
+                    .into_iter()
+                    .map(|fig| fig.into_iter().map(|p| canvas.point(p)).collect())
+                    .collect()
+            })
+            .collect();
+        let dot = matches!(self.script, Script::Vietnamese)
+            .then(|| (canvas.point(DOT_CENTER), DOT_RADIUS * canvas.scale, timeline::dot_alpha(since)))
+            .filter(|(_, _, alpha)| *alpha > 0.0);
+        Some(Trace {
+            strokes,
+            stroke_width: STROKE_WIDTH * canvas.scale,
+            dot,
+        })
+    }
+
+    /// The strokes flattened to polylines in canvas units, built once.
+    fn flattened(&self) -> &[Vec<trace::Polyline>] {
+        self.figures.get_or_init(|| {
+            self.script
+                .strokes()
+                .iter()
+                .map(|spec| {
+                    pathdata::parse(spec.data).map_or_else(Vec::new, |path| trace::flatten(&path))
+                })
+                .collect()
+        })
+    }
+
+    #[cfg(windows)]
     /// Draws the handwriting at `now_ms` into `area` (window pixels). The overlay opacity is
     /// `DrawCx::alpha`, which the caller takes from [`GreetingShape::content_alpha`].
     ///
@@ -269,6 +356,7 @@ impl Greeting {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn draw_strokes(&self, cx: &DrawCx<'_>, canvas: &Canvas, since: f64) -> Result<()> {
         let glyphs = self.glyphs(cx)?;
         let factory = d2d_factory(cx)?;
@@ -295,6 +383,7 @@ impl Greeting {
         drawn
     }
 
+    #[cfg(windows)]
     fn glyphs(&self, cx: &DrawCx<'_>) -> Result<&[Option<Glyph>]> {
         if let Some(glyphs) = self.glyphs.get() {
             return Ok(glyphs.as_slice());
@@ -319,6 +408,7 @@ fn outline(size: NotchSize) -> Outline {
     }
 }
 
+#[cfg(windows)]
 /// The Direct2D factory behind the context; only adds a reference.
 fn d2d_factory(cx: &DrawCx<'_>) -> Result<ID2D1Factory> {
     // SAFETY: the context is live between BeginDraw/EndDraw; the call only adds a reference.
@@ -353,6 +443,7 @@ impl Canvas {
         (self.left + x * self.scale, self.top + y * self.scale)
     }
 
+    #[cfg(windows)]
     fn matrix(&self) -> Matrix3x2 {
         Matrix3x2 {
             M11: self.scale,
@@ -365,6 +456,7 @@ impl Canvas {
     }
 }
 
+#[cfg(windows)]
 /// Draws the part of a stroke written so far. The stroke is a dash of its full length followed by a
 /// gap three times that, so moving the dash offset from the full length to zero writes it on from
 /// its start (`StrokeDashOffset` from the length to 0 in `PreparePath`).
@@ -389,6 +481,7 @@ fn draw_stroke(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_dot(cx: &DrawCx<'_>, canvas: &Canvas, since: f64) -> Result<()> {
     let alpha = timeline::dot_alpha(since);
     if alpha <= 0.0 {
@@ -399,6 +492,7 @@ fn draw_dot(cx: &DrawCx<'_>, canvas: &Canvas, since: f64) -> Result<()> {
     cx.circle(center, DOT_RADIUS * canvas.scale, color)
 }
 
+#[cfg(windows)]
 /// Flat-capped stroke whose dash is `length` on and `3 * length` off, in stroke widths.
 fn stroke_style(factory: &ID2D1Factory, length: f32, offset: f32) -> Result<ID2D1StrokeStyle> {
     let props = D2D1_STROKE_STYLE_PROPERTIES {
@@ -415,6 +509,7 @@ fn stroke_style(factory: &ID2D1Factory, length: f32, offset: f32) -> Result<ID2D
     unsafe { factory.CreateStrokeStyle(&raw const props, Some(&dashes[..])) }
 }
 
+#[cfg(windows)]
 /// Builds the stroke geometry of `data` and measures it; `None` for malformed path data.
 fn build_glyph(factory: &ID2D1Factory, data: &str) -> Result<Option<Glyph>> {
     let Some(path) = pathdata::parse(data) else {
@@ -437,6 +532,7 @@ fn build_glyph(factory: &ID2D1Factory, data: &str) -> Result<Option<Glyph>> {
     }
 }
 
+#[cfg(windows)]
 /// Feeds `seg` to `sink` and reports whether a figure is open afterwards.
 ///
 /// # Safety
@@ -479,10 +575,12 @@ unsafe fn add_segment(sink: &ID2D1GeometrySink, seg: Seg, open: bool) -> bool {
     }
 }
 
+#[cfg(windows)]
 fn point(p: [f32; 2]) -> Vector2 {
     Vector2 { X: p[0], Y: p[1] }
 }
 
+#[cfg(windows)]
 fn arc_segment(arc: pathdata::Arc) -> D2D1_ARC_SEGMENT {
     D2D1_ARC_SEGMENT {
         point: point(arc.to),
@@ -501,5 +599,49 @@ fn arc_segment(arc: pathdata::Arc) -> D2D1_ARC_SEGMENT {
         } else {
             D2D1_ARC_SIZE_SMALL
         },
+    }
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::*;
+
+    fn greeting() -> Greeting {
+        let size = NotchSize {
+            width_dip: 200.0,
+            height_dip: 32.0,
+            radius_dip: 10.0,
+        };
+        let open = NotchSize {
+            width_dip: 480.0,
+            height_dip: 147.0,
+            radius_dip: 40.0,
+        };
+        Greeting::start(0.0, "en", size, open)
+    }
+
+    fn points(trace: &Trace) -> usize {
+        trace.strokes.iter().flatten().map(Vec::len).sum()
+    }
+
+    #[test]
+    fn the_handwriting_is_written_on_over_time_and_fits_the_area() {
+        let g = greeting();
+        let (early, late) = (g.trace(1200.0, (480.0, 147.0)), g.trace(3300.0, (480.0, 147.0)));
+        let (early, late) = (early.expect("strokes show at 1.2 s"), late.expect("strokes show at 3.3 s"));
+        assert!(points(&late) > points(&early));
+        assert!(late.dot.is_none(), "the dot belongs to the Vietnamese script");
+        let (w, h) = (480.0, 147.0);
+        assert!(late
+            .strokes
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|&(x, y)| (0.0..=w).contains(&x) && (0.0..=h).contains(&y)));
+    }
+
+    #[test]
+    fn nothing_is_written_before_the_notch_has_appeared() {
+        assert!(greeting().trace(0.0, (480.0, 147.0)).is_none());
     }
 }

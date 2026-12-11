@@ -1,10 +1,13 @@
 //! Liquid Glass notch skin: desktop duplication, a refraction lens and its composition.
 
+#[cfg(windows)]
 pub mod capture;
 pub mod look;
+#[cfg(windows)]
 pub mod pass;
 
 pub use look::{GlassLook, NotchGeom};
+#[cfg(windows)]
 pub use pass::{GlassPass, Source, draw_layer};
 
 /// Whether `NotchStyle` selects the Liquid Glass skin (`liquidglass` as the C# app writes it).

@@ -1,6 +1,8 @@
 //! The request head and response format of the loopback protocol: a deliberately small subset of HTTP/1.1, parsed
 //! without a dependency. Bodies are read by the caller using the length this module checks against [`MAX_BODY`].
 
+use std::io::Read;
+
 /// Largest request head the server reads, in bytes.
 pub const MAX_HEAD: usize = 8 * 1024;
 /// Largest request body the server accepts, in bytes.
@@ -109,6 +111,7 @@ pub fn response(code: u16, body: &str) -> Vec<u8> {
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         411 => "Length Required",
@@ -124,6 +127,47 @@ pub fn response(code: u16, body: &str) -> Vec<u8> {
         body.len()
     )
     .into_bytes()
+}
+
+/// Reads up to the end of the head. Returns the head (without the blank line) and any body bytes already read.
+///
+/// # Errors
+/// The HTTP status to answer with: 413 for an oversized head, 400 for a read error or an early close.
+pub fn read_head<R: Read>(stream: &mut R) -> Result<(Vec<u8>, Vec<u8>), u16> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    loop {
+        if let Some(end) = find_head_end(&buf) {
+            let rest = buf.split_off(end);
+            buf.truncate(end - 4);
+            return Ok((buf, rest));
+        }
+        if buf.len() > MAX_HEAD {
+            return Err(413);
+        }
+        let n = stream.read(&mut chunk).map_err(|_| 400_u16)?;
+        if n == 0 {
+            return Err(400);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+/// Reads the body until it holds `len` bytes, then keeps exactly those.
+///
+/// # Errors
+/// 400 for a read error or a connection closed before `len` bytes.
+pub fn read_body<R: Read>(stream: &mut R, body: &mut Vec<u8>, len: usize) -> Result<(), u16> {
+    let mut chunk = [0u8; 4096];
+    while body.len() < len {
+        let n = stream.read(&mut chunk).map_err(|_| 400_u16)?;
+        if n == 0 {
+            return Err(400);
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(len);
+    Ok(())
 }
 
 #[cfg(test)]

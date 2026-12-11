@@ -2,25 +2,37 @@
 
 use vnotch_core::clipboard::model::{ClipboardKind, ClipboardSearchCard};
 use vnotch_core::clipboard::sensitive::MASK;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_CAP_STYLE_FLAT, D2D1_DASH_STYLE_CUSTOM, D2D1_LINE_JOIN_MITER,
     D2D1_STROKE_STYLE_PROPERTIES, ID2D1StrokeStyle,
 };
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::canvas::{Canvas, Edge, Label, Paragraph};
+use super::layout::{CYAN, GOLD, GREEN, Rect};
+#[cfg(windows)]
 use super::layout::{
-    accent, ACTION_SIZE, ADD_LABEL_X, BODY_INK, CARD_FILL_HOVER, CARD_HEIGHT, CARD_LEFT,
-    CARD_RADIUS, CARD_TOP, CARD_WIDTH, CHIP_GAP, CHIP_HEIGHT, CHIP_ICON, CHIP_LEFT, CHIP_PAD,
-    CHIP_ROW, CHIP_TEXT, CHIP_TOP, CYAN, DELETE_X, DROP_EDGE, FAINT, GOLD, GREEN, HEADER_CENTER_Y,
-    HEADER_HIT, HEADER_INK, Hit, LABEL_Y, PAGE_WIDTH, Rect, SEARCH, SEARCH_TEXT_LEFT, SECONDARY,
-    SECTION_CENTER_Y, SELECT_ALL_X, selected_edge, SETTINGS_X, SUBTITLE_Y, ZONE, card_left, square,
-    stage,
+    ACTION_SIZE, ADD_LABEL_X, BODY_INK, CARD_FILL_HOVER, CARD_HEIGHT, CARD_LEFT, CARD_RADIUS,
+    CARD_TOP, CARD_WIDTH, CHIP_GAP, CHIP_HEIGHT, CHIP_ICON, CHIP_LEFT, CHIP_PAD, CHIP_ROW,
+    CHIP_TEXT, CHIP_TOP, DELETE_X, DROP_EDGE, FAINT, HEADER_CENTER_Y, HEADER_HIT, HEADER_INK, Hit,
+    LABEL_Y, PAGE_WIDTH, SEARCH, SEARCH_TEXT_LEFT, SECONDARY, SECTION_CENTER_Y, SELECT_ALL_X,
+    SETTINGS_X, SUBTITLE_Y, ZONE, accent, card_left, selected_edge, square, stage,
 };
-use super::{Chip, ClipboardPage, Focus, State, thumb_pixels};
-use super::{lock, panels};
+use super::State;
+#[cfg(windows)]
+use super::{Chip, ClipboardPage, Focus, thumb_pixels};
+#[cfg(windows)]
+use super::lock;
+#[cfg(windows)]
+use super::panels;
+#[cfg(windows)]
 use crate::clipboard_feed::ThumbKey;
-use crate::draw::{Anchor, Color, Stroke};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::{Anchor, Stroke};
 use crate::i18n;
 use crate::tray_icon_data as glyph;
 
@@ -36,7 +48,9 @@ struct CardLook {
     menu_open: bool,
 }
 
+#[cfg(windows)]
 impl ClipboardPage {
+    #[cfg(windows)]
     pub(super) fn draw_all(&self, c: &Canvas<'_, '_>) -> Result<()> {
         self.measure_chips(c)?;
         self.prepare_panel(c)?;
@@ -55,6 +69,7 @@ impl ClipboardPage {
     }
 
     /// Measures the chips so the row knows how far it scrolls.
+    #[cfg(windows)]
     fn measure_chips(&self, c: &Canvas<'_, '_>) -> Result<()> {
         let chips = self.state.borrow().chips.clone();
         let mut total = 0.0;
@@ -65,6 +80,7 @@ impl ClipboardPage {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn draw_header_buttons(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
         let hover = st.hover;
         header_button(c, (ADD_LABEL_X, glyph::ADD, None), (Hit::AddLabel, hover))?;
@@ -86,6 +102,7 @@ impl ClipboardPage {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn dash_style(&self, c: &Canvas<'_, '_>) -> Result<ID2D1StrokeStyle> {
         if let Some(style) = self.dash.borrow().as_ref() {
             return Ok(style.clone());
@@ -110,6 +127,7 @@ impl ClipboardPage {
         Ok(style)
     }
 
+    #[cfg(windows)]
     fn draw_strip(&self, c: &Canvas<'_, '_>, st: &State) -> Result<()> {
         c.region(ZONE, Hit::Panel);
         let searching = !st.query.text().trim().is_empty();
@@ -137,6 +155,7 @@ impl ClipboardPage {
     }
 
     /// The dashed tile that takes files dropped on the notch, after the last item.
+    #[cfg(windows)]
     fn draw_drop_tile(&self, c: &Canvas<'_, '_>, rect: Rect) -> Result<()> {
         let style = self.dash_style(c)?;
         c.stroke(
@@ -182,6 +201,7 @@ impl ClipboardPage {
         }
     }
 
+    #[cfg(windows)]
     fn draw_card(
         &self,
         c: &Canvas<'_, '_>,
@@ -209,6 +229,7 @@ impl ClipboardPage {
         draw_card_marks(c, card, rect, &look)
     }
 
+    #[cfg(windows)]
     fn draw_sensitive_body(
         &self,
         c: &Canvas<'_, '_>,
@@ -237,6 +258,7 @@ impl ClipboardPage {
             .step_and_draw(c, id, (body, revealed, now_ms))
     }
 
+    #[cfg(windows)]
     fn draw_card_body(
         &self,
         c: &Canvas<'_, '_>,
@@ -246,13 +268,14 @@ impl ClipboardPage {
         let well = stage(rect);
         match card.entry.kind {
             ClipboardKind::Image => self.draw_image_body(c, card, well)?,
-            ClipboardKind::File => self.draw_file_body(c, card, well)?,
+            ClipboardKind::File => Self::draw_file_body(c, card, well)?,
             ClipboardKind::Color => draw_color_body(c, card, well)?,
             kind => draw_symbol_body(c, kind, well)?,
         }
         draw_label(c, label_text(st, card), rect)
     }
 
+    #[cfg(windows)]
     fn draw_image_body(
         &self,
         c: &Canvas<'_, '_>,
@@ -275,12 +298,8 @@ impl ClipboardPage {
     }
 
     /// File tiles: a document badge in the type's colour with its extension, or a folder, over a matching glow.
-    fn draw_file_body(
-        &self,
-        c: &Canvas<'_, '_>,
-        card: &ClipboardSearchCard,
-        well: Rect,
-    ) -> Result<()> {
+    #[cfg(windows)]
+    fn draw_file_body(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, well: Rect) -> Result<()> {
         let ext = card.presentation.file_extension.trim_start_matches('.');
         let color = ext_color(ext);
         glow(c, well, color)?;
@@ -300,7 +319,7 @@ impl ClipboardPage {
 }
 
 /// The tile's name: a file or image title, the first line of other text, masked while sensitive.
-fn label_text<'a>(st: &'a State, card: &'a ClipboardSearchCard) -> &'a str {
+pub(super) fn label_text<'a>(st: &'a State, card: &'a ClipboardSearchCard) -> &'a str {
     let entry = &card.entry;
     let text: &str = if entry.is_sensitive {
         st.revealed.get(&entry.id).map_or(MASK, String::as_str)
@@ -313,6 +332,7 @@ fn label_text<'a>(st: &'a State, card: &'a ClipboardSearchCard) -> &'a str {
 }
 
 /// The tile's name, one line centred under its icon.
+#[cfg(windows)]
 fn draw_label(c: &Canvas<'_, '_>, text: &str, rect: Rect) -> Result<()> {
     let name = super::super::shell::ellipsize(text, 12.5, rect.2 - 12.0);
     c.label(
@@ -328,6 +348,7 @@ fn draw_label(c: &Canvas<'_, '_>, text: &str, rect: Rect) -> Result<()> {
 }
 
 /// The tile's subtitle: the source app and the age (`CardFooter`).
+#[cfg(windows)]
 fn draw_subtitle(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, rect: Rect) -> Result<()> {
     let entry = &card.entry;
     let source = if entry.is_personal {
@@ -352,6 +373,7 @@ fn draw_subtitle(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, rect: Rect) -> 
 }
 
 /// A folder: a gold outline with a tab, as the Pocket reference draws it.
+#[cfg(windows)]
 fn draw_folder(c: &Canvas<'_, '_>, (x, y): (f32, f32), color: Color) -> Result<()> {
     c.fill((x - 20.0, y - 18.0, 20.0, 10.0), 5.0, color)?;
     c.fill((x - 21.0, y - 13.0, 42.0, 31.0), 7.0, color)?;
@@ -359,7 +381,7 @@ fn draw_folder(c: &Canvas<'_, '_>, (x, y): (f32, f32), color: Color) -> Result<(
 }
 
 /// The colour of a file type's badge: images cyan, PDFs red, archives and the rest gold.
-fn ext_color(ext: &str) -> Color {
+pub(super) fn ext_color(ext: &str) -> Color {
     match ext.to_ascii_lowercase().as_str() {
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => Color(0x2F, 0xB6, 0xD0, 255),
         "pdf" => Color(0xFF, 0x5F, 0x57, 255),
@@ -370,12 +392,14 @@ fn ext_color(ext: &str) -> Color {
 }
 
 /// Kinds drawn as a symbol over their glow: links, text and code.
+#[cfg(windows)]
 fn draw_symbol_body(c: &Canvas<'_, '_>, kind: ClipboardKind, well: Rect) -> Result<()> {
     glow(c, well, kind_color(kind))?;
     c.glyph(kind_glyph(kind), mid(well), 40.0, kind_color(kind))
 }
 
 /// A soft coloured halo behind a tile's icon: three translucent discs.
+#[cfg(windows)]
 fn glow(c: &Canvas<'_, '_>, well: Rect, color: Color) -> Result<()> {
     for (radius, alpha) in [(36.0, 0x0C), (30.0, 0x14), (24.0, 0x20)] {
         c.circle(mid(well), radius, Color(color.0, color.1, color.2, alpha))?;
@@ -384,7 +408,7 @@ fn glow(c: &Canvas<'_, '_>, well: Rect, color: Color) -> Result<()> {
 }
 
 /// The colour of a kind's glow and symbol.
-fn kind_color(kind: ClipboardKind) -> Color {
+pub(super) fn kind_color(kind: ClipboardKind) -> Color {
     match kind {
         ClipboardKind::Link => CYAN,
         ClipboardKind::Code => GREEN,
@@ -400,6 +424,7 @@ fn mid(rect: Rect) -> (f32, f32) {
 }
 
 /// The section row: gold caps title and item count on the left, gold CLEAR on the right.
+#[cfg(windows)]
 fn draw_section_header(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     draw_section_title(c, st)?;
     let hit = if st.sel.is_empty() {
@@ -433,6 +458,7 @@ fn draw_section_header(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_section_title(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     let title = i18n::tr("clipboard.sectionTitle");
     let title_width = c.label(
@@ -463,6 +489,7 @@ fn draw_section_title(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
 }
 
 /// A search with no matches: its message, centred in the zone.
+#[cfg(windows)]
 fn draw_no_results(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     let message = i18n::tr("clipboard.noResults").replace("{0}", st.query.text());
     c.label(
@@ -478,6 +505,7 @@ fn draw_no_results(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
 }
 
 /// The empty tray's message, beside the drop tile that stands alone in the strip.
+#[cfg(windows)]
 fn draw_empty_note(c: &Canvas<'_, '_>) -> Result<()> {
     c.label(
         &Label {
@@ -492,7 +520,7 @@ fn draw_empty_note(c: &Canvas<'_, '_>) -> Result<()> {
 }
 
 /// The card's age in words: `0` just now, `1` minutes, `2` hours, `3` days.
-fn age_label(bucket: i32, value: i32) -> String {
+pub(super) fn age_label(bucket: i32, value: i32) -> String {
     let key = match bucket {
         1 => "clipboard.minutesAgo",
         2 => "clipboard.hoursAgo",
@@ -502,7 +530,7 @@ fn age_label(bucket: i32, value: i32) -> String {
     i18n::tr(key).replace("{0}", &value.to_string())
 }
 
-fn kind_glyph(kind: ClipboardKind) -> &'static str {
+pub(super) fn kind_glyph(kind: ClipboardKind) -> &'static str {
     match kind {
         ClipboardKind::Image => glyph::IMAGES,
         ClipboardKind::File => glyph::FILES,
@@ -523,6 +551,7 @@ pub(super) fn argb(value: u32) -> Color {
     )
 }
 
+#[cfg(windows)]
 fn header_button(
     c: &Canvas<'_, '_>,
     (x, symbol, ink): (f32, &str, Option<Color>),
@@ -540,6 +569,7 @@ fn header_button(
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
 )]
+#[cfg(windows)]
 fn draw_search(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     c.glyph(
         glyph::SEARCH,
@@ -581,6 +611,7 @@ fn draw_search(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_search_caret(c: &Canvas<'_, '_>, x: f32) -> Result<()> {
     c.cx.line(
         (c.space.x(x), c.space.y(SECTION_CENTER_Y - 7.0)),
@@ -593,6 +624,7 @@ fn draw_search_caret(c: &Canvas<'_, '_>, x: f32) -> Result<()> {
 }
 
 /// The × that clears the search field, drawn as the plus sign turned by 45 degrees.
+#[cfg(windows)]
 fn draw_clear_mark(c: &Canvas<'_, '_>) -> Result<()> {
     let center = (SEARCH.0 + SEARCH.2 - 16.0, SECTION_CENTER_Y);
     let px = c.space.centered(center, (12.0, 12.0));
@@ -606,6 +638,7 @@ fn draw_clear_mark(c: &Canvas<'_, '_>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn chip_width(c: &Canvas<'_, '_>, chip: &Chip) -> Result<f32> {
     let label = c.measure(&Label {
         text: &chip.label,
@@ -620,6 +653,7 @@ fn chip_width(c: &Canvas<'_, '_>, chip: &Chip) -> Result<f32> {
     Ok(CHIP_PAD + CHIP_ICON + 6.0 + label + 5.0 + count + CHIP_PAD)
 }
 
+#[cfg(windows)]
 fn draw_chip_row(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     c.clip(CHIP_ROW, || {
         let mut x = CHIP_LEFT - st.chip_scroll.pos + st.chip_scroll.elastic;
@@ -638,6 +672,7 @@ fn draw_chip_row(c: &Canvas<'_, '_>, st: &State) -> Result<()> {
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
 )]
+#[cfg(windows)]
 fn draw_chip(
     c: &Canvas<'_, '_>,
     st: &State,
@@ -691,6 +726,7 @@ fn draw_chip(
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_color_body(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, well: Rect) -> Result<()> {
     let color = argb(card.presentation.accent_argb);
     glow(c, well, color)?;
@@ -698,6 +734,7 @@ fn draw_color_body(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, well: Rect) -
 }
 
 /// Pin mark, the hover actions (pin, more) and the copied badge.
+#[cfg(windows)]
 fn draw_card_marks(
     c: &Canvas<'_, '_>,
     card: &ClipboardSearchCard,
@@ -722,6 +759,7 @@ fn draw_card_marks(
 }
 
 /// The action pill in the card's top-right corner (`CardActions`).
+#[cfg(windows)]
 fn draw_card_actions(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, rect: Rect) -> Result<()> {
     let id = card.entry.id;
     let pill = (rect.0 + rect.2 - 7.0 - 46.0, rect.1 + 7.0, 46.0, 26.0);
@@ -748,6 +786,7 @@ fn draw_card_actions(c: &Canvas<'_, '_>, card: &ClipboardSearchCard, rect: Rect)
     Ok(())
 }
 
+#[cfg(windows)]
 fn draw_copied(c: &Canvas<'_, '_>, rect: Rect) -> Result<()> {
     c.fill(rect, CARD_RADIUS, Color(0, 0, 0, 0x35))?;
     let text = i18n::tr("clipboard.copied");

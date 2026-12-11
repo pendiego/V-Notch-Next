@@ -1,7 +1,8 @@
 //! Translation window: text in, translated text out, through the on-device translation engine.
 //!
 //! The model keeps the input, the result and the running jobs. Keys and pointer events are in
-//! `controls`, engine jobs and their events in `jobs`, and drawing in `view`.
+//! `controls`, engine jobs and their events in `jobs`, what the window shows in `scene`, and the
+//! Slint window itself in `session`.
 
 pub(crate) mod bridge;
 mod controls;
@@ -10,8 +11,9 @@ mod jobs;
 pub(crate) mod math;
 pub(crate) mod model_status;
 mod models;
+mod scene;
+mod session;
 mod status;
-mod view;
 pub(crate) mod wire;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,49 +24,34 @@ use vnotch_core::VnCoreError;
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::{NetworkPrivacyFlags, network_privacy_allows};
 use vnotch_core::translation::{PromptKind, english_name, normalize_language};
-use vnotch_rust::sys::m11::engine::TranslationEngine;
-use windows::core::Result as ComResult;
+use bridge::TranslationEngine;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
+#[cfg(not(windows))]
+use crate::settings_ui::HWND;
 
-use crate::draw::DrawCx;
 use crate::hub;
 use crate::i18n::tr;
 use crate::log;
-use crate::settings_ui::live;
+use crate::slint_ui::runtime;
 use crate::window_kit::clipboard;
-use crate::window_kit::editor::TextEditor;
-use crate::window_kit::ime::Composition;
 use crate::window_kit::mailbox::Mailbox;
-use crate::window_kit::popup::{Event, Handler, Host, Placement, SizeDip, Spec};
-use crate::window_kit::text::Layout;
 
 use bridge::Dirs;
-use math::scroll_to_show;
 use model_status::Model;
 use models::ImportResult;
 pub use models::ModelRequest;
 use status::{Status, Tone, Transfer};
 
-const WIDTH: f32 = 560.0;
-const HEIGHT: f32 = 372.0;
+/// The source text of the `--fixture` states.
+const FIXTURE_TEXT: &str = "The notch remembers where you left the cursor, so the next translation starts where you stopped.";
+/// Its translation in the `ready` fixture.
+const FIXTURE_RESULT: &str = "O notch lembra onde você deixou o cursor, então a próxima tradução começa onde você parou.";
 
-/// Size and placement of the translation window.
-pub const SPEC: Spec = Spec {
-    size: (WIDTH, HEIGHT),
-    corner_radius: 22.0,
-    placement: Placement {
-        min_top: 120.0,
-        top_fraction: 0.0,
-    },
-};
-
-const CARET_TIMER: usize = 1;
-/// Refreshes the elapsed time and checks the timeout while a translation runs.
-const TICK_TIMER: usize = 2;
-const TICK_MS: u32 = 1000;
-const CARET_BLINK_MS: u32 = 500;
-/// Result scroll per wheel notch, in DIPs.
-const SCROLL_STEP: f32 = 24.0;
+/// Size of the translation window in DIPs.
+const SIZE: (f32, f32) = (560.0, 372.0);
+/// Distance of the window's top edge from the top of the work area, in DIPs.
+const TOP: f32 = 120.0;
 /// `NetworkFeature.TranslationModels` in the core privacy policy.
 const NETWORK_TRANSLATION_MODELS: i32 = 8;
 
@@ -108,10 +95,6 @@ struct Shown {
 }
 
 /// The translation window's model.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "four independent state flags for downloads, model status, caret, and drag"
-)]
 pub struct Translation {
     dirs: Dirs,
     model: Model,
@@ -121,12 +104,14 @@ pub struct Translation {
     source: String,
     target: String,
     format: ResultFormat,
-    input: TextEditor,
-    composition: Option<Composition>,
-    input_scroll: f32,
+    /// The text of the input box, kept in step with the window's text field.
+    input: String,
+    /// Counts replacements of the input by the model, so the window knows to take the new text.
+    input_rev: u64,
     result: Option<Shown>,
     preview: Option<String>,
-    result_scroll: f32,
+    /// Counts new results, so the window scrolls its result back to the top.
+    result_rev: u64,
     status: Status,
     engine: Option<TranslationEngine>,
     active_job: Option<u64>,
@@ -138,10 +123,9 @@ pub struct Translation {
     import_kind: PromptKind,
     imports: Option<Mailbox<ImportResult>>,
     requests: Option<Mailbox<ModelRequest>>,
+    /// The window that owns file dialogs; `0` before the window exists.
     hwnd: isize,
     model_installed: bool,
-    caret_visible: bool,
-    dragging: bool,
 }
 
 impl Translation {
@@ -159,12 +143,11 @@ impl Translation {
             source: String::new(),
             target: String::new(),
             format: ResultFormat::Verbatim,
-            input: TextEditor::new(),
-            composition: None,
-            input_scroll: 0.0,
+            input: String::new(),
+            input_rev: 0,
             result: None,
             preview: None,
-            result_scroll: 0.0,
+            result_rev: 0,
             status: Status::Idle,
             engine: None,
             active_job: None,
@@ -178,8 +161,6 @@ impl Translation {
             requests: None,
             hwnd: 0,
             model_installed: false,
-            caret_visible: false,
-            dragging: false,
         };
         model.apply_settings(settings);
         Ok(model)
@@ -270,18 +251,9 @@ impl Translation {
 
     fn replace_input(&mut self, text: &str) {
         self.cancel_translation();
-        self.input.set_text(text);
+        text.clone_into(&mut self.input);
+        self.input_rev += 1;
         self.clear_result();
-        self.follow_caret();
-    }
-
-    fn on_focus(&mut self, host: Host, focused: bool) {
-        self.caret_visible = focused;
-        if focused {
-            host.set_timer(CARET_TIMER, CARET_BLINK_MS);
-        } else {
-            host.kill_timer(CARET_TIMER);
-        }
     }
 
     /// Re-reads whether the model's files are on disk. Metadata only; no hashing on the UI thread.
@@ -315,41 +287,12 @@ impl Translation {
     fn clear_result(&mut self) {
         self.result = None;
         self.preview = None;
-        self.result_scroll = 0.0;
+        self.result_rev += 1;
         self.status = Status::Idle;
     }
 
     fn set_status(&mut self, text: String, tone: Tone) {
         self.status = Status::Text { text, tone };
-    }
-
-    /// Scrolls the input so the caret is visible.
-    fn follow_caret(&mut self) {
-        let text = self.input.text();
-        if text.is_empty() {
-            self.input_scroll = 0.0;
-            return;
-        }
-        let Ok(layout) = Layout::new(text, view::INPUT_FACE, Some(view::INPUT_INNER.2)) else {
-            return;
-        };
-        let index = self.input.utf16_index(self.input.caret());
-        let Ok((_, top, height)) = layout.caret(index) else {
-            return;
-        };
-        self.input_scroll = scroll_to_show(
-            self.input_scroll,
-            (top, height),
-            layout.height(),
-            view::INPUT_INNER.3,
-        );
-    }
-
-    fn result_content_height(&self) -> Option<f32> {
-        let text = self.shown_text()?;
-        Layout::new(text, view::result_face(text), Some(view::RESULT_INNER.2))
-            .ok()
-            .map(|layout| layout.height())
     }
 
     /// The text the result area shows: the streaming preview while translating, else the result.
@@ -359,13 +302,42 @@ impl Translation {
             .or_else(|| self.result.as_ref().map(|shown| shown.display.as_str()))
     }
 
-    fn language_pair(&self) -> String {
-        let source = if self.source == "auto" {
+    /// The display name of a language code: "Detect automatically" for `auto`, else its English name.
+    fn language_name(code: &str) -> String {
+        if code == "auto" {
             tr("translation.autoDetect")
         } else {
-            english_name(&self.source).to_owned()
-        };
-        format!("{source} → {}", english_name(&self.target))
+            english_name(code).to_owned()
+        }
+    }
+
+    /// Puts the model in one of the states the design board shows, for `--fixture ready|loading|error`: a source
+    /// text (unless `keep_input`) translated to Portuguese, being translated, or timed out. Nothing is translated.
+    fn apply_fixture(&mut self, name: &str, keep_input: bool) -> Result<(), String> {
+        if !keep_input {
+            self.replace_input(FIXTURE_TEXT);
+        }
+        "pt".clone_into(&mut self.target);
+        match name {
+            "ready" => {
+                self.model_installed = true;
+                self.result = Some(Shown {
+                    raw: FIXTURE_RESULT.to_owned(),
+                    display: FIXTURE_RESULT.to_owned(),
+                });
+            }
+            "loading" => {
+                self.active_job = Some(0);
+                self.status = Status::Working {
+                    since: Instant::now()
+                        .checked_sub(std::time::Duration::from_secs(3))
+                        .unwrap_or_else(Instant::now),
+                };
+            }
+            "error" => self.set_status(tr("translation.timedOut"), Tone::Error),
+            other => return Err(format!("unknown translation fixture '{other}'")),
+        }
+        Ok(())
     }
 
     fn status_line(&self) -> (String, Tone) {
@@ -380,8 +352,14 @@ impl Translation {
         }
     }
 
+    /// The window that owns file dialogs.
     fn hwnd(&self) -> HWND {
         self.hwnd as HWND
+    }
+
+    /// Whether a translation, download or import is running, so the window keeps polling while hidden.
+    fn working(&self) -> bool {
+        self.active_job.is_some() || self.busy()
     }
 
     fn idle_line(&self) -> (String, Tone) {
@@ -397,61 +375,55 @@ impl Translation {
     }
 }
 
-impl Handler for Translation {
-    fn attach(&mut self, hwnd: HWND) -> Result<(), String> {
-        let engine = bridge::start(&self.dirs, &self.model.engine_id, hwnd)?;
+impl Translation {
+    /// Starts the engine and the mailboxes the worker threads post into; the window polls them.
+    ///
+    /// # Errors
+    /// Returns a message when the engine cannot start or rejects its options.
+    pub fn attach(&mut self) -> Result<(), String> {
+        let engine = bridge::start(&self.dirs, &self.model.engine_id, std::ptr::null_mut())?;
         engine
             .configure(&self.configure_json)
             .map_err(|e| format!("translation options rejected: {e}"))?;
         self.engine = Some(engine);
-        self.hwnd = hwnd as isize;
-        self.imports = Some(Mailbox::new(hwnd));
-        self.requests = Some(Mailbox::new(hwnd));
+        self.imports = Some(Mailbox::new(std::ptr::null_mut()));
+        self.requests = Some(Mailbox::new(std::ptr::null_mut()));
         self.refresh_model_status();
         Ok(())
     }
+}
 
-    fn paint(&mut self, cx: &DrawCx<'_>, size: SizeDip, host: Host) -> ComResult<()> {
-        let title = tr("translation.title");
-        let languages = self.language_pair();
-        let (status, tone) = self.status_line();
-        let card = self.card();
-        let buttons: Vec<String> = self.actions().into_iter().map(|(_, label)| label).collect();
-        let frame = view::Frame {
-            size,
-            title: &title,
-            languages: &languages,
-            input: &self.input,
-            composition: self.composition.as_ref(),
-            placeholder: view::PLACEHOLDER_TEXT,
-            caret_visible: self.caret_visible,
-            input_scroll: self.input_scroll,
-            result: self.shown_text(),
-            result_scroll: self.result_scroll,
-            status: &status,
-            tone,
-            card: card.as_ref(),
-            buttons: &buttons,
-        };
-        let caret = view::paint(cx, &frame)?;
-        host.set_ime_caret(caret);
-        Ok(())
-    }
+/// Shows the translation window with `text` in its input, creating it on first use. Callable from
+/// any thread: the window lives on the Slint thread.
+pub fn show(settings: NotchSettings, text: Option<String>) {
+    runtime::post(move || session::show(&settings, text));
+}
 
-    fn event(&mut self, host: Host, event: Event) {
-        match event {
-            Event::Key { key, mods } => self.on_key(host, key, mods),
-            Event::Char(c) => self.on_char(c),
-            Event::Text(text) => self.insert_text(&text),
-            Event::Composition(composition) => self.composition = composition,
-            Event::Mouse { kind, x, y, mods } => self.on_mouse(kind, (x, y), mods.shift),
-            Event::Wheel { lines } => self.scroll_result(-lines * SCROLL_STEP),
-            Event::Timer(CARET_TIMER) => self.caret_visible = !self.caret_visible,
-            Event::Timer(TICK_TIMER) => self.on_tick(host),
-            Event::Timer(_) | Event::Leave => {}
-            Event::Wake => self.drain(host),
-            Event::Focus(focused) => self.on_focus(host, focused),
-            Event::Settings => self.apply_settings(&live::current()),
-        }
+/// Tells the window that the settings changed. Callable from any thread.
+pub fn settings_changed() {
+    runtime::post(session::settings_changed);
+}
+
+/// Closes the window and stops its engine at process exit. Runs on the Slint thread.
+pub(crate) fn close_for_shutdown() {
+    session::close_for_shutdown();
+}
+
+/// Renders the window offscreen to `path` at `scale` pixels per DIP, with `text` in its input.
+///
+/// # Errors
+/// Returns a message when the model cannot be built or the image cannot be written.
+pub fn write_snapshot(
+    settings: &NotchSettings,
+    path: &std::path::Path,
+    scale: f32,
+    (text, fixture): (Option<&str>, Option<&str>),
+) -> Result<(), String> {
+    let mut model = Translation::new(settings)?;
+    model.attach()?;
+    model.prepare_snapshot(text);
+    if let Some(fixture) = fixture {
+        model.apply_fixture(fixture, text.is_some())?;
     }
+    session::write_snapshot(&model, path, scale)
 }

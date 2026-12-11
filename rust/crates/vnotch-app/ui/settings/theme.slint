@@ -1,0 +1,74 @@
+// Design tokens of the settings window, taken from the Direct2D painter (paint.rs / rows.rs).
+import { Midnight } from "../theme/midnight.slint";
+import { ToneKind } from "types.slint";
+
+export global Theme {
+    // Accent is set from Rust (the user's accent swatch).
+    out property <color> accent: Midnight.accent;
+    out property <color> accent-strong: Midnight.accent.brighter(0.1);
+
+    out property <color> bg: Midnight.win-bg;
+    out property <color> card: Midnight.s1;
+    out property <color> card-hover: Midnight.s2;
+    out property <color> border: Midnight.hair;
+    out property <color> field: Midnight.s2;
+    out property <color> field-hover: Midnight.s3;
+    out property <color> field-pressed: Midnight.s1;
+    out property <color> field-edge: Midnight.hair-strong;
+    out property <color> edge-hover: Midnight.hair-strong;
+    out property <color> track: Midnight.track;
+    out property <color> ink: Midnight.ink;
+    out property <color> muted: Midnight.ink2;
+    out property <color> on-accent: Midnight.on-accent;
+    out property <color> nav-hover: Midnight.s2;
+    out property <color> thumb: Midnight.hair-strong;
+    out property <color> success: Midnight.ok;
+    out property <color> warning: Midnight.warn;
+    out property <color> error: Midnight.danger;
+    out property <color> danger: Midnight.danger;
+    out property <color> quit: Midnight.danger;
+    out property <color> quit-wash: Midnight.danger-soft;
+
+    out property <length> radius: Midnight.r-md;
+
+    out property <length> sidebar-w: 216px;
+    out property <length> content-pad-l: 24px;
+    out property <length> content-pad-r: 22px;
+    out property <length> view-top: 88px;
+    out property <length> footer-h: 72px;
+    out property <length> pad-x: 18px;
+    out property <length> pad-y: 14px;
+    out property <length> row-gap: 8px;
+    out property <length> min-row-h: 56px;
+    out property <length> control-h: 32px;
+    out property <length> toggle-w: 34px;
+    out property <length> toggle-h: 20px;
+    out property <length> slider-h: 20px;
+    out property <length> slider-gap: 10px;
+    out property <length> value-w: 72px;
+    out property <length> box-w: 230px;
+    out property <length> text-w: 240px;
+    out property <length> radio-w: 116px;
+    out property <length> swatch: 22px;
+    out property <length> swatch-gap: 9px;
+    out property <length> item-h: 40px;
+    out property <length> list-pitch: 46px;
+    out property <length> gutter: 12px;
+    out property <float> disabled-opacity: 0.4;
+
+    out property <string> ui-font: Midnight.font;
+    out property <string> mono-font: "Consolas";
+
+    public pure function tone(t: ToneKind) -> color {
+        if (t == ToneKind.success) {
+            return self.success;
+        }
+        if (t == ToneKind.warning) {
+            return self.warning;
+        }
+        if (t == ToneKind.error) {
+            return self.error;
+        }
+        return self.muted;
+    }
+}

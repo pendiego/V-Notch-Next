@@ -6,10 +6,13 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
+#[cfg(windows)]
 use windows::core::Result;
 
 use crate::anim::cubic_bezier;
-use crate::draw::{Anchor, DrawCx, FitText};
+use crate::draw::Anchor;
+#[cfg(windows)]
+use crate::draw::{DrawCx, FitText};
 
 /// Duration of one flow, in milliseconds (`AnimationPrimitives._dur500`).
 const DURATION_MS: f64 = 500.0;
@@ -47,6 +50,7 @@ pub struct FlowText {
 }
 
 impl FlowText {
+    #[cfg(windows)]
     /// Draws `block` at `place`, rolling from the previous text when `block.text` has just changed.
     ///
     /// # Errors
@@ -87,6 +91,7 @@ impl FlowText {
     }
 }
 
+#[cfg(windows)]
 /// One roll: the texts, the style they are drawn with and the animation position.
 struct Flow<'a> {
     from: &'a str,
@@ -96,6 +101,7 @@ struct Flow<'a> {
     progress: f64,
 }
 
+#[cfg(windows)]
 /// A glyph to draw: its character, left edge and opacity.
 #[derive(Clone, Copy)]
 struct Glyph {
@@ -104,14 +110,17 @@ struct Glyph {
     opacity: f32,
 }
 
+#[cfg(windows)]
 fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
+#[cfg(windows)]
 fn digit(ch: char) -> Option<u32> {
     ch.to_digit(10)
 }
 
+#[cfg(windows)]
 /// Left edge of a `width`-wide block anchored at `at.0`.
 fn left_edge(at_x: f32, width: f32, anchor: Anchor) -> f32 {
     match anchor {
@@ -121,6 +130,7 @@ fn left_edge(at_x: f32, width: f32, anchor: Anchor) -> f32 {
     }
 }
 
+#[cfg(windows)]
 /// Left edge of every character of `text` as drawn in `block`, relative to the block's left edge.
 fn char_offsets(cx: &DrawCx<'_>, block: &FitText<'_>, text: &str) -> Result<Vec<f32>> {
     text.char_indices()
@@ -133,6 +143,7 @@ fn char_offsets(cx: &DrawCx<'_>, block: &FitText<'_>, text: &str) -> Result<Vec<
         .collect()
 }
 
+#[cfg(windows)]
 /// A digit that rolls from `from` to `to`, drawn at `x`.
 struct Roll {
     from: u32,
@@ -140,6 +151,7 @@ struct Roll {
     x: f32,
 }
 
+#[cfg(windows)]
 /// The glyphs of both texts for the current progress, paired by place value (aligned on the right).
 fn glyph_plan(cx: &DrawCx<'_>, flow: &Flow<'_>) -> Result<(Vec<Glyph>, Vec<Roll>)> {
     let block = flow.block;
@@ -169,6 +181,7 @@ fn glyph_plan(cx: &DrawCx<'_>, flow: &Flow<'_>) -> Result<(Vec<Glyph>, Vec<Roll>
     Ok((glyphs, rolls))
 }
 
+#[cfg(windows)]
 /// Pairs each new character with the old one at the same place value and moves it between them.
 fn push_paired(glyphs: &mut Vec<Glyph>, rolls: &mut Vec<Roll>, (from, to): (&Line, &Line), p: f32) {
     let shift = from.chars.len() as isize - to.chars.len() as isize;
@@ -188,6 +201,7 @@ fn push_paired(glyphs: &mut Vec<Glyph>, rolls: &mut Vec<Roll>, (from, to): (&Lin
     }
 }
 
+#[cfg(windows)]
 /// One paired character: a digit that changed rolls, an unchanged one slides, anything else crossfades.
 fn push_pair(
     glyphs: &mut Vec<Glyph>,
@@ -222,6 +236,7 @@ fn push_pair(
     }
 }
 
+#[cfg(windows)]
 /// A laid-out text: its characters, the left edge of each one and the text's own left edge.
 struct Line {
     chars: Vec<char>,
@@ -229,6 +244,7 @@ struct Line {
     left: f32,
 }
 
+#[cfg(windows)]
 /// Old characters with no counterpart in the new text fade out where they were; new characters
 /// without one were pushed by `push_paired` as they appear.
 fn push_unpaired(glyphs: &mut Vec<Glyph>, (from, to): (&Line, &Line), p: f32) {
@@ -246,6 +262,7 @@ fn push_unpaired(glyphs: &mut Vec<Glyph>, (from, to): (&Line, &Line), p: f32) {
     }
 }
 
+#[cfg(windows)]
 fn draw_flow(cx: &DrawCx<'_>, flow: &Flow<'_>) -> Result<()> {
     let (glyphs, rolls) = glyph_plan(cx, flow)?;
     let p = flow.progress as f32;
@@ -260,6 +277,7 @@ fn draw_flow(cx: &DrawCx<'_>, flow: &Flow<'_>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 /// Draws one digit rolling through the digits between `roll.from` and `roll.to`, clipped to its cell.
 ///
 /// `progress` and `centre` are `(eased progress, vertical centre)`. At progress `v` the two digits around
@@ -293,10 +311,12 @@ fn draw_roll(
     })
 }
 
+#[cfg(windows)]
 fn digit_char(value: u32) -> char {
     char::from_digit(value % 10, 10).unwrap_or('0')
 }
 
+#[cfg(windows)]
 fn draw_glyph(cx: &DrawCx<'_>, block: &FitText<'_>, ch: char, at: (f32, f32)) -> Result<()> {
     let mut buf = [0u8; 4];
     let text = ch.encode_utf8(&mut buf);

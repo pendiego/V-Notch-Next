@@ -8,36 +8,36 @@
 /// Line spacing of SF Pro Display (`(ascender + descender) / unitsPerEm`).
 pub const LINE_SPACING: f64 = 1_950.0 / 2_048.0 + 494.0 / 2_048.0;
 
-/// Horizontal room the card leaves inside the notch (`Width = baseWidth - 36`).
-pub const CARD_INSET: f64 = 36.0;
+/// Horizontal room the card leaves inside the notch: the page padding on both sides.
+pub const CARD_INSET: f64 = 40.0;
 /// Bottom margin of a quota card.
-pub const QUOTA_BOTTOM_MARGIN: f64 = 10.0;
+pub const QUOTA_BOTTOM_MARGIN: f64 = 6.5;
 /// Vertical margin of a quota row.
 pub const QUOTA_ROW_MARGIN: f64 = 6.0;
-/// Provider logo side in a quota header.
-pub const QUOTA_LOGO: f64 = 28.0;
+/// Provider badge side in a quota header.
+pub const QUOTA_LOGO: f64 = 32.0;
 /// Gap above a second provider's header.
 pub const QUOTA_HEADER_GAP: f64 = 12.0;
 /// Gap below a provider header.
-pub const QUOTA_HEADER_BOTTOM: f64 = 8.0;
-/// Provider name font size.
-pub const QUOTA_PROVIDER_SIZE: f64 = 14.0;
-/// Window label font size.
-pub const QUOTA_LABEL_SIZE: f64 = 13.0;
-/// "Remaining allowance" font size.
-pub const QUOTA_CONTEXT_SIZE: f64 = 11.5;
+pub const QUOTA_HEADER_BOTTOM: f64 = 6.0;
+/// Provider name font size (label role).
+pub const QUOTA_PROVIDER_SIZE: f64 = 11.5;
+/// Window label font size (label role).
+pub const QUOTA_LABEL_SIZE: f64 = 11.5;
+/// "Remaining allowance" font size (body role).
+pub const QUOTA_CONTEXT_SIZE: f64 = 12.5;
 /// Gap above the context line.
 pub const QUOTA_CONTEXT_GAP: f64 = 3.0;
 /// Right margin of the context line inside its column.
 pub const QUOTA_CONTEXT_RIGHT: f64 = 8.0;
 /// Percentage column width.
-pub const QUOTA_VALUE_COLUMN: f64 = 64.0;
-/// Percentage font size.
-pub const QUOTA_VALUE_SIZE: f64 = 22.0;
+pub const QUOTA_VALUE_COLUMN: f64 = 130.0;
+/// Percentage font size (display role); it is centred on the label and context and may reach past them.
+pub const QUOTA_VALUE_SIZE: f64 = 40.0;
 /// Gap above the quota track.
-pub const QUOTA_TRACK_GAP: f64 = 10.0;
+pub const QUOTA_TRACK_GAP: f64 = 14.4;
 /// Height of the quota track.
-pub const QUOTA_TRACK_HEIGHT: f64 = 2.5;
+pub const QUOTA_TRACK_HEIGHT: f64 = 4.0;
 
 /// Line counts of wrapped text, measured with the notch font.
 pub trait Measure {
@@ -86,7 +86,6 @@ pub fn quota_box(m: &dyn Measure, base_width: f64, headers: &[bool], context: &s
     let text_height = line(QUOTA_LABEL_SIZE)
         + QUOTA_CONTEXT_GAP
         + context_lines as f64 * line(QUOTA_CONTEXT_SIZE);
-    let text_height = text_height.max(line(QUOTA_VALUE_SIZE));
     let mut y = 0.0;
     let mut providers = 0;
     let mut rows = Vec::with_capacity(headers.len());
@@ -129,14 +128,14 @@ pub fn centered_top(top: f64, height: f64, bottom_margin: f64, content_height: f
     top + ((height - bottom_margin - top) - content_height).max(0.0) / 2.0
 }
 
-/// Avatar and app-logo badge of a system notification card (`AppNotificationIconHost`, 42 DIPs square).
-pub const NOTICE_ICON: f64 = 42.0;
+/// Avatar and app-logo badge of a system notification card, 32 DIPs square.
+pub const NOTICE_ICON: f64 = 32.0;
 /// Avatar circle diameter.
-pub const NOTICE_AVATAR: f64 = 40.0;
+pub const NOTICE_AVATAR: f64 = 32.0;
 /// Gap between the avatar column and the text column.
-pub const NOTICE_TEXT_GAP: f64 = 13.0;
-/// Title font size.
-pub const NOTICE_TITLE_SIZE: f64 = 13.5;
+pub const NOTICE_TEXT_GAP: f64 = 12.0;
+/// Title font size (label role).
+pub const NOTICE_TITLE_SIZE: f64 = 11.5;
 /// Vertical padding around the title line.
 pub const NOTICE_TITLE_PAD: f64 = 3.0;
 /// Width kept for the arrival time at the end of the title row.
@@ -148,15 +147,15 @@ pub const NOTICE_BODY_LINE: f64 = 16.5;
 /// Body lines shown before the rest is cut (`MaxHeight="37"`).
 pub const NOTICE_BODY_MAX_LINES: usize = 2;
 /// Gap above the body.
-pub const NOTICE_BODY_GAP: f64 = 2.0;
+pub const NOTICE_BODY_GAP: f64 = 3.3;
 /// Padding below the body.
 pub const NOTICE_BODY_PAD: f64 = 3.0;
 /// Gap above the progress track.
-pub const NOTICE_TRACK_GAP: f64 = 10.0;
+pub const NOTICE_TRACK_GAP: f64 = 12.0;
 /// Height of the progress track.
-pub const NOTICE_TRACK_HEIGHT: f64 = 2.5;
+pub const NOTICE_TRACK_HEIGHT: f64 = 4.0;
 /// Bottom margin of a system notification card.
-pub const NOTICE_BOTTOM_MARGIN: f64 = 14.0;
+pub const NOTICE_BOTTOM_MARGIN: f64 = 15.5;
 
 /// Measured layout of a system notification card.
 #[derive(Debug, Clone, Copy, PartialEq)]

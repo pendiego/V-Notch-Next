@@ -4,22 +4,29 @@
 
 use std::sync::Arc;
 
+#[cfg(windows)]
 use serde_json::json;
 use vnotch_core::lyrics::ParsedLyrics;
+#[cfg(windows)]
 use vnotch_core::media::heuristics::build_track_identity;
+#[cfg(windows)]
 use vnotch_core::media::platform::{MediaPlatform, is_junk_title};
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::{
     NetworkPrivacyFlags, SPOTIFY_CANVAS_CONSENT_VERSION, network_privacy_allows,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m10::{LyricsSessionHost, MediaEvent, MediaSnapshot};
 
+#[cfg(windows)]
 use crate::log;
+#[cfg(windows)]
 use crate::ticks::TICKS_PER_SECOND;
 
 /// `NetworkFeature.Subtitles`, the index the core's `network_privacy_allows` reads.
 const FEATURE_SUBTITLES: i32 = 3;
 /// Lyric results the coordinator keeps (its LRU capacity).
+#[cfg(windows)]
 const CACHE_CAPACITY: u32 = 32;
 
 /// Lyrics settings.
@@ -83,6 +90,7 @@ pub struct LyricsState {
 }
 
 /// Starts lookups for the track on screen and collects their results.
+#[cfg(windows)]
 pub struct LyricsCoordinator {
     host: Arc<LyricsSessionHost>,
     config: LyricsConfig,
@@ -102,6 +110,7 @@ pub struct LyricsCoordinator {
     state: LyricsState,
 }
 
+#[cfg(windows)]
 impl LyricsCoordinator {
     /// A coordinator whose results are pushed to the media event queue `session`.
     #[must_use]
@@ -316,6 +325,7 @@ impl LyricsCoordinator {
 }
 
 /// The parsed lyrics as shared, unless they have no lines.
+#[cfg(windows)]
 fn non_empty(lyrics: Option<&ParsedLyrics>) -> Option<Arc<ParsedLyrics>> {
     lyrics
         .filter(|parsed| !parsed.lines.is_empty())

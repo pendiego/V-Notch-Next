@@ -1,13 +1,17 @@
 //! Immediate-mode drawing helpers handed to widgets, plus the widget contract.
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_ROUNDED_RECT,
     ID2D1DeviceContext, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_TEXT_RANGE,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE, DWRITE_FONT_STYLE_ITALIC,
     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_BOLD,
@@ -17,13 +21,20 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteFactory,
     IDWriteTextFormat, IDWriteTextLayout,
 };
+#[cfg(windows)]
 use windows::core::{PCWSTR, Result, w};
 
+#[cfg(windows)]
 use crate::fonts::Fonts;
+#[cfg(windows)]
 use crate::icons::PathCache;
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::SYSTEMTIME;
+#[cfg(windows)]
 use windows_sys::Win32::Globalization::GetDateFormatEx;
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 /// 8-bit RGBA ink; alpha composes with the widget's fade.
@@ -66,6 +77,7 @@ pub enum Weight {
     PillText,
 }
 
+#[cfg(windows)]
 impl Weight {
     const fn dwrite(self) -> DWRITE_FONT_WEIGHT {
         match self {
@@ -134,6 +146,7 @@ pub struct LocalTime {
     pub year: i32,
 }
 
+#[cfg(windows)]
 impl LocalTime {
     /// Reads the local time from the OS.
     #[must_use]
@@ -177,7 +190,119 @@ impl LocalTime {
     }
 }
 
+#[cfg(not(windows))]
+impl LocalTime {
+    /// Reads the local time through the C library, so the zone and DST match the desktop's.
+    #[must_use]
+    pub fn now() -> Self {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let secs = since.as_secs() as i64;
+        // SAFETY: `Tm` is plain C data and all-zero bits are a valid value of it.
+        let mut tm: Tm = unsafe { std::mem::zeroed() };
+        // SAFETY: `secs` and `tm` outlive the call; `localtime_r` writes the whole `tm` when it returns non-null.
+        let filled = unsafe { localtime_r(&raw const secs, &raw mut tm) };
+        assert!(!filled.is_null(), "localtime_r failed for the current time");
+        Self {
+            hour: tm.hour,
+            minute: tm.min,
+            second: tm.sec,
+            millisecond: since.subsec_millis() as i32,
+            day: tm.mday,
+            month: tm.mon + 1,
+            year: tm.year + 1900,
+        }
+    }
+
+    /// Abbreviated month name; the Linux build uses English names.
+    #[must_use]
+    pub fn month_abbreviation(&self, _culture: &str) -> String {
+        name(&MONTH_ABBREVIATIONS, self.month - 1)
+    }
+
+    /// Full month name; the Linux build uses English names.
+    #[must_use]
+    pub fn month_name(&self, _culture: &str) -> String {
+        name(&MONTH_NAMES, self.month - 1)
+    }
+}
+
+/// `struct tm` of the C library, laid out as glibc and musl do on Linux.
+#[cfg(not(windows))]
+#[repr(C)]
+struct Tm {
+    sec: i32,
+    min: i32,
+    hour: i32,
+    mday: i32,
+    mon: i32,
+    year: i32,
+    _wday: i32,
+    _yday: i32,
+    _isdst: i32,
+    _gmtoff: std::ffi::c_long,
+    _zone: *const std::ffi::c_char,
+}
+
+#[cfg(not(windows))]
+unsafe extern "C" {
+    fn localtime_r(time: *const i64, out: *mut Tm) -> *mut Tm;
+}
+
+/// English names for the Linux build, which has no culture-aware date formatter.
+#[cfg(not(windows))]
+const MONTH_NAMES: [&str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+    "December",
+];
+
+#[cfg(not(windows))]
+const MONTH_ABBREVIATIONS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+#[cfg(not(windows))]
+const WEEKDAY_ABBREVIATIONS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/// The `index`-th entry of a name table, empty when out of range.
+#[cfg(not(windows))]
+fn name(names: &[&str], index: i32) -> String {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| names.get(i))
+        .map_or_else(String::new, |s| (*s).to_owned())
+}
+
+/// Abbreviated month name for `month` (1 to 12); the Linux build uses English names.
+#[cfg(not(windows))]
+#[must_use]
+pub fn month_abbreviation(_culture: &str, month: i32) -> String {
+    name(&MONTH_ABBREVIATIONS, month - 1)
+}
+
+/// Abbreviated month name (`MMM`) in `culture` for `month` (1 to 12).
+#[cfg(windows)]
+#[must_use]
+pub fn month_abbreviation(culture: &str, month: i32) -> String {
+    let date = DateParts {
+        year: 2001,
+        month,
+        day: 1,
+        weekday: 0,
+    };
+    format_date(culture, date, &wide_nul("MMM"))
+}
+
+/// Abbreviated weekday name; `weekday` is `0` for Sunday. The Linux build uses English names.
+#[cfg(not(windows))]
+#[must_use]
+pub fn weekday_abbreviation(_culture: &str, weekday: i32) -> String {
+    name(&WEEKDAY_ABBREVIATIONS, weekday)
+}
+
 /// Abbreviated weekday name (`ddd`) in `culture`; `weekday` is `0` for Sunday.
+#[cfg(windows)]
 #[must_use]
 pub fn weekday_abbreviation(culture: &str, weekday: i32) -> String {
     let date = DateParts {
@@ -188,11 +313,13 @@ pub fn weekday_abbreviation(culture: &str, weekday: i32) -> String {
     format_date(culture, date, &wide_nul("ddd"))
 }
 
+#[cfg(windows)]
 fn wide_nul(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// A known Sunday; adding `n` to its day gives weekday `n`.
+#[cfg(windows)]
 const SUNDAY: DateParts = DateParts {
     year: 2023,
     month: 1,
@@ -201,6 +328,7 @@ const SUNDAY: DateParts = DateParts {
 };
 
 /// A calendar date for `GetDateFormatEx`.
+#[cfg(windows)]
 #[derive(Clone, Copy)]
 struct DateParts {
     year: i32,
@@ -209,6 +337,7 @@ struct DateParts {
     weekday: i32,
 }
 
+#[cfg(windows)]
 fn format_date(culture: &str, parts: DateParts, format: &[u16]) -> String {
     let locale = wide_nul(culture);
     let field = |v: i32| u16::try_from(v).unwrap_or(1);
@@ -242,6 +371,7 @@ fn format_date(culture: &str, parts: DateParts, format: &[u16]) -> String {
 }
 
 /// A font family and weight; `text` selects the notch's text font rather than an icon font.
+#[cfg(windows)]
 #[derive(Clone, Copy)]
 struct Face {
     font: PCWSTR,
@@ -250,6 +380,7 @@ struct Face {
 }
 
 /// A text run drawn centered on a point.
+#[cfg(windows)]
 struct CenteredRun<'a> {
     text: &'a str,
     center: (f32, f32),
@@ -258,6 +389,7 @@ struct CenteredRun<'a> {
 }
 
 /// Everything a widget needs to draw one frame. Lengths are physical pixels.
+#[cfg(windows)]
 pub struct DrawCx<'a> {
     /// Direct2D context, already between `BeginDraw` and `EndDraw`.
     pub dc: &'a ID2D1DeviceContext,
@@ -276,6 +408,7 @@ pub struct DrawCx<'a> {
 }
 
 /// Something that draws itself inside the expanded notch.
+#[cfg(windows)]
 pub trait Widget {
     /// Draws into `area` (window pixels).
     ///
@@ -292,6 +425,7 @@ pub trait Widget {
     }
 }
 
+#[cfg(windows)]
 impl DrawCx<'_> {
     pub(crate) fn brush(&self, c: Color) -> Result<ID2D1SolidColorBrush> {
         let color = D2D1_COLOR_F {

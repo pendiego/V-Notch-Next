@@ -1,10 +1,27 @@
 //! Wi-Fi and Bluetooth radios through `Windows.Devices.Radios`. The calls block on WinRT async operations, so they run on
 //! the feed's worker thread.
 
+#[cfg(windows)]
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
+#[cfg(windows)]
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 
+/// The radio kinds the page switches. Linux has no WinRT radio list, so these only name the request.
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RadioKind {
+    /// The Wi-Fi adapter.
+    WiFi,
+    /// The Bluetooth adapter.
+    Bluetooth,
+}
+
+/// Linux has no WinRT apartment to join, so this does nothing.
+#[cfg(not(windows))]
+pub fn init_thread() {}
+
 /// Joins the calling thread to the multithreaded WinRT apartment. Called once per worker thread.
+#[cfg(windows)]
 pub fn init_thread() {
     // SAFETY: `RoInitialize` only joins the calling thread to an apartment; a failure (already initialised) is ignored.
     let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
@@ -12,6 +29,7 @@ pub fn init_thread() {
 
 /// The on/off reading of a radio state. `Disabled` and `Unknown` read as `None`: the radio exists but cannot be
 /// switched by this app right now.
+#[cfg(windows)]
 #[must_use]
 pub fn on_from_state(state: RadioState) -> Option<bool> {
     if state == RadioState::On {
@@ -49,6 +67,7 @@ impl Reading {
 }
 
 /// Reads the first radio of `kind`.
+#[cfg(windows)]
 #[must_use]
 pub fn radio_reading(kind: RadioKind) -> Reading {
     let Some(radios) = Radio::GetRadiosAsync().ok().and_then(|op| op.join().ok()) else {
@@ -70,6 +89,7 @@ pub fn radio_reading(kind: RadioKind) -> Reading {
 ///
 /// # Errors
 /// Returns a message when there is no such radio, or Windows refuses the change.
+#[cfg(windows)]
 pub fn set_radio(kind: RadioKind, on: bool) -> Result<(), String> {
     let radios = Radio::GetRadiosAsync()
         .and_then(|op| op.join())
@@ -92,7 +112,23 @@ pub fn set_radio(kind: RadioKind, on: bool) -> Result<(), String> {
     Err("no such radio".to_owned())
 }
 
-#[cfg(test)]
+/// Linux has no radio list, so the radio cannot be read.
+#[cfg(not(windows))]
+#[must_use]
+pub fn radio_reading(_kind: RadioKind) -> Reading {
+    Reading::Unreadable
+}
+
+/// Linux has no radio list, so the radio cannot be switched.
+///
+/// # Errors
+/// Always fails on this platform.
+#[cfg(not(windows))]
+pub fn set_radio(_kind: RadioKind, _on: bool) -> Result<(), String> {
+    Err("unsupported on this platform".to_owned())
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use windows::Devices::Radios::RadioState;
 

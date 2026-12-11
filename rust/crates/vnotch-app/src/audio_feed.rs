@@ -6,31 +6,48 @@
 //! single-threaded COM apartment as the shell expects, extracts application icons once per executable.
 //! The UI thread reads `Arc` snapshots and never waits on either.
 
+#[cfg(windows)]
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::{Mutex, MutexGuard, PoisonError};
+#[cfg(windows)]
 use std::thread::{self, Thread};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use vnotch_core::VnCoreError;
-use vnotch_core::audio::mixer::{AudioMixerSnapshot, AudioSessionInfo};
+use vnotch_core::audio::mixer::AudioMixerSnapshot;
+#[cfg(windows)]
+use vnotch_core::audio::mixer::AudioSessionInfo;
+#[cfg(windows)]
 use vnotch_rust::sys::m07::mixer::{
     capture_mute_get, capture_mute_set, capture_volume_invalidate, capture_volume_set,
     set_default_endpoint, volume_endpoint_close, volume_endpoint_get, volume_endpoint_open,
     volume_endpoint_set_mute, volume_endpoint_set_volume,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m07::mixer_sessions::{
     audio_mixer_create, audio_mixer_destroy, audio_mixer_snapshot, invalidate_session_cache,
     set_session_volume, toggle_session_mute,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx,
 };
 
-use crate::app_icon::{self, RgbaIcon};
+#[cfg(windows)]
+use crate::app_icon;
+use crate::app_icon::RgbaIcon;
+#[cfg(windows)]
 use crate::log;
 
+#[cfg(windows)]
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// A user change to the mixer.
@@ -47,6 +64,7 @@ pub enum MixerWrite {
     InputDevice(String),
 }
 
+#[cfg(windows)]
 impl MixerWrite {
     /// Whether `self` is a newer value for the same slider as `queued`, so the queued one can be dropped.
     fn supersedes(&self, queued: &Self) -> bool {
@@ -86,14 +104,17 @@ pub enum IconLookup {
     Ready(Arc<RgbaIcon>),
 }
 
+#[cfg(windows)]
 /// An icon store slot: asked of the icon thread, or extracted (`None` when the executable has none).
 enum IconSlot {
     Requested,
     Done(Option<Arc<RgbaIcon>>),
 }
 
+#[cfg(windows)]
 type IconMap = HashMap<String, IconSlot>;
 
+#[cfg(windows)]
 #[derive(Default)]
 struct Shared {
     latest: Mutex<Option<Arc<MixerView>>>,
@@ -102,16 +123,19 @@ struct Shared {
     wanted: AtomicBool,
 }
 
+#[cfg(windows)]
 /// Handle to the mixer worker: the latest state, the write queue and the icon store.
 pub struct AudioFeed {
     shared: Arc<Shared>,
     worker: Thread,
 }
 
+#[cfg(windows)]
 fn guard<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(windows)]
 /// Queues `write`, replacing a queued value of the same slider. The replaced value is removed and
 /// the new one appended, so a later write never runs before one the user made earlier (a device
 /// switch queued between two drags of the output slider still runs before the second value).
@@ -120,6 +144,7 @@ fn enqueue(queue: &mut Vec<MixerWrite>, write: MixerWrite) {
     queue.push(write);
 }
 
+#[cfg(windows)]
 impl AudioFeed {
     /// Starts the worker threads; they stay idle until a caller asks for a snapshot.
     #[must_use]
@@ -180,10 +205,12 @@ impl AudioFeed {
     }
 }
 
+#[cfg(windows)]
 fn session_exes(sessions: &[AudioSessionInfo]) -> impl Iterator<Item = &str> {
     sessions.iter().filter_map(|s| s.exe_path.as_deref())
 }
 
+#[cfg(windows)]
 fn run(shared: &Shared, icons: &Sender<String>) {
     // SAFETY: joins the multithreaded apartment for this thread's whole life, so the mixer's COM
     // objects kept between polls stay valid; it is never uninitialised.
@@ -209,6 +236,7 @@ fn run(shared: &Shared, icons: &Sender<String>) {
     }
 }
 
+#[cfg(windows)]
 /// Asks the icon thread for every executable not seen before and forgets executables whose sessions
 /// are gone, so the store holds only the icons on screen.
 fn request_icons(shared: &Shared, icons: &Sender<String>, sessions: &[AudioSessionInfo]) {
@@ -221,6 +249,7 @@ fn request_icons(shared: &Shared, icons: &Sender<String>, sessions: &[AudioSessi
     }
 }
 
+#[cfg(windows)]
 fn run_icons(shared: &Shared, requests: &Receiver<String>) {
     // SAFETY: the shell's image factory is apartment-threaded; this thread stays in its STA for life.
     let hr = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED.cast_unsigned()) };
@@ -236,18 +265,22 @@ fn run_icons(shared: &Shared, requests: &Receiver<String>) {
     }
 }
 
+#[cfg(windows)]
 fn hr_text(hr: i32) -> String {
     format!("hr={hr:#x}")
 }
 
+#[cfg(windows)]
 fn hr_result(hr: i32) -> Result<(), String> {
     if hr < 0 { Err(hr_text(hr)) } else { Ok(()) }
 }
 
+#[cfg(windows)]
 fn core_error((e, hr): (VnCoreError, i32)) -> String {
     format!("{e:?} hr={hr:#x}")
 }
 
+#[cfg(windows)]
 /// Mixer handles the worker keeps between polls.
 #[derive(Default)]
 struct Worker {
@@ -258,6 +291,7 @@ struct Worker {
     last_poll: Option<Instant>,
 }
 
+#[cfg(windows)]
 impl Drop for Worker {
     fn drop(&mut self) {
         self.drop_endpoint();
@@ -267,6 +301,7 @@ impl Drop for Worker {
     }
 }
 
+#[cfg(windows)]
 impl Worker {
     fn poll_due(&self) -> bool {
         self.last_poll.is_none_or(|t| t.elapsed() >= POLL_INTERVAL)
@@ -404,7 +439,7 @@ impl Worker {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
@@ -431,4 +466,41 @@ mod tests {
             ]
         );
     }
+}
+
+/// The Windows mixer is unavailable here: no volume state is ever reported.
+#[cfg(not(windows))]
+pub struct AudioFeed;
+
+#[cfg(not(windows))]
+impl AudioFeed {
+    /// No mixer backend on this platform.
+    #[must_use]
+    pub fn start() -> Self {
+        Self
+    }
+
+    /// Always `None`: no mixer state exists on this platform.
+    #[must_use]
+    pub fn latest(&self) -> Option<Arc<MixerView>> {
+        None
+    }
+
+    /// Always `None`, as for [`Self::latest`].
+    #[must_use]
+    pub fn peek(&self) -> Option<Arc<MixerView>> {
+        None
+    }
+
+    /// Dropped: there is no mixer to apply it to.
+    pub fn write(&self, _write: MixerWrite) {}
+
+    /// `Missing`: no icon source exists on this platform.
+    #[must_use]
+    pub fn icon(&self, _exe_path: &str) -> IconLookup {
+        IconLookup::Missing
+    }
+
+    /// No mixer to poll on this platform.
+    pub fn refresh_now(&self) {}
 }

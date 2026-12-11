@@ -1,15 +1,24 @@
 //! The previous / play-pause / next buttons of the Media page (`MediaControls` in `MediaPlaybackView.xaml`):
 //! hover growth, the press squish and bounce, the arrows sliding on a skip, and the play/pause glyph morph.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use std::cell::{Cell, RefCell};
 
+#[cfg(windows)]
 use vnotch_rust::sys::m10::smtc::TransportAction;
+#[cfg(not(windows))]
+use crate::media_feed::TransportAction;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::effects::{self, Effects, Shadow};
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Anim, Ease, Motion, keyframes, now_ms};
 use crate::icon_data;
 use crate::theme;
@@ -54,7 +63,7 @@ const SHADOW: Shadow = Shadow {
 
 /// Which button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Button {
+pub(crate) enum Button {
     /// Previous track.
     Previous,
     /// Play or pause.
@@ -75,7 +84,7 @@ impl Button {
     }
 
     /// The transport command the button sends.
-    pub(super) const fn action(self) -> TransportAction {
+    pub(crate) const fn action(self) -> TransportAction {
         match self {
             Self::Previous => TransportAction::Previous,
             Self::PlayPause => TransportAction::TogglePlayPause,
@@ -133,15 +142,48 @@ impl Glyph {
 
 /// How the controls group is drawn: opacity and blur from the progress-bar hover.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Look {
+pub(crate) struct Look {
     /// Group opacity.
     pub opacity: f32,
     /// Group blur radius in DIPs.
     pub blur: f32,
 }
 
+/// One skip arrow as the Slint Media page draws it: a clip square and the two copies that slide through it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ArrowView {
+    /// Left, top and side of the clip square in DIPs, after the button's scale.
+    pub clip: (f32, f32, f32),
+    /// Horizontal offset in the clip (DIPs) and ink alpha (`0..=1`) of the two copies; the second is clear at rest.
+    pub copies: [(f32, f32); 2],
+}
+
+/// One play/pause glyph as the Slint Media page draws it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GlyphView {
+    /// Left, top, width and height in DIPs, after the button's scale.
+    pub rect: (f32, f32, f32, f32),
+    /// Opacity of the glyph's black ink, `0..=1`.
+    pub opacity: f32,
+}
+
+/// The transport row at one moment, in page DIPs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TransportView {
+    /// The previous and next arrows.
+    pub arrows: [ArrowView; 2],
+    /// The play/pause disc: left, top and diameter.
+    pub disc: (f32, f32, f32),
+    /// The pause glyph, when shown.
+    pub pause: Option<GlyphView>,
+    /// The play glyph, when shown.
+    pub play: Option<GlyphView>,
+    /// Whether any button still moves.
+    pub animating: bool,
+}
+
 /// The three transport buttons.
-pub(super) struct Transport {
+pub(crate) struct Transport {
     scales: [RefCell<Scale>; 3],
     hovered: Cell<Option<Button>>,
     /// Start times of the previous and next arrow slides.
@@ -153,7 +195,7 @@ pub(super) struct Transport {
 
 impl Transport {
     /// Buttons at rest, showing the pause glyph like the XAML before the first playback state.
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             scales: std::array::from_fn(|_| RefCell::new(Scale::Hover(Motion::at(1.0)))),
             hovered: Cell::new(None),
@@ -176,12 +218,12 @@ impl Transport {
     }
 
     /// The pointer boxes of the previous, play/pause and next buttons, in DIPs.
-    pub(super) fn rects() -> [(f32, f32, f32, f32); 3] {
+    pub(crate) fn rects() -> [(f32, f32, f32, f32); 3] {
         Button::ALL.map(Self::bounds)
     }
 
     /// The button under `(x, y)`.
-    pub(super) fn hit(x: f32, y: f32) -> Option<Button> {
+    pub(crate) fn hit(x: f32, y: f32) -> Option<Button> {
         Button::ALL.into_iter().find(|b| {
             let (left, top, width, height) = Self::bounds(*b);
             (left..=left + width).contains(&x) && (top..=top + height).contains(&y)
@@ -189,16 +231,16 @@ impl Transport {
     }
 
     /// Tracks the hovered button; returns whether it changed.
-    pub(super) fn hover(&self, x: f32, y: f32) -> bool {
+    pub(crate) fn hover(&self, x: f32, y: f32) -> bool {
         self.set_hovered(Self::hit(x, y))
     }
 
     /// The pointer left the page.
-    pub(super) fn leave(&self) -> bool {
+    pub(crate) fn leave(&self) -> bool {
         self.set_hovered(None)
     }
 
-    fn set_hovered(&self, now_hovered: Option<Button>) -> bool {
+    pub(crate) fn set_hovered(&self, now_hovered: Option<Button>) -> bool {
         let before = self.hovered.replace(now_hovered);
         if before == now_hovered {
             return false;
@@ -222,7 +264,7 @@ impl Transport {
 
     /// Plays the press feedback of `button` (C# `ButtonFeedback.PlayButtonPressAnimation` and the skip
     /// arrow slides).
-    pub(super) fn press(&self, button: Button) {
+    pub(crate) fn press(&self, button: Button) {
         let now = now_ms();
         *self.scales[button.index()].borrow_mut() = Scale::Press(now);
         match button {
@@ -233,7 +275,7 @@ impl Transport {
     }
 
     /// Shows the glyph for `playing`, morphing from the other one (C# `PresentPlayback`).
-    pub(super) fn present(&self, playing: bool) {
+    pub(crate) fn present(&self, playing: bool) {
         if self.presented.replace(Some(playing)) == Some(playing) {
             return;
         }
@@ -271,8 +313,9 @@ impl Transport {
         to.set(into);
     }
 
+    #[cfg(windows)]
     /// Draws the three buttons with the group's `look` and drop shadow.
-    pub(super) fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace, look: Look) -> Result<()> {
+    pub(crate) fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace, look: Look) -> Result<()> {
         if look.opacity <= 0.0 {
             return Ok(());
         }
@@ -288,10 +331,95 @@ impl Transport {
         })
     }
 
+    /// The row's geometry and opacities at `now`, for a page drawn with Slint (the Direct2D [`Self::draw`] draws the
+    /// same numbers).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the arrows, the disc and both glyphs are one snapshot of the row"
+    )]
+    pub(crate) fn view(&self, now: f64) -> TransportView {
+        let arrow = |button: Button| {
+            let (slot, direction) = if button == Button::Next {
+                (1, 1.0)
+            } else {
+                (0, -1.0)
+            };
+            let center = (CENTERS[button.index()], ROW_Y);
+            let scale = self.scale_of(button, now);
+            let zoom = Zoom { center, scale };
+            let origin = (center.0 - ARROW_BOX / 2.0, center.1 - ARROW_BOX / 2.0);
+            let (x, y) = zoom.point(origin);
+            let unit = ARROW_BOX / ARROW_CANVAS;
+            let ink = f32::from(theme::INK_DIM.3) / 255.0;
+            let progress = self.skips[slot]
+                .get()
+                .map(|t| (now - t) / SKIP_MS)
+                .filter(|p| *p < 1.0);
+            let copies = match progress {
+                None => [(0.0, ink), (0.0, 0.0)],
+                Some(p) => {
+                    let eased = Ease::QuadOut.apply(p) as f32;
+                    [
+                        (
+                            direction * SKIP_SLIDE * eased * unit * scale,
+                            (1.0 - eased) * ink,
+                        ),
+                        (
+                            -direction * SKIP_SLIDE * (1.0 - eased) * unit * scale,
+                            eased * ink,
+                        ),
+                    ]
+                }
+            };
+            ArrowView {
+                clip: (x, y, ARROW_BOX * scale),
+                copies,
+            }
+        };
+        let center = (CENTERS[1], ROW_Y);
+        let zoom = Zoom {
+            center,
+            scale: self.scale_of(Button::PlayPause, now),
+        };
+        let (dx, dy) = zoom.point((center.0 - DISC / 2.0, center.1 - DISC / 2.0));
+        let glyph = |glyph: Glyph, size: (f32, f32)| {
+            let opacity = glyph.opacity.value(now) as f32;
+            if !glyph.visible(now) || opacity <= 0.0 {
+                return None;
+            }
+            let rect = glyph_rect(center, size, glyph.scale.value(now) as f32);
+            let (x, y) = zoom.point((rect.0, rect.1));
+            Some(GlyphView {
+                rect: (x, y, rect.2 * zoom.scale, rect.3 * zoom.scale),
+                opacity: opacity.clamp(0.0, 1.0),
+            })
+        };
+        let moving = |glyph: Glyph| !glyph.scale.done(now) || !glyph.opacity.done(now);
+        let scales = Button::ALL.map(|b| match &*self.scales[b.index()].borrow() {
+            Scale::Hover(motion) => !motion.done(now),
+            Scale::Press(start) => now - start < PRESS_FRAMES[1].0,
+        });
+        let skipping = self
+            .skips
+            .iter()
+            .any(|s| s.get().is_some_and(|t| now - t < SKIP_MS));
+        TransportView {
+            arrows: [arrow(Button::Previous), arrow(Button::Next)],
+            disc: (dx, dy, DISC * zoom.scale),
+            pause: glyph(self.pause.get(), PAUSE_SIZE),
+            play: glyph(self.play.get(), PLAY_SIZE),
+            animating: scales.into_iter().any(|m| m)
+                || skipping
+                || moving(self.pause.get())
+                || moving(self.play.get()),
+        }
+    }
+
     fn scale_of(&self, button: Button, now: f64) -> f32 {
         self.scales[button.index()].borrow().value(now) as f32
     }
 
+    #[cfg(windows)]
     /// One skip button: three copies of the arrow in a clipped canvas, two of them sliding on a skip.
     fn draw_arrow(&self, cx: &DrawCx<'_>, space: &NotchSpace, button: Button) -> Result<()> {
         let now = now_ms();
@@ -323,6 +451,7 @@ impl Transport {
         })
     }
 
+    #[cfg(windows)]
     /// The play and pause glyphs, each stretched into its `Path` box and scaled about the canvas centre.
     fn draw_play_pause(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let center = (CENTERS[1], ROW_Y);
@@ -394,6 +523,7 @@ impl Zoom {
     }
 }
 
+#[cfg(windows)]
 /// One copy of a skip arrow, moved by `slide` DIPs inside its canvas, at `opacity`.
 fn draw_arrow_copy(
     cx: &DrawCx<'_>,
@@ -418,6 +548,7 @@ fn draw_arrow_copy(
     )
 }
 
+#[cfg(windows)]
 /// The white disc behind the play/pause glyph, scaled with the button about its centre.
 fn draw_disc(cx: &DrawCx<'_>, space: &NotchSpace, view: Zoom) -> Result<()> {
     let (x, y) = (view.center.0 - DISC / 2.0, view.center.1 - DISC / 2.0);

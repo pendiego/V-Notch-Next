@@ -4,14 +4,21 @@
 //! session is read and written by the shell's [`VolumeHud`](super::volume_hud::VolumeHud), which the collapsed pill
 //! shares.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use std::cell::{Cell, RefCell};
 
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::Shell;
 use super::input::{Drag, ratio_on_track};
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::icon_data;
 use crate::theme;
@@ -42,7 +49,7 @@ const ICON_INK: Color = theme::INK_DIM;
 
 /// The part of the row under the pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Part {
+pub(crate) enum Part {
     /// The speaker: a press toggles mute.
     Icon,
     /// The bar: a press or drag sets the volume.
@@ -50,7 +57,7 @@ pub(super) enum Part {
 }
 
 /// The part of the row under `(x, y)` (DIPs from the notch's top-left).
-pub(super) fn hit(x: f32, y: f32) -> Option<Part> {
+pub(crate) fn hit(x: f32, y: f32) -> Option<Part> {
     if !((ROW_CENTER - HIT_HALF)..=(ROW_CENTER + HIT_HALF)).contains(&y) {
         None
     } else if (BAR_LEFT..=RIGHT).contains(&x) {
@@ -63,24 +70,25 @@ pub(super) fn hit(x: f32, y: f32) -> Option<Part> {
 }
 
 /// The volume at `x` along the bar, in `0..=1` (C# `SetVolumeFromMousePosition`).
-pub(super) fn bar_value(x: f32) -> f32 {
+pub(crate) fn bar_value(x: f32) -> f32 {
     ratio_on_track(x, BAR_LEFT, BAR_WIDTH)
 }
 
 /// The gesture a press on the row starts. A press on the bar sets the volume as the pointer moves, and a release
 /// is never a click, so the page's click handling does not see it.
-pub(super) struct VolumeDrag {
+pub(crate) struct VolumeDrag {
     part: Part,
 }
 
 impl VolumeDrag {
     /// The gesture for a press on `part`.
-    pub(super) const fn new(part: Part) -> Self {
+    pub(crate) const fn new(part: Part) -> Self {
         Self { part }
     }
 }
 
 impl Drag for VolumeDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, _y: f32) -> bool {
         self.part == Part::Bar && shell.media_volume_drag(x)
     }
@@ -104,7 +112,7 @@ impl Default for MediaVolume {
 
 impl MediaVolume {
     /// The pointer moved to `(x, y)`: grows the speaker while it is on it. Returns whether the hover changed.
-    pub(super) fn hover(&self, x: f32, y: f32, now: f64) -> bool {
+    pub(crate) fn hover(&self, x: f32, y: f32, now: f64) -> bool {
         let over = hit(x, y) == Some(Part::Icon);
         if self.hovered.replace(over) == over {
             return false;
@@ -114,7 +122,7 @@ impl MediaVolume {
     }
 
     /// The pointer left the notch: the speaker shrinks back. Returns whether it had grown.
-    pub(super) fn leave(&self, now: f64) -> bool {
+    pub(crate) fn leave(&self, now: f64) -> bool {
         if !self.hovered.replace(false) {
             return false;
         }
@@ -122,8 +130,22 @@ impl MediaVolume {
         true
     }
 
+    /// The speaker's scale at `now`.
+    pub(crate) fn icon_scale(&self, now: f64) -> f32 {
+        self.icon.borrow().value(now) as f32
+    }
+
+    /// The pointer entered or left the speaker; returns whether the hover changed.
+    pub(crate) fn hover_icon(&self, over: bool, now: f64) -> bool {
+        if self.hovered.replace(over) == over {
+            return false;
+        }
+        self.grow(now, over);
+        true
+    }
+
     /// Whether the speaker's growth is still running at `now`.
-    pub(super) fn animating(&self, now: f64) -> bool {
+    pub(crate) fn animating(&self, now: f64) -> bool {
         !self.icon.borrow().done(now)
     }
 
@@ -134,11 +156,12 @@ impl MediaVolume {
             .retarget(now, scale, (HOVER_MS, Ease::QuadOut));
     }
 
+    #[cfg(windows)]
     /// Draws the row for `level` (`0..=1`) and `muted`: the track, the fill, and the speaker.
     ///
     /// # Errors
     /// Returns the failing Direct2D call.
-    pub(super) fn draw(
+    pub(crate) fn draw(
         &self,
         cx: &DrawCx<'_>,
         space: &NotchSpace,
@@ -157,6 +180,7 @@ impl MediaVolume {
         self.draw_icon(cx, space, muted)
     }
 
+    #[cfg(windows)]
     fn draw_icon(&self, cx: &DrawCx<'_>, space: &NotchSpace, muted: bool) -> Result<()> {
         let scale = self.icon.borrow().value(now_ms()) as f32;
         let alpha = if muted { MUTED_ALPHA } else { 1.0 };

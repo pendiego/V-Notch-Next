@@ -1,6 +1,8 @@
 //! Ambient blurred album-art backdrop and adaptive palette colours for the Media page
 //! (`MainWindow.MediaBackground.cs`).
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result, Vector2};
 use std::mem::ManuallyDrop;
 
 use vnotch_core::imaging::SubjectBounds;
@@ -10,19 +12,25 @@ use vnotch_core::imaging::blur::{
 use vnotch_core::imaging::palette::{
     compute_brightness_dim, extract_advanced_palette, get_adaptive_blur_opacity,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
     D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
     ID2D1RadialGradientBrush, ID2D1RenderTarget,
 };
+#[cfg(windows)]
 use windows::core::{Interface, Result};
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::art::{ArtCache, ArtShape};
 use super::media_page::GLOW_INNER;
 use super::shell::NotchSpace;
-use crate::draw::{Color, DrawCx};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::media_art::Artwork;
 use crate::media_tint::{
     self, BLUR_DARKEN, PRIMARY_MASK, Palette, RadialMask, RawPalette, Rect, Rgb, Rgba,
@@ -42,7 +50,7 @@ const GLOW_OPACITY: f32 = 0.5;
 
 /// Adaptive UI colours derived from the active album art.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct MediaColors {
+pub(crate) struct MediaColors {
     pub title: Color,
     pub artist: Color,
     pub accent: Color,
@@ -62,7 +70,7 @@ impl Default for MediaColors {
 
 /// Cached blurred artwork and extracted palette for the expanded media page.
 #[derive(Default)]
-pub(super) struct MediaBackground {
+pub(crate) struct MediaBackground {
     generation: Option<u64>,
     blurred: Option<Artwork>,
     cache: ArtCache,
@@ -75,7 +83,7 @@ pub(super) struct MediaBackground {
 
 impl MediaBackground {
     /// Updates cached palette and blurred backdrop when the artwork generation changes.
-    pub(super) fn sync(&mut self, art: Option<&Artwork>) {
+    pub(crate) fn sync(&mut self, art: Option<&Artwork>) {
         let next_gen = art.map(|a| a.generation);
         if self.generation == next_gen {
             return;
@@ -111,7 +119,27 @@ impl MediaBackground {
         self.blurred = blur_artwork(art, &straight);
     }
 
-    pub(super) fn colors(&self) -> MediaColors {
+    /// The blurred backdrop artwork, when the artwork has one.
+    pub(crate) fn blurred(&self) -> Option<&Artwork> {
+        self.blurred.as_ref()
+    }
+
+    /// The cover's soft halo bitmap.
+    pub(crate) fn glow(&self) -> Option<&Artwork> {
+        self.glow.as_ref()
+    }
+
+    /// Opacity of the two backdrop layers' base.
+    pub(crate) fn backdrop_opacity(&self) -> f32 {
+        self.backdrop_opacity
+    }
+
+    /// Opacity of the black dim over the backdrop.
+    pub(crate) fn dim_opacity(&self) -> f32 {
+        self.dim_opacity
+    }
+
+    pub(crate) fn colors(&self) -> MediaColors {
         // Without artwork the palette is the live accent, which can change while the generation does not.
         if self.generation.is_none() {
             return MediaColors::default();
@@ -119,8 +147,9 @@ impl MediaBackground {
         self.colors
     }
 
+    #[cfg(windows)]
     /// The cover's soft halo, filling `bounds` (pixels) behind the cover.
-    pub(super) fn draw_glow(&self, cx: &DrawCx<'_>, bounds: (f32, f32, f32, f32)) -> Result<()> {
+    pub(crate) fn draw_glow(&self, cx: &DrawCx<'_>, bounds: (f32, f32, f32, f32)) -> Result<()> {
         let Some(glow) = self.glow.as_ref() else {
             return Ok(());
         };
@@ -138,8 +167,9 @@ impl MediaBackground {
         self.glow_cache.fill(cx, shape, glow)
     }
 
+    #[cfg(windows)]
     /// Draws the two radial-masked blurred layers and brightness dim overlay behind the Media page.
-    pub(super) fn draw(
+    pub(crate) fn draw(
         &self,
         cx: &DrawCx<'_>,
         space: &NotchSpace,
@@ -269,6 +299,7 @@ fn premultiply_bgra(straight: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(windows)]
 fn draw_layer(
     cx: &DrawCx<'_>,
     cache: &ArtCache,
@@ -300,6 +331,7 @@ fn draw_layer(
     }
 }
 
+#[cfg(windows)]
 fn radial_mask_brush(
     cx: &DrawCx<'_>,
     bounds: D2D_RECT_F,

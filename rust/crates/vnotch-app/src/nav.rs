@@ -287,7 +287,7 @@ mod tests {
         let cells = uniform_cells(6);
         assert_eq!(cell_hit(&cells, 25.0, 14.0), Some(0));
         assert_eq!(cell_hit(&cells, 51.0, 14.0), Some(1));
-        assert_eq!(cell_hit(&cells, 14.0 + 22.5, 14.0), None);
+        assert_eq!(cell_hit(&cells, slot_left(0) + SLOT + GAP / 2.0, 14.0), None);
         assert_eq!(cell_hit(&cells, slot_left(5) + 10.0, 14.0), Some(5));
     }
 

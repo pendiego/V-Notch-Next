@@ -4,11 +4,14 @@
 use vnotch_core::clipboard::model::EntryId;
 use vnotch_core::clipboard::tray_ui::category_overscroll;
 
+#[cfg(windows)]
 use super::super::Shell;
 use super::super::input::{Drag, Key, KeyboardRequest};
 use super::actions::modifiers;
 use super::field::Field;
-use super::layout::{self, CARD_WHEEL, CHIP_WHEEL, DRAG_THRESHOLD, Hit};
+use super::layout::{self, CARD_WHEEL, CHIP_WHEEL, Hit};
+#[cfg(windows)]
+use super::layout::DRAG_THRESHOLD;
 use super::selection::Step;
 use super::{ClipboardPage, Dialog, Focus, Panel};
 
@@ -21,6 +24,7 @@ pub struct ChipDrag {
 }
 
 impl Drag for ChipDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, _y: f32) -> bool {
         let dx = x - self.start_x;
         if !self.moved && dx.abs() < DRAG_THRESHOLD {
@@ -45,6 +49,7 @@ pub struct CardDrag {
 }
 
 impl Drag for CardDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, y: f32) -> bool {
         if self.moved {
             return false;
@@ -96,7 +101,7 @@ impl ClipboardPage {
     }
 
     /// Scrolls the chip row to `requested`; past either end the row stretches elastically.
-    fn drag_chips(&self, requested: f32) {
+    pub(super) fn drag_chips(&self, requested: f32) {
         let mut st = self.state.borrow_mut();
         let scroll = &mut st.chip_scroll;
         let clamped = requested.clamp(0.0, scroll.max);
@@ -232,7 +237,7 @@ impl ClipboardPage {
 
     /// Card shortcuts (`Cards_KeyDown`, `Tray_PreviewKeyDown`): Ctrl+A, Enter and Ctrl+C, Delete,
     /// and list navigation with the arrows, Home and End.
-    fn card_key(&self, key: Key) -> bool {
+    pub(super) fn card_key(&self, key: Key) -> bool {
         {
             let st = self.state.borrow();
             if st.dialog.is_some() {
@@ -291,7 +296,7 @@ impl ClipboardPage {
 
     /// Escape closes, in order, the menu, the label editor, the delete dialog, a panel, the
     /// approval prompt and the search text; otherwise it collapses the notch (`TryDismissOverlay`).
-    fn escape(&self) -> bool {
+    pub(super) fn escape(&self) -> bool {
         if self.menu_popup.borrow().is_open() {
             self.menu_popup.borrow().close();
             return true;

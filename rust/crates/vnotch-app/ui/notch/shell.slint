@@ -1,0 +1,355 @@
+// The notch shell frame: the black silhouette (wavy folded pill or rounded panel), the flares, the
+// navigation row, the status pin and gear, and the page box that hosts the active page.
+// Every length is in window DIPs; Rust (`src/notch_ui/shell.rs`) owns the geometry and pushes it here.
+
+import { NotchPages } from "pages/pages.slint";
+import { TimerCompletionPill } from "pages/timer.slint";
+import { NotchOverlay, OverlayBridge } from "overlay.slint";
+import { PillBridge, PillScene, PillThumb } from "pill.slint";
+import { Midnight } from "../theme/midnight.slint";
+
+// One navigation tab. `dx`, `dy` and `scale` are the reorder glide of its icon.
+export struct NotchTab {
+    icon: string,
+    label: string,
+    active: bool,
+    dx: length,
+    dy: length,
+    scale: float,
+}
+
+export global NotchBridge {
+    // The notch rectangle in window DIPs and its bottom corner radius.
+    in property <length> notch-x;
+    in property <length> notch-y;
+    in property <length> notch-w: 200px;
+    in property <length> notch-h: 32px;
+    in property <length> radius: 10px;
+    // Island look: rounded top corners hanging below the screen edge.
+    in property <bool> round-top;
+    // Flares joining the notch to the screen edge.
+    in property <bool> ears: true;
+    // The folded pill with its liquid bottom edge: `sag-path` (SVG, window DIPs) replaces the rectangle.
+    in property <bool> sag;
+    in property <string> sag-path;
+    in property <float> notch-alpha: 1;
+    in property <float> content-alpha: 0;
+    // Navigation row.
+    in property <[NotchTab]> tabs;
+    in property <int> active: -1;
+    in property <string> active-label;
+    // A tab is pressed or gliding: every tab is a plain icon slot.
+    in property <bool> plain;
+    // Status row.
+    in property <bool> pinned;
+    in property <length> pin-right: 81.2px;
+    in property <string> pin-icon;
+    in property <string> pin-on-icon;
+    in property <string> gear-icon;
+    in property <string> ear-left;
+    in property <string> ear-right;
+    // The active page: its id (see `pages/pages.slint`), box size, and the text shown for a page not on Slint yet.
+    in property <string> page;
+    in property <length> page-w: 480px;
+    in property <length> page-h: 147px;
+    in property <string> placeholder;
+    // Width the active tab's label adds to its slot, written here so Rust hit-tests the drawn layout.
+    in-out property <length> label-extra;
+    // Pointer events in window DIPs: kind is down, up, move or cancel; button is left, right, middle or other.
+    callback pointer(string, string, float, float);
+    // The wheel in window DIPs: vertical delta in logical pixels, then the pointer.
+    callback wheel(float, float, float);
+}
+
+// Geometry of the navigation row, from `nav.rs`.
+global Nav {
+    out property <length> left: 14px;
+    out property <length> top: 0.3px;
+    out property <length> slot: 28px;
+    out property <length> gap: 1px;
+    out property <length> pill-gap: 2px;
+    out property <length> pill-pad: 10px;
+    out property <length> icon: 18px;
+    out property <length> right-reserve: 40px;
+    out property <length> gear-right: 25.6px;
+    out property <length> status-top: 14.3px;
+    out property <length> target: 24px;
+}
+
+// Hands the pointer and wheel to the shell in window DIPs. Covers the shell's own controls (tabs, pin, gear) above the
+// page, so a page's input areas cannot swallow them; `ox`/`oy` are this area's window position.
+component Forward inherits TouchArea {
+    in property <length> ox;
+    in property <length> oy;
+    pointer-event(event) => {
+        NotchBridge.pointer(
+            event.kind == PointerEventKind.down ? "down" : event.kind == PointerEventKind.up ? "up" : event.kind == PointerEventKind.cancel ? "cancel" : "move",
+            event.button == PointerEventButton.left ? "left" : event.button == PointerEventButton.right ? "right" : event.button == PointerEventButton.middle ? "middle" : "other",
+            (ox + self.mouse-x) / 1px,
+            (oy + self.mouse-y) / 1px);
+    }
+    moved => {
+        NotchBridge.pointer("move", "", (ox + self.mouse-x) / 1px, (oy + self.mouse-y) / 1px);
+    }
+    scroll-event(event) => {
+        NotchBridge.wheel(event.delta-y / 1px, (ox + self.mouse-x) / 1px, (oy + self.mouse-y) / 1px);
+        EventResult.accept
+    }
+}
+
+// The tab strip: plain icon slots, the active one widened into an accent-soft pill with its label when it fits.
+component NavRow {
+    property <length> pitch: Nav.slot + Nav.gap;
+    measure := Text {
+        visible: false;
+        text: NotchBridge.active-label;
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+    property <length> pill-w: Nav.slot + Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
+    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.active * pitch + pill-w <= NotchBridge.notch-w - Nav.right-reserve;
+    property <length> extra: label-shown ? pill-w - Nav.slot : 0px;
+    init => {
+        NotchBridge.label-extra = extra;
+    }
+    changed extra => {
+        NotchBridge.label-extra = extra;
+    }
+
+    Forward {
+        x: Nav.left;
+        y: Nav.top;
+        width: NotchBridge.tabs.length * pitch + extra;
+        height: Nav.slot;
+        ox: NotchBridge.notch-x + self.x;
+        oy: NotchBridge.notch-y + self.y;
+    }
+
+    for tab[i] in NotchBridge.tabs: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        property <length> left: Nav.left + i * pitch + (i > NotchBridge.active ? extra : 0px);
+        property <bool> is-active: i == NotchBridge.active;
+        property <length> size: Nav.icon * tab.scale;
+        if is-active: Rectangle {
+            x: left;
+            y: Nav.top;
+            width: Nav.slot + (is-active ? extra : 0px);
+            height: Nav.slot;
+            border-radius: Nav.slot / 2;
+            background: Midnight.accent-soft;
+        }
+        Path {
+            x: left + Nav.slot / 2 + tab.dx - size / 2;
+            y: Nav.top + Nav.slot / 2 + tab.dy - size / 2;
+            width: size;
+            height: size;
+            viewbox-width: 256;
+            viewbox-height: 256;
+            commands: tab.icon;
+            fill: is-active ? Midnight.accent-ink : Midnight.ink2;
+        }
+        if is-active && label-shown: Text {
+            x: left + Nav.slot + Nav.pill-gap;
+            y: Nav.top;
+            height: Nav.slot;
+            text: NotchBridge.active-label;
+            font-size: 12.5px;
+            font-weight: 700;
+            color: Midnight.accent-ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The pin and the settings gear at the right of the status row.
+component StatusRow {
+    // The battery and the update glyph, recorded by `src/notch_ui/pill.rs`.
+    PillScene {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        items: PillBridge.status-items;
+    }
+    Path {
+        x: NotchBridge.notch-w - NotchBridge.pin-right - Nav.icon / 2;
+        y: Nav.status-top - Nav.icon / 2;
+        width: Nav.icon;
+        height: Nav.icon;
+        viewbox-width: 256;
+        viewbox-height: 256;
+        commands: NotchBridge.pinned ? NotchBridge.pin-on-icon : NotchBridge.pin-icon;
+        fill: NotchBridge.pinned ? Midnight.accent : Midnight.ink2;
+    }
+    Forward {
+        x: NotchBridge.notch-w - NotchBridge.pin-right - Nav.target / 2;
+        y: Nav.status-top - Nav.target / 2;
+        width: Nav.target;
+        height: Nav.target;
+        ox: NotchBridge.notch-x + self.x;
+        oy: NotchBridge.notch-y + self.y;
+    }
+    Path {
+        x: NotchBridge.notch-w - Nav.gear-right - Nav.icon / 2;
+        y: Nav.status-top - Nav.icon / 2;
+        width: Nav.icon;
+        height: Nav.icon;
+        viewbox-width: 256;
+        viewbox-height: 256;
+        commands: NotchBridge.gear-icon;
+        fill: Midnight.ink2;
+    }
+    Forward {
+        x: NotchBridge.notch-w - Nav.gear-right - Nav.target / 2;
+        y: Nav.status-top - Nav.target / 2;
+        width: Nav.target;
+        height: Nav.target;
+        ox: NotchBridge.notch-x + self.x;
+        oy: NotchBridge.notch-y + self.y;
+    }
+}
+
+export component NotchShell {
+    // Root input under the pages: a press on the notch body (expand, collapse, window drag, right button).
+    Forward {
+        width: root.width;
+        height: root.height;
+        ox: 0;
+        oy: 0;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        opacity: NotchBridge.notch-alpha;
+
+        // The panel, or the folded pill without its liquid edge. Without round top corners the rectangle starts one
+        // radius above the screen edge, so only its bottom corners show.
+        if !NotchBridge.sag: Rectangle {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.round-top ? NotchBridge.notch-y : NotchBridge.notch-y - NotchBridge.radius;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.round-top ? NotchBridge.notch-h : NotchBridge.notch-h + NotchBridge.radius;
+            border-radius: NotchBridge.radius;
+            background: Midnight.notch;
+        }
+        // The path is in window DIPs; the element only spans the pill and the room its edge reaches below it
+        // (`EDGE_ROOM_DIP`, 6.4), so a moving edge repaints the pill instead of the whole window.
+        if NotchBridge.sag: Path {
+            x: NotchBridge.notch-x;
+            y: 0;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-y + NotchBridge.notch-h + 8px;
+            viewbox-x: NotchBridge.notch-x / 1px;
+            viewbox-y: 0;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            commands: NotchBridge.sag-path;
+            fill: Midnight.notch;
+        }
+        // Flares: an 11x10 path fitted uniformly into 17x16 DIPs, as `Painter::draw_ears` does.
+        if NotchBridge.ears: Path {
+            x: NotchBridge.notch-x - 17px;
+            y: NotchBridge.notch-y + 0.2727px;
+            width: 17px;
+            height: 15.4545px;
+            viewbox-width: 11;
+            viewbox-height: 10;
+            commands: NotchBridge.ear-left;
+            fill: Midnight.notch;
+        }
+        if NotchBridge.ears: Path {
+            x: NotchBridge.notch-x + NotchBridge.notch-w;
+            y: NotchBridge.notch-y + 0.2727px;
+            width: 17px;
+            height: 15.4545px;
+            viewbox-width: 11;
+            viewbox-height: 10;
+            commands: NotchBridge.ear-right;
+            fill: Midnight.notch;
+        }
+
+        // The folded pill's content (rows pushed by `src/notch_ui/pill.rs` only while the pill shows).
+        PillScene {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+            items: PillBridge.items;
+        }
+        PillThumb {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+        }
+
+        // Timer completion overlay on the folded pill (wave N1, `notch_ui/pages/timer.rs`).
+        TimerCompletionPill {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+            radius: NotchBridge.radius;
+            round-top: NotchBridge.round-top;
+        }
+
+        // The open notch's content: the page, then the navigation and status rows over it.
+        // Wave-N1 overlays: the greeting and banner cards cover the page, tabs and status row.
+        if NotchBridge.content-alpha > 0.01 && !OverlayBridge.covers: Rectangle {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+            clip: true;
+            opacity: NotchBridge.content-alpha;
+
+            NotchPages {
+                x: 0;
+                y: 0;
+                width: NotchBridge.page-w;
+                height: NotchBridge.page-h;
+                page: NotchBridge.page;
+            }
+            if NotchBridge.page == "": Text {
+                x: 0;
+                y: 40px;
+                width: NotchBridge.page-w;
+                height: NotchBridge.page-h - 40px;
+                text: NotchBridge.placeholder;
+                color: Midnight.ink3;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+
+            NavRow {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+            StatusRow {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+
+        // The greeting, banner cards, volume HUD and debug panel, over everything inside the notch.
+        NotchOverlay {
+            radius: NotchBridge.radius;
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+        }
+    }
+}

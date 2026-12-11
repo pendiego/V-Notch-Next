@@ -171,3 +171,12 @@ pub fn pill_transfer() -> vnotch_core::pill_status::Transfer {
         bytes_per_sec: Some(14_000_000),
     }
 }
+
+/// The send the send sample shows: 62% of the way to a phone, as on the board's `Pill/send-progress`.
+#[must_use]
+pub fn pill_send() -> crate::localsend::SendPill {
+    crate::localsend::SendPill {
+        alias: "Pixel 8".to_owned(),
+        state: crate::localsend::SendState::Progress(62),
+    }
+}

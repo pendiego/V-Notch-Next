@@ -2,21 +2,33 @@
 //! a second launch passes its arguments to the shell that is already running.
 
 use std::process::{Command, ExitCode};
+#[cfg(windows)]
 use std::ptr::null;
 
 use vnotch_core::setup::UNINSTALLER_EXE_NAME;
 use vnotch_core::setup::cli::{CliMode, CliParsedArgs, parse_cli_full};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SendMessageW, WM_COPYDATA};
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, HWND_MESSAGE, SendMessageW, WM_COPYDATA,
+};
 
+#[cfg(windows)]
 use crate::notch::CLASS_NAME;
+#[cfg(windows)]
 use crate::wide::wide;
-use crate::{changelog_window, log};
+#[cfg(windows)]
+use crate::log;
+#[cfg(windows)]
+use crate::changelog_window;
 
 /// Flag that opens the What's new window; honoured on a fresh launch and in a forwarded one.
 pub const WHATS_NEW_FLAG: &str = "--whats-new";
 /// `dwData` tag that marks a `WM_COPYDATA` message as a forwarded launch.
+#[cfg(windows)]
 const FORWARD_TAG: usize = 0x564E_4C41;
 
 /// Options of a shell launch.
@@ -78,12 +90,22 @@ pub fn run_uninstaller(args: &[String]) -> ExitCode {
     }
 }
 
-/// Sends `args` to the running shell's window; returns whether a shell accepted them.
+/// Sends `args` to the running shell: the legacy notch window, else the settings host message window the Slint notch's
+/// shell runs; returns whether a shell accepted them.
 #[must_use]
+#[cfg(windows)]
 pub fn forward_to_running_shell(args: &[String]) -> bool {
     let class = wide(CLASS_NAME);
-    // SAFETY: `class` is NUL-terminated and outlives the call; a null window name matches any title.
-    let hwnd = unsafe { FindWindowW(class.as_ptr(), null()) };
+    let host = wide(crate::settings_ui::HOST_CLASS);
+    // SAFETY: both class names are NUL-terminated and outlive the calls; a null window name matches any title.
+    let hwnd = unsafe {
+        let notch = FindWindowW(class.as_ptr(), null());
+        if notch.is_null() {
+            FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), host.as_ptr(), null())
+        } else {
+            notch
+        }
+    };
     if hwnd.is_null() {
         return false;
     }
@@ -103,6 +125,7 @@ pub fn forward_to_running_shell(args: &[String]) -> bool {
 ///
 /// # Safety
 /// `lp` must be the `COPYDATASTRUCT` pointer that Win32 passed with `WM_COPYDATA` on this thread.
+#[cfg(windows)]
 pub unsafe fn handle_forwarded(lp: LPARAM) -> bool {
     // SAFETY: forwarded caller contract; the struct stays valid for the duration of the message.
     let Some(args) = (unsafe { received_args(lp) }) else {
@@ -117,8 +140,18 @@ pub unsafe fn handle_forwarded(lp: LPARAM) -> bool {
     true
 }
 
+/// Linux stub: forwarded launches arrive as `WM_COPYDATA`, which exists only on Windows.
+///
+/// # Safety
+/// Never dereferences `lp`.
+#[cfg(not(windows))]
+pub unsafe fn handle_forwarded(_lp: isize) -> bool {
+    false
+}
+
 /// # Safety
 /// `lp` must be the `COPYDATASTRUCT` pointer that Win32 passed with `WM_COPYDATA` on this thread.
+#[cfg(windows)]
 unsafe fn received_args(lp: LPARAM) -> Option<Vec<String>> {
     // SAFETY: forwarded caller contract; a null pointer is rejected by `as_ref`.
     let data = unsafe { (lp as *const COPYDATASTRUCT).as_ref() }?;

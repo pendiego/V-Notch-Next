@@ -16,20 +16,22 @@ use tokio::task::AbortHandle;
 use vnotch_core::VnCoreError;
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaAlert, AiQuotaNotificationsTracker, AiUsagePollPolicy, AiUsageState,
-    CLAUDE_STATUSLINE_PS1, ClaudeBridgeSetup, ClaudeBridgeSetupStatus, CodexRpcLineAction,
-    MAX_OMP_USAGE_BYTES, OmpProvider, build_claude_bridge_command_utf8, chain_existing_status_line,
-    choose_claude_usage, choose_codex_usage, claude_needs_omp, codex_needs_omp,
-    inspect_claude_settings_json, inspect_codex_rpc_line, parse_claude_sample_json,
-    parse_codex_account_identity, parse_codex_usage, parse_omp_usage,
-    patch_claude_settings_install, patch_claude_settings_remove, restore_chained_status_line,
-    strip_jsonc_comments_and_trailing_commas,
+    ClaudeBridgeSetup, ClaudeBridgeSetupStatus, LEGACY_SCRIPT, CodexRpcLineAction, LocalClock, LocalMoment,
+    MAX_CLAUDE_CLI_BYTES, MAX_OMP_USAGE_BYTES, OmpProvider, build_claude_bridge_command_utf8,
+    chain_existing_status_line, choose_claude_usage, choose_codex_usage, claude_needs_omp,
+    codex_needs_omp, inspect_claude_settings_json, inspect_codex_rpc_line, parse_claude_cli_usage,
+    parse_claude_sample_json, parse_codex_account_identity, parse_codex_usage, parse_omp_usage,
+    patch_claude_settings_install, patch_claude_settings_remove, refresh_claude_bridge_command,
+    restore_chained_status_line, strip_jsonc_comments_and_trailing_commas,
 };
-use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
+use windows_sys::Win32::Foundation::{FILETIME, HANDLE, HWND, LPARAM, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use windows_sys::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, IsWindow, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SMTO_BLOCK,
     SendMessageTimeoutW,
@@ -217,9 +219,11 @@ struct Poll {
 /// How long an OMP report is reused before `omp usage` runs again.
 const OMP_REPORT_SECS: i64 = 120;
 const OMP_TIMEOUT: Duration = Duration::from_secs(20);
+const CLAUDE_CLI_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct AiUsageInner {
     omp: Mutex<std::collections::HashMap<&'static str, OmpCache>>,
+    claude_cli: Mutex<(i64, Option<AiAccountUsage>)>,
     settings: Mutex<AiUsageMonitorSettings>,
     codex_state: Mutex<CodexCadenceState>,
     claude_policy: Mutex<AiUsagePollPolicy>,
@@ -279,12 +283,35 @@ impl AiUsageInner {
         poll: Poll,
         cancel: &Arc<ActorCancel>,
     ) -> AiAccountUsage {
-        let bridge = read_claude_bridge_sample(poll.now_sec);
-        let omp = (allow_omp && claude_needs_omp(&bridge, poll.now_sec))
-            .then(|| self.omp_usage(OmpProvider::Claude, poll, cancel))
+        // Claude Code CLI first (zero setup, same as other usage apps), then the live status-line bridge, then OMP.
+        let cli = allow_omp
+            .then(|| self.claude_cli_usage(poll, cancel))
             .flatten();
-        let usage = choose_claude_usage(bridge, omp, poll.now_sec);
+        let usage = cli.unwrap_or_else(|| {
+            let bridge = read_claude_bridge_sample(poll.now_sec);
+            let omp = (allow_omp && claude_needs_omp(&bridge, poll.now_sec))
+                .then(|| self.omp_usage(OmpProvider::Claude, poll, cancel))
+                .flatten();
+            choose_claude_usage(bridge, omp, poll.now_sec)
+        });
         let _ = self.claude_policy.lock().after_minutes(usage.state);
+        usage
+    }
+
+    /// Claude usage from the Claude Code CLI, reusing its last answer (a failure too) for [`OMP_REPORT_SECS`];
+    /// a forced poll asks again.
+    fn claude_cli_usage(&self, poll: Poll, cancel: &Arc<ActorCancel>) -> Option<AiAccountUsage> {
+        let (asked, last) = self.claude_cli.lock().clone();
+        if !poll.force && poll.now_sec - asked < OMP_REPORT_SECS {
+            return last;
+        }
+        let clock = LocalClock {
+            now: local_now(),
+            to_unix: &local_moment_to_unix,
+        };
+        let usage = run_claude_cli(cancel)
+            .and_then(|text| parse_claude_cli_usage(&text, poll.now_sec, &clock));
+        *self.claude_cli.lock() = (poll.now_sec, usage.clone());
         usage
     }
 
@@ -385,6 +412,7 @@ impl AiUsageMonitorHost {
         Self {
             inner: Arc::new(AiUsageInner {
                 omp: Mutex::new(std::collections::HashMap::new()),
+                claude_cli: Mutex::new((0, None)),
                 settings: Mutex::new(AiUsageMonitorSettings::default()),
                 codex_state: Mutex::new(CodexCadenceState::default()),
                 claude_policy: Mutex::new(AiUsagePollPolicy::default()),
@@ -408,7 +436,8 @@ impl AiUsageMonitorHost {
     pub fn apply_settings(&self, next: AiUsageMonitorSettings) {
         let active = next.enable_codex || next.enable_claude;
         if next.enable_claude {
-            refresh_claude_bridge_script();
+            // Best effort: an explicit Connect reports the failure.
+            let _ = refresh_claude_bridge_in_settings();
         }
         *self.inner.settings.lock() = next;
         let mut codex = self.inner.codex_state.lock();
@@ -527,28 +556,56 @@ fn claude_bridge_dir() -> Option<PathBuf> {
         .map(|local| PathBuf::from(local).join("V-Notch").join("ai-usage"))
 }
 
-fn claude_bridge_script_path() -> Option<PathBuf> {
-    claude_bridge_dir().map(|d| d.join("claude-statusline.ps1"))
+/// The `statusLine.command` that runs this V-Notch as the bridge.
+fn claude_bridge_command() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = claude_bridge_dir()?;
+    Some(build_claude_bridge_command_utf8(
+        &exe.to_string_lossy(),
+        &dir.to_string_lossy(),
+    ))
 }
 
 fn claude_bridge_sample_path() -> Option<PathBuf> {
     claude_bridge_dir().map(|d| d.join("claude.json"))
 }
 
-/// Rewrites the deployed `claude-statusline.ps1` when this build ships a different version, so a bridge installed
-/// by an older build keeps working. Does nothing when the bridge was never installed.
-fn refresh_claude_bridge_script() {
-    let Some(path) = claude_bridge_script_path() else {
-        return;
+/// Points an installed bridge at this V-Notch, so one installed by an older build (which ran a PowerShell script)
+/// or from another location keeps working, then removes the script. Does nothing when the bridge was never installed.
+///
+/// # Errors
+/// Returns [`VnCoreError::Failure`] when the settings cannot be parsed or rewritten; the old script is kept then,
+/// because `statusLine` still runs it.
+fn refresh_claude_bridge_in_settings() -> Result<(), VnCoreError> {
+    let (Some(expected), Some(dir), Some(settings_path)) = (
+        claude_bridge_command(),
+        claude_bridge_dir(),
+        claude_settings_path(),
+    ) else {
+        return Ok(());
     };
-    let current = path.is_file() && !has_reparse_point(&path);
-    if current && std::fs::read(&path).is_ok_and(|bytes| bytes != CLAUDE_STATUSLINE_PS1.as_bytes())
+    let (exists, existing) = read_claude_settings_json();
+    let Some(existing) = existing.filter(|_| exists) else {
+        return Ok(());
+    };
+    if let Some(patched) = refresh_claude_bridge_command(&existing, &expected, &dir)? {
+        atomic_write_checked(&settings_path, patched.as_bytes())?;
+        remove_legacy_claude_bridge_script();
+    }
+    Ok(())
+}
+
+/// Deletes the script an older build deployed; nothing runs it once `statusLine` points at V-Notch.
+fn remove_legacy_claude_bridge_script() {
+    if let Some(path) = claude_bridge_dir().map(|d| d.join(LEGACY_SCRIPT))
+        && path.is_file()
+        && !has_reparse_point(&path)
     {
-        let _ = atomic_write_checked(&path, CLAUDE_STATUSLINE_PS1.as_bytes());
+        let _ = std::fs::remove_file(path);
     }
 }
 
-/// Where the bridge keeps the user's own `statusLine` object, which `claude-statusline.ps1` runs after recording.
+/// Where the bridge keeps the user's own `statusLine` object, which the bridge runs after recording.
 fn claude_bridge_chain_path() -> Option<PathBuf> {
     claude_bridge_dir().map(|d| d.join("claude-statusline-chain.json"))
 }
@@ -578,32 +635,36 @@ fn read_claude_settings_json() -> (bool, Option<String>) {
 #[must_use]
 pub fn inspect_claude_bridge() -> ClaudeBridgeSetupStatus {
     let (exists, clean_json) = read_claude_settings_json();
-    let script_path =
-        claude_bridge_script_path().map_or_default(|p| p.to_string_lossy().into_owned());
-    let expected_cmd = build_claude_bridge_command_utf8(&script_path);
-    let mut status = inspect_claude_settings_json(clean_json.as_deref(), &expected_cmd);
+    let mut status = inspect_claude_settings_json(
+        clean_json.as_deref(),
+        &claude_bridge_dir().unwrap_or_default(),
+    );
     status.has_settings_file = exists;
     status
 }
 
-/// Deploys `claude-statusline.ps1` and idempotently patches `~/.claude/settings.json`.
+/// Idempotently patches `~/.claude/settings.json` so Claude Code runs this V-Notch as its status line.
 ///
 /// # Errors
 /// Returns [`VnCoreError::Failure`] on NTFS reparse violation or filesystem I/O error.
 pub fn install_claude_bridge() -> Result<ClaudeBridgeSetup, VnCoreError> {
-    let script_path = claude_bridge_script_path()
+    let expected_cmd = claude_bridge_command()
         .ok_or_else(|| VnCoreError::Failure("LOCALAPPDATA unavailable".to_owned()))?;
-    atomic_write_checked(&script_path, CLAUDE_STATUSLINE_PS1.as_bytes())?;
-
+    let bridge_dir = claude_bridge_dir()
+        .ok_or_else(|| VnCoreError::Failure("LOCALAPPDATA unavailable".to_owned()))?;
+    refresh_claude_bridge_in_settings()?;
     let settings_path = claude_settings_path()
         .ok_or_else(|| VnCoreError::Failure("USERPROFILE unavailable".to_owned()))?;
     let (_, existing) = read_claude_settings_json();
-    let expected_cmd = build_claude_bridge_command_utf8(&script_path.to_string_lossy());
     let (outcome, maybe_patched) =
-        patch_claude_settings_install(existing.as_deref(), &expected_cmd)?;
+        patch_claude_settings_install(existing.as_deref(), &expected_cmd, &bridge_dir)?;
     if outcome == ClaudeBridgeSetup::ExistingStatusLine
         && let Some((patched, previous)) =
-            chain_existing_status_line(existing.as_deref().unwrap_or_default(), &expected_cmd)?
+            chain_existing_status_line(
+            existing.as_deref().unwrap_or_default(),
+            &expected_cmd,
+            &bridge_dir,
+        )?
     {
         // The saved line goes first: the bridge must find it as soon as Claude runs it.
         let chain_path = claude_bridge_chain_path()
@@ -629,17 +690,16 @@ pub fn uninstall_claude_bridge() -> Result<(), VnCoreError> {
     if !exists {
         return Ok(());
     }
-    let script_path =
-        claude_bridge_script_path().map_or_default(|p| p.to_string_lossy().into_owned());
-    let expected_cmd = build_claude_bridge_command_utf8(&script_path);
+    let bridge_dir = claude_bridge_dir()
+        .ok_or_else(|| VnCoreError::Failure("LOCALAPPDATA unavailable".to_owned()))?;
     let current = existing.as_deref().unwrap_or("");
     let restored = match read_claude_bridge_chain() {
-        Some(previous) => restore_chained_status_line(current, &expected_cmd, &previous)?,
+        Some(previous) => restore_chained_status_line(current, &previous, &bridge_dir)?,
         None => None,
     };
     if let Some(patched) = match restored {
         Some(patched) => Some(patched),
-        None => patch_claude_settings_remove(current, &expected_cmd)?,
+        None => patch_claude_settings_remove(current, &bridge_dir)?,
     } {
         atomic_write_checked(&settings_path, patched.as_bytes())?;
         if let Some(chain_path) = claude_bridge_chain_path()
@@ -648,6 +708,7 @@ pub fn uninstall_claude_bridge() -> Result<(), VnCoreError> {
         {
             let _ = std::fs::remove_file(chain_path);
         }
+        remove_legacy_claude_bridge_script();
         if let Some(sample_path) = claude_bridge_sample_path()
             && !has_reparse_point(&sample_path)
             && sample_path.is_file()
@@ -683,13 +744,147 @@ pub fn read_claude_bridge_sample(now_unix_sec: i64) -> AiAccountUsage {
         .unwrap_or_else(|_| unavailable_usage("Claude", AiUsageState::Waiting, now_unix_sec))
 }
 
-/// Resolves `omp.exe` from the absolute `PATH` entries.
-fn find_omp_executable() -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH")?;
-    std::env::split_paths(&path_var)
+/// Resolves `name` from the absolute `PATH` entries, then `known` dirs: a GUI app started from Explorer or
+/// autostart may not inherit the shell `PATH` that holds them.
+fn find_executable(name: &str, known: &[(&str, &str)]) -> Option<PathBuf> {
+    let path_dirs =
+        std::env::var_os("PATH").map_or_else(Vec::new, |p| std::env::split_paths(&p).collect());
+    let known = known
+        .iter()
+        .filter_map(|(var, rel)| std::env::var_os(var).map(|h| PathBuf::from(h).join(rel)));
+    path_dirs
+        .into_iter()
+        .chain(known)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("omp.exe"))
+        .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+}
+
+/// Resolves `omp.exe` (see [`find_executable`]).
+fn find_omp_executable() -> Option<PathBuf> {
+    find_executable(
+        "omp.exe",
+        &[
+            ("LOCALAPPDATA", r"Tern\omp\bin"),
+            ("USERPROFILE", r".local\bin"),
+            ("USERPROFILE", r".bun\bin"),
+        ],
+    )
+}
+
+/// Resolves the Claude Code CLI: the native installer's `~\.local\bin` or the npm global dir.
+fn find_claude_executable() -> Option<PathBuf> {
+    find_executable(
+        "claude.exe",
+        &[("USERPROFILE", r".local\bin"), ("APPDATA", "npm")],
+    )
+}
+
+/// Argument sets for `claude -p "/usage"`, a local slash command that prints the account windows without a
+/// model request. The first starts nothing from the user's setup (no hooks, MCP servers, plugins or tools); a
+/// Claude Code too old to know `--safe-mode` rejects it and gets the second.
+const CLAUDE_CLI_ARGS: [&[&str]; 2] = [
+    &[
+        "-p",
+        "/usage",
+        "--no-session-persistence",
+        "--safe-mode",
+        "--strict-mcp-config",
+        "--tools",
+        "",
+    ],
+    &[
+        "-p",
+        "/usage",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ],
+];
+
+/// Runs the Claude Code CLI usage command (see [`CLAUDE_CLI_ARGS`]) in its own scratch directory so it leaves
+/// no trace in the user's projects, and returns its text; `None` when the CLI is missing, slow, fails or prints
+/// too much.
+fn run_claude_cli(cancel: &Arc<ActorCancel>) -> Option<String> {
+    let exe = find_claude_executable()?;
+    let dir = std::env::temp_dir().join("vnotch-claude-usage");
+    std::fs::create_dir_all(&dir).ok()?;
+    let rt = shared_runtime().ok()?;
+    let stdout = CLAUDE_CLI_ARGS.iter().find_map(|args| {
+        let (exe, dir, cancel) = (exe.clone(), dir.clone(), Arc::clone(cancel));
+        rt.block_on(async move {
+            let mut cmd = Command::new(exe);
+            cmd.args(*args)
+                .current_dir(dir)
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .kill_on_drop(true)
+                .creation_flags(CREATE_NO_WINDOW);
+            let notifier = cancel.notifier();
+            tokio::select! {
+                () = notifier.notified() => None,
+                out = tokio::time::timeout(CLAUDE_CLI_TIMEOUT, cmd.output()) => {
+                    out.ok()?.ok().filter(|o| o.status.success()).map(|o| o.stdout)
+                }
+            }
+        })
+    })?;
+    if stdout.len() > MAX_CLAUDE_CLI_BYTES {
+        return None;
+    }
+    String::from_utf8(stdout).ok()
+}
+
+fn system_time_unix(st: &SYSTEMTIME) -> Option<i64> {
+    let mut ft = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    // SAFETY: both pointers refer to live, initialized stack values.
+    if unsafe { SystemTimeToFileTime(st, &raw mut ft) } == 0 {
+        return None;
+    }
+    let ticks = (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
+    i64::try_from(ticks / 10_000_000)
+        .ok()?
+        .checked_sub(11_644_473_600)
+}
+
+/// The CLI prints reset times in the system time zone: converts one to Unix seconds.
+fn local_moment_to_unix(m: LocalMoment) -> Option<i64> {
+    let local = SYSTEMTIME {
+        wYear: u16::try_from(m.year).ok()?,
+        wMonth: u16::try_from(m.month).ok()?,
+        wDayOfWeek: 0,
+        wDay: u16::try_from(m.day).ok()?,
+        wHour: u16::try_from(m.hour).ok()?,
+        wMinute: u16::try_from(m.minute).ok()?,
+        wSecond: 0,
+        wMilliseconds: 0,
+    };
+    // SAFETY: zeroed SYSTEMTIME is valid; a null zone means the current one.
+    let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: `local` and `utc` are live SYSTEMTIMEs for the call; null selects the current zone.
+    if unsafe { TzSpecificLocalTimeToSystemTime(ptr::null(), &raw const local, &raw mut utc) } == 0
+    {
+        return None;
+    }
+    system_time_unix(&utc)
+}
+
+fn local_now() -> LocalMoment {
+    // SAFETY: zeroed SYSTEMTIME is valid and GetLocalTime fills it.
+    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: `st` is a live SYSTEMTIME that GetLocalTime fills.
+    unsafe { GetLocalTime(&raw mut st) };
+    LocalMoment {
+        year: i32::from(st.wYear),
+        month: u32::from(st.wMonth),
+        day: u32::from(st.wDay),
+        hour: u32::from(st.wHour),
+        minute: u32::from(st.wMinute),
+    }
 }
 
 /// Runs `omp usage --json --provider <provider>` and parses its output; `None` when OMP is missing, slow,

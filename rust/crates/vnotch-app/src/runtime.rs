@@ -8,7 +8,9 @@ use vnotch_core::platform::shell_state::HoverState;
 use crate::anim::Tween;
 use crate::banner::{BannerOutline, Geometry, Morph};
 use crate::draw::LocalTime;
-use crate::gfx::{Gfx, PillMotion, Scene};
+#[cfg(windows)]
+use crate::gfx::Gfx;
+use crate::gfx::{PillMotion, Scene};
 use crate::glass::GlassLook;
 
 /// Gap between the screen top and the dynamic island (`DynamicIslandTopMargin`), in DIPs.
@@ -106,6 +108,7 @@ pub struct Outline {
 
 /// Mutable per-window state; owned by the window and touched only on the UI thread.
 pub struct Runtime {
+#[cfg(windows)]
     /// Swap chain and drawing resources; `None` until the first successful `place`.
     pub gfx: Option<Gfx>,
     /// Whether a frame message is already queued.
@@ -153,6 +156,7 @@ impl Runtime {
             SKIN_FADE_MS,
         );
         Self {
+#[cfg(windows)]
             gfx: None,
             frame_pending: false,
             render_failed: false,

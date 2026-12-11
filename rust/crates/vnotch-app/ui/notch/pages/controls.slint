@@ -1,0 +1,440 @@
+import { Midnight } from "../../theme/midnight.slint";
+import { MProgress } from "../../theme/components.slint";
+// The Controls page (`src/notch_ui/pages/controls.rs`): four tiles (Wi-Fi, Bluetooth, dark theme, battery), a system
+// strip (CPU, memory, GPU, network), the brightness of each external monitor or an open list of networks / paired
+// devices, and four power buttons. Coordinates are DIPs from the page's top-left, the same numbers as the old
+// Direct2D page (`widgets/controls_page.rs`); every text and reading is pushed by Rust.
+
+// A filled glyph path. `vx`, `vy` and `side` are the square view box that fits the path's bounds, so a 16 DIP box
+// draws it like the old `DrawCx::icon` (uniform fit, centred).
+export struct ControlsGlyph {
+    commands: string,
+    vx: float,
+    vy: float,
+    side: float,
+}
+
+// One tile. `list` is 0 for a tile without a list button, else the tile's list; `clickable` is false for the
+// battery tile and for a radio the machine lacks.
+export struct ControlsTile {
+    title: string,
+    state: string,
+    on: bool,
+    glyph: ControlsGlyph,
+    clickable: bool,
+    list: int,
+    list-open: bool,
+    vpn: bool,
+}
+
+// One system-strip column. `share` is 0..1, or below 0 for a column without a bar; `detail` is a second line.
+export struct ControlsStat {
+    name: string,
+    value: string,
+    detail: string,
+    share: float,
+}
+
+// One monitor's brightness. `fraction` is 0..1, or below 0 while the monitor reports none.
+export struct ControlsDisplay {
+    name: string,
+    percent: string,
+    fraction: float,
+}
+
+export struct ControlsRow {
+    name: string,
+    detail: string,
+    connected: bool,
+}
+
+export struct ControlsPower {
+    label: string,
+    glyph: ControlsGlyph,
+    armed: bool,
+}
+
+export global ControlsBridge {
+    in property <[ControlsTile]> tiles;
+    in property <bool> list-open;
+    in property <[ControlsStat]> stats;
+    in property <[ControlsDisplay]> displays;
+    in property <string> no-display;
+    in property <[ControlsRow]> rows;
+    in property <string> rows-empty;
+    in property <[ControlsPower]> powers;
+    in property <string> error;
+    callback tile-clicked(int);
+    callback list-clicked(int);
+    callback row-clicked(int);
+    callback power-clicked(int);
+    // A brightness track was pressed or dragged: display index, percent 0..100.
+    callback brightness(int, int);
+    callback brightness-released();
+}
+
+// Board `Page/controls` (docs/design/build/parts/controls_battery.py): four 134x112 tiles at x 20 + 142 i, y 44, the
+// system strip at y 168, the brightness row (or its note) at y 218, the power row at y 268 and the error line at 312.
+global Grid {
+    out property <length> tile-w: 134px;
+    out property <length> step: 142px;
+    out property <length> tile-top: 44px;
+    out property <length> stat-top: 168px;
+    out property <length> action-top: 268px;
+}
+
+// A glyph path in a `side` DIP box; Rust gives the view box (the glyph's own canvas).
+component Glyph {
+    in property <ControlsGlyph> g;
+    in property <color> tint;
+    in property <length> side: 20px;
+    width: root.side;
+    height: root.side;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: root.g.vx;
+        viewbox-y: root.g.vy;
+        viewbox-width: root.g.side;
+        viewbox-height: root.g.side;
+        commands: root.g.commands;
+        fill: root.tint;
+        fill-rule: evenodd;
+    }
+}
+
+// One line of text in a box of the type's own height, top-aligned like the board's text boxes.
+component Line {
+    in property <string> value;
+    in property <length> size: Midnight.body;
+    in property <int> weight: Midnight.regular;
+    in property <color> ink: Midnight.ink;
+    in property <TextHorizontalAlignment> align: left;
+    height: 18px;
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.value;
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.ink;
+        horizontal-alignment: root.align;
+        vertical-alignment: top;
+        overflow: elide;
+    }
+}
+
+component TileCard {
+    in property <ControlsTile> tile;
+    in property <int> index;
+    x: Midnight.pad + index * Grid.step;
+    y: Grid.tile-top;
+    width: Grid.tile-w;
+    height: 112px;
+    Rectangle {
+        border-radius: Midnight.r-lg;
+        // The list button above takes the pointer, so the tile is not hovered while it is.
+        background: (area.has-hover && !list-area.has-hover) ? Midnight.s2 : Midnight.s1;
+    }
+    area := TouchArea {
+        enabled: root.tile.clickable;
+        clicked => {
+            ControlsBridge.tile-clicked(root.index);
+        }
+    }
+    Rectangle {
+        x: 16px;
+        y: 16px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: root.tile.on ? Midnight.accent : (area.has-hover && !list-area.has-hover) ? Midnight.s3 : Midnight.s2;
+    }
+    Glyph {
+        x: 22px;
+        y: 22px;
+        g: root.tile.glyph;
+        tint: root.tile.on ? Midnight.on-accent : Midnight.ink2;
+    }
+    Line {
+        x: 16px;
+        y: 60px;
+        width: root.width - 32px;
+        size: Midnight.title;
+        weight: Midnight.bold;
+        value: root.tile.title;
+    }
+    Line {
+        x: 16px;
+        y: 80px;
+        width: root.width - 32px;
+        ink: root.tile.on ? Midnight.accent-ink : Midnight.ink2;
+        value: root.tile.state;
+    }
+    if root.tile.vpn: Rectangle {
+        x: root.width - 16px - 24px - 6px - 36px;
+        y: 22px;
+        width: 36px;
+        height: 20px;
+        border-radius: 6px;
+        background: Midnight.s2;
+        Text {
+            text: "VPN";
+            font-size: Midnight.caption;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        visible: root.tile.list > 0;
+        x: root.width - 16px - 24px;
+        y: 20px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.tile.list-open ? Midnight.s3 : Midnight.s2;
+        for k in [0, 1, 2]: Rectangle {
+            x: 7px;
+            y: 7.25px + k * 4px;
+            width: 10px;
+            height: 1.5px;
+            background: root.tile.list-open ? Midnight.ink : Midnight.ink2;
+            opacity: root.tile.list-open ? 1.0 : 0.75;
+        }
+        list-area := TouchArea {
+            enabled: root.tile.clickable && root.tile.list > 0;
+            clicked => {
+                ControlsBridge.list-clicked(root.index);
+            }
+        }
+    }
+}
+
+component StripColumn {
+    in property <ControlsStat> stat;
+    in property <int> index;
+    x: Midnight.pad + index * Grid.step;
+    y: Grid.stat-top;
+    width: Grid.tile-w;
+    height: 40px;
+    Line {
+        y: 2px;
+        width: root.width;
+        ink: Midnight.ink2;
+        value: root.stat.name;
+    }
+    Line {
+        y: 0px;
+        width: root.width;
+        size: Midnight.title;
+        weight: Midnight.bold;
+        value: root.stat.value;
+        align: right;
+    }
+    if root.stat.share >= 0: MProgress {
+        y: 24px;
+        width: root.width;
+        value: root.stat.share;
+    }
+    if root.stat.detail != "": Line {
+        y: 25px;
+        width: root.width;
+        size: Midnight.caption;
+        ink: Midnight.ink2;
+        value: root.stat.detail;
+        align: right;
+    }
+}
+
+component DisplayColumn {
+    in property <ControlsDisplay> display;
+    in property <int> index;
+    x: Midnight.pad + index * Grid.step;
+    y: 0px;
+    width: Grid.tile-w;
+    Line {
+        x: 0px;
+        y: 218px;
+        width: root.width - 48px;
+        size: Midnight.caption;
+        ink: Midnight.ink2;
+        value: root.display.name;
+    }
+    Line {
+        x: root.width - 48px;
+        y: 217px;
+        width: 48px;
+        size: Midnight.label;
+        weight: Midnight.bold;
+        value: root.display.percent;
+        align: right;
+    }
+    MProgress {
+        y: 240px;
+        width: root.width;
+        value: max(0, root.display.fraction);
+        fill: root.display.fraction >= 0 ? Midnight.accent : transparent;
+    }
+    if root.display.fraction >= 0: Rectangle {
+        x: root.width * Math.min(1, root.display.fraction) - 6px;
+        y: 236px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: #ffffff;
+    }
+    // The pointer band is taller than the 4 DIP track; the press captures the pointer, so a drag may leave it.
+    TouchArea {
+        x: 0px;
+        y: 230px;
+        width: root.width;
+        height: 24px;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.left {
+                if event.kind == PointerEventKind.down {
+                    ControlsBridge.brightness(root.index, Math.round(Math.clamp(self.mouse-x / self.width, 0, 1) * 100));
+                } else if event.kind == PointerEventKind.up {
+                    ControlsBridge.brightness-released();
+                }
+            }
+        }
+        moved => {
+            if self.pressed {
+                ControlsBridge.brightness(root.index, Math.round(Math.clamp(self.mouse-x / self.width, 0, 1) * 100));
+            }
+        }
+    }
+}
+
+component ListRow {
+    in property <ControlsRow> item;
+    in property <int> index;
+    x: Midnight.pad;
+    y: 164px + index * 26px;
+    width: 560px;
+    height: 24px;
+    Rectangle {
+        border-radius: Midnight.r-sm;
+        background: area.has-hover ? Midnight.s2 : Midnight.s1;
+    }
+    area := TouchArea {
+        clicked => {
+            ControlsBridge.row-clicked(root.index);
+        }
+    }
+    Line {
+        x: 14px;
+        y: 3px;
+        width: root.width - 28px - 130px;
+        weight: Midnight.bold;
+        value: root.item.name;
+        ink: root.item.connected ? Midnight.accent-ink : Midnight.ink;
+    }
+    Line {
+        x: root.width - 14px - 120px;
+        y: 4px;
+        width: 120px;
+        size: Midnight.caption;
+        ink: Midnight.ink2;
+        value: root.item.detail;
+        align: right;
+    }
+}
+
+// Board `action`: a 134x40 button, glyph at (14,10), label left at x 40. Armed = solid danger with an `ink` label.
+component PowerButton {
+    in property <ControlsPower> power;
+    in property <int> index;
+    property <bool> danger: root.index == 3;
+    x: Midnight.pad + index * Grid.step;
+    y: Grid.action-top;
+    width: Grid.tile-w;
+    height: 40px;
+    Rectangle {
+        border-radius: Midnight.r-md;
+        background: root.power.armed ? Midnight.danger
+            : root.danger ? Midnight.danger-soft
+            : area.pressed ? Midnight.s1
+            : area.has-hover ? Midnight.s3 : Midnight.s2;
+    }
+    area := TouchArea {
+        clicked => {
+            ControlsBridge.power-clicked(root.index);
+        }
+    }
+    Glyph {
+        x: 14px;
+        y: 10px;
+        g: root.power.glyph;
+        tint: root.power.armed ? Midnight.ink : root.danger ? Midnight.danger : Midnight.ink;
+    }
+    Line {
+        x: 40px;
+        y: 11px;
+        width: root.width - 52px;
+        size: 12px;
+        weight: Midnight.bold;
+        value: root.power.label;
+        ink: root.power.armed ? Midnight.ink : root.danger ? Midnight.danger : Midnight.ink;
+    }
+}
+
+export component ControlsPage {
+    for tile[i] in ControlsBridge.tiles: TileCard {
+        tile: tile;
+        index: i;
+    }
+    if !ControlsBridge.list-open: Rectangle {
+        for stat[i] in ControlsBridge.stats: StripColumn {
+            stat: stat;
+            index: i;
+        }
+        if ControlsBridge.displays.length == 0: Rectangle {
+            x: Midnight.pad;
+            y: 226px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: Midnight.warn;
+        }
+        if ControlsBridge.displays.length == 0: Line {
+            x: Midnight.pad + 14px;
+            y: 222px;
+            width: 540px;
+            size: Midnight.caption;
+            ink: Midnight.ink2;
+            value: ControlsBridge.no-display;
+        }
+        for display[i] in ControlsBridge.displays: DisplayColumn {
+            display: display;
+            index: i;
+        }
+    }
+    if ControlsBridge.list-open && ControlsBridge.rows.length == 0: Line {
+        x: Midnight.pad + 14px;
+        y: 172px;
+        width: 520px;
+        ink: Midnight.ink2;
+        value: ControlsBridge.rows-empty;
+    }
+    if ControlsBridge.list-open: Rectangle {
+        for row[i] in ControlsBridge.rows: ListRow {
+            item: row;
+            index: i;
+        }
+    }
+    for power[i] in ControlsBridge.powers: PowerButton {
+        power: power;
+        index: i;
+    }
+    Line {
+        x: Midnight.pad;
+        y: 312px;
+        width: 560px;
+        size: Midnight.caption;
+        ink: Midnight.danger;
+        value: ControlsBridge.error;
+    }
+}

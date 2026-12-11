@@ -1,0 +1,180 @@
+// The Camera page (`src/notch_ui/pages/camera.rs`, from `widgets/camera_page.rs`): the preview well with its camera
+// glyph, the live preview and the "No camera detected" overlay. Layout of the 520 x 328 page: the well is
+// `Margin="16,36,16,16"`. Rust owns the morph (`widgets/camera_motion.rs`) and pushes its look every frame.
+
+import { Midnight } from "../../theme/midnight.slint";
+
+export global CameraBridge {
+    // The newest frame: full size, or a reduced blurred copy while the preview morphs.
+    in property <image> preview;
+    in property <float> preview-opacity;
+    // Zoom around the well's centre.
+    in property <float> zoom: 1.06;
+    // Opacity of the camera glyph.
+    in property <float> overlay: 1;
+    in property <bool> error;
+    in property <string> error-text;
+    in property <string> retry-text;
+    // More than one camera is present, so the flip button shows.
+    in property <bool> can-flip;
+    // Opacity of the white flash over the well after a capture.
+    in property <float> flash;
+    // Left press on the well: start or stop the preview.
+    callback pressed();
+    // The capture button: save the newest frame as a screenshot.
+    callback capture();
+    // The flip button: start the next camera.
+    callback flip();
+}
+
+export component CameraPage {
+    // 480 x 432 box of the glyph path, fitted uniformly into 34 DIPs.
+    property <length> glyph: 34px;
+    property <length> warning: 18px;
+    property <length> message-h: 11px * 1.3;
+    property <length> retry-h: 10.5px * 1.3;
+
+    well := Rectangle {
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: root.width - 2 * Midnight.pad;
+        height: 212px;
+        border-radius: Midnight.r-lg;
+        background: Midnight.s1;
+        clip: true;
+
+        // Cover-scaled into the well and zoomed around its centre: a larger box, centred, cropped by the well.
+        Image {
+            visible: CameraBridge.preview-opacity > 0.004;
+            width: well.width * CameraBridge.zoom;
+            height: well.height * CameraBridge.zoom;
+            x: (well.width - self.width) / 2;
+            y: (well.height - self.height) / 2;
+            source: CameraBridge.preview;
+            image-fit: cover;
+            opacity: CameraBridge.preview-opacity;
+        }
+
+        if CameraBridge.overlay > 0.004: Path {
+            width: root.glyph;
+            height: root.glyph * 432 / 480;
+            x: (well.width - self.width) / 2;
+            y: (well.height - self.height) / 2;
+            viewbox-width: 480;
+            viewbox-height: 432;
+            commands: "M256,208A64,64,0,1,0,320,272,64,64,0,0,0,256,208Z M432,144H373c-3,0-6.72-1.94-9.62-5L337.44,98.06a15.52,15.52,0,0,0-1.37-1.85C327.11,85.76,315,80,302,80H210c-13,0-25.11,5.76-34.07,16.21a15.52,15.52,0,0,0-1.37,1.85l-25.94,41c-2.22,2.42-5.34,5-8.62,5v-8a16,16,0,0,0-16-16H100a16,16,0,0,0-16,16v8H80a48.05,48.05,0,0,0-48,48V384a48.05,48.05,0,0,0,48,48H432a48.05,48.05,0,0,0,48-48V192A48.05,48.05,0,0,0,432,144ZM256,368a96,96,0,1,1,96-96A96.11,96.11,0,0,1,256,368Z";
+            fill: Midnight.ink3;
+            opacity: CameraBridge.overlay;
+        }
+
+        if CameraBridge.error: Rectangle {
+            background: Midnight.scrim;
+        }
+        if CameraBridge.error: VerticalLayout {
+            alignment: center;
+            spacing: 0px;
+            Rectangle {
+                height: root.warning;
+                // The warning sign: the stroked geometry fitted uniformly into the 18 DIP box inset by half the stroke.
+                Path {
+                    width: root.warning - 1.5px;
+                    height: (root.warning - 1.5px) * 17 / 18.2;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    viewbox-x: 2.9;
+                    viewbox-y: 3;
+                    viewbox-width: 18.2;
+                    viewbox-height: 17;
+                    commands: "M12 9v4m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 17c-.77 1.333.192 3 1.732 3z";
+                    stroke: Midnight.ink3;
+                    stroke-width: 1.5px;
+                    stroke-line-cap: butt;
+                    stroke-line-join: miter;
+                }
+            }
+            Rectangle {
+                height: 4px;
+            }
+            Text {
+                height: root.message-h;
+                text: CameraBridge.error-text;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Text {
+                height: root.retry-h;
+                text: CameraBridge.retry-text;
+                font-size: Midnight.caption;
+                font-weight: Midnight.bold;
+                font-italic: true;
+                color: Midnight.accent-ink;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    CameraBridge.pressed();
+                }
+            }
+        }
+
+        Rectangle {
+            background: #ffffff;
+            opacity: CameraBridge.flash;
+        }
+    }
+
+    // The capture button: a 36 DIP accent disc with a 14 DIP dot, centred under the well.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 272px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: Midnight.accent;
+        Rectangle {
+            x: 11px;
+            y: 11px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: Midnight.on-accent;
+        }
+        TouchArea {
+            clicked => {
+                CameraBridge.capture();
+            }
+        }
+    }
+
+    // The flip button, right of the capture button; shown when a second camera exists.
+    if CameraBridge.can-flip: Rectangle {
+        x: root.width / 2 + 34px;
+        y: 274px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: Midnight.s2;
+        Path {
+            x: 8px;
+            y: 8px;
+            width: 16px;
+            height: 16px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: "M 2.5,6.85 L 10.4,6.85 L 7.8,4.25 A 1.15,1.15 0 0 1 9.4,2.65 L 13.95,7.2 A 1.15,1.15 0 0 1 13.95,8.8 L 9.4,13.35 A 1.15,1.15 0 0 1 7.8,11.75 L 10.4,9.15 L 2.5,9.15 A 1.15,1.15 0 0 1 2.5,6.85 Z";
+            fill: Midnight.ink;
+        }
+        TouchArea {
+            clicked => {
+                CameraBridge.flip();
+            }
+        }
+    }
+}

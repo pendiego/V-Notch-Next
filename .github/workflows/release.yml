@@ -72,6 +72,19 @@ jobs:
           Compress-Archive -Path dist/$name/* -DestinationPath dist/$name.zip
           (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii dist/SHA256SUMS.txt
 
+      # The installer asset is the release exe under its setup name (setup mode is chosen by the
+      # name). Signing is mandatory: a missing or mismatched UPDATE_SIGNING_KEY fails the run before
+      # anything is published, so a tag is never left without its installer and update assets.
+      - name: Sign updater assets
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if (-not $env:UPDATE_SIGNING_KEY) { throw 'secret UPDATE_SIGNING_KEY is not set' }
+          Copy-Item rust/target/release/vnotch.exe dist/V-Notch-Setup.exe
+          ./.github/scripts/sign-update.ps1 -Installer dist/V-Notch-Setup.exe -Version $env:VERSION
+
       - name: Publish release
         if: steps.ver.outputs.exists == 'false'
         env:
@@ -80,6 +93,8 @@ jobs:
         run: |
           gh release create "v$env:VERSION" `
             "dist/V-Notch-Next-v$env:VERSION-windows-x64.zip" dist/SHA256SUMS.txt `
+            dist/V-Notch-Setup.exe dist/V-Notch-Setup.exe.sha256 `
+            dist/V-Notch-Setup.exe.manifest.json dist/V-Notch-Setup.exe.manifest.sig `
             --target $env:GITHUB_SHA `
             --title "V-Notch Next v$env:VERSION" `
             --generate-notes

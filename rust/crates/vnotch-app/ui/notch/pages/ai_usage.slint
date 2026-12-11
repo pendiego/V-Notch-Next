@@ -1,0 +1,251 @@
+// The AI usage page (`src/notch_ui/pages/ai_usage.rs`): one card per provider with its quota rows or its setup state.
+// Board spec: docs/design/build/parts/ai_audio.py. Rust lays the cards out (x, width, height and the row tops, from the
+// board's numbers) and pushes them through `AiUsageBridge`; this file only draws them. Every length is in DIPs; card
+// contents are relative to the card, which starts at `Midnight.top`.
+import { Midnight } from "../../theme/midnight.slint";
+import { MButton, MProgress } from "../../theme/components.slint";
+
+// One quota row: its label, percentage, reset line and bar.
+export struct AiRowData {
+    // Top of the label line; the bar and the reset line are placed by Rust.
+    top: length,
+    bar-top: length,
+    bar-height: length,
+    reset-top: length,
+    opacity: float,
+    // Bar fill in percent of the bar width.
+    fill: float,
+    // 0 ok, 1 warn, 2 danger, 3 accent.
+    state: int,
+    label: string,
+    percent: string,
+    reset: string,
+    has-reset: bool,
+}
+
+// One provider card.
+export struct AiPaneData {
+    x: length,
+    width: length,
+    height: length,
+    name: string,
+    // "· Plus" or empty.
+    plan: string,
+    show-logo: bool,
+    // SVG path of the brand mark, its even-odd fill rule, and the square viewbox that centres it.
+    logo: string,
+    logo-evenodd: bool,
+    logo-x: float,
+    logo-y: float,
+    logo-size: float,
+    // The header button is the settings glyph (true) or the refresh glyph (false).
+    opens-settings: bool,
+    // The first row's number as "58%"; empty without quota rows.
+    focal: string,
+    rows: [AiRowData],
+    status: string,
+    has-button: bool,
+    status-height: length,
+    button-top: length,
+    footer: string,
+    footer-top: length,
+}
+
+export global AiUsageBridge {
+    in property <[AiPaneData]> panes;
+    // Shown when no provider is.
+    in property <string> empty-message;
+    in property <string> refresh-glyph;
+    in property <float> refresh-x;
+    in property <float> refresh-y;
+    in property <float> refresh-size;
+    in property <string> refresh-label;
+    in property <string> settings-label;
+    // The header button or the status button of pane `index` was pressed.
+    callback activate(int);
+}
+
+// Text vertically centred on `cy`, in a 14 DIP line (the caption line box).
+component Line inherits Text {
+    in property <length> cy;
+    y: cy - 7px;
+    height: 14px;
+    vertical-alignment: center;
+    font-size: Midnight.caption;
+    overflow: elide;
+}
+
+// The header glyph of a card: settings (four bars) or refresh (ring with an arrowhead), in a 12 DIP box.
+component Glyph inherits Rectangle {
+    in property <bool> settings;
+    width: 12px;
+    height: 12px;
+    if settings: Rectangle {
+        Rectangle { x: 1px; y: 2.5px; width: 10px; height: 1.5px; border-radius: 0.75px; background: Midnight.ink2; }
+        Rectangle { x: 1px; y: 8px; width: 10px; height: 1.5px; border-radius: 0.75px; background: Midnight.ink2; }
+        Rectangle { x: 3.5px; y: 1px; width: 2.5px; height: 4.5px; border-radius: 1.25px; background: Midnight.ink2; }
+        Rectangle { x: 7px; y: 6.5px; width: 2.5px; height: 4.5px; border-radius: 1.25px; background: Midnight.ink2; }
+    }
+    if !settings: Path {
+        width: 12px;
+        height: 12px;
+        viewbox-x: AiUsageBridge.refresh-x;
+        viewbox-y: AiUsageBridge.refresh-y;
+        viewbox-width: AiUsageBridge.refresh-size;
+        viewbox-height: AiUsageBridge.refresh-size;
+        commands: AiUsageBridge.refresh-glyph;
+        fill: Midnight.ink2;
+    }
+}
+
+// One quota row: label and percentage on a line, the bar, then the reset line.
+component Row inherits Rectangle {
+    in property <AiRowData> data;
+    in property <length> inner-width;
+    opacity: root.data.opacity;
+    percent := Line {
+        x: 14px + root.inner-width - self.preferred-width;
+        width: self.preferred-width;
+        cy: root.data.top + 7px;
+        text: root.data.percent;
+        color: Midnight.ink;
+        font-weight: Midnight.bold;
+        overflow: clip;
+    }
+    // The percentage keeps its room; a long label is elided beside it.
+    Line {
+        x: 14px;
+        width: max(root.inner-width - percent.preferred-width - 6px, 0px);
+        cy: root.data.top + 7px;
+        text: root.data.label;
+        color: Midnight.ink2;
+    }
+    MProgress {
+        x: 14px;
+        y: root.data.bar-top;
+        width: root.inner-width;
+        height: root.data.bar-height;
+        value: root.data.fill / 100;
+        fill: root.data.state == 0 ? Midnight.ok : root.data.state == 1 ? Midnight.warn : root.data.state == 2 ? Midnight.danger : Midnight.accent;
+    }
+    if root.data.has-reset: Line {
+        x: 14px;
+        width: root.inner-width;
+        cy: root.data.reset-top + 7px;
+        text: root.data.reset;
+        color: Midnight.ink3;
+    }
+}
+
+export component AiUsagePage {
+    if AiUsageBridge.panes.length == 0: Text {
+        x: Midnight.pad;
+        y: Midnight.top;
+        height: 20px;
+        vertical-alignment: center;
+        text: AiUsageBridge.empty-message;
+        font-size: Midnight.body;
+        color: Midnight.ink2;
+    }
+    for pane[index] in AiUsageBridge.panes: Rectangle {
+        x: pane.x;
+        y: Midnight.top;
+        width: pane.width;
+        height: pane.height;
+        border-radius: Midnight.r-lg;
+        background: Midnight.s1;
+        property <length> inner: pane.width - 28px;
+        if pane.show-logo: Path {
+            x: 14px;
+            y: 13.5px;
+            width: 16px;
+            height: 16px;
+            viewbox-x: pane.logo-x;
+            viewbox-y: pane.logo-y;
+            viewbox-width: pane.logo-size;
+            viewbox-height: pane.logo-size;
+            commands: pane.logo;
+            fill: Midnight.ink;
+            fill-rule: pane.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
+        }
+        title := Text {
+            x: pane.show-logo ? 36px : 14px;
+            y: 21.5px - 7.5px;
+            height: 15px;
+            width: min(self.preferred-width, max(pane.width - self.x - 14px - 12px - 8px, 0px));
+            vertical-alignment: center;
+            text: pane.name;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            overflow: elide;
+        }
+        if pane.plan != "": Line {
+            x: title.x + title.width + 6px;
+            width: max(pane.width - self.x - 14px - 12px - 6px, 0px);
+            cy: 21.5px;
+            text: pane.plan;
+            color: Midnight.ink3;
+        }
+        Glyph {
+            x: pane.width - 26px;
+            y: 15.5px;
+            settings: pane.opens-settings;
+        }
+        TouchArea {
+            x: pane.width - 34px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            clicked => {
+                AiUsageBridge.activate(index);
+            }
+        }
+        if pane.focal != "": Text {
+            x: 14px;
+            y: 30px;
+            width: inner;
+            height: 48px;
+            vertical-alignment: center;
+            text: pane.focal;
+            font-size: Midnight.display;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            overflow: elide;
+        }
+        for r in pane.rows: Row {
+            data: r;
+            inner-width: inner;
+        }
+        if pane.footer != "": Line {
+            x: 14px;
+            width: inner;
+            cy: pane.footer-top + 7px;
+            text: pane.footer;
+            color: Midnight.ink3;
+        }
+        if pane.has-button: Rectangle {
+            Text {
+                x: 14px;
+                y: 35.5px;
+                width: inner;
+                height: pane.status-height;
+                text: pane.status;
+                wrap: word-wrap;
+                font-size: Midnight.body;
+                color: Midnight.ink2;
+            }
+            MButton {
+                x: 14px;
+                y: pane.button-top;
+                width: inner;
+                height: 28px;
+                kind: 1;
+                label: pane.opens-settings ? AiUsageBridge.settings-label : AiUsageBridge.refresh-label;
+                clicked => {
+                    AiUsageBridge.activate(index);
+                }
+            }
+        }
+    }
+}

@@ -6,15 +6,19 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
 use vnotch_core::settings::model::NotchSettings;
-use vnotch_core::settings::normalize::{
-    PRIORITY_HIGH, normalize_process_priority, normalize_settings,
-};
+use vnotch_core::settings::normalize::{normalize_process_priority, normalize_settings};
+#[cfg(windows)]
+use vnotch_core::settings::normalize::PRIORITY_HIGH;
 use vnotch_core::settings::store::{PresetSessionState, SettingsEditSession};
-use windows_sys::Win32::Foundation::HWND;
+use super::HWND;
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, SetPriorityClass,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+#[cfg(not(windows))]
+const WM_APP: u32 = 0x8000;
 
 use super::actions;
 use super::store::SettingsFile;
@@ -223,6 +227,7 @@ pub fn preset_status(snapshot: &NotchSettings) -> Option<PresetSessionState> {
     with_store(|file| file.preset_status(snapshot))
 }
 
+#[cfg(windows)]
 fn notify(live: &Live) {
     for &hwnd in lock(&live.subscribers).iter() {
         // SAFETY: a stale window handle makes PostMessageW fail harmlessly; it is never dereferenced.
@@ -231,6 +236,9 @@ fn notify(live: &Live) {
         }
     }
 }
+
+#[cfg(not(windows))]
+fn notify(_live: &Live) {}
 
 /// Process-wide effects of a change that C# applies immediately on preview: language, process
 /// priority and the per-app GPU preference.
@@ -259,6 +267,7 @@ fn apply_accent(id: &str) {
 }
 
 /// Sets the process priority class from `ProcessPriority` (C# `ProcessPriorityPolicy.Apply`).
+#[cfg(windows)]
 fn apply_priority(settings: &NotchSettings) {
     let high = normalize_process_priority(&settings.process_priority) == PRIORITY_HIGH;
     let class = if high {
@@ -275,6 +284,10 @@ fn apply_priority(settings: &NotchSettings) {
         log::error("SETTINGS", &format!("process priority {name} not applied"));
     }
 }
+
+/// The Linux build has no process-priority control here; the setting is stored and not applied.
+#[cfg(not(windows))]
+fn apply_priority(_settings: &NotchSettings) {}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)

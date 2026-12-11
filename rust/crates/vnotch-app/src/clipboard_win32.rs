@@ -2,27 +2,39 @@
 //! [`ClipboardCapture`], writing a stored entry back, and the history privacy markers.
 
 use std::io::Cursor;
+#[cfg(windows)]
 use std::path::Path;
 use std::ptr::null_mut;
+#[cfg(windows)]
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use image::{ImageFormat, RgbaImage};
-use vnotch_core::clipboard::model::{ClipboardCapture, UtcTicks};
+use vnotch_core::clipboard::model::ClipboardCapture;
+#[cfg(windows)]
+use vnotch_core::clipboard::model::UtcTicks;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HWND};
+#[cfg(windows)]
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
+#[cfg(windows)]
 use crate::clipboard_feed::naming::is_temporary_screenshot;
+#[cfg(windows)]
 use crate::ticks::now_ticks;
+#[cfg(windows)]
 use crate::wide::wide;
 
 const CF_DIB: u32 = 8;
@@ -47,6 +59,7 @@ const CF_HTML_SUFFIX: &str = "<!--EndFragment-->\r\n</body></html>";
 static OWNER: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(null_mut());
 
 /// Registered clipboard formats used by the history.
+#[cfg(windows)]
 struct Formats {
     html: u32,
     rtf: u32,
@@ -57,6 +70,7 @@ struct Formats {
     can_upload_cloud: u32,
 }
 
+#[cfg(windows)]
 static FORMATS: LazyLock<Formats> = LazyLock::new(|| Formats {
     html: register("HTML Format"),
     rtf: register("Rich Text Format"),
@@ -68,6 +82,7 @@ static FORMATS: LazyLock<Formats> = LazyLock::new(|| Formats {
 });
 
 /// The id of a registered clipboard format such as `HTML Format`.
+#[cfg(windows)]
 pub(crate) fn register(name: &str) -> u32 {
     let name = wide(name);
     // SAFETY: `name` is NUL-terminated and outlives the call.
@@ -99,7 +114,15 @@ pub struct CaptureKinds {
     pub files: bool,
 }
 
+/// The clipboard sequence number; this platform has no clipboard yet.
+#[cfg(not(windows))]
+#[must_use]
+pub fn sequence() -> u32 {
+    0
+}
+
 /// The clipboard sequence number; it changes whenever the clipboard content changes.
+#[cfg(windows)]
 #[must_use]
 pub fn sequence() -> u32 {
     // SAFETY: plain query with no pointers.
@@ -107,8 +130,10 @@ pub fn sequence() -> u32 {
 }
 
 /// An open clipboard, closed on drop.
+#[cfg(windows)]
 struct Opened;
 
+#[cfg(windows)]
 impl Opened {
     /// Opens the clipboard once for `owner`; `None` while another process holds it.
     fn try_open(owner: HWND) -> Option<Self> {
@@ -117,6 +142,7 @@ impl Opened {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Opened {
     fn drop(&mut self) {
         // SAFETY: this value exists only while the clipboard is open on this thread.
@@ -126,12 +152,14 @@ impl Drop for Opened {
     }
 }
 
+#[cfg(windows)]
 fn is_available(format: u32) -> bool {
     // SAFETY: plain query with no pointers.
     unsafe { IsClipboardFormatAvailable(format) != 0 }
 }
 
 /// Copies the bytes of a clipboard format; the clipboard must be open.
+#[cfg(windows)]
 fn read_bytes(format: u32) -> Option<Vec<u8>> {
     if !is_available(format) {
         return None;
@@ -162,6 +190,7 @@ pub(crate) fn utf8_text(bytes: &[u8]) -> String {
 }
 
 /// Whether the producer asked for the content to stay out of clipboard history.
+#[cfg(windows)]
 fn is_excluded_from_history() -> bool {
     let f = &*FORMATS;
     if is_available(f.exclude_monitor) || is_available(f.viewer_ignore) {
@@ -180,6 +209,7 @@ fn is_excluded_from_history() -> bool {
 }
 
 /// Copies the bytes of an `HGLOBAL`.
+#[cfg(windows)]
 pub(crate) fn hglobal_bytes(handle: *mut std::ffi::c_void) -> Option<Vec<u8>> {
     // SAFETY: the caller owns `handle` for the duration of the call; it is only read between
     // `GlobalLock` and `GlobalUnlock`.
@@ -316,6 +346,7 @@ pub struct TooLarge;
 
 /// Leaf name and image path of the process that owns the clipboard (or, without an owner, the
 /// foreground window); empty when unknown.
+#[cfg(windows)]
 fn clipboard_source() -> (String, String) {
     // SAFETY: plain queries; the windows are only inspected for their process, never messaged.
     let mut window: HWND = unsafe { GetClipboardOwner() };
@@ -340,6 +371,7 @@ fn clipboard_source() -> (String, String) {
     (name, path)
 }
 
+#[cfg(windows)]
 fn process_image_path(pid: u32) -> Option<String> {
     // SAFETY: opening a process for limited query; the handle is closed below.
     let handle: HANDLE = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
@@ -370,7 +402,15 @@ pub enum Read {
     Capture(Box<ClipboardCapture>),
 }
 
+/// The clipboard snapshot; this platform has no clipboard yet.
+#[cfg(not(windows))]
+#[must_use]
+pub fn read_capture(_kinds: CaptureKinds) -> Read {
+    Read::Skip
+}
+
 /// Reads the clipboard once, honouring the kinds the settings allow (`ReadSnapshot`).
+#[cfg(windows)]
 #[must_use]
 pub fn read_capture(kinds: CaptureKinds) -> Read {
     if !(kinds.text || kinds.images || kinds.files) {
@@ -390,6 +430,7 @@ pub fn read_capture(kinds: CaptureKinds) -> Read {
 }
 
 /// Files, bitmap and text of the open clipboard, filtered by `kinds`.
+#[cfg(windows)]
 #[allow(
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
@@ -435,7 +476,15 @@ fn read_payload(kinds: CaptureKinds) -> Result<Option<ClipboardCapture>, TooLarg
     }))
 }
 
+/// The file paths on the clipboard; this platform has no clipboard yet.
+#[cfg(not(windows))]
+#[must_use]
+pub fn current_files() -> Option<Vec<String>> {
+    None
+}
+
 /// The current clipboard file paths, or `None` if the clipboard cannot be opened or its file data read.
+#[cfg(windows)]
 #[must_use]
 pub fn current_files() -> Option<Vec<String>> {
     let _open = Opened::try_open(null_mut())?;
@@ -445,8 +494,16 @@ pub fn current_files() -> Option<Vec<String>> {
     read_bytes(CF_HDROP).map(|bytes| parse_drop_files(&bytes))
 }
 
+/// The clipboard text; this platform has no clipboard yet.
+#[cfg(not(windows))]
+#[must_use]
+pub fn plain_text() -> Option<String> {
+    None
+}
+
 /// The clipboard's text as `CF_UNICODETEXT` alone, without any other format; `None` when it holds no
 /// text or the clipboard is busy.
+#[cfg(windows)]
 #[must_use]
 pub fn plain_text() -> Option<String> {
     let _open = Opened::try_open(null_mut())?;
@@ -455,10 +512,12 @@ pub fn plain_text() -> Option<String> {
 }
 
 /// The dropped paths on the clipboard; empty when there are none.
+#[cfg(windows)]
 fn read_file_paths() -> Vec<String> {
     read_bytes(CF_HDROP).map_or_else(Vec::new, |bytes| parse_drop_files(&bytes))
 }
 
+#[cfg(windows)]
 fn is_bitmap_available() -> bool {
     let f = &*FORMATS;
     is_available(f.png) || is_available(CF_DIBV5) || is_available(CF_DIB)
@@ -466,6 +525,7 @@ fn is_bitmap_available() -> bool {
 
 /// Text, HTML and RTF when text is allowed. HTML and RTF are kept only next to text within the
 /// rich-text limit, and each within that limit itself.
+#[cfg(windows)]
 fn read_text_fields(allowed: bool) -> Result<(String, String, String), TooLarge> {
     if !allowed {
         return Ok((String::new(), String::new(), String::new()));
@@ -489,6 +549,7 @@ fn read_text_fields(allowed: bool) -> Result<(String, String, String), TooLarge>
 }
 
 /// PNG from the `PNG` format when the producer supplied a valid one, otherwise from the DIB.
+#[cfg(windows)]
 fn read_png_or_dib() -> Result<Option<Vec<u8>>, TooLarge> {
     if let Some(png) = read_bytes(FORMATS.png)
         && png.starts_with(b"\x89PNG\r\n\x1a\n")
@@ -532,11 +593,18 @@ pub enum WriteError {
     Failed(String),
 }
 
+/// Clipboard writes are unavailable on this platform.
+#[cfg(not(windows))]
+pub fn write(_payload: &Payload) -> Result<u32, WriteError> {
+    Err(WriteError::Failed("unsupported on this platform".to_owned()))
+}
+
 /// Replaces the clipboard content with `payload` in one attempt and returns the sequence number it
 /// produced. The notch window owns the new content.
 ///
 /// # Errors
 /// Returns [`WriteError::Busy`] when another process holds the clipboard.
+#[cfg(windows)]
 pub fn write(payload: &Payload) -> Result<u32, WriteError> {
     let dib = match &payload.png {
         Some(png) => Some(rgba_to_dib(
@@ -555,6 +623,7 @@ pub fn write(payload: &Payload) -> Result<u32, WriteError> {
     Ok(sequence())
 }
 
+#[cfg(windows)]
 fn set_payload(payload: &Payload, dib: Option<&[u8]>) -> Result<(), String> {
     let f = &*FORMATS;
     if let Some(text) = &payload.text {
@@ -585,8 +654,15 @@ fn set_payload(payload: &Payload, dib: Option<&[u8]>) -> Result<(), String> {
     Ok(())
 }
 
+/// Clearing a Private copy is unavailable on this platform; reports the clipboard as unreachable.
+#[cfg(not(windows))]
+pub fn clear_if_current(_sequence_number: u32) -> bool {
+    false
+}
+
 /// Empties the clipboard when it still holds the content of `sequence`, so a Private copy does not
 /// outlive the unlocked vault. Returns whether the clipboard was reachable.
+#[cfg(windows)]
 pub fn clear_if_current(sequence_number: u32) -> bool {
     let Some(_open) = Opened::try_open(owner()) else {
         return false;
@@ -668,6 +744,7 @@ pub(crate) fn rgba_to_dib(rgba: &RgbaImage) -> Vec<u8> {
 }
 
 /// A movable global block holding `bytes`, or null when it cannot be allocated.
+#[cfg(windows)]
 pub(crate) fn hglobal_from(bytes: &[u8]) -> *mut core::ffi::c_void {
     // SAFETY: the block is allocated, locked, filled within its length and unlocked before it is
     // returned; a block that cannot be locked is freed here.
@@ -688,6 +765,7 @@ pub(crate) fn hglobal_from(bytes: &[u8]) -> *mut core::ffi::c_void {
 }
 
 /// Hands a global block holding `bytes` to the open clipboard.
+#[cfg(windows)]
 fn set_bytes(format: u32, bytes: &[u8]) -> Result<(), String> {
     let handle = hglobal_from(bytes);
     if handle.is_null() {

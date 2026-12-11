@@ -1,0 +1,251 @@
+import { Midnight } from "../theme/midnight.slint";
+// The screen-capture overlay: the frozen monitor, a dimmed backdrop, the selection at full brightness,
+// the size label, the colour magnifier and the swatch strip. Every position, size and text height the Rust
+// side sets is in physical pixels of the monitor the window covers; `1phx` turns them into lengths, so the
+// picture stays one-to-one with the frozen screen at any scale factor.
+
+export struct SwatchItem {
+    x: int,
+    y: int,
+    size: int,
+    color: color,
+}
+
+export global CaptureBridge {
+    callback press(int, int);
+    callback drag(int, int);
+    callback release(int, int);
+    callback cancel();
+}
+
+// Black box with white text, placed at its anchor and kept inside the window.
+component Caption inherits Rectangle {
+    in property <string> text;
+    in property <int> anchor-x;
+    in property <int> anchor-y;
+    in property <bool> centred;
+    in property <int> pad;
+    in property <int> font-px;
+    in property <length> bound-w;
+    in property <length> bound-h;
+    // Corner radius in units of the label height: 6/11.5 (r-xs) for the size and hex chips, 10/11.5 (r-sm) for the hint.
+    in property <float> round: 0.52;
+
+    background: Midnight.notch;
+    border-radius: root.font-px * root.round * 1phx;
+    width: label.preferred-width + 2 * self.pad * 1phx;
+    height: label.preferred-height + 2 * self.pad * 1phx;
+    x: self.centred ? (self.bound-w - self.width) / 2 : max(0phx, min(self.anchor-x * 1phx, self.bound-w - self.width));
+    y: max(0phx, min(self.anchor-y * 1phx, self.bound-h - self.height));
+
+    label := Text {
+        x: root.pad * 1phx;
+        y: root.pad * 1phx;
+        text: root.text;
+        color: Midnight.ink;
+        font-size: root.font-px * 1phx;
+        font-weight: Midnight.bold;
+    }
+}
+
+export component CaptureWindow inherits Window {
+    in property <string> window-title;
+    in property <image> frozen;
+    in property <bool> dim;
+    in property <string> hint;
+    // Text height, label padding and the hint's distance from the top, in physical pixels.
+    in property <int> font-px;
+    in property <int> pad-px;
+    in property <int> hint-top-px;
+
+    in property <bool> sel-visible;
+    in property <int> sel-x;
+    in property <int> sel-y;
+    in property <int> sel-w;
+    in property <int> sel-h;
+    // The part of the selection on the screen, shown undimmed.
+    in property <bool> lit-visible;
+    in property <int> lit-x;
+    in property <int> lit-y;
+    in property <int> lit-w;
+    in property <int> lit-h;
+
+    in property <bool> size-visible;
+    in property <string> size-text;
+    in property <int> size-x;
+    in property <int> size-y;
+
+    in property <bool> mag-visible;
+    in property <int> mag-x;
+    in property <int> mag-y;
+    in property <int> mag-size;
+    in property <int> mag-src-x;
+    in property <int> mag-src-y;
+    in property <int> mag-src-side;
+    in property <int> cell-x;
+    in property <int> cell-y;
+    in property <int> cell-size;
+
+    in property <bool> hex-visible;
+    in property <string> hex-text;
+    in property <int> hex-x;
+    in property <int> hex-y;
+
+    in property <[SwatchItem]> swatches;
+
+    title: root.window-title;
+    no-frame: true;
+    always-on-top: true;
+    background: Midnight.notch;
+    default-font-family: Midnight.font;
+
+    public function focus-root() {
+        scope.focus();
+    }
+
+    scope := FocusScope {
+        width: root.width;
+        height: root.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                CaptureBridge.cancel();
+                return accept;
+            }
+            return reject;
+        }
+
+        Image {
+            width: root.width;
+            height: root.height;
+            source: root.frozen;
+            image-fit: fill;
+        }
+        Rectangle {
+            width: root.width;
+            height: root.height;
+            background: root.dim ? Midnight.scrim : transparent;
+        }
+        // The selection at full brightness: the same pixels of the frozen screen, undimmed.
+        Image {
+            visible: root.lit-visible;
+            x: root.lit-x * 1phx;
+            y: root.lit-y * 1phx;
+            width: root.lit-w * 1phx;
+            height: root.lit-h * 1phx;
+            source: root.frozen;
+            image-fit: fill;
+            source-clip-x: root.lit-x;
+            source-clip-y: root.lit-y;
+            source-clip-width: root.lit-w;
+            source-clip-height: root.lit-h;
+        }
+        Rectangle {
+            visible: root.sel-visible;
+            x: root.sel-x * 1phx;
+            y: root.sel-y * 1phx;
+            width: root.sel-w * 1phx;
+            height: root.sel-h * 1phx;
+            background: transparent;
+            border-width: 1phx;
+            border-color: Midnight.accent;
+        }
+
+        Image {
+            visible: root.mag-visible;
+            x: root.mag-x * 1phx;
+            y: root.mag-y * 1phx;
+            width: root.mag-size * 1phx;
+            height: root.mag-size * 1phx;
+            source: root.frozen;
+            image-fit: fill;
+            image-rendering: pixelated;
+            source-clip-x: root.mag-src-x;
+            source-clip-y: root.mag-src-y;
+            source-clip-width: root.mag-src-side;
+            source-clip-height: root.mag-src-side;
+        }
+        Rectangle {
+            visible: root.mag-visible;
+            x: root.cell-x * 1phx;
+            y: root.cell-y * 1phx;
+            width: root.cell-size * 1phx;
+            height: root.cell-size * 1phx;
+            background: transparent;
+            border-width: 1phx;
+            border-color: Midnight.ink;
+        }
+        Rectangle {
+            visible: root.mag-visible;
+            x: root.mag-x * 1phx;
+            y: root.mag-y * 1phx;
+            width: root.mag-size * 1phx;
+            height: root.mag-size * 1phx;
+            background: transparent;
+            border-width: 1phx;
+            border-color: Midnight.ink;
+        }
+
+        Caption {
+            bound-w: root.width;
+            bound-h: root.height;
+            pad: root.pad-px;
+            font-px: root.font-px;
+            visible: root.size-visible;
+            text: root.size-text;
+            anchor-x: root.size-x;
+            anchor-y: root.size-y;
+        }
+        Caption {
+            bound-w: root.width;
+            bound-h: root.height;
+            pad: root.pad-px;
+            font-px: root.font-px;
+            visible: root.hex-visible;
+            text: root.hex-text;
+            anchor-x: root.hex-x;
+            anchor-y: root.hex-y;
+        }
+
+        for swatch in root.swatches: Rectangle {
+            x: swatch.x * 1phx;
+            y: swatch.y * 1phx;
+            width: swatch.size * 1phx;
+            height: swatch.size * 1phx;
+            background: swatch.color;
+            border-radius: self.width * 0.27;
+            border-width: 1phx;
+            border-color: Midnight.hair-strong;
+        }
+
+        Caption {
+            bound-w: root.width;
+            bound-h: root.height;
+            pad: root.pad-px;
+            font-px: root.font-px;
+            centred: true;
+            round: 0.87;
+            text: root.hint;
+            anchor-y: root.hint-top-px;
+        }
+
+        TouchArea {
+            width: root.width;
+            height: root.height;
+            mouse-cursor: crosshair;
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    CaptureBridge.press(Math.round(self.mouse-x / 1phx), Math.round(self.mouse-y / 1phx));
+                } else if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                    CaptureBridge.cancel();
+                } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                    CaptureBridge.release(Math.round(self.mouse-x / 1phx), Math.round(self.mouse-y / 1phx));
+                }
+            }
+            moved => {
+                CaptureBridge.drag(Math.round(self.mouse-x / 1phx), Math.round(self.mouse-y / 1phx));
+            }
+        }
+    }
+}

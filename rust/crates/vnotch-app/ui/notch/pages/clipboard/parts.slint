@@ -1,0 +1,179 @@
+import { Midnight } from "../../../theme/midnight.slint";
+import { MButton } from "../../../theme/components.slint";
+// Small pieces of the Clipboard page: bold text, a 16-unit symbol, the tray button and the one-line text field.
+
+import { ClipboardBridge } from "bridge.slint";
+
+// The tray's text: bold, centred on the line it is given.
+export component T inherits Text {
+    font-weight: 700;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// A symbol from the 16-unit grid (`src/tray_icon_data.rs`, even-odd fill).
+export component Glyph inherits Rectangle {
+    in property <string> d;
+    in property <color> ink: Midnight.ink;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.d;
+        fill: root.ink;
+        fill-rule: FillRule.evenodd;
+    }
+}
+
+// A tray button as wide as its label plus 28: the board's `MButton` with the old tone numbers.
+// Tones: 0 plain (secondary), 1 accent (primary), 2 destructive (danger), 3 quiet (ghost), 4 disabled (takes the press
+// and does nothing).
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <int> tone;
+    in property <length> pill: 30px;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    height: root.pill;
+    label := Text {
+        visible: false;
+        text: root.text;
+        font-size: 12px;
+        font-weight: Midnight.bold;
+    }
+    MButton {
+        width: parent.width;
+        height: parent.height;
+        label: root.text;
+        kind: root.tone == 1 ? 0 : root.tone == 2 ? 2 : root.tone == 3 ? 3 : 1;
+        enabled: root.tone != 4;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A one-line field. `boxed` draws the pill of the dialogs; otherwise it is bare text (the search). The caret is drawn
+// in the accent colour at the position Slint reports; Rust bumps `rev` to move the caret and selection it chose.
+export component ClipField inherits Rectangle {
+    in property <string> hint;
+    in property <length> font-size: Midnight.body;
+    in property <length> pad: 12px;
+    in property <length> caret-h: 15px;
+    in property <bool> boxed: true;
+    // Text that is typed but not shown (the PIN: the page draws dots instead).
+    in property <bool> ghost;
+    in property <bool> password;
+    in property <bool> want-focus;
+    in property <bool> error;
+    in property <color> fill: Midnight.s2;
+    in-out property <string> text <=> input.text;
+    in-out property <int> caret;
+    in-out property <int> anchor;
+    in property <int> rev;
+    out property <bool> has-focus: input.has-focus;
+    callback edited();
+    callback accepted();
+    callback focus-changed(bool);
+    public function focus-input() {
+        input.focus();
+    }
+    // Moving a caret makes Slint blink it, so a caret Rust moved waits until the field holds the keyboard.
+    property <bool> caret-pending;
+    function apply-caret() {
+        if input.has-focus {
+            input.set-selection-offsets(root.anchor, root.caret);
+            caret-pending = false;
+        } else {
+            caret-pending = true;
+        }
+    }
+    changed rev => {
+        apply-caret();
+    }
+    changed want-focus => {
+        if root.want-focus {
+            input.focus();
+        } else if input.has-focus {
+            input.clear-focus();
+        }
+    }
+    init => {
+        if root.want-focus {
+            input.focus();
+        }
+    }
+    background: root.boxed ? root.fill : transparent;
+    border-radius: root.boxed ? Midnight.r-sm : 0px;
+    border-width: root.boxed ? 1px : 0px;
+    border-color: root.error ? Midnight.danger : input.has-focus ? Midnight.accent : Midnight.hair;
+    // A press on the padding focuses the field too.
+    TouchArea {
+        clicked => {
+            input.focus();
+        }
+    }
+    clip := Rectangle {
+        x: root.pad;
+        width: root.width - 2 * root.pad;
+        height: root.height;
+        clip: true;
+        property <length> scroll;
+        property <length> cursor-x;
+        if input.text == "" && !input.has-focus && !root.ghost: T {
+            width: parent.width;
+            height: parent.height;
+            text: root.hint;
+            font-size: root.font-size;
+            font-weight: Midnight.regular;
+            color: Midnight.ink3;
+        }
+        input := TextInput {
+            x: -clip.scroll;
+            width: max(clip.width, self.preferred-width + 2px);
+            height: parent.height;
+            single-line: true;
+            font-size: root.font-size;
+            font-weight: Midnight.regular;
+            input-type: root.password ? InputType.password : InputType.text;
+            color: root.ghost ? transparent : Midnight.ink;
+            text-cursor-width: 0px;
+            vertical-alignment: center;
+            selection-background-color: root.ghost ? transparent : Midnight.accent-soft;
+            selection-foreground-color: root.ghost ? transparent : Midnight.ink;
+            changed has-focus => {
+                root.focus-changed(self.has-focus);
+                if self.has-focus && root.caret-pending {
+                    root.apply-caret();
+                }
+            }
+            edited => {
+                root.caret = self.cursor-position-byte-offset;
+                root.anchor = self.anchor-position-byte-offset;
+                root.edited();
+            }
+            accepted => {
+                root.accepted();
+            }
+            cursor-position-changed(p) => {
+                root.caret = self.cursor-position-byte-offset;
+                root.anchor = self.anchor-position-byte-offset;
+                clip.cursor-x = p.x;
+                if p.x + 2px > clip.scroll + clip.width {
+                    clip.scroll = p.x + 2px - clip.width;
+                } else if p.x < clip.scroll {
+                    clip.scroll = p.x;
+                }
+            }
+        }
+        if input.has-focus && !root.ghost: Rectangle {
+            x: clip.cursor-x - clip.scroll;
+            y: (parent.height - root.caret-h) / 2;
+            width: 1.5px;
+            height: root.caret-h;
+            border-radius: 0.75px;
+            background: Midnight.accent;
+        }
+    }
+}

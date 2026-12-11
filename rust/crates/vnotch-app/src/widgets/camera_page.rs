@@ -5,14 +5,19 @@
 //! each into one reused GPU bitmap; the preview is clipped to the well's rounded corners, zoomed around
 //! its centre and blurred with a Gaussian blur while it morphs.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Matrix3x2;
 use std::cell::{Cell, RefCell};
+#[cfg(windows)]
 use std::mem::ManuallyDrop;
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_IGNORE, D2D1_COMPOSITE_MODE_SOURCE_OVER,
     D2D1_PIXEL_FORMAT,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     CLSID_D2D1GaussianBlur, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_OPTIONS_NONE,
     D2D1_BITMAP_PROPERTIES1, D2D1_GAUSSIANBLUR_OPTIMIZATION_SPEED,
@@ -21,15 +26,29 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_PROPERTY_TYPE_ENUM, D2D1_PROPERTY_TYPE_FLOAT, D2D1_ROUNDED_RECT, ID2D1Bitmap1,
     ID2D1Device, ID2D1Effect, ID2D1Geometry, ID2D1Image,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+#[cfg(windows)]
 use windows::core::{Interface, Result};
+#[cfg(windows)]
 use windows_numerics::Matrix3x2;
 
-use super::camera_motion::{PreviewLook, PreviewMotion};
+use super::camera_motion::PreviewMotion;
+#[cfg(windows)]
+use super::camera_motion::PreviewLook;
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
-use crate::camera_feed::{CameraFeed, CameraFrame, CameraStatus, CameraView};
-use crate::draw::{Anchor, Color, DrawCx, TextOptions};
+use crate::camera_feed::CameraFeed;
+#[cfg(windows)]
+use crate::camera_feed::{CameraFrame, CameraStatus, CameraView};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::{Anchor, TextOptions};
+#[cfg(windows)]
+use crate::draw::DrawCx;
+#[cfg(windows)]
 use crate::i18n;
+#[cfg(windows)]
 use crate::icons::Viewbox;
 use crate::log;
 use crate::theme;
@@ -75,14 +94,18 @@ fn now_ms() -> f64 {
 
 /// The GPU copy of the newest frame, valid for one Direct2D device.
 struct Surface {
+    #[cfg(windows)]
     device: ID2D1Device,
+    #[cfg(windows)]
     bitmap: ID2D1Bitmap1,
+    #[cfg(windows)]
     blur: ID2D1Effect,
     size: (u32, u32),
     seq: u64,
 }
 
 impl Surface {
+    #[cfg(windows)]
     /// The bitmap, through the blur effect at standard deviation `deviation` when `blurred`.
     fn image(&self, deviation: f32, blurred: bool) -> Result<ID2D1Image> {
         if !blurred {
@@ -143,7 +166,10 @@ impl CameraPage {
     pub fn wants_frames(&self) -> bool {
         self.feed.is_running() || self.motion.get().is_animating()
     }
+}
 
+#[cfg(windows)]
+impl CameraPage {
     /// Starts or stops the preview when the well is clicked; returns whether the well was hit.
     ///
     /// Clicks are ignored while the camera opens or a stop animates (`CameraSection_Click`).
@@ -194,7 +220,9 @@ impl CameraPage {
         motion.reset();
         self.motion.set(motion);
     }
+}
 
+impl CameraPage {
     /// Opens the camera and waits for its first frame or failure, settled to the live look; used by the
     /// offscreen snapshot.
     pub fn prepare_snapshot(&self, timeout: Duration) {
@@ -215,6 +243,7 @@ impl CameraPage {
         );
     }
 
+    #[cfg(windows)]
     /// Draws the page.
     ///
     /// # Errors
@@ -245,7 +274,10 @@ impl CameraPage {
         }
         Ok(())
     }
+}
 
+#[cfg(windows)]
+impl CameraPage {
     /// Reacts to a new capture failure and settles finished animations.
     fn advance(&self, view: &CameraView, now: f64) -> PreviewMotion {
         let mut motion = self.motion.get();
@@ -340,6 +372,7 @@ fn cover_transform(well: (f32, f32, f32, f32), size: (u32, u32), zoom: f32) -> (
     (transform, cover)
 }
 
+#[cfg(windows)]
 /// Opaque 96-dpi BGRA bitmap properties.
 fn bitmap_properties() -> D2D1_BITMAP_PROPERTIES1 {
     D2D1_BITMAP_PROPERTIES1 {
@@ -354,6 +387,7 @@ fn bitmap_properties() -> D2D1_BITMAP_PROPERTIES1 {
     }
 }
 
+#[cfg(windows)]
 /// Uploads `frame` as an opaque BGRA bitmap for `device` and wires it into a speed-optimised blur.
 fn create_surface(cx: &DrawCx<'_>, device: ID2D1Device, frame: &CameraFrame) -> Result<Surface> {
     let props = bitmap_properties();
@@ -388,6 +422,7 @@ fn create_surface(cx: &DrawCx<'_>, device: ID2D1Device, frame: &CameraFrame) -> 
     }
 }
 
+#[cfg(windows)]
 /// Runs `f` inside a layer masked to the well's rounded rectangle at `opacity`.
 fn with_rounded_layer(
     cx: &DrawCx<'_>,
@@ -432,6 +467,7 @@ fn with_rounded_layer(
     result
 }
 
+#[cfg(windows)]
 /// The camera glyph: a 28-DIP `Viewbox` centred on the well, nudged up by its `-2` top margin.
 fn draw_glyph(cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
     let center_x = WELL_DIP.0 + WELL_DIP.2 / 2.0;
@@ -444,6 +480,7 @@ fn draw_glyph(cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
     cx.icon_canvas(GLYPH_PATH, &view, GLYPH)
 }
 
+#[cfg(windows)]
 /// `CameraErrorOverlay`: a shade over the well and, centred, the warning sign, the message and the
 /// italic retry hint stacked with a 4-DIP gap under the sign.
 fn draw_error(cx: &DrawCx<'_>, space: &NotchSpace, well: (f32, f32, f32, f32)) -> Result<()> {

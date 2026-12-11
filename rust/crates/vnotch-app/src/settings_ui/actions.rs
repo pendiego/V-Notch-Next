@@ -9,62 +9,81 @@
 
 use std::fs;
 use std::io::{self, Read};
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt as _;
+#[cfg(windows)]
 use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
 use vnotch_core::security::launcher::{UrlPrefixClass, validate_url};
-use vnotch_core::security::paths::{
-    SafeDeleteMode, is_reparse_point_attr, safe_delete_path, validate_delete_path,
-};
+use vnotch_core::security::paths::{SafeDeleteMode, safe_delete_path, validate_delete_path};
+#[cfg(windows)]
+use vnotch_core::security::paths::is_reparse_point_attr;
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::{NetworkPrivacyFlags, network_privacy_allows};
 use vnotch_core::settings::store::{
     MAX_IMPORT_PAYLOAD_BYTES, export_settings_to_string, import_settings_from_string,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::dpapi::Win32DpapiProtector;
+#[cfg(windows)]
 use vnotch_rust::sys::fs::Win32ReparseInspector;
+#[cfg(windows)]
 use vnotch_rust::sys::m04::process_startup::{startup_is_enabled, startup_set_enabled_u16};
+#[cfg(not(windows))]
+use super::store::{INSPECTOR, PROTECTOR};
+#[cfg(windows)]
 use windows::Win32::Foundation::{HWND as ComHwnd, RPC_E_CHANGED_MODE};
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     CoTaskMemFree, CoUninitialize,
 };
+#[cfg(windows)]
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{
     FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
     FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog,
     IFileSaveDialog, SIGDN_FILESYSPATH,
 };
+#[cfg(windows)]
 use windows::core::{HRESULT, PCWSTR};
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HWND, SYSTEMTIME};
+#[cfg(windows)]
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW,
     RegSetValueExW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, PostMessageW, SW_SHOWNORMAL, WM_COMMAND,
-};
+#[cfg(windows)]
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+use super::HWND;
 use super::live;
 use super::schema::{ActionCx, Confirm, Notice, Tone};
 use super::tr_fmt;
 use crate::i18n::tr;
+#[cfg(windows)]
 use crate::wide::wide;
-use crate::{log, settings, tray};
+use crate::local_time::SYSTEMTIME;
+use crate::{log, settings};
 
+#[cfg(windows)]
 static INSPECTOR: Win32ReparseInspector = Win32ReparseInspector;
 /// C# `NetworkFeature.ExternalLinks`; the core treats it as allowed unless local-only mode is on.
 const EXTERNAL_LINKS: i32 = 7;
 /// C# `SettingsWindow.SkinLiquidGlass`, compared case-insensitively.
 const SKIN_LIQUID_GLASS: &str = "liquidglass";
+#[cfg(windows)]
 const USER_GPU_PREFERENCES: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
-/// Window class of the notch shell (`notch::CLASS_NAME`).
-pub(crate) const SHELL_CLASS: &str = "VNotchRustShell";
 const CRASH_LOG_FILE_NAME: &str = "vnotch-crash.log";
 const CACHE_SUBDIRS: [&str; 5] = [
     "cache",
@@ -73,10 +92,12 @@ const CACHE_SUBDIRS: [&str; 5] = [
     "thumbnails",
     "temp",
 ];
+#[cfg(windows)]
 const SAVE_FILTERS: [(&str, &str); 2] = [
     ("Settings files (*.vns)", "*.vns"),
     ("All Files (*.*)", "*.*"),
 ];
+#[cfg(windows)]
 const OPEN_FILTERS: [(&str, &str); 4] = [
     ("Settings files (*.vns;*.json)", "*.vns;*.json"),
     ("Settings files (*.vns)", "*.vns"),
@@ -84,6 +105,7 @@ const OPEN_FILTERS: [(&str, &str); 4] = [
     ("All Files (*.*)", "*.*"),
 ];
 /// `HRESULT_FROM_WIN32(ERROR_CANCELLED)`: the user dismissed a file dialog.
+#[cfg(windows)]
 const E_CANCELLED: HRESULT = HRESULT::from_win32(1223);
 
 /// C# `SettingsWindow.ClearCache_Click` confirmation (`DialogStyle.Normal`).
@@ -168,15 +190,23 @@ pub fn clear_log(_cx: &mut ActionCx<'_>) -> Option<Notice> {
 }
 
 /// Whether the `V-Notch` HKCU Run entry exists (C# `WindowsStartupManager.IsAutoStartEnabled`).
+#[cfg(windows)]
 #[must_use]
 pub fn is_auto_start_enabled() -> bool {
     startup_is_enabled()
+}
+
+#[cfg(not(windows))]
+#[must_use]
+pub fn is_auto_start_enabled() -> bool {
+    autostart_file().is_some_and(|path| path.is_file())
 }
 
 /// Adds or removes the `V-Notch` HKCU Run entry for this executable (C# `WindowsStartupManager.SetAutoStart`).
 ///
 /// # Errors
 /// Returns the Win32 error code when the Run key cannot be updated.
+#[cfg(windows)]
 pub fn set_auto_start(on: bool) -> Result<(), String> {
     let exe: Vec<u16> = if on {
         std::env::current_exe()
@@ -189,6 +219,34 @@ pub fn set_auto_start(on: bool) -> Result<(), String> {
     };
     startup_set_enabled_u16(on, &exe)
         .map_err(|code| format!("startup registration failed (win32={code})"))
+}
+
+#[cfg(not(windows))]
+pub fn set_auto_start(on: bool) -> Result<(), String> {
+    let path = autostart_file().ok_or("no configuration directory for the autostart entry")?;
+    if !on {
+        return match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+        exe.display(),
+        name = vnotch_core::branding::DISPLAY_NAME
+    );
+    fs::write(&path, entry).map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn autostart_file() -> Option<PathBuf> {
+    settings::xdg_base("XDG_CONFIG_HOME", ".config")
+        .map(|dir| dir.join("autostart").join("vnotch.desktop"))
 }
 
 /// The GPU preference the app runs with: `2` while Liquid Glass uses both GPU options, else the
@@ -204,6 +262,7 @@ pub fn effective_gpu_preference(settings: &NotchSettings) -> i32 {
 
 /// Writes the GPU preference of this executable under `DirectX\UserGpuPreferences`, deleting it for `0`.
 /// Failures are logged only, as in C# `ApplyGpuPreference`.
+#[cfg(windows)]
 pub fn apply_gpu_preference(preference: i32) {
     let Ok(exe) = std::env::current_exe() else {
         return;
@@ -218,20 +277,38 @@ pub fn apply_gpu_preference(preference: i32) {
     }
 }
 
+/// The Linux build keeps no per-executable GPU preference, so the setting has no effect yet.
+#[cfg(not(windows))]
+pub fn apply_gpu_preference(_preference: i32) {}
+
 /// Starts a second copy with `--restart` and asks the notch to quit (C# `App.RestartApplication`).
 /// A failure is logged and returned as a notice for the settings window.
+#[cfg(windows)]
 pub fn restart_with_notice() -> Option<Notice> {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => return Some(unexpected(&e.to_string())),
     };
     let dir = exe.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    if let Err(e) = Command::new(&exe).arg("--restart").current_dir(dir).spawn() {
+    // The new shell keeps the notch this one runs.
+    let legacy = std::env::args().filter(|a| a == "--legacy-notch");
+    if let Err(e) = Command::new(&exe)
+        .arg("--restart")
+        .args(legacy)
+        .current_dir(dir)
+        .spawn()
+    {
         log::error("APP", &format!("Restart failed: {e}"));
         return Some(unexpected(&e.to_string()));
     }
-    request_quit();
+    crate::notch::request_quit();
     None
+}
+
+/// The Linux build cannot restart yet: the shell's quit path is Win32-only.
+#[cfg(not(windows))]
+pub fn restart_with_notice() -> Option<Notice> {
+    Some(unexpected("restart is not available on this platform"))
 }
 
 /// Tray restart: the failure is already logged by [`restart_with_notice`].
@@ -239,20 +316,8 @@ pub fn restart_application() {
     let _ = restart_with_notice();
 }
 
-/// Posts the tray's Quit command to the notch window, which destroys itself and ends the message loop.
-fn request_quit() {
-    let class = wide(SHELL_CLASS);
-    // SAFETY: `class` is NUL-terminated and a null title matches any window of that class.
-    let hwnd = unsafe { FindWindowW(class.as_ptr(), null()) };
-    if hwnd.is_null() {
-        log::error("APP", "Restart: shell window not found");
-        return;
-    }
-    // SAFETY: posts a plain command message to a window of this process; no pointers are passed.
-    unsafe { PostMessageW(hwnd, WM_COMMAND, tray::CMD_QUIT, 0) };
-}
-
 /// Opens `url` in the default handler when the URL is allowed (C# `SafeLauncher.TryOpenUrl`).
+#[cfg(windows)]
 pub fn open_url(url: &str) {
     let local_only = live::current().enable_local_only_mode;
     if !may_open(url, local_only) {
@@ -277,6 +342,22 @@ pub fn open_url(url: &str) {
     };
     if (result as isize) <= 32 {
         log::error("SAFE-LAUNCHER", &format!("Failed to launch URL: {url}"));
+    }
+}
+
+/// Opens `url` with `xdg-open` when the URL is allowed (C# `SafeLauncher.TryOpenUrl`).
+#[cfg(not(windows))]
+pub fn open_url(url: &str) {
+    let local_only = live::current().enable_local_only_mode;
+    if !may_open(url, local_only) {
+        log::info(
+            "SAFE-LAUNCHER",
+            &format!("Blocked attempt to launch unsafe or invalid URL: {url}"),
+        );
+        return;
+    }
+    if let Err(e) = Command::new("xdg-open").arg(url).spawn() {
+        log::error("SAFE-LAUNCHER", &format!("Failed to launch URL: {url} ({e})"));
     }
 }
 
@@ -308,10 +389,12 @@ fn may_open(url: &str, local_only: bool) -> bool {
 }
 
 /// The value written under the GPU preference key for `preference`.
+#[cfg(any(windows, test))]
 fn gpu_value_string(preference: i32) -> String {
     format!("GpuPreference={preference};")
 }
 
+#[cfg(windows)]
 fn write_gpu_preference(name: &[u16], preference: i32) -> Result<(), String> {
     let subkey = wide(USER_GPU_PREFERENCES);
     let mut handle: HKEY = null_mut();
@@ -350,6 +433,7 @@ fn write_gpu_preference(name: &[u16], preference: i32) -> Result<(), String> {
 }
 
 /// Removes the GPU preference value `name`; a value that is already absent is success.
+#[cfg(windows)]
 fn delete_gpu_value(key: &RegKey, name: &[u16]) -> Result<(), String> {
     // SAFETY: `key` is open for writing and `name` is NUL-terminated.
     let rc = unsafe { RegDeleteValueW(key.0, name.as_ptr()) };
@@ -361,8 +445,10 @@ fn delete_gpu_value(key: &RegKey, name: &[u16]) -> Result<(), String> {
 }
 
 /// An open registry key, closed on drop.
+#[cfg(windows)]
 struct RegKey(HKEY);
 
+#[cfg(windows)]
 impl Drop for RegKey {
     fn drop(&mut self) {
         // SAFETY: the handle came from a successful `RegCreateKeyExW` and is closed once.
@@ -431,7 +517,12 @@ fn delete_files_under(dir: &Path, roots: &[String]) -> usize {
             let Ok(meta) = entry.metadata() else {
                 return 0;
             };
+#[cfg(windows)]
             if is_reparse_point_attr(meta.file_attributes()) {
+                return 0;
+            }
+            #[cfg(not(windows))]
+            if meta.file_type().is_symlink() {
                 return 0;
             }
             let path = entry.path();
@@ -529,7 +620,11 @@ fn read_import(path: &Path, current: &NotchSettings) -> Result<NotchSettings, St
     let bytes = read_capped(path)?;
     let lossy = String::from_utf8_lossy(&bytes);
     let text = lossy.strip_prefix('\u{feff}').unwrap_or(&lossy);
-    import_settings_from_string(text, Some(current), &Win32DpapiProtector)
+    #[cfg(windows)]
+    let protector = &Win32DpapiProtector;
+    #[cfg(not(windows))]
+    let protector = &PROTECTOR;
+    import_settings_from_string(text, Some(current), protector)
         .map(|(settings, _requires_restart)| settings)
         .map_err(|e| e.to_string())
 }
@@ -587,6 +682,7 @@ fn empty_time() -> SYSTEMTIME {
     }
 }
 
+#[cfg(windows)]
 fn local_now() -> SYSTEMTIME {
     let mut time = empty_time();
     // SAFETY: `time` is a valid `SYSTEMTIME` for the call to fill.
@@ -594,6 +690,7 @@ fn local_now() -> SYSTEMTIME {
     time
 }
 
+#[cfg(windows)]
 fn utc_now() -> SYSTEMTIME {
     let mut time = empty_time();
     // SAFETY: `time` is a valid `SYSTEMTIME` for the call to fill.
@@ -601,12 +698,24 @@ fn utc_now() -> SYSTEMTIME {
     time
 }
 
+#[cfg(not(windows))]
+fn local_now() -> SYSTEMTIME {
+    crate::local_time::local_parts(crate::local_time::now_unix_sec()).unwrap_or_else(empty_time)
+}
+
+#[cfg(not(windows))]
+fn utc_now() -> SYSTEMTIME {
+    crate::local_time::utc_parts(crate::local_time::now_unix_sec()).unwrap_or_else(empty_time)
+}
+
 /// Owned UTF-16 buffers of a COM filter table; the specs point into them.
+#[cfg(windows)]
 struct FilterTable {
     _buffers: Vec<Vec<u16>>,
     specs: Vec<COMDLG_FILTERSPEC>,
 }
 
+#[cfg(windows)]
 impl FilterTable {
     fn new(filters: &[(&str, &str)]) -> Self {
         let buffers: Vec<Vec<u16>> = filters
@@ -630,6 +739,7 @@ impl FilterTable {
 }
 
 /// What one common file dialog asks for.
+#[cfg(windows)]
 struct DialogSpec<'a> {
     title: &'a str,
     /// Initial file name, for save dialogs.
@@ -644,8 +754,10 @@ struct DialogSpec<'a> {
 
 /// COM for one dialog on this thread: initialized here and released on drop, unless the thread already
 /// runs COM in another model.
+#[cfg(windows)]
 struct Com(bool);
 
+#[cfg(windows)]
 impl Com {
     fn enter() -> Result<Self, String> {
         // SAFETY: no pointer argument; the result is checked below.
@@ -660,6 +772,7 @@ impl Com {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
@@ -670,6 +783,7 @@ impl Drop for Com {
 }
 
 /// Shows a save dialog owned by `owner`; `None` when the user cancels.
+#[cfg(windows)]
 fn pick_save_path(owner: HWND, title: &str, file_name: &str) -> Result<Option<PathBuf>, String> {
     let _com = Com::enter()?;
     // SAFETY: `FileSaveDialog` is a registered class id and the interface is released by its wrapper.
@@ -690,6 +804,7 @@ fn pick_save_path(owner: HWND, title: &str, file_name: &str) -> Result<Option<Pa
 }
 
 /// Shows an open dialog owned by `owner`; `None` when the user cancels.
+#[cfg(windows)]
 fn pick_open_path(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
     let _com = Com::enter()?;
     // SAFETY: `FileOpenDialog` is a registered class id and the interface is released by its wrapper.
@@ -715,6 +830,7 @@ fn pick_open_path(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
 ///
 /// # Errors
 /// Returns a message when the dialog cannot be created or shown.
+#[cfg(windows)]
 pub fn pick_gguf_path(
     owner: HWND,
     title: &str,
@@ -740,6 +856,7 @@ pub fn pick_gguf_path(
     )
 }
 
+#[cfg(windows)]
 fn show_dialog(
     dialog: &IFileDialog,
     owner: HWND,
@@ -786,6 +903,30 @@ fn show_dialog(
     unsafe { CoTaskMemFree(Some(shown.0.cast_const().cast())) };
     path.map(|path| Some(PathBuf::from(path)))
         .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+const FILE_DIALOG_UNAVAILABLE: &str = "file dialogs are not available on this platform";
+
+#[cfg(not(windows))]
+fn pick_save_path(_owner: HWND, _title: &str, _file_name: &str) -> Result<Option<PathBuf>, String> {
+    Err(FILE_DIALOG_UNAVAILABLE.to_owned())
+}
+
+#[cfg(not(windows))]
+fn pick_open_path(_owner: HWND, _title: &str) -> Result<Option<PathBuf>, String> {
+    Err(FILE_DIALOG_UNAVAILABLE.to_owned())
+}
+
+/// Linux build: no model file dialog yet, so the pick fails rather than reporting a cancel.
+#[cfg(not(windows))]
+pub fn pick_gguf_path(
+    _owner: HWND,
+    _title: &str,
+    _label: &str,
+    _pattern: &str,
+) -> Result<Option<PathBuf>, String> {
+    Err(FILE_DIALOG_UNAVAILABLE.to_owned())
 }
 
 /// Whether the GPU preference key is only deleted for `0`; kept as a pure helper for tests.
@@ -882,7 +1023,7 @@ mod tests {
 
     #[test]
     fn only_http_https_mailto_and_batterysaver_are_openable() {
-        assert!(may_open("https://github.com/w0otdev/V-Notch", false));
+        assert!(may_open("https://github.com/pendiego/V-Notch-Next", false));
         assert!(may_open("http://example.com/path?a=1", false));
         assert!(may_open("mailto:support@example.com", false));
         assert!(may_open("ms-settings:batterysaver", false));
@@ -894,7 +1035,7 @@ mod tests {
 
     #[test]
     fn local_only_mode_blocks_external_links_but_not_batterysaver() {
-        assert!(!may_open("https://github.com/w0otdev/V-Notch", true));
+        assert!(!may_open("https://github.com/pendiego/V-Notch-Next", true));
         assert!(may_open("ms-settings:batterysaver", true));
     }
 

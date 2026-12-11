@@ -1,14 +1,21 @@
 //! Word clock, ported from `Controls/WordClock.cs` (without the number-roll animation).
 
 use vnotch_core::foundation::controls::{WordClockInput, word_clock_format_time};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
-use crate::draw::{Color, DrawCx, FitText, LocalTime, Weight, Widget};
+#[cfg(windows)]
+use crate::draw::{Color, DrawCx, FitText, Weight, Widget};
+use crate::draw::LocalTime;
 use crate::i18n;
 
+#[cfg(windows)]
 const BOX_DIP: f32 = 92.0;
+#[cfg(windows)]
 const FONT_DIP: f32 = 17.0;
+#[cfg(windows)]
 const LINE_DIP: f32 = 21.0;
 
 /// The time spelled out in the active language.
@@ -34,6 +41,7 @@ pub fn format_time(time: &LocalTime) -> String {
     })
 }
 
+#[cfg(windows)]
 impl Widget for WordClock {
     fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         let text = format_time(time);

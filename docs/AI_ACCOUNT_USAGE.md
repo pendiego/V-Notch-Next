@@ -54,6 +54,15 @@ is not needed to monitor the account already connected to Codex.
 
 ## Claude Code
 
+**Claude Code CLI (default).** V-Notch looks for `claude.exe` (on `PATH`, in
+`~\.local\bin` or in the npm global folder) and runs `claude -p "/usage"` every two
+minutes. That is a local slash command: it prints your session and weekly limits
+without sending a prompt, saves no session and runs with hooks off, in a scratch
+folder. No setup is needed beyond being signed in to Claude Code with your
+subscription. When the CLI is missing or prints no limits, V-Notch falls back to the
+status-line bridge below, then to OMP. Local-only mode or disabling online AI access
+stops the CLI calls.
+
 Claude Code exposes subscription limits in its
 [documented status-line input](https://code.claude.com/docs/en/statusline). V-Notch
 uses that data rather than reading Claude credentials or calling private account
@@ -81,17 +90,16 @@ does not exist. Other settings are retained, and the original file is backed up
 beside it. `CLAUDE_CONFIG_DIR` is respected. Configuration can be overridden by
 Claude's project or managed settings; V-Notch does not modify those files.
 
-If you already have a custom status line, V-Notch keeps it. Click **Connect Claude
-Code** to prepare the bridge script, then feed the same JSON your script receives
-to `%LOCALAPPDATA%\V-Notch\ai-usage\claude-statusline.ps1`. Suppress the bridge's
-stdout if you want to keep only your own status display. For example, in a
-PowerShell status-line script, capture stdin **once**, forward it, and continue
-using the same input for your own display:
+If you already have a custom status line, V-Notch keeps it. When the line is a plain
+command, **Connect Claude Code** chains it: Claude Code runs V-Notch, which records the
+quota and then runs your command on the same input and prints its output. Your original
+`statusLine` is saved beside the data files and restored by **Remove Claude bridge**.
+A status line that is not a plain command is left untouched; to feed V-Notch from it,
+pipe the same JSON your script receives to the bridge and discard its output:
 
 ```powershell
 $raw = [Console]::In.ReadToEnd()
-$bridge = Join-Path $env:LOCALAPPDATA 'V-Notch\ai-usage\claude-statusline.ps1'
-$raw | & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $bridge | Out-Null
+$raw | & "$env:LOCALAPPDATA\V-Notch\vnotch.exe" --claude-statusline "$env:LOCALAPPDATA\V-Notch\ai-usage" | Out-Null
 $session = $raw | ConvertFrom-Json
 # Render your existing status line from $session.
 ```

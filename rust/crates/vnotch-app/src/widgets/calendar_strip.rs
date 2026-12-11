@@ -2,18 +2,25 @@
 //! centred day in a white disc. The wheel moves the strip one day per detent. The strip and the disc glide with their
 //! own motions, and the day names and numbers follow the wall clock.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::foundation::controls::{
     CALENDAR_CELL_WIDTH, CALENDAR_HIGHLIGHT_DIAMETER, CALENDAR_TOTAL_DAYS,
     calendar_compute_scroll_step, calendar_highlight_x_for_index, calendar_strip_x_for_index,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
 use crate::calendar::{add_days, weekday};
-use crate::draw::{Anchor, Color, DrawCx, LocalTime};
+use crate::draw::{Anchor, Color, LocalTime};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, keyframes, now_ms};
 use crate::i18n;
 use crate::theme;
@@ -42,8 +49,28 @@ const NAME: Color = theme::INK_DIM;
 /// The centred day's number (C# `BrushBlack`).
 const BLACK: Color = Color(0, 0, 0, 255);
 
+/// The strip at one moment, for a page drawn with Slint (the Direct2D [`CalendarStrip::draw`] draws the same numbers).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StripView {
+    /// The strip's offset in the clip, in DIPs.
+    pub strip: f32,
+    /// The disc's left edge in the clip (strip offset included), in DIPs.
+    pub disc: f32,
+    /// The disc's squash scale `(x, y)`.
+    pub squash: (f32, f32),
+    /// The centred day's index.
+    pub center: i32,
+    /// Whether a glide or the squash still runs.
+    pub animating: bool,
+}
+
+/// Number of days the strip holds.
+pub(crate) const DAYS: i32 = CALENDAR_TOTAL_DAYS;
+/// The centred day's index while the strip rests on today.
+pub(crate) const TODAY_INDEX: i32 = TODAY;
+
 /// `time` moved by `days`, keeping its clock.
-fn shifted(time: &LocalTime, days: i32) -> LocalTime {
+pub(crate) fn shifted(time: &LocalTime, days: i32) -> LocalTime {
     let (year, month, day) = add_days(time.year, time.month, time.day, days);
     LocalTime {
         day,
@@ -152,6 +179,19 @@ impl CalendarStrip {
         self.pulse.set(pulse.then_some((now, ms)));
     }
 
+    /// The strip, the disc and the squash at `now`.
+    pub(crate) fn view(&self, now: f64) -> StripView {
+        let strip = self.strip_at(now);
+        let (sx, sy) = self.squash(now);
+        StripView {
+            strip,
+            disc: strip + self.disc.borrow().value(now) as f32,
+            squash: (sx as f32, sy as f32),
+            center: self.center.get(),
+            animating: self.animating(now),
+        }
+    }
+
     /// The strip offset in DIPs at `now`.
     fn strip_at(&self, now: f64) -> f32 {
         self.strip.borrow().value(now) as f32
@@ -179,6 +219,7 @@ impl CalendarStrip {
         )
     }
 
+    #[cfg(windows)]
     /// Draws the strip through its clip on the Media page, for the wall-clock date `time`.
     ///
     /// # Errors
@@ -198,6 +239,7 @@ impl CalendarStrip {
         })
     }
 
+    #[cfg(windows)]
     /// The day names above the disc, one per visible cell.
     fn draw_names(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         let strip = self.strip_at(now_ms());
@@ -220,6 +262,7 @@ impl CalendarStrip {
         Ok(())
     }
 
+    #[cfg(windows)]
     /// The white disc behind the centred day, squashed while it glides.
     fn draw_disc(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let disc_x = self.strip_at(now) + self.disc.borrow().value(now) as f32;
@@ -233,6 +276,7 @@ impl CalendarStrip {
         cx.ellipse(center, radii, Color::WHITE)
     }
 
+    #[cfg(windows)]
     /// The day numbers on the disc; the centred one is black.
     fn draw_numbers(&self, cx: &DrawCx<'_>, space: &NotchSpace, time: &LocalTime) -> Result<()> {
         let strip = self.strip_at(now_ms());

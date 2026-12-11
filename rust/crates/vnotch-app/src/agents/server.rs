@@ -5,7 +5,7 @@
 //!   `fallback` after [`ASK_TIMEOUT`] or when the answer setting is off.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -17,7 +17,7 @@ use vnotch_core::agents::ask::Decision;
 use vnotch_core::agents::endpoint::{ENDPOINT_FILE, Endpoint, TOKEN_BYTES, token_hex};
 use vnotch_core::agents::hook::Envelope;
 use vnotch_core::agents::http::{
-    HeadError, MAX_HEAD, find_head_end, parse_head, response, token_matches,
+    HeadError, parse_head, read_body, read_head, response, token_matches,
 };
 
 use super::hub;
@@ -168,41 +168,6 @@ fn status_of(error: HeadError) -> u16 {
     }
 }
 
-/// Reads up to the end of the head. Returns the head (without the blank line) and any body bytes already read.
-fn read_head(stream: &mut TcpStream) -> Result<(Vec<u8>, Vec<u8>), u16> {
-    let mut buf = Vec::with_capacity(1024);
-    let mut chunk = [0u8; 1024];
-    loop {
-        if let Some(end) = find_head_end(&buf) {
-            let rest = buf.split_off(end);
-            buf.truncate(end - 4);
-            return Ok((buf, rest));
-        }
-        if buf.len() > MAX_HEAD {
-            return Err(413);
-        }
-        let n = stream.read(&mut chunk).map_err(|_| 400_u16)?;
-        if n == 0 {
-            return Err(400);
-        }
-        buf.extend_from_slice(&chunk[..n]);
-    }
-}
-
-/// Reads the body until it holds `len` bytes, then keeps exactly those.
-fn read_body(stream: &mut TcpStream, body: &mut Vec<u8>, len: usize) -> Result<(), u16> {
-    let mut chunk = [0u8; 4096];
-    while body.len() < len {
-        let n = stream.read(&mut chunk).map_err(|_| 400_u16)?;
-        if n == 0 {
-            return Err(400);
-        }
-        body.extend_from_slice(&chunk[..n]);
-    }
-    body.truncate(len);
-    Ok(())
-}
-
 /// Registers the request, wakes the notch, and waits for the answer or the timeout.
 fn ask(envelope: Envelope, timeout: Duration) -> String {
     let decision = if ASK_ENABLED.load(Ordering::Relaxed) {
@@ -226,6 +191,8 @@ fn await_decision(envelope: Envelope, timeout: Duration) -> Decision {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use vnotch_core::agents::http::{MAX_BODY, TOKEN_HEADER};
 
     use super::*;

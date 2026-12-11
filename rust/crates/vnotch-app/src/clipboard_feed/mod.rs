@@ -5,6 +5,8 @@
 mod capture;
 pub mod naming;
 mod store_jobs;
+#[cfg(not(windows))]
+mod store_stub;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -16,7 +18,10 @@ use std::time::{Duration, Instant};
 
 use vnotch_core::clipboard::model::ClipboardKind;
 use vnotch_core::pill_status::shelf::Shelf;
+#[cfg(windows)]
 use vnotch_rust::sys::m08::store_host::ClipboardStoreHost;
+#[cfg(not(windows))]
+use store_stub::ClipboardStoreHost;
 
 use crate::clipboard_drop::{DropSink, DropState};
 use crate::clipboard_paste;

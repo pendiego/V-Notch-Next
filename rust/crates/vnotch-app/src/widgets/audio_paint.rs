@@ -2,22 +2,32 @@
 //! headers, volume rows, device pills, the device menu, the loading badge, the scrollbar and the
 //! scroll viewport's edge fades. Positions are page DIPs; the page decides where each part goes.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result, Vector2};
 use std::mem::ManuallyDrop;
 
 use vnotch_core::audio::mixer::AudioDeviceInfo;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
     D2D1_INTERPOLATION_MODE_LINEAR, D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1,
     D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, ID2D1Bitmap1, ID2D1RenderTarget,
 };
+#[cfg(windows)]
 use windows::core::{Interface, Result};
+#[cfg(windows)]
 use windows_numerics::{Matrix3x2, Vector2};
 
-use super::audio_layout::{THUMB, Track};
+use super::audio_layout::THUMB;
+#[cfg(windows)]
 use super::shell::{NotchSpace, text};
-use crate::draw::{Anchor, Color, DrawCx, Stroke, TextStyle};
+use crate::draw::{Anchor, Color, Stroke, TextStyle};
+#[cfg(windows)]
+use crate::draw::DrawCx;
 use crate::theme;
 
 /// `AudioMuted`.
@@ -50,36 +60,21 @@ const CHECK_GLYPH: char = '\u{E73E}';
 const LOADING_GLYPH: char = '\u{E995}';
 
 /// Left edge of a row's label.
-const LABEL_X: f32 = 45.0;
+const LABEL_X: f32 = 46.0;
 /// Center of a row's icon.
-pub const ICON_X: f32 = 27.0;
+pub const ICON_X: f32 = 29.0;
 /// Center of a row's speaker glyph.
-const SPEAKER_X: f32 = 222.0;
+const SPEAKER_X: f32 = 193.0;
 /// Right edge of a row's percentage.
-const PERCENT_RIGHT: f32 = 423.7;
-/// The slider track of every row.
-pub const SLIDER: Track = Track {
-    left: 238.8,
-    width: 140.0,
+const PERCENT_RIGHT: f32 = 412.0;
+/// The geometry the page's hit tests and the Slint page share lives in `audio_layout`.
+pub use super::audio_layout::{
+    MENU_GAP, MENU_INSET, MENU_ITEM, PAGE_WIDTH, PILL_LEFT, PILL_SIZE, SCROLLBAR, SLIDER,
 };
-/// Left edge of the device column's pill.
-pub const PILL_LEFT: f32 = 428.0;
-/// Size of a device pill (C# `CreateDeviceCombo`).
-pub const PILL_SIZE: (f32, f32) = (160.0, 28.0);
 /// Center of the Device / Redirect column title.
-const DEVICE_COLUMN_X: f32 = 508.0;
+const DEVICE_COLUMN_X: f32 = 514.0;
 /// Center of the Volume column title.
 const VOLUME_COLUMN_X: f32 = 296.0;
-/// Scrollbar's left edge and width.
-pub const SCROLLBAR: (f32, f32) = (596.0, 5.0);
-/// Height of one device menu item including its margins.
-pub const MENU_ITEM: f32 = 32.0;
-/// Device menu border plus padding.
-pub const MENU_INSET: f32 = 5.0;
-/// Gap between a pill and its menu.
-pub const MENU_GAP: f32 = 4.0;
-/// Width of the page content.
-pub const PAGE_WIDTH: f32 = 620.0;
 
 /// A section header as drawn.
 pub struct HeaderPaint<'a> {
@@ -95,12 +90,13 @@ pub struct HeaderPaint<'a> {
     pub open: f32,
 }
 
+#[cfg(windows)]
 /// Draws a section header.
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
 pub fn header(cx: &DrawCx<'_>, space: &NotchSpace, h: &HeaderPaint<'_>) -> Result<()> {
-    let center = (space.x(23.0), space.y(h.y));
+    let center = (space.x(24.0), space.y(h.y));
     let turn = Matrix3x2::rotation_around(-90.0 * (1.0 - h.open), point(center));
     cx.icon_with(
         (CHEVRON, HEADER_TEXT),
@@ -108,7 +104,7 @@ pub fn header(cx: &DrawCx<'_>, space: &NotchSpace, h: &HeaderPaint<'_>) -> Resul
         &turn,
     )?;
     let heading = text(h.title, 17.0, Color::WHITE, cx);
-    cx.text_anchored(&heading, (space.x(34.7), space.y(h.y)), Anchor::Left)?;
+    cx.text_anchored(&heading, (space.x(36.0), space.y(h.y)), Anchor::Left)?;
     if h.open <= 0.001 {
         return Ok(());
     }
@@ -150,6 +146,7 @@ pub struct RowPaint<'a> {
     pub hover: f32,
 }
 
+#[cfg(windows)]
 /// Draws a row's label, speaker, slider and percentage.
 ///
 /// # Errors
@@ -178,6 +175,7 @@ pub fn volume_row(cx: &DrawCx<'_>, space: &NotchSpace, row: &RowPaint<'_>) -> Re
     )
 }
 
+#[cfg(windows)]
 /// The slider: track and fill grow to 1.75× their height and the thumb to 1.18× while hovered
 /// (C# `AnimateSliderHover`).
 fn slider(cx: &DrawCx<'_>, space: &NotchSpace, row: &RowPaint<'_>) -> Result<()> {
@@ -196,6 +194,7 @@ fn slider(cx: &DrawCx<'_>, space: &NotchSpace, row: &RowPaint<'_>) -> Result<()>
     )
 }
 
+#[cfg(windows)]
 /// `label` cut with an ellipsis so that it measures at most `max_dip` wide at `size_dip`.
 ///
 /// # Errors
@@ -222,10 +221,12 @@ fn cut(chars: &[char], keep: usize) -> String {
     chars[..keep].iter().collect::<String>() + "\u{2026}"
 }
 
+#[cfg(windows)]
 fn width_of(cx: &DrawCx<'_>, label: &str, size_dip: f32) -> Result<f32> {
     cx.text_width(&text(label, size_dip, Color::WHITE, cx))
 }
 
+#[cfg(windows)]
 /// A system row's icon (output or input path).
 ///
 /// # Errors
@@ -238,6 +239,7 @@ pub fn path_icon(cx: &DrawCx<'_>, space: &NotchSpace, data: &str, y: f32) -> Res
     )
 }
 
+#[cfg(windows)]
 /// An application's icon, or the fallback tile glyph while it has none.
 ///
 /// # Errors
@@ -303,6 +305,7 @@ pub struct PillPaint<'a> {
     pub hovered: bool,
 }
 
+#[cfg(windows)]
 /// Draws a device pill (C# `CreateDeviceCombo`).
 ///
 /// # Errors
@@ -340,6 +343,7 @@ pub fn device_pill(cx: &DrawCx<'_>, space: &NotchSpace, pill: &PillPaint<'_>) ->
     Ok(())
 }
 
+#[cfg(windows)]
 /// Draws the device pill's leading icon, centred on the pill's row.
 fn pill_icon(cx: &DrawCx<'_>, space: &NotchSpace, pill: &PillPaint<'_>) -> Result<()> {
     let y = pill.y;
@@ -363,6 +367,7 @@ fn pill_icon(cx: &DrawCx<'_>, space: &NotchSpace, pill: &PillPaint<'_>) -> Resul
     }
 }
 
+#[cfg(windows)]
 /// A rounded rectangle filled with `fill` inside the pills' one-DIP border (WPF draws the border
 /// inside the bounds).
 fn bordered(cx: &DrawCx<'_>, outer: (f32, f32, f32, f32), radius: f32, fill: Color) -> Result<()> {
@@ -379,6 +384,7 @@ fn bordered(cx: &DrawCx<'_>, outer: (f32, f32, f32, f32), radius: f32, fill: Col
     outline(cx, ring, (radius - 0.5) * r, (r, PILL_BORDER))
 }
 
+#[cfg(windows)]
 /// Strokes a rounded rectangle `(left, top, width, height)` (window pixels) with `(width, ink)`.
 ///
 /// # Errors
@@ -403,6 +409,7 @@ pub fn outline(
     Ok(())
 }
 
+#[cfg(windows)]
 /// The combo caret `M0,0 L4,4 L8,0 M0,6 L4,2 L8,6`, stroked 1.3 DIPs, centered on `center`.
 fn caret(cx: &DrawCx<'_>, space: &NotchSpace, center: (f32, f32)) -> Result<()> {
     let stroke = Stroke {
@@ -438,6 +445,7 @@ pub fn menu_height(count: usize) -> f32 {
     2.0 * MENU_INSET + MENU_ITEM * count as f32
 }
 
+#[cfg(windows)]
 /// Draws the device menu (C# `ShowDeviceMenu`) with its drop shadow.
 ///
 /// # Errors
@@ -455,6 +463,7 @@ pub fn menu(cx: &DrawCx<'_>, space: &NotchSpace, m: &MenuPaint<'_>) -> Result<()
     Ok(())
 }
 
+#[cfg(windows)]
 /// A soft shadow under the menu: `BlurRadius` 18, depth 4 downwards, 50 % black, built from
 /// stacked translucent rounded rectangles.
 fn shadow(cx: &DrawCx<'_>, space: &NotchSpace, at: (f32, f32), size: (f32, f32)) -> Result<()> {
@@ -472,6 +481,7 @@ fn shadow(cx: &DrawCx<'_>, space: &NotchSpace, at: (f32, f32), size: (f32, f32))
     Ok(())
 }
 
+#[cfg(windows)]
 fn menu_item(
     cx: &DrawCx<'_>,
     space: &NotchSpace,
@@ -508,6 +518,7 @@ fn menu_item(
     Ok(())
 }
 
+#[cfg(windows)]
 /// The loading badge and its shimmering line (C# `AudioLoadingPanel`), centered on `center`.
 ///
 /// # Errors
@@ -531,6 +542,7 @@ pub fn loading(
     shimmer_text(cx, space, ((center.0, center.1 + 23.0), label), shimmer)
 }
 
+#[cfg(windows)]
 /// The loading line drawn as vertical slices whose brightness follows the C# shimmer gradient
 /// (`#69FFFFFF` → `#F5FFFFFF` → `#69FFFFFF` sweeping left to right over 1.6 s); `phase` is `0..1`.
 fn shimmer_text(
@@ -567,6 +579,7 @@ fn shimmer_text(
     Ok(())
 }
 
+#[cfg(windows)]
 /// The scrollbar thumb at `top` (page y), `height` tall.
 ///
 /// # Errors
@@ -576,6 +589,7 @@ pub fn scrollbar(cx: &DrawCx<'_>, space: &NotchSpace, top: f32, height: f32) -> 
     cx.rounded_rect(thumb, SCROLLBAR.1 / 2.0 * cx.scale, SCROLL_THUMB)
 }
 
+#[cfg(windows)]
 /// Runs `draw` clipped to `band` (window pixels) and masked by the viewport's opacity gradient: each
 /// edge fades over 6 % of the height to `edges.0` (top) and `edges.1` (bottom) opacity, as the C#
 /// `ScrollViewer.OpacityMask` does while content is hidden past that edge.
@@ -622,6 +636,7 @@ fn edge_mask_brush(
     }
 }
 
+#[cfg(windows)]
 pub fn masked(
     cx: &DrawCx<'_>,
     band: D2D_RECT_F,

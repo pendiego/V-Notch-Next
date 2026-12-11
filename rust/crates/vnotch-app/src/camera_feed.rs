@@ -2,29 +2,45 @@
 //!
 //! Frames cycle through two recycled buffers, so a running preview copies each frame once and allocates nothing.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::Mutex;
+#[cfg(windows)]
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
+#[cfg(windows)]
 use vnotch_core::VnCoreError;
+#[cfg(windows)]
 use vnotch_core::webcam::WebcamFrameKind;
+#[cfg(windows)]
 use vnotch_rust::events::{EventQueue, WM_VNOTCH_WAKE};
+#[cfg(windows)]
 use vnotch_rust::sys::webcam::capture::{
     CaptureStartConfig, WebcamCaptureEngine, WebcamEventSink, WebcamSessionEvent,
 };
 
+#[cfg(windows)]
 use crate::log;
+#[cfg(windows)]
 use crate::media_feed::Doorbell;
 
 /// Safety wakeup while a session runs; frames, failures and commands wake the worker at once.
+#[cfg(windows)]
 const SESSION_WAIT: Duration = Duration::from_millis(250);
 /// Capacity of the queue the capture engine publishes frame and failure events to.
+#[cfg(windows)]
 const EVENT_CAPACITY: usize = 64;
 /// Events drained per poll.
+#[cfg(windows)]
 const EVENT_BATCH: usize = 64;
 /// `stop_mode` of an immediate stop.
+#[cfg(windows)]
 const STOP_IMMEDIATE: u32 = 0;
 /// `stop_mode` of a graceful stop, which lets the reader drain before the device closes.
+#[cfg(windows)]
 const STOP_GRACEFUL: u32 = 1;
 
 /// Where the capture session is.
@@ -67,12 +83,14 @@ pub struct CameraView {
     pub failures: u64,
 }
 
+#[cfg(windows)]
 enum Command {
     Start(String),
     Stop { graceful: bool },
 }
 
 /// State shared by the UI thread and the worker.
+#[cfg(windows)]
 struct Shared {
     command: Mutex<Option<Command>>,
     view: Mutex<CameraView>,
@@ -82,6 +100,7 @@ struct Shared {
     bell: Doorbell,
 }
 
+#[cfg(windows)]
 impl Shared {
     fn new() -> Self {
         Self {
@@ -94,10 +113,12 @@ impl Shared {
 }
 
 /// Owns the camera worker thread; cheap to query from the UI thread.
+#[cfg(windows)]
 pub struct CameraFeed {
     shared: Arc<Shared>,
 }
 
+#[cfg(windows)]
 impl CameraFeed {
     /// Starts the idle worker thread.
     #[must_use]
@@ -164,6 +185,7 @@ impl CameraFeed {
     }
 }
 
+#[cfg(windows)]
 /// The worker's capture engine, its session generation and the recycled frame buffers.
 struct Worker<'a> {
     shared: &'a Shared,
@@ -177,6 +199,7 @@ struct Worker<'a> {
     seq: u64,
 }
 
+#[cfg(windows)]
 impl<'a> Worker<'a> {
     fn new(shared: &'a Shared) -> Self {
         let events = Arc::clone(&shared.events);
@@ -315,10 +338,12 @@ impl<'a> Worker<'a> {
     }
 }
 
+#[cfg(windows)]
 fn take_command(shared: &Shared) -> Option<Command> {
     shared.command.lock().ok()?.take()
 }
 
+#[cfg(windows)]
 /// Copies the front CPU frame into `buffer`, growing it once if needed; returns `(width, height, stride)`.
 /// GPU and fallback frames are skipped.
 fn acquire_cpu_frame(
@@ -346,5 +371,54 @@ fn acquire_cpu_frame(
                 return None;
             }
         }
+    }
+}
+
+/// Camera capture needs the Windows capture engine; on this platform the session never starts.
+#[cfg(not(windows))]
+pub struct CameraFeed {
+    view: CameraView,
+}
+
+#[cfg(not(windows))]
+impl CameraFeed {
+    /// An inert feed whose view reports the capture backend as unavailable.
+    #[must_use]
+    pub fn start() -> Self {
+        Self {
+            view: CameraView {
+                status: CameraStatus::Failed(
+                    "camera capture is unavailable on this platform".to_owned(),
+                ),
+                ..CameraView::default()
+            },
+        }
+    }
+
+    /// The session status and newest frame.
+    #[must_use]
+    pub fn view(&self) -> CameraView {
+        self.view.clone()
+    }
+
+    /// Whether the camera is opening or delivering frames (the LED is on).
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        false
+    }
+
+    /// No capture backend on this platform; the request is dropped.
+    pub fn request_start(&self, _device_id: &str) {}
+
+    /// No capture backend on this platform; nothing to stop.
+    pub fn request_stop(&self) {}
+
+    /// No capture backend on this platform; nothing to stop.
+    pub fn request_graceful_stop(&self) {}
+
+    /// Returns the unavailable view at once.
+    #[must_use]
+    pub fn start_and_wait(&self, _device_id: &str, _timeout: Duration) -> CameraView {
+        self.view()
     }
 }

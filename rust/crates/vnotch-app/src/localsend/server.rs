@@ -1,0 +1,160 @@
+//! The HTTP server LocalSend devices `register` with after hearing our announcement. One connection at a time on the
+//! server's own thread: the requests are small.
+
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::Duration;
+
+use vnotch_core::agents::http::{HeadError, parse_head, read_body, read_head, response};
+
+use super::{DeviceInfo, Store, lock};
+use crate::log;
+
+/// How long an idle accept loop sleeps before it checks whether to stop.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
+/// How long a connection may stay idle while its request is read or its answer written.
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Serves `listener` (non-blocking) until `stop`.
+pub(super) fn run(
+    listener: &TcpListener,
+    me: &DeviceInfo,
+    store: &Mutex<Store>,
+    stop: &AtomicBool,
+) {
+    let me = serde_json::to_string(me).unwrap_or_else(|_| "{}".to_owned());
+    while !stop.load(Ordering::Acquire) {
+        match listener.accept() {
+            Ok((mut stream, peer)) => serve(&mut stream, peer, &me, store),
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::WouldBlock {
+                    log::info("LOCALSEND", &format!("accept failed: {e}"));
+                }
+                thread::sleep(ACCEPT_PAUSE);
+            }
+        }
+    }
+}
+
+fn serve(stream: &mut TcpStream, peer: SocketAddr, me: &str, store: &Mutex<Store>) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    let reply = handle(stream, peer, me, store).unwrap_or_else(|code| response(code, "{}"));
+    let _ = stream.write_all(&reply);
+    let _ = stream.flush();
+}
+
+/// Answers one request. `Err` carries the status to answer with.
+fn handle(
+    stream: &mut TcpStream,
+    peer: SocketAddr,
+    me: &str,
+    store: &Mutex<Store>,
+) -> Result<Vec<u8>, u16> {
+    let (head_bytes, mut body) = read_head(stream)?;
+    let head = parse_head(&head_bytes).map_err(status_of)?;
+    // Read the whole body first, so a refusal does not reset the connection under the sender.
+    read_body(stream, &mut body, head.content_length)?;
+    let path = head.path.split('?').next().unwrap_or_default();
+    match (head.method.as_str(), path) {
+        ("POST", "/api/localsend/v2/register") => {
+            let info: DeviceInfo = serde_json::from_slice(&body).map_err(|_| 400_u16)?;
+            let SocketAddr::V4(peer) = peer else {
+                return Err(400);
+            };
+            if !info.fingerprint.is_empty() {
+                lock(store).upsert(&info, *peer.ip());
+            }
+            Ok(response(200, me))
+        }
+        ("GET", "/api/localsend/v2/info") => Ok(response(200, me)),
+        // This PC does not receive yet: the phone shows the send as declined.
+        ("POST", "/api/localsend/v2/prepare-upload") => Err(403),
+        _ => Err(404),
+    }
+}
+
+fn status_of(error: HeadError) -> u16 {
+    match error {
+        HeadError::Malformed => 400,
+        HeadError::LengthRequired => 411,
+        HeadError::TooLarge => 413,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+    use std::net::Ipv4Addr;
+    use std::sync::Arc;
+
+    use super::*;
+
+    fn request(port: u16, raw: &str) -> String {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+        stream.write_all(raw.as_bytes()).expect("write");
+        let mut out = String::new();
+        stream.read_to_string(&mut out).expect("read");
+        out
+    }
+
+    type Running = (
+        u16,
+        Arc<Mutex<Store>>,
+        Arc<AtomicBool>,
+        thread::JoinHandle<()>,
+    );
+
+    /// A server for "My PC" on a loopback port: the port, the store, the stop flag and the thread.
+    fn serve_loopback() -> Running {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let port = listener.local_addr().expect("addr").port();
+        let me = DeviceInfo {
+            alias: "My PC".to_owned(),
+            fingerprint: "me".to_owned(),
+            ..DeviceInfo::default()
+        };
+        let store = Arc::new(Mutex::new(Store::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (store, stop) = (Arc::clone(&store), Arc::clone(&stop));
+            thread::spawn(move || run(&listener, &me, &store, &stop))
+        };
+        (port, store, stop, worker)
+    }
+
+    #[test]
+    fn register_records_the_device_and_answers_with_our_info() {
+        let (port, store, stop, worker) = serve_loopback();
+        let body = r#"{"alias":"Pixel","fingerprint":"p","port":53317,"protocol":"https"}"#;
+        let reply = request(
+            port,
+            &format!(
+                "POST /api/localsend/v2/register HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            ),
+        );
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert!(reply.contains(r#""alias":"My PC""#), "{reply}");
+        let phones = lock(&store).recent();
+        assert_eq!(phones.len(), 1);
+        assert_eq!(phones[0].ip, Ipv4Addr::LOCALHOST);
+        assert_eq!(phones[0].alias, "Pixel");
+
+        let declined = request(
+            port,
+            "POST /api/localsend/v2/prepare-upload HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}",
+        );
+        assert!(declined.starts_with("HTTP/1.1 403"), "{declined}");
+        let missing = request(port, "GET /x HTTP/1.1\r\n\r\n");
+        assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
+
+        stop.store(true, Ordering::Release);
+        worker.join().expect("server thread ends");
+    }
+}

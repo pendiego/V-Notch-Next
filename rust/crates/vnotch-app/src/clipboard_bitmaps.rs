@@ -4,20 +4,28 @@
 
 use image::imageops::FilterType;
 use image::{ImageFormat, RgbaImage};
+#[cfg(windows)]
 use vnotch_rust::sys::m04::shell_icons::extract_icon_or_thumbnail_bgra8;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{
     D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1DeviceContext,
 };
+#[cfg(windows)]
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+#[cfg(windows)]
 use windows::core::Result;
 
 /// `SHGFI_USEFILEATTRIBUTES`: look the icon up by name without touching the file.
+#[cfg(windows)]
 const SHGFI_USEFILEATTRIBUTES: u32 = 0x10;
 /// Shell icon kinds of [`extract_icon_or_thumbnail_bgra8`].
+#[cfg(windows)]
 const ICON_FILE_INFO: u32 = 0;
+#[cfg(windows)]
 const ICON_EXTRACT: u32 = 2;
 
 /// Premultiplied BGRA pixels with a pitch of `width * 4`.
@@ -80,8 +88,16 @@ pub fn fit_bgra(png: &[u8], max_edge: u32) -> Option<Bgra> {
     })
 }
 
+/// The shell icon of `path` is not available on this platform.
+#[cfg(not(windows))]
+#[must_use]
+pub fn icon_bgra(_path: &str, _by_type: bool) -> Option<Bgra> {
+    None
+}
+
 /// The large shell icon of `path`: by file type when `by_type` (the path need not exist),
 /// otherwise the icon embedded in the executable (`FileIconProvider`).
+#[cfg(windows)]
 #[must_use]
 pub fn icon_bgra(path: &str, by_type: bool) -> Option<Bgra> {
     let found = if by_type {
@@ -106,26 +122,6 @@ pub fn icon_bgra(path: &str, by_type: bool) -> Option<Bgra> {
         width,
         height,
         pixels: out,
-    })
-}
-
-/// Decodes the JPEG `jpeg`, scales it to a `size` x `size` square and rounds all four corners by
-/// `radius` pixels.
-#[must_use]
-pub fn rounded_square_jpeg_bgra(jpeg: &[u8], size: u32, radius: f32) -> Option<Bgra> {
-    let source = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg)
-        .ok()?
-        .to_rgba8();
-    let resized = image::imageops::resize(&source, size, size, FilterType::Lanczos3);
-    let mut pixels = Vec::with_capacity((size as usize).pow(2) * 4);
-    for (x, y, px) in resized.enumerate_pixels() {
-        let coverage = corner_coverage(x, y.min(size - 1 - y), size, radius);
-        push_premultiplied(&mut pixels, px.0, coverage);
-    }
-    Some(Bgra {
-        width: size,
-        height: size,
-        pixels,
     })
 }
 
@@ -185,6 +181,7 @@ fn push_premultiplied(out: &mut Vec<u8>, rgba: [u8; 4], coverage: f32) {
 ///
 /// # Errors
 /// Returns the failing `CreateBitmap` call.
+#[cfg(windows)]
 pub fn upload(dc: &ID2D1DeviceContext, image: &Bgra) -> Result<ID2D1Bitmap1> {
     let props = D2D1_BITMAP_PROPERTIES1 {
         pixelFormat: D2D1_PIXEL_FORMAT {

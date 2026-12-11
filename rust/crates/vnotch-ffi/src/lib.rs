@@ -7,42 +7,44 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 pub mod abi;
+#[cfg(windows)]
 pub mod events;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub mod exports;
 pub mod handles;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub mod ml;
 pub mod simd;
+#[cfg(windows)]
 pub mod sys;
 
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use abi::{vn_abi_capabilities, vn_abi_query, vn_free_bytes};
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m01::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m02::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m03::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m04::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m05::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m06::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m07::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m08::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m09::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m10::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m11::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m12::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m13::*;
-#[cfg(feature = "ffi-exports")]
+#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m14::*;

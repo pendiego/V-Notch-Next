@@ -1,0 +1,781 @@
+import { Midnight } from "../theme/midnight.slint";
+// The setup wizard window: a sidebar with the steps, one page at a time, and a footer.
+// Coordinates are content DIPs of the 560 x 400 client area, from docs/design/build/parts/win_setup_whatsnew.py.
+import { ScrollView } from "std-widgets.slint";
+import { Icon, Icons } from "../settings/icons.slint";
+import { MButton, MField, MProgress } from "../theme/components.slint";
+
+// state: 0 done, 1 current, 2 later.
+export struct StepItem { label: string, state: int }
+export struct LangItem { native: string, english: string, selected: bool }
+export struct TermsBlock { kind: int, text: string }
+export struct FooterItem { label: string, primary: bool, enabled: bool, action: int }
+export struct CardItem { title: string, body: string }
+
+// One rounded card with a bold title and a body, sized by its content.
+component Card inherits Rectangle {
+    in property <string> card-title;
+    in property <string> card-body;
+    in property <length> pad-x: 12px;
+    in property <length> pad-y: 12px;
+    in property <length> gap: 4px;
+    border-radius: Midnight.r-md;
+    background: Midnight.s1;
+    border-width: 1px;
+    border-color: Midnight.hair;
+    height: inner.preferred-height;
+
+    inner := VerticalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        padding-top: root.pad-y;
+        padding-bottom: root.pad-y;
+        spacing: root.gap;
+        Text {
+            vertical-stretch: 0;
+            text: root.card-title;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            wrap: word-wrap;
+        }
+        Text {
+            vertical-stretch: 0;
+            text: root.card-body;
+            font-size: Midnight.body;
+            font-weight: Midnight.regular;
+            color: Midnight.ink2;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The 18 DIP checkbox: accent with a dark tick when on, an outlined S2 box when off.
+component Check inherits Rectangle {
+    in property <bool> on;
+    width: 18px;
+    height: 18px;
+    border-radius: Midnight.r-xs;
+    background: root.on ? Midnight.accent : Midnight.s2;
+    border-width: root.on ? 0px : 1px;
+    border-color: Midnight.hair-strong;
+    Icon {
+        x: 2px;
+        y: 2px;
+        width: 14px;
+        height: 14px;
+        visible: root.on;
+        d: Icons.check;
+        stroke: Midnight.on-accent;
+        stroke-width: 2.2px;
+    }
+}
+
+// The bundled terms: a scroll box that reports when it reached the end.
+component TermsBox inherits FocusScope {
+    in property <[TermsBlock]> blocks;
+    callback reached();
+
+    function scroll-by(delta: length) {
+        view.content-y = max(min(0px, view.visible-height - view.content-height), min(0px, view.content-y + delta));
+    }
+
+    function check() {
+        if root.visible && view.content-height > 0px && -view.content-y >= view.content-height - view.visible-height - 1px {
+            root.reached();
+        }
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.UpArrow {
+            root.scroll-by(-24px);
+            return accept;
+        }
+        if event.text == Key.DownArrow {
+            root.scroll-by(24px);
+            return accept;
+        }
+        if event.text == Key.PageUp {
+            root.scroll-by(-0.8 * view.visible-height);
+            return accept;
+        }
+        if event.text == Key.PageDown {
+            root.scroll-by(0.8 * view.visible-height);
+            return accept;
+        }
+        if event.text == Key.Home {
+            view.content-y = 0px;
+            return accept;
+        }
+        if event.text == Key.End {
+            view.content-y = min(0px, view.visible-height - view.content-height);
+            return accept;
+        }
+        if event.text == Key.Space {
+            SetupBridge.space();
+            return accept;
+        }
+        if event.text == Key.Return {
+            SetupBridge.enter();
+            return accept;
+        }
+        if event.text == Key.Escape {
+            SetupBridge.escape();
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle {
+        border-radius: Midnight.r-md;
+        background: Midnight.s1;
+        border-width: 1px;
+        border-color: Midnight.hair-strong;
+        clip: true;
+
+        view := ScrollView {
+            width: root.width;
+            height: root.height;
+            content-width: self.visible-width;
+            vertical-scrollbar-policy: always-off;
+            init => { root.check(); }
+            changed content-y => { root.check(); }
+            changed content-height => { root.check(); }
+
+            VerticalLayout {
+                width: view.visible-width;
+                padding: 14px;
+                padding-right: 24px;
+                for block in root.blocks : HorizontalLayout {
+                    padding-bottom: block.kind == 0 ? 12px : 6px;
+                    if block.kind == 4 : Rectangle {
+                        width: 14px;
+                        Rectangle {
+                            x: 2px;
+                            y: 6px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Midnight.ink3;
+                        }
+                    }
+                    Text {
+                        text: block.text;
+                        font-size: block.kind == 1 ? Midnight.title : block.kind == 2 || block.kind == 3 ? Midnight.label : Midnight.body;
+                        font-weight: block.kind == 1 || block.kind == 2 || block.kind == 3 ? Midnight.bold : Midnight.regular;
+                        color: block.kind == 1 || block.kind == 2 || block.kind == 3 ? Midnight.ink : Midnight.ink2;
+                        wrap: word-wrap;
+                        horizontal-alignment: left;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            visible: view.content-height > view.visible-height;
+            x: parent.width - 9px;
+            y: (root.height - self.height) * (-view.content-y) / max(1px, view.content-height - view.visible-height);
+            width: 4px;
+            height: max(28px, root.height * view.visible-height / max(1px, view.content-height));
+            border-radius: 2px;
+            background: Midnight.ink3;
+        }
+    }
+}
+
+export component SetupWindow inherits Window {
+    title: root.window-title;
+    min-width: 560px;
+    max-width: 560px;
+    min-height: 400px;
+    max-height: 400px;
+    background: Midnight.win-bg;
+    default-font-family: Midnight.font;
+
+    in property <string> window-title;
+    in property <int> page;
+    in property <bool> cancelling;
+    in property <string> brand;
+    in property <string> tagline;
+    in property <[StepItem]> steps;
+    in property <string> heading;
+    in property <string> body;
+    in property <string> eyebrow;
+    in property <[CardItem]> cards;
+    in property <string> warning-title;
+    in property <string> warning-body;
+    in property <[LangItem]> languages;
+    in property <[TermsBlock]> terms-blocks;
+    in property <string> terms-status;
+    in property <bool> terms-read;
+    in property <bool> terms-agree;
+    in property <string> terms-agree-label;
+    in property <string> path;
+    in property <string> path-error;
+    in property <string> browse-label;
+    in property <bool> startup;
+    in property <string> startup-label;
+    in property <string> install-status;
+    in property <int> bar-kind;
+    in property <int> bar-percent;
+    in property <string> notice;
+    in property <bool> launch;
+    in property <string> launch-label;
+    in property <bool> succeeded;
+    in property <[FooterItem]> footer;
+
+    // Sweep of the indeterminate bar over 1200 ms; idle on other pages so nothing repaints.
+    property <float> sweep: root.page == 6 ? mod(animation-tick() / 1ms, 1200) / 1200 : 0;
+
+    // Where the page heading starts, and where the heading block ends (page content flows below it).
+    property <length> header-y: root.cancelling ? 24px : root.page == 1 ? 48px : root.page == 3 ? 52px : root.page == 7 ? 98px : 24px;
+    property <length> header-end: root.header-y + heading-text.height + (root.body == "" ? 0px : 10px + body-text.height);
+    property <bool> page-on: !root.cancelling;
+
+    public function focus-root() { root-scope.focus(); }
+
+    init => { root-scope.focus(); }
+
+    changed page => {
+        if root.page == 2 && !root.cancelling {
+            terms-box.focus();
+        } else {
+            root-scope.focus();
+        }
+    }
+
+    changed path => {
+        if path-field.text != root.path {
+            path-field.text = root.path;
+        }
+    }
+
+    root-scope := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+
+        key-pressed(event) => {
+            if event.text == Key.Return {
+                if root.page != 4 || root.cancelling {
+                    SetupBridge.enter();
+                }
+                return accept;
+            }
+            if event.text == Key.Space {
+                SetupBridge.space();
+                return accept;
+            }
+            if event.text == Key.Escape {
+                SetupBridge.escape();
+                return accept;
+            }
+            if root.page == 0 && !root.cancelling {
+                if event.text == Key.LeftArrow {
+                    SetupBridge.language-key(37);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    SetupBridge.language-key(38);
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    SetupBridge.language-key(39);
+                    return accept;
+                }
+                if event.text == Key.DownArrow {
+                    SetupBridge.language-key(40);
+                    return accept;
+                }
+            }
+            reject
+        }
+    }
+
+    // Window hairline.
+    Rectangle {
+        border-radius: Midnight.r-lg;
+        border-width: 1px;
+        border-color: Midnight.hair;
+    }
+
+    // Sidebar: application name, tagline and the steps of the active mode.
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: 142px;
+        height: 312px;
+        border-radius: Midnight.r-md;
+        background: Midnight.win-sidebar;
+    }
+
+    Text {
+        x: 30px;
+        y: 30px;
+        width: 118px;
+        text: root.brand;
+        font-size: Midnight.title;
+        font-weight: Midnight.bold;
+        color: Midnight.ink;
+        overflow: elide;
+    }
+
+    Text {
+        x: 30px;
+        y: 54px;
+        width: 118px;
+        text: root.tagline;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        x: 37.5px;
+        y: 108px;
+        width: 1px;
+        height: max(0, root.steps.length - 1) * 24px;
+        background: Midnight.hair-strong;
+    }
+
+    for step[i] in root.steps : Rectangle {
+        x: 30px;
+        y: 100px + i * 24px;
+        width: 118px;
+        height: 16px;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: step.state == 0 ? Midnight.ok-soft : step.state == 1 ? Midnight.accent : Midnight.s2;
+        }
+        Icon {
+            x: 3px;
+            y: 3px;
+            width: 10px;
+            height: 10px;
+            visible: step.state == 0;
+            d: Icons.check;
+            stroke: Midnight.ok;
+            stroke-width: 2px;
+        }
+        Rectangle {
+            x: 5px;
+            y: 5px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            visible: step.state != 0;
+            background: step.state == 1 ? Midnight.on-accent : Midnight.ink3;
+        }
+        Text {
+            x: 24px;
+            width: 92px;
+            height: parent.height;
+            text: step.label;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            color: step.state == 1 ? Midnight.ink : step.state == 0 ? Midnight.ink2 : Midnight.ink3;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // Generic page header: heading and optional body.
+    heading-text := Text {
+        x: 170px;
+        y: root.header-y;
+        width: 378px;
+        text: root.heading;
+        font-size: Midnight.heading;
+        font-weight: Midnight.bold;
+        color: Midnight.ink;
+        wrap: word-wrap;
+    }
+
+    body-text := Text {
+        x: 170px;
+        y: root.header-y + heading-text.height + 10px;
+        width: 378px;
+        visible: root.body != "";
+        text: root.body;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        wrap: word-wrap;
+    }
+
+    // Cancel confirmation replaces the page.
+    Card {
+        x: 170px;
+        y: root.header-end + 18px;
+        width: 378px;
+        visible: root.cancelling;
+        card-title: root.warning-title;
+        card-body: root.warning-body;
+        pad-x: 16px;
+        pad-y: 14px;
+        gap: 6px;
+    }
+
+    // About: eyebrow pill and two cards.
+    if root.page == 3 && root.page-on : Rectangle {
+        x: 170px;
+        y: 20px;
+        width: eyebrow-text.preferred-width + 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: Midnight.s2;
+        eyebrow-text := Text {
+            x: 11px;
+            height: parent.height;
+            text: root.eyebrow;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            color: Midnight.ink2;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.page == 3 && root.page-on : VerticalLayout {
+        x: 170px;
+        y: root.header-end + 14px;
+        width: 378px;
+        spacing: 6px;
+        alignment: start;
+        for card in root.cards : Card {
+            card-title: card.title;
+            card-body: card.body;
+        }
+    }
+
+    // Language: a grid of chips, the selected one outlined.
+    for lang[i] in root.languages : Rectangle {
+        x: 170px + mod(i, 4) * 96.5px;
+        y: root.header-end + 20px + floor(i / 4) * 42px;
+        width: 88.5px;
+        height: 36px;
+        border-radius: Midnight.r-sm;
+        visible: root.page == 0 && root.page-on;
+        background: lang.selected ? Midnight.accent-soft : Midnight.s1;
+        border-width: 1px;
+        border-color: lang.selected ? Midnight.accent : Midnight.hair-strong;
+
+        Text {
+            x: 0px;
+            y: 5px;
+            width: parent.width;
+            text: lang.native;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            color: lang.selected ? Midnight.accent-ink : Midnight.ink;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: 0px;
+            y: 20px;
+            width: parent.width;
+            text: lang.english;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            color: lang.selected ? Midnight.ink2 : Midnight.ink3;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            clicked => { SetupBridge.choose-language(i); }
+        }
+    }
+
+    // Terms: the scroll box, the status line and the agreement checkbox.
+    terms-box := TermsBox {
+        x: 170px;
+        y: root.header-end + 12px;
+        width: 378px;
+        height: 262px - self.y;
+        visible: root.page == 2 && root.page-on;
+        blocks: root.terms-blocks;
+        reached => { SetupBridge.terms-read(); }
+    }
+
+    Text {
+        x: 170px;
+        y: 276px;
+        width: 378px;
+        visible: root.page == 2 && root.page-on;
+        text: root.terms-status;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        color: root.terms-read ? Midnight.ok : Midnight.ink2;
+    }
+
+    Check {
+        x: 170px;
+        y: 296px;
+        visible: root.page == 2 && root.page-on;
+        on: root.terms-agree;
+        opacity: root.terms-read ? 1.0 : 0.5;
+    }
+
+    Text {
+        x: 198px;
+        y: 296px;
+        width: 350px;
+        height: 18px;
+        visible: root.page == 2 && root.page-on;
+        text: root.terms-agree-label;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: root.terms-agree ? Midnight.ink : Midnight.ink3;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    TouchArea {
+        x: 170px;
+        y: 294px;
+        width: 378px;
+        height: 22px;
+        enabled: root.page == 2 && root.page-on && root.terms-read;
+        clicked => { SetupBridge.toggle-agree(); }
+    }
+
+    // Location: the editable path, Browse and the validation message.
+    path-scope := FocusScope {
+        x: 170px;
+        y: root.header-end + 16px;
+        width: 378px;
+        height: 40px;
+        visible: root.page == 4 && root.page-on;
+        // Escape is not a text key: the TextInput rejects it and it bubbles up to here.
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                SetupBridge.escape();
+                return accept;
+            }
+            reject
+        }
+
+        MField {
+            height: parent.height;
+            focused: path-field.has-focus;
+            error: root.path-error != "";
+        }
+
+        path-field := TextInput {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: root.path;
+            font-size: Midnight.body;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            single-line: true;
+            edited => { SetupBridge.path-edited(self.text); }
+            accepted => { SetupBridge.enter(); }
+        }
+    }
+
+    MButton {
+        x: 170px + 378px - 112px;
+        y: root.header-end + 16px + 40px + 10px;
+        width: 112px;
+        height: 30px;
+        visible: root.page == 4 && root.page-on;
+        kind: 1;
+        label: root.browse-label;
+        clicked => { SetupBridge.browse(); }
+    }
+
+    Text {
+        x: 170px;
+        y: root.header-end + 16px + 40px + 10px + 30px + 12px;
+        width: 378px;
+        visible: root.page == 4 && root.page-on;
+        text: root.path-error;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.danger;
+        wrap: word-wrap;
+    }
+
+    // Startup: the start-with-Windows checkbox row.
+    Check {
+        x: 170px;
+        y: root.header-end + 24px;
+        visible: root.page == 5 && root.page-on;
+        on: root.startup;
+    }
+
+    Text {
+        x: 200px;
+        y: root.header-end + 24px;
+        width: 348px;
+        height: 18px;
+        visible: root.page == 5 && root.page-on;
+        text: root.startup-label;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    TouchArea {
+        x: 170px;
+        y: root.header-end + 22px;
+        width: 378px;
+        height: 22px;
+        enabled: root.page == 5 && root.page-on;
+        clicked => { SetupBridge.toggle-startup(); }
+    }
+
+    // Install: status line, progress bar and notice.
+    install-status-text := Text {
+        x: 170px;
+        y: root.header-end + 12px;
+        width: 378px;
+        visible: root.page == 6 && root.page-on;
+        text: root.install-status;
+        font-size: Midnight.title;
+        font-weight: Midnight.bold;
+        color: root.bar-kind == 2 ? Midnight.danger : Midnight.ink;
+        wrap: word-wrap;
+    }
+
+    Rectangle {
+        x: 170px;
+        y: install-status-text.y + install-status-text.height + 18px;
+        width: 378px;
+        height: 8px;
+        visible: root.page == 6 && root.page-on;
+        border-radius: 4px;
+        background: root.bar-kind == 2 ? Midnight.danger-soft : Midnight.track;
+        clip: true;
+        Rectangle {
+            x: root.bar-kind == 0 ? (parent.width - self.width) * root.sweep : 0px;
+            width: root.bar-kind == 0 ? parent.width * 0.3 : root.bar-kind == 1 ? parent.width * (max(0, min(100, root.bar-percent)) / 100.0) : 0px;
+            height: parent.height;
+            border-radius: 4px;
+            background: Midnight.accent;
+        }
+    }
+
+    Text {
+        x: 170px;
+        y: install-status-text.y + install-status-text.height + 18px + 8px + 14px;
+        width: 378px;
+        visible: root.page == 6 && root.page-on;
+        text: root.notice;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        wrap: word-wrap;
+    }
+
+    // Finish: the success badge, headline, description and launch checkbox.
+    if root.page == 7 && root.page-on : Rectangle {
+        x: 170px;
+        y: 24px;
+        width: 56px;
+        height: 56px;
+        border-radius: 28px;
+        background: Midnight.ok-soft;
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: Midnight.ok;
+        }
+        Icon {
+            x: 12px;
+            y: 12px;
+            width: 32px;
+            height: 32px;
+            d: Icons.check;
+            stroke: Midnight.on-accent;
+            stroke-width: 3.5px;
+        }
+    }
+
+    Check {
+        x: 170px;
+        y: root.header-end + 16px;
+        visible: root.page == 7 && root.page-on;
+        on: root.launch;
+    }
+
+    Text {
+        x: 200px;
+        y: root.header-end + 16px;
+        width: 348px;
+        height: 18px;
+        visible: root.page == 7 && root.page-on;
+        text: root.launch-label;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    TouchArea {
+        x: 170px;
+        y: root.header-end + 14px;
+        width: 378px;
+        height: 22px;
+        enabled: root.page == 7 && root.page-on;
+        clicked => { SetupBridge.toggle-launch(); }
+    }
+
+    // Footer: a hairline and right-aligned buttons, Cancel, Back, Next in display order.
+    Rectangle {
+        x: 0px;
+        y: 336px;
+        width: 560px;
+        height: 1px;
+        background: Midnight.hair-strong;
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: 351px;
+        width: 560px;
+        height: 34px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: end;
+        for item in root.footer : MButton {
+            width: root.cancelling || item.primary ? 132px : 116px;
+            height: 34px;
+            label: item.label;
+            enabled: item.enabled;
+            kind: root.cancelling ? (item.action == 2 ? 2 : 1) : item.action == 0 ? 3 : item.action == 1 ? 1 : 0;
+            clicked => { SetupBridge.footer(item.action); }
+        }
+    }
+}
+
+export global SetupBridge {
+    callback footer(int);
+    callback choose-language(int);
+    callback language-key(int);
+    callback space();
+    callback enter();
+    callback escape();
+    callback toggle-agree();
+    callback terms-read();
+    callback path-edited(string);
+    callback browse();
+    callback toggle-startup();
+    callback toggle-launch();
+}

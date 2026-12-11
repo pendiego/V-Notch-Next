@@ -3,33 +3,54 @@
 
 use std::cell::Cell;
 
+#[cfg(windows)]
 use vnotch_core::power::WeatherForecast;
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
+#[cfg(windows)]
 use crate::draw::{Anchor, Color, DrawCx, FitText, TextOptions, Weight};
+#[cfg(windows)]
 use crate::easing::{Anim, Ease};
+#[cfg(windows)]
 use crate::i18n;
+#[cfg(windows)]
 use crate::icons::Viewbox;
+#[cfg(windows)]
 use crate::theme;
 use crate::ticks::now_ticks;
+#[cfg(windows)]
 use crate::weather_feed::{WeatherFeed, WeatherState};
 
+#[cfg(windows)]
 /// Location glyph after the city name, on a 24 x 24 canvas.
 const LOCATION_ARROW: &str = "M21 3L3 10.53v.98l6.84 2.65L12.48 21h.98L21 3z";
+#[cfg(windows)]
 const LOCATION_INK: Color = Color(255, 255, 255, 0xF2);
+#[cfg(windows)]
 const CONDITION_INK: Color = Color(255, 255, 255, 0xE6);
+#[cfg(windows)]
 const RANGE_INK: Color = theme::INK_DIM;
+#[cfg(windows)]
 /// The skeleton fades `0.55 -> 1` and back, 950 ms each way (sine in-out).
+#[cfg(windows)]
 const SHIMMER_HALF_MS: f64 = 950.0;
+#[cfg(windows)]
 const SHIMMER_LOW: f64 = 0.55;
+#[cfg(windows)]
 /// `MaxWidth` of the location and condition lines.
+#[cfg(windows)]
 const CITY_MAX_DIP: f32 = 118.0;
+#[cfg(windows)]
 const CONDITION_MAX_DIP: f32 = 130.0;
 /// The reveal: 420 ms, exponential out (5), sliding up from 8 DIPs.
 const REVEAL_MS: f64 = 420.0;
+#[cfg(windows)]
 const REVEAL_SLIDE_DIP: f64 = 8.0;
 
+#[cfg(windows)]
 /// The four lines of the content view.
 struct Lines<'a> {
     location: &'a str,
@@ -52,6 +73,7 @@ fn now_ms() -> f64 {
 }
 
 impl WeatherWidget {
+#[cfg(windows)]
     /// Draws the widget for `feed` into the clock slot `area` (window pixels).
     ///
     /// # Errors
@@ -88,12 +110,14 @@ impl WeatherWidget {
     }
 }
 
+#[cfg(windows)]
 /// Top-left of a block `height_dip` tall, vertically centred in `area`.
 fn block_origin(cx: &DrawCx<'_>, area: D2D_RECT_F, height_dip: f32) -> (f32, f32) {
     let top = area.top + (area.bottom - area.top - height_dip * cx.scale) / 2.0;
     (area.left, top)
 }
 
+#[cfg(windows)]
 fn draw_skeleton(cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<()> {
     // Bars as `(top, width, height, corner radius, alpha)` in DIPs, stacked with the XAML margins.
     const BARS: [(f32, f32, f32, f32, u8); 4] = [
@@ -114,6 +138,7 @@ fn draw_skeleton(cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 /// A single-line bold text block; `(size_dip, line_dip)` are its font size and line height.
 fn line<'a>(
     content: &'a str,
@@ -131,6 +156,7 @@ fn line<'a>(
     }
 }
 
+#[cfg(windows)]
 fn draw_forecast(
     cx: &DrawCx<'_>,
     area: D2D_RECT_F,
@@ -157,6 +183,7 @@ fn draw_forecast(
     draw_lines(cx, area, &lines, slide_dip)
 }
 
+#[cfg(windows)]
 /// `ShowStatus`: why there is no forecast, with the temperature shown as `—°`.
 fn draw_status(cx: &DrawCx<'_>, area: D2D_RECT_F, enabled: bool) -> Result<()> {
     let (title, hint) = if enabled {
@@ -175,6 +202,7 @@ fn draw_status(cx: &DrawCx<'_>, area: D2D_RECT_F, enabled: bool) -> Result<()> {
     draw_lines(cx, area, &lines, 0.0)
 }
 
+#[cfg(windows)]
 /// The 10-DIP location glyph with its left edge at `at.0` and vertical centre at `at.1`.
 fn draw_location_arrow(cx: &DrawCx<'_>, at: (f32, f32)) -> Result<()> {
     let size = 10.0 * cx.scale;
@@ -185,6 +213,7 @@ fn draw_location_arrow(cx: &DrawCx<'_>, at: (f32, f32)) -> Result<()> {
     cx.icon_canvas(LOCATION_ARROW, &view, LOCATION_INK)
 }
 
+#[cfg(windows)]
 fn draw_lines(cx: &DrawCx<'_>, area: D2D_RECT_F, lines: &Lines<'_>, slide_dip: f32) -> Result<()> {
     let (left, top) = block_origin(cx, area, 84.0);
     let y = |dip: f32, height: f32| top + (dip + slide_dip + height / 2.0) * cx.scale;

@@ -1,8 +1,9 @@
-//! The Spotlight command bar: a borderless popup on the notch thread that searches apps, files, calculations and system
-//! actions through the core engine and runs the chosen result. The Spotlight shortcut opens and closes it.
+//! The Spotlight command bar: a borderless Slint window that searches apps, files, calculations and system actions
+//! through the core engine and runs the chosen result. The Spotlight shortcut opens and closes it.
 //!
-//! [`model`] holds the query, the rows and the events; [`engine`] runs searches on its own thread; [`paint`] draws the
-//! bar. [`layout`], [`list`], [`rows`], [`command`] and the helpers in [`engine`] are pure and unit-tested.
+//! [`model`] holds the query, the rows and the keys; [`engine`] runs searches on its own thread; [`session`] is the
+//! window on the shared Slint thread, laid out in `ui/spotlight/spotlight.slint`. [`layout`], [`list`], [`rows`],
+//! [`command`] and the helpers in [`engine`] are pure and unit-tested.
 
 mod command;
 mod engine;
@@ -10,39 +11,25 @@ mod icons;
 mod layout;
 mod list;
 mod model;
-mod paint;
+#[cfg(windows)]
+mod place;
 mod rows;
+mod session;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::path::Path;
 
+use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use vnotch_core::settings::model::NotchSettings;
+use vnotch_core::spotlight::{SpotlightResultKind, SpotlightSearchItem};
 
-use crate::log;
+use crate::i18n::{self, tr};
 use crate::settings_ui::live;
-use crate::window_kit::popup::{Handler, Placement, Popup, Spec};
+use crate::slint_ui::generated::SpotlightWindow;
+use crate::slint_ui::{offscreen, runtime};
 
-use model::Spotlight;
+use rows::Row;
 
-/// The window: as wide as the panel and as tall as the largest list, placed about 28 % down the monitor.
-pub const SPEC: Spec = Spec {
-    size: (layout::WIDTH, layout::max_height()),
-    corner_radius: layout::CORNER,
-    placement: Placement {
-        min_top: 96.0,
-        top_fraction: 0.28,
-    },
-};
-
-/// The bar's model and its window, created on first use and kept until shutdown.
-struct Slot {
-    model: Rc<RefCell<Spotlight>>,
-    popup: Rc<Popup>,
-}
-
-thread_local! {
-    static SLOT: RefCell<Option<Slot>> = const { RefCell::new(None) };
-}
+pub(crate) use session::close_for_shutdown;
 
 /// The shortcut the bar answers to: the setting's text, or empty when the bar is off.
 #[must_use]
@@ -56,47 +43,86 @@ pub fn hotkey_gesture(settings: &NotchSettings) -> String {
 
 /// Opens the bar when it is hidden and hides it when it is shown: the Spotlight shortcut.
 pub fn toggle() {
-    if let Err(e) = try_toggle() {
-        log::error("SPOTLIGHT", &e);
+    runtime::post(session::toggle);
+}
+
+/// Renders the bar offscreen to a PNG at `scale`, for `--snapshot-window spotlight`: sample results for `query`
+/// (`co` when none is given), or the empty bar for an empty query.
+///
+/// # Errors
+/// Returns a message when the window cannot be created, drawn or saved.
+pub fn write_snapshot(path: &Path, scale: f32, query: Option<&str>) -> Result<(), String> {
+    i18n::init(&live::current().language);
+    let window = offscreen::install()?;
+    let view = SpotlightWindow::new().map_err(|e| format!("window: {e}"))?;
+    crate::slint_ui::sync_accent(&view);
+    let query = query.unwrap_or("co");
+    let samples = if query.is_empty() {
+        Vec::new()
+    } else {
+        rows::group_rows(sample_rows(query))
+    };
+    let headers: Vec<_> = (0..samples.len())
+        .map(|i| rows::header_above(&samples, i).map(rows::Group::label_key))
+        .collect();
+    let shown = std::rc::Rc::new(VecModel::default());
+    session::fill_rows(&shown, &samples, &headers, |icon| {
+        sample_icon(icon, &samples)
+    });
+    let header_count = headers.iter().flatten().count();
+    view.set_list_height(layout::list_height(header_count, samples.len()));
+    view.set_rows(ModelRc::from(std::rc::Rc::clone(&shown)));
+    view.set_selected_slot(if samples.is_empty() { -1 } else { 0 });
+    view.set_query(query.into());
+    session::set_texts(&view);
+    view.set_chip("Alt+Space".into());
+    view.set_backdrop(slint::Color::from_rgb_u8(0x55, 0x55, 0x60));
+    let size = (view.get_panel_width(), view.get_panel_height());
+    debug_assert_eq!(shown.row_count(), samples.len());
+    offscreen::render_png(&window, &view, size, scale, path)
+}
+
+/// Rows of every kind for the snapshot: an app with a loaded icon, a folder, a calculation, a system action and the
+/// browser entry.
+fn sample_rows(query: &str) -> Vec<Row> {
+    let item = |kind, title: &str, subtitle: &str, target: &str| {
+        Row::from_item(
+            SpotlightSearchItem::new(target, kind, title, target).with_subtitle(subtitle),
+            tr,
+        )
+    };
+    vec![
+        item(
+            SpotlightResultKind::Application,
+            "Visual Studio Code",
+            "",
+            "C:\\Apps\\Code.exe",
+        ),
+        item(
+            SpotlightResultKind::Folder,
+            "Code projects with a deliberately very long folder name that must be trimmed",
+            "",
+            "C:\\Users\\me\\Projects\\code",
+        ),
+        item(SpotlightResultKind::Calculation, "2 + 2 = 4", "", "4"),
+        item(
+            SpotlightResultKind::SystemAction,
+            "Lock",
+            "",
+            "vnotch-action:lock",
+        ),
+        Row::web(query, "https://www.google.com/search?q=%s", tr),
+    ]
+}
+
+/// A flat blue square for the first sample row, standing in for a loaded shell icon.
+fn sample_icon(icon: &rows::Icon, samples: &[Row]) -> Option<Image> {
+    if samples.first().is_none_or(|first| &first.icon != icon) {
+        return None;
     }
-}
-
-/// Destroys the bar's window. Called once the message loop has ended.
-pub fn shutdown() {
-    SLOT.with(|slot| drop(slot.borrow_mut().take()));
-}
-
-fn try_toggle() -> Result<(), String> {
-    let (model, popup) = ensure()?;
-    if popup.is_visible() {
-        popup.hide();
-        return Ok(());
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(48, 48);
+    for px in buffer.make_mut_slice() {
+        *px = Rgba8Pixel::new(0x1f, 0x6f, 0xeb, 0xff);
     }
-    model.borrow_mut().open(&live::current(), popup.host());
-    popup.show();
-    Ok(())
-}
-
-/// The bar's model and window, creating them on first use.
-fn ensure() -> Result<(Rc<RefCell<Spotlight>>, Rc<Popup>), String> {
-    SLOT.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        if slot.is_none() {
-            *slot = Some(create()?);
-        }
-        let current = slot
-            .as_ref()
-            .ok_or_else(|| "spotlight window missing".to_owned())?;
-        Ok((Rc::clone(&current.model), Rc::clone(&current.popup)))
-    })
-}
-
-fn create() -> Result<Slot, String> {
-    let model = Rc::new(RefCell::new(Spotlight::new(&live::current())));
-    let popup = Popup::create(SPEC, &model)?;
-    model.borrow_mut().attach(popup.hwnd())?;
-    Ok(Slot {
-        model,
-        popup: Rc::new(popup),
-    })
+    Some(Image::from_rgba8_premultiplied(buffer))
 }

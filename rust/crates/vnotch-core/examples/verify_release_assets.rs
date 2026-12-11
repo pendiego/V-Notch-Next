@@ -26,7 +26,7 @@ use vnotch_core::updater::{
     try_parse_release_version, verify_signed_manifest,
 };
 
-const RELEASE_URL: &str = "https://github.com/w0otdev/V-Notch/releases/download";
+const RELEASE_URL: &str = "https://github.com/pendiego/V-Notch-Next/releases/download";
 
 struct Args {
     assets: PathBuf,

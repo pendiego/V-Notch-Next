@@ -582,9 +582,9 @@ mod tests {
 
         let approved_json = json!({
             "InstallerName": "V-Notch-Setup.exe",
-            "DownloadUrl": "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe",
-            "ManifestUrl": "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe.manifest.json",
-            "ManifestSignatureUrl": "https://github.com/w0otdev/V-Notch/releases/download/v99.4.0/V-Notch-Setup.exe.manifest.sig"
+            "DownloadUrl": "https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe",
+            "ManifestUrl": "https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe.manifest.json",
+            "ManifestSignatureUrl": "https://github.com/pendiego/V-Notch-Next/releases/download/v99.4.0/V-Notch-Setup.exe.manifest.sig"
         })
         .to_string();
         let mut approved = 0u8;
@@ -704,7 +704,7 @@ mod tests {
     }
 
     fn hook_download_req_json(pem: &str, dst: &str) -> String {
-        let root = "https://github.com/w0otdev/V-Notch/releases/download/v99.1.0/V-Notch-Setup.exe";
+        let root = "https://github.com/pendiego/V-Notch-Next/releases/download/v99.1.0/V-Notch-Setup.exe";
         json!({
             "downloadUrl": root,
             "manifestUrl": format!("{root}.manifest.json"),
@@ -892,7 +892,7 @@ mod tests {
         };
         let updater = create_hooked_test_updater(&mut state);
         let probe_req = json!({
-            "url": "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/V-Notch-Setup.exe",
+            "url": "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/V-Notch-Setup.exe",
             "requireReleaseOrigin": true,
             "headers": [["Accept", "application/octet-stream"]]
         })
@@ -937,7 +937,7 @@ mod tests {
             VN_OK
         );
         let dl_req = json!({
-            "downloadUrl": "https://github.com/w0otdev/V-Notch/releases/download/v2.0.0/V-Notch-Setup.exe",
+            "downloadUrl": "https://github.com/pendiego/V-Notch-Next/releases/download/v2.0.0/V-Notch-Setup.exe",
             "destinationPath": dst.display().to_string()
         })
         .to_string();

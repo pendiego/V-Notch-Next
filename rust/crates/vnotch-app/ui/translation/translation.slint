@@ -1,0 +1,685 @@
+import { Midnight } from "../theme/midnight.slint";
+import { MButton } from "../theme/components.slint";
+// The translation window in the Midnight language (board parts/win_spotlight_translation.py), 560 x 372 DIPs.
+export global TranslationBridge {
+    // Enter: translate this text.
+    callback submit(string);
+    // The user changed the input text.
+    callback edited(string);
+    // Ctrl+Tab.
+    callback cycle-target();
+    // Ctrl+Shift+C, a click on the result, or the Copy button.
+    callback copy-result();
+    // A model button along the bottom edge, by index.
+    callback press(int);
+    // Ctrl+D (0), Ctrl+O (1), Ctrl+P (2).
+    callback shortcut(int);
+    // Esc, or the Close button.
+    callback hide();
+    // The swap button: exchange the languages (and the text with its translation).
+    callback swap();
+    // A row of the language list, by its index in `source-options` / `target-options`.
+    callback pick-source(int);
+    callback pick-target(int);
+}
+
+// A button as wide as its label needs, up to `limit`.
+component AutoButton inherits Rectangle {
+    in property <string> label;
+    in property <int> kind: 1;
+    in property <bool> enabled: true;
+    in property <length> limit: 9999px;
+    callback clicked();
+
+    width: min(root.limit, measure.preferred-width + 32px);
+    height: 28px;
+
+    measure := Text {
+        visible: false;
+        text: root.label;
+        font-size: 12px;
+        font-weight: Midnight.bold;
+    }
+
+    MButton {
+        label: root.label;
+        kind: root.kind;
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A model action in the footer: elides its label to the width it is given.
+component ActionChip inherits Rectangle {
+    in property <string> label;
+    in property <length> limit: 9999px;
+    callback clicked();
+
+    width: min(root.limit, measure.preferred-width + 24px);
+    height: 28px;
+    border-radius: Midnight.r-md;
+    background: ta.pressed ? Midnight.s1 : ta.has-hover ? Midnight.s3 : Midnight.s2;
+
+    measure := Text {
+        visible: false;
+        text: root.label;
+        font-size: 12px;
+        font-weight: Midnight.bold;
+    }
+
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.label;
+        color: Midnight.ink;
+        font-size: 12px;
+        font-weight: Midnight.bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A language selector: a small caption over the language, with a chevron.
+component LangField inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> open;
+    callback clicked();
+
+    width: 236px;
+    height: 48px;
+    border-radius: Midnight.r-sm;
+    background: ta.has-hover ? Midnight.s3 : Midnight.s2;
+    border-width: root.open ? 1px : 0px;
+    border-color: Midnight.accent;
+
+    Text {
+        x: 12px;
+        y: 7px;
+        width: parent.width - 24px;
+        text: root.label;
+        color: Midnight.ink3;
+        font-size: Midnight.caption;
+        overflow: elide;
+    }
+
+    Text {
+        x: 12px;
+        y: 23px;
+        width: parent.width - 24px - 22px;
+        text: root.value;
+        color: Midnight.ink;
+        font-size: Midnight.body;
+        overflow: elide;
+    }
+
+    Path {
+        x: parent.width - 12px - 14px;
+        y: 17px;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M6,9 L12,15 L18,9";
+        fill: transparent;
+        stroke: Midnight.ink2;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component TranslationWindow inherits Window {
+    in property <string> heading;
+    in property <string> offline;
+    in property <string> source-label;
+    in property <string> target-label;
+    in property <string> original-label;
+    in property <string> press-enter;
+    in property <string> copy-label;
+    in property <string> close-label;
+    in property <string> translate-label;
+    in property <string> source-name;
+    in property <string> target-name;
+    // Rows of the two language lists and the row each currently has.
+    in property <[string]> source-options;
+    in property <[string]> target-options;
+    in property <int> source-index;
+    in property <int> target-index;
+    in property <bool> swap-enabled;
+    // The open language list: 0 none, 1 source, 2 target.
+    in-out property <int> popup: 0;
+    in-out property <string> input-text;
+    in property <bool> has-result;
+    in property <string> result;
+    in property <bool> result-long;
+    // Bumped for every new result: the result scrolls back to the top.
+    in property <int> result-rev;
+    // A translation is running.
+    in property <bool> translating;
+    in property <string> status;
+    // 0 normal, 1 warning, 2 error.
+    in property <int> tone;
+    // The status line is the "model installed" confirmation.
+    in property <bool> status-ready;
+    in property <bool> has-card;
+    in property <string> card-title;
+    // -1 while the progress cannot be told.
+    in property <int> card-percent;
+    in property <string> card-detail;
+    in property <[string]> buttons;
+
+    // Gives the input the keyboard focus.
+    public function focus-input() {
+        input.focus();
+    }
+    // Puts the caret at a byte offset of the input text.
+    public function set-caret(offset: int) {
+        input.set-selection-offsets(offset, offset);
+    }
+
+    title: root.heading;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 560px;
+    height: 372px;
+    default-font-family: Midnight.font;
+
+    out property <bool> glyph-shown: root.tone != 0 || root.status-ready;
+
+    Rectangle {
+        border-radius: 22px;
+        background: Midnight.notch.with-alpha(0.98);
+    }
+
+    // Header.
+    Text {
+        x: Midnight.pad;
+        y: 14px;
+        width: 300px;
+        height: 24px;
+        text: root.heading;
+        color: Midnight.ink;
+        font-size: Midnight.title;
+        font-weight: Midnight.bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: Midnight.pad + 200px;
+        y: 14px;
+        width: parent.width - 2 * Midnight.pad - 200px;
+        height: 24px;
+        text: root.offline;
+        color: Midnight.ink3;
+        font-size: Midnight.caption;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Language selectors and the swap button.
+    LangField {
+        x: Midnight.pad;
+        y: 48px;
+        label: root.source-label;
+        value: root.source-name;
+        open: root.popup == 1;
+        clicked => {
+            root.popup = root.popup == 1 ? 0 : 1;
+        }
+    }
+
+    LangField {
+        x: parent.width - Midnight.pad - self.width;
+        y: 48px;
+        label: root.target-label;
+        value: root.target-name;
+        open: root.popup == 2;
+        clicked => {
+            root.popup = root.popup == 2 ? 0 : 2;
+        }
+    }
+
+    Rectangle {
+        x: 264px;
+        y: 56px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: swap-ta.has-hover && root.swap-enabled ? Midnight.s3 : Midnight.s2;
+        opacity: root.swap-enabled ? 1.0 : 0.4;
+
+        Path {
+            x: 8px;
+            y: 8px;
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M7,4 L3,8 L7,12 M3,8 H17 M17,12 L21,16 L17,20 M21,16 H7";
+            fill: transparent;
+            stroke: Midnight.ink;
+            stroke-width: 1.6px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+
+        swap-ta := TouchArea {
+            enabled: root.swap-enabled;
+            clicked => {
+                TranslationBridge.swap();
+            }
+        }
+    }
+
+    // Source card: the text to translate.
+    Rectangle {
+        x: Midnight.pad;
+        y: 108px;
+        width: parent.width - 2 * Midnight.pad;
+        height: 92px;
+        border-radius: Midnight.r-md;
+        background: Midnight.s1;
+
+        Text {
+            x: 14px;
+            y: 12px;
+            text: root.original-label;
+            color: Midnight.ink3;
+            font-size: Midnight.caption;
+        }
+    }
+
+    Text {
+        x: 34px;
+        y: 140px;
+        visible: root.input-text == "";
+        text: "Enter text to translate";
+        color: Midnight.ink3;
+        font-size: Midnight.body;
+    }
+
+    Flickable {
+        x: 34px;
+        y: 140px;
+        width: 492px;
+        height: 52px;
+        content-width: self.width;
+        content-height: max(input.preferred-height, self.height);
+
+        input := TextInput {
+            width: parent.content-width;
+            height: parent.content-height;
+            text <=> root.input-text;
+            wrap: word-wrap;
+            color: Midnight.ink;
+            font-size: Midnight.body;
+            selection-background-color: Midnight.accent-soft;
+            selection-foreground-color: Midnight.ink;
+
+            edited => {
+                TranslationBridge.edited(self.text);
+            }
+
+            // Keeps the caret in view.
+            cursor-position-changed(position) => {
+                if (position.y + parent.content-y < 0px) {
+                    parent.content-y = -position.y;
+                } else if (position.y + 17px + parent.content-y > parent.height) {
+                    parent.content-y = parent.height - position.y - 17px;
+                }
+            }
+
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    if (root.popup != 0) {
+                        root.popup = 0;
+                    } else {
+                        TranslationBridge.hide();
+                    }
+                    return accept;
+                }
+                if (event.text == Key.Return && !event.modifiers.shift) {
+                    TranslationBridge.submit(self.text);
+                    return accept;
+                }
+                if (event.modifiers.control) {
+                    if (event.text == Key.Tab) {
+                        TranslationBridge.cycle-target();
+                        return accept;
+                    }
+                    if (event.modifiers.shift && (event.text == "c" || event.text == "C")) {
+                        TranslationBridge.copy-result();
+                        return accept;
+                    }
+                    if (event.text == "d" || event.text == "D") {
+                        TranslationBridge.shortcut(0);
+                        return accept;
+                    }
+                    if (event.text == "o" || event.text == "O") {
+                        TranslationBridge.shortcut(1);
+                        return accept;
+                    }
+                    if (event.text == "p" || event.text == "P") {
+                        TranslationBridge.shortcut(2);
+                        return accept;
+                    }
+                }
+                reject
+            }
+        }
+    }
+
+    // Result card: the translation, its loading skeleton, or the hint; a click on a result copies it.
+    if !root.has-card : Rectangle {
+        x: Midnight.pad;
+        y: 212px;
+        width: parent.width - 2 * Midnight.pad;
+        height: 92px;
+        border-radius: Midnight.r-md;
+        background: root.has-result || root.translating ? Midnight.s2 : transparent;
+        border-width: root.has-result || root.translating ? 0px : 1px;
+        border-color: Midnight.hair-strong;
+
+        Text {
+            x: 14px;
+            y: 12px;
+            text: root.target-name;
+            color: Midnight.ink3;
+            font-size: Midnight.caption;
+        }
+
+        if !root.has-result && !root.translating : Text {
+            x: 14px;
+            y: 32px;
+            width: parent.width - 28px;
+            text: root.press-enter;
+            color: Midnight.ink3;
+            font-size: Midnight.body;
+            overflow: elide;
+        }
+
+        if !root.has-result && root.translating : Rectangle {
+            x: 14px;
+            y: 36px;
+            width: 380px;
+            height: 10px;
+            border-radius: 5px;
+            background: Midnight.s3;
+        }
+
+        if !root.has-result && root.translating : Rectangle {
+            x: 14px;
+            y: 54px;
+            width: 300px;
+            height: 10px;
+            border-radius: 5px;
+            background: Midnight.s3;
+        }
+
+        if !root.has-result && root.translating : Rectangle {
+            x: 14px;
+            y: 78px;
+            width: parent.width - 28px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: Midnight.track;
+            clip: true;
+
+            Rectangle {
+                width: parent.width * 0.4;
+                x: (parent.width - self.width) * abs(2 * mod(animation-tick() / 1.4s, 1.0) - 1);
+                border-radius: 1.5px;
+                background: Midnight.accent;
+            }
+        }
+
+        if root.has-result : Flickable {
+            // Scrolls back to the top for every new result.
+            property <int> rev: root.result-rev;
+
+            changed rev => {
+                self.content-y = 0px;
+            }
+
+            x: 14px;
+            y: 30px;
+            width: parent.width - 28px;
+            height: 56px;
+            content-width: self.width;
+            content-height: max(result-text.preferred-height, self.height);
+
+            result-text := Text {
+                width: parent.content-width;
+                text: root.result;
+                wrap: word-wrap;
+                color: Midnight.ink;
+                font-size: root.result-long ? Midnight.body : Midnight.title;
+                font-weight: Midnight.bold;
+            }
+
+            TouchArea {
+                width: parent.content-width;
+                height: parent.content-height;
+                clicked => {
+                    TranslationBridge.copy-result();
+                }
+            }
+        }
+    }
+
+    // Progress card of a download or an import, in the place of the result card.
+    if root.has-card : Rectangle {
+        x: Midnight.pad;
+        y: 212px;
+        width: parent.width - 2 * Midnight.pad;
+        height: 92px;
+        border-radius: Midnight.r-md;
+        background: Midnight.s2;
+
+        percent := Text {
+            x: parent.width - 14px - self.width;
+            y: 12px;
+            text: root.card-percent >= 0 ? root.card-percent + "%" : "";
+            color: Midnight.ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+        }
+
+        Text {
+            x: 14px;
+            y: 12px;
+            width: parent.width - 28px - percent.width - 8px;
+            text: root.card-title;
+            color: Midnight.ink;
+            font-size: Midnight.label;
+            font-weight: Midnight.bold;
+            overflow: elide;
+        }
+
+        Rectangle {
+            x: 14px;
+            y: 36px;
+            width: parent.width - 28px;
+            height: 4px;
+            border-radius: 2px;
+            background: Midnight.track;
+            clip: true;
+
+            Rectangle {
+                width: root.card-percent >= 0 ? max(4px, parent.width * min(root.card-percent, 100) / 100) : parent.width * 0.3;
+                x: root.card-percent >= 0 ? 0px : (parent.width - self.width) * abs(2 * mod(animation-tick() / 1.4s, 1.0) - 1);
+                border-radius: 2px;
+                background: Midnight.accent;
+            }
+        }
+
+        Text {
+            x: 14px;
+            y: 50px;
+            width: parent.width - 28px;
+            text: root.card-detail;
+            color: Midnight.ink3;
+            font-size: Midnight.caption;
+            overflow: elide;
+        }
+    }
+
+    // Status line.
+    Path {
+        visible: root.glyph-shown;
+        x: Midnight.pad;
+        y: 311px;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.tone == 0 ? "M5,12.5 L10,17 L19,7" : "M12,4 L21,20 H3 Z M12,10 V14 M12,17.2 V17.4";
+        fill: transparent;
+        stroke: root.tone == 2 ? Midnight.danger : root.tone == 1 ? Midnight.warn : Midnight.ink2;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    Text {
+        x: Midnight.pad + (root.glyph-shown ? 22px : 0px);
+        y: 310px;
+        width: parent.width - 2 * Midnight.pad - (root.glyph-shown ? 22px : 0px);
+        height: 16px;
+        text: root.status;
+        color: root.tone == 2 ? Midnight.danger : root.tone == 1 ? Midnight.warn : Midnight.ink2;
+        font-size: Midnight.body;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Footer: the model actions on the left, Copy (or Translate) and Close on the right.
+    right-actions := HorizontalLayout {
+        x: parent.width - Midnight.pad - self.preferred-width;
+        y: 332px;
+        height: 28px;
+        spacing: 8px;
+
+        if root.has-result || root.translating || root.input-text == "" : AutoButton {
+            label: root.copy-label;
+            kind: root.has-result ? 0 : 1;
+            enabled: root.has-result;
+            clicked => {
+                TranslationBridge.copy-result();
+            }
+        }
+
+        if !root.has-result && !root.translating && root.input-text != "" : AutoButton {
+            label: root.translate-label;
+            kind: 0;
+            clicked => {
+                TranslationBridge.submit(root.input-text);
+            }
+        }
+
+        AutoButton {
+            label: root.close-label;
+            kind: 3;
+            clicked => {
+                TranslationBridge.hide();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: Midnight.pad;
+        y: 332px;
+        height: 28px;
+        spacing: 8px;
+        alignment: start;
+
+        for label[index] in root.buttons : ActionChip {
+            label: label;
+            limit: max(0px, (right-actions.x - 12px - Midnight.pad - 8px * (root.buttons.length - 1)) / max(1, root.buttons.length));
+            clicked => {
+                TranslationBridge.press(index);
+            }
+        }
+    }
+
+    // A click anywhere else closes the open language list.
+    if root.popup != 0 : TouchArea {
+        clicked => {
+            root.popup = 0;
+        }
+    }
+
+    if root.popup != 0 : popup-box := Rectangle {
+        property <[string]> options: root.popup == 1 ? root.source-options : root.target-options;
+        property <int> chosen: root.popup == 1 ? root.source-index : root.target-index;
+
+        x: root.popup == 1 ? Midnight.pad : root.width - Midnight.pad - 240px;
+        y: 100px;
+        width: 240px;
+        height: 232px;
+        border-radius: Midnight.r-md;
+        background: Midnight.s1;
+        border-width: 1px;
+        border-color: Midnight.hair;
+        clip: true;
+
+        list := Flickable {
+            y: 4px;
+            height: 224px;
+            content-width: self.width;
+            content-height: popup-box.options.length * 28px;
+            // Opens with the current language in view.
+            init => {
+                self.content-y = -max(0px, min(popup-box.chosen * 28px - 84px, self.content-height - self.height));
+            }
+
+            for name[i] in popup-box.options : Rectangle {
+                y: i * 28px;
+                height: 28px;
+                background: i == popup-box.chosen ? Midnight.s3 : row-ta.has-hover ? Midnight.s2 : transparent;
+
+                Text {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    text: name;
+                    color: Midnight.ink;
+                    font-size: Midnight.body;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                row-ta := TouchArea {
+                    clicked => {
+                        if (root.popup == 1) {
+                            TranslationBridge.pick-source(i);
+                        } else {
+                            TranslationBridge.pick-target(i);
+                        }
+                        root.popup = 0;
+                        input.focus();
+                    }
+                }
+            }
+        }
+    }
+}

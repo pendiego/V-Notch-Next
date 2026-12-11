@@ -8,15 +8,62 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
+#[cfg(not(windows))]
+use self::unavailable::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_network};
 use vnotch_core::perf::{PerfHealthLevel, PerfSampleInput, PerfSnapshot, SystemMonitorState};
+#[cfg(windows)]
 use vnotch_rust::sys::m03::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_network};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+#[cfg(windows)]
 use windows::core::Result;
 
-use crate::draw::{Color, DrawCx, FitText, LocalTime, Weight, Widget};
+use crate::draw::Color;
+#[cfg(windows)]
+use crate::draw::{DrawCx, FitText, LocalTime, Weight, Widget};
+#[cfg(windows)]
 use crate::gfx::{Gfx, Scene};
 use crate::i18n;
 use crate::visualizer::primary_refresh_hz;
+
+#[cfg(not(windows))]
+/// Linux stand-ins for the Windows performance engine: no GPU, network or monitor counters are read
+/// yet, so the panel shows zeros and no alerts.
+mod unavailable {
+    use vnotch_core::perf::{PerfSampleInput, PerfSnapshot, SystemMonitorState};
+
+    pub fn find_best_gpu_adapter() -> Option<(String, u64)> {
+        None
+    }
+
+    pub fn sysmon_sample_network(
+        _state: &mut SystemMonitorState,
+    ) -> Result<(f64, f64), &'static str> {
+        Err("unsupported on this platform")
+    }
+
+    #[derive(Default)]
+    pub struct PerfMonitorHost;
+
+    impl PerfMonitorHost {
+        pub fn new(_enabled: bool) -> Self {
+            Self
+        }
+
+        pub fn tick(&mut self, _input: &PerfSampleInput) -> PerfSnapshot {
+            PerfSnapshot::default()
+        }
+
+        pub fn get_logs(&self, _verbose: bool) -> Vec<LogEntry> {
+            Vec::new()
+        }
+    }
+
+    pub struct LogEntry {
+        pub category: String,
+        pub message: String,
+    }
+}
 
 /// Panel repaint and resampling period, in ms (C# `DebugWindow._updateTimer`).
 const PANEL_PERIOD_MS: u32 = 200;
@@ -30,21 +77,27 @@ const MAX_FRAME_GAP_MS: f64 = 100.0;
 const GLASS_WINDOW_MS: f64 = 400.0;
 /// Newest bottleneck alerts shown.
 const ALERT_LINES: usize = 2;
+#[cfg(windows)]
 /// Content opacity above which the page, and so the panel, is drawn; the same threshold `gfx` uses.
 const PANEL_VISIBLE_ALPHA: f32 = 0.01;
+#[cfg(windows)]
 /// Panel font size and line height, in DIPs.
 const FONT_DIP: f32 = 10.0;
+#[cfg(windows)]
 const LINE_DIP: f32 = 13.0;
+#[cfg(windows)]
 /// Panel inset from the notch edges, in DIPs.
 const INSET_DIP: f32 = 10.0;
 /// Shown when no GPU adapter is found (C# `GpuMonitorService`).
 const DEFAULT_GPU_NAME: &str = "DirectX Display Adapter";
 
+#[cfg(windows)]
 const BACKDROP: Color = Color(6, 6, 6, 232);
+#[cfg(windows)]
 const BODY: Color = Color(238, 238, 238, 255);
-const NOMINAL: Color = Color(0x81, 0xC7, 0x84, 0xFF);
-const WARNING: Color = Color(0xFF, 0xB7, 0x4D, 0xFF);
-const CRITICAL: Color = Color(0xE5, 0x73, 0x73, 0xFF);
+const NOMINAL: Color = crate::theme::OK;
+const WARNING: Color = crate::theme::WARN;
+const CRITICAL: Color = crate::theme::DANGER;
 const MIB: f64 = 1024.0 * 1024.0;
 const GIB: f64 = MIB * 1024.0;
 
@@ -89,6 +142,7 @@ impl DebugHud {
         }
     }
 
+    #[cfg(windows)]
     /// Draws one frame through `gfx`, with the panel over `page` while the HUD is on. Measures the frame
     /// and the Liquid Glass submission when it is on.
     ///
@@ -118,10 +172,42 @@ impl DebugHud {
         drawn
     }
 
+    /// One tick of the Slint notch, which draws no `gfx` frame: counts the frame (the Slint notch has no glass skin yet), resamples the OS counters once per
+    /// panel period while the page `visible`, and returns the panel's text. `None` while the HUD is off or nothing
+    /// has been sampled yet.
+    pub fn tick(&self, visible: bool) -> Option<PanelText> {
+        let mut slot = self.session.borrow_mut();
+        let session = slot.as_mut()?;
+        let now = self.clock_ms();
+        session.record_frame(now, false);
+        if visible {
+            session.sample(now);
+        }
+        session.panel.as_ref().map(|p| PanelText {
+            left: p.left.clone(),
+            right: p.right.clone(),
+            badge: p.badge.clone(),
+            badge_rgb: (p.badge_color.0, p.badge_color.1, p.badge_color.2),
+        })
+    }
+
     /// Milliseconds since the HUD was created.
     fn clock_ms(&self) -> f64 {
         self.epoch.elapsed().as_secs_f64() * 1000.0
     }
+}
+
+/// The panel's text as the Slint notch paints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelText {
+    /// The left column.
+    pub left: String,
+    /// The right column below the badge.
+    pub right: String,
+    /// The health badge text.
+    pub badge: String,
+    /// The badge's colour.
+    pub badge_rgb: (u8, u8, u8),
 }
 
 /// Everything the HUD keeps while it is on.
@@ -392,6 +478,7 @@ struct Panel {
     badge_color: Color,
 }
 
+#[cfg(windows)]
 impl Panel {
     fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
         let (width, height) = (area.right - area.left, area.bottom - area.top);
@@ -408,6 +495,7 @@ impl Panel {
     }
 }
 
+#[cfg(windows)]
 /// Draws `text` wrapped at `bounds` = `(x, y, width)` and returns the drawn height.
 fn wrapped(cx: &DrawCx<'_>, text: &str, color: Color, bounds: (f32, f32, f32)) -> Result<f32> {
     let block = FitText {
@@ -421,12 +509,14 @@ fn wrapped(cx: &DrawCx<'_>, text: &str, color: Color, bounds: (f32, f32, f32)) -
     cx.text_wrapped(&block, (bounds.0, bounds.1), bounds.2)
 }
 
+#[cfg(windows)]
 /// The page with the HUD panel drawn over it.
 struct Layer<'a> {
     page: &'a dyn Widget,
     session: &'a Session,
 }
 
+#[cfg(windows)]
 impl Widget for Layer<'_> {
     fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
         self.page.draw(cx, area, time)?;

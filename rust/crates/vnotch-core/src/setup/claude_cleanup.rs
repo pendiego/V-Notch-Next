@@ -9,13 +9,12 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::ai_usage::claude_bridge::{
-    build_claude_bridge_command_utf8, patch_claude_settings_remove,
-};
+use crate::ai_usage::claude_bridge::{LEGACY_SCRIPT, patch_claude_settings_remove};
 use crate::error::VnCoreError;
 use crate::seam::FileReparseInspector;
 use crate::security::paths::{is_reparse_point_attr, validate_delete_path};
 
+const SAMPLE_FILE: &str = "claude.json";
 const MAX_CLAUDE_SETTINGS_BYTES: usize = 1024 * 1024;
 static CLAUDE_TMP_NONCE: AtomicU64 = AtomicU64::new(1);
 
@@ -45,17 +44,18 @@ pub fn remove_claude_usage_bridge(
     };
     ensure_no_reparse_ancestors(settings_path, &policy)?;
     let original = read_bounded_utf8(settings_path, MAX_CLAUDE_SETTINGS_BYTES)?;
-    let expected_cmd =
-        build_claude_bridge_command_utf8(&data_dir.join("claude-statusline.ps1").to_string_lossy());
-    let Some(patched_json) = patch_claude_settings_remove(&original, &expected_cmd)? else {
+    let Some(patched_json) = patch_claude_settings_remove(&original, data_dir)? else {
         return Ok(false);
     };
     write_settings_atomic(settings_path, &patched_json, &original, &policy)?;
 
-    let claude_json = data_dir.join("claude.json");
-    ensure_no_reparse_ancestors(&claude_json, &policy)?;
-    if claude_json.exists() {
-        fs::remove_file(&claude_json).map_err(|e| VnCoreError::Failure(e.to_string()))?;
+    // The data files; the script is what an older build deployed.
+    for name in [SAMPLE_FILE, LEGACY_SCRIPT] {
+        let file = data_dir.join(name);
+        ensure_no_reparse_ancestors(&file, &policy)?;
+        if file.exists() {
+            fs::remove_file(&file).map_err(|e| VnCoreError::Failure(e.to_string()))?;
+        }
     }
     Ok(true)
 }
@@ -153,14 +153,15 @@ mod tests {
     #[test]
     #[cfg_attr(miri, ignore)]
     fn removes_matching_status_line_and_preserves_custom_command() {
+        use crate::ai_usage::claude_bridge::build_claude_bridge_command_utf8;
+
         let root = std::env::temp_dir().join(format!("vnotch-claude-{}", std::process::id()));
         let (data_dir, claude_dir) = (root.join("ai-usage"), root.join(".claude"));
         fs::create_dir_all(&data_dir).unwrap();
         fs::create_dir_all(&claude_dir).unwrap();
         let settings_path = claude_dir.join("settings.json");
-        let cmd = build_claude_bridge_command_utf8(
-            &data_dir.join("claude-statusline.ps1").to_string_lossy(),
-        );
+        let cmd =
+            build_claude_bridge_command_utf8(r"C:\V-Notch\vnotch.exe", &data_dir.to_string_lossy());
         let initial_jsonc = format!(
             "// user comment\n{{\n  \"theme\": \"dark\",\n  \"statusLine\": {{ \"type\": \"command\", \"command\": {} }},\n}}\n",
             serde_json::to_string(&cmd).unwrap()

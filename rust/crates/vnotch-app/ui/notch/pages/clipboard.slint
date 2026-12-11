@@ -1,0 +1,140 @@
+// The Clipboard page on Slint (`src/notch_ui/pages/clipboard`): search, category chips, the strip of cards, the card
+// menu, the details, categories and reset panels, the Private lock, the delete and label dialogs, the approval prompt
+// and the status toast. Positions are DIPs from the notch's top-left, as the Direct2D painter (`widgets/clipboard_page`)
+// had them. The page box is 620x302.
+
+import { ClipboardBridge } from "clipboard/bridge.slint";
+import { Header, ChipRow, Strip } from "clipboard/strip.slint";
+import { LockScreen, DetailsPanel, GroupsPanel, ResetPanel, ApprovalPanel, StatusToast, DeleteDialog, LabelDialog, CardMenu } from "clipboard/overlays.slint";
+
+export { ClipboardBridge, ClipChip, ClipCard, ClipDot, ClipMenuRow, ClipGroup, ClipIcons, ClipText } from "clipboard/bridge.slint";
+
+export component ClipboardPage inherits FocusScope {
+    focus-on-click: false;
+    // Escape closes the topmost thing or ends the typing; the unhandled key bubbles up from a focused `TextInput`. The
+    // card shortcuts apply while no field holds the keyboard.
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            ClipboardBridge.escape();
+            return accept;
+        }
+        if ClipboardBridge.focus != 0 {
+            return reject;
+        }
+        if event.modifiers.control && event.text == "a" {
+            ClipboardBridge.card-key(1);
+            return accept;
+        }
+        if event.modifiers.control && event.text == "c" {
+            ClipboardBridge.card-key(2);
+            return accept;
+        }
+        if event.text == Key.Return {
+            ClipboardBridge.card-key(2);
+            return accept;
+        }
+        if event.text == Key.Delete {
+            ClipboardBridge.card-key(3);
+            return accept;
+        }
+        if event.text == Key.LeftArrow || event.text == Key.UpArrow {
+            ClipboardBridge.card-key(4);
+            return accept;
+        }
+        if event.text == Key.RightArrow || event.text == Key.DownArrow {
+            ClipboardBridge.card-key(5);
+            return accept;
+        }
+        if event.text == Key.Home {
+            ClipboardBridge.card-key(6);
+            return accept;
+        }
+        if event.text == Key.End {
+            ClipboardBridge.card-key(7);
+            return accept;
+        }
+        reject
+    }
+
+    // Rust moves the keyboard; the fields report their own focus back, so a click in a field and a call from Rust agree.
+    // With no field focused the page itself holds the keys for the card shortcuts.
+    property <int> focus-kind: ClipboardBridge.focus;
+    init => {
+        if self.focus-kind == 0 {
+            self.focus();
+        }
+    }
+    changed focus-kind => {
+        if self.focus-kind == 0 {
+            self.focus();
+        }
+    }
+
+    Header {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: 90px;
+    }
+    if !ClipboardBridge.locked: Strip {
+        x: 0px;
+        y: 90px;
+        width: root.width;
+        height: 168px;
+    }
+    ChipRow {
+        x: 0px;
+        y: 74px;
+        width: root.width;
+        height: 24px;
+    }
+    if ClipboardBridge.locked: LockScreen {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if ClipboardBridge.panel == 1: DetailsPanel {
+        x: 12px;
+        y: 90px;
+        width: 596px;
+        height: 168px;
+    }
+    if ClipboardBridge.panel == 2: GroupsPanel {
+        x: 12px;
+        y: 90px;
+        width: 596px;
+        height: 168px;
+    }
+    if ClipboardBridge.panel == 3: ResetPanel {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if ClipboardBridge.approval: ApprovalPanel {
+        x: 12px;
+        y: 90px;
+        width: 596px;
+        height: 168px;
+    }
+    if ClipboardBridge.status-text != "": StatusToast { }
+    if ClipboardBridge.dialog == 1: DeleteDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if ClipboardBridge.dialog == 2: LabelDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if ClipboardBridge.menu-open: CardMenu {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+}

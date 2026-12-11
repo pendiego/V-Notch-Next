@@ -1,5 +1,8 @@
 //! The modal dialogs over the whole page: delete confirmation and the new label editor.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
+#[cfg(windows)]
 use windows::core::Result;
 
 use super::canvas::{Canvas, Edge};

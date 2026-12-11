@@ -2,7 +2,9 @@
 //! monitor uses (`sysmon_*` and the PDH GPU sampler); the first CPU and network samples only prime the counters, so a
 //! rate appears on the second call.
 
+#[cfg(windows)]
 use vnotch_core::perf::SystemMonitorState;
+#[cfg(windows)]
 use vnotch_rust::sys::m03::{
     PdhGpuSampler, sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network,
 };
@@ -22,13 +24,33 @@ pub struct Metrics {
     pub up: f64,
 }
 
+/// Linux has no CPU, memory, GPU or network counters, so every reading is zero.
+#[cfg(not(windows))]
+pub struct Sampler;
+
+#[cfg(not(windows))]
+impl Sampler {
+    /// Nothing to prime on this platform.
+    #[must_use]
+    pub fn start() -> Self {
+        Self
+    }
+
+    /// Reads zeros for every metric.
+    pub fn sample(&mut self) -> Metrics {
+        Metrics::default()
+    }
+}
+
 /// The counters a running sampler keeps; dropped when the page leaves the screen.
+#[cfg(windows)]
 pub struct Sampler {
     cpu: SystemMonitorState,
     net: SystemMonitorState,
     gpu: PdhGpuSampler,
 }
 
+#[cfg(windows)]
 impl Sampler {
     /// Primes the CPU and network counters, so the first [`Self::sample`] has a previous reading to difference.
     #[must_use]

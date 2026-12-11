@@ -2,26 +2,35 @@
 //! `SystemUsesLightTheme` (so the taskbar follows, as the Windows setting does), then broadcasts `WM_SETTINGCHANGE` so
 //! open windows repaint.
 
+#[cfg(windows)]
 use std::ptr::null_mut;
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, RegCloseKey, RegOpenKeyExW,
     RegQueryValueExW, RegSetValueExW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
 
 /// The per-user key holding the theme values.
+#[cfg(windows)]
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 /// Apps use the light theme when this is `1`, dark when `0`.
+#[cfg(windows)]
 const APPS_VALUE: &str = "AppsUseLightTheme";
 /// The taskbar, Start and system surfaces use the light theme when this is `1`.
+#[cfg(windows)]
 const SYSTEM_VALUE: &str = "SystemUsesLightTheme";
 /// The string Windows broadcasts with `WM_SETTINGCHANGE` when the colour set changes.
+#[cfg(windows)]
 const COLOR_SET: &str = "ImmersiveColorSet";
 /// How long one window may take to answer the broadcast, in milliseconds.
+#[cfg(windows)]
 const BROADCAST_TIMEOUT_MS: u32 = 200;
 
 /// Whether dark is on, from the `AppsUseLightTheme` value (`None` when it is missing or unrecognised).
@@ -41,11 +50,13 @@ pub const fn value_for(dark: bool) -> u32 {
 }
 
 /// NUL-terminated UTF-16 of `text`.
+#[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 /// Opens the personalize key with `access`, or `None` when it cannot be opened.
+#[cfg(windows)]
 fn open(access: u32) -> Option<HKEY> {
     let mut key: HKEY = null_mut();
     let path = wide(PERSONALIZE);
@@ -56,6 +67,7 @@ fn open(access: u32) -> Option<HKEY> {
 }
 
 /// Reads the `REG_DWORD` value `name` from the open `key`.
+#[cfg(windows)]
 fn read_dword(key: HKEY, name: &str) -> Option<u32> {
     let name = wide(name);
     let mut value = 0u32;
@@ -75,6 +87,7 @@ fn read_dword(key: HKEY, name: &str) -> Option<u32> {
 }
 
 /// Whether dark is on, read from the registry; `None` when the value cannot be read.
+#[cfg(windows)]
 #[must_use]
 pub fn read_dark() -> Option<bool> {
     let key = open(KEY_QUERY_VALUE)?;
@@ -85,6 +98,7 @@ pub fn read_dark() -> Option<bool> {
 }
 
 /// Writes the `REG_DWORD` value `name` into the open `key`.
+#[cfg(windows)]
 fn write_dword(key: HKEY, name: &str, value: u32) -> bool {
     let name = wide(name);
     // SAFETY: `value` outlives the call and its size is passed with it; `name` is NUL-terminated.
@@ -105,6 +119,7 @@ fn write_dword(key: HKEY, name: &str, value: u32) -> bool {
 ///
 /// # Errors
 /// Returns a message when the key cannot be opened or a value cannot be written.
+#[cfg(windows)]
 pub fn write_dark(dark: bool) -> Result<(), String> {
     let key = open(KEY_SET_VALUE).ok_or_else(|| "cannot open theme key".to_owned())?;
     let value = value_for(dark);
@@ -119,6 +134,7 @@ pub fn write_dark(dark: bool) -> Result<(), String> {
 }
 
 /// Broadcasts `WM_SETTINGCHANGE` for the colour set to every top-level window.
+#[cfg(windows)]
 fn broadcast_colors() {
     let color_set = wide(COLOR_SET);
     let mut result: usize = 0;
@@ -134,6 +150,22 @@ fn broadcast_colors() {
             &raw mut result,
         );
     }
+}
+
+/// Linux has no per-app light/dark registry value, so the theme cannot be read.
+#[cfg(not(windows))]
+#[must_use]
+pub fn read_dark() -> Option<bool> {
+    None
+}
+
+/// Linux has no per-app light/dark registry value, so the theme cannot be written.
+///
+/// # Errors
+/// Always fails on this platform.
+#[cfg(not(windows))]
+pub fn write_dark(_dark: bool) -> Result<(), String> {
+    Err("unsupported on this platform".to_owned())
 }
 
 #[cfg(test)]

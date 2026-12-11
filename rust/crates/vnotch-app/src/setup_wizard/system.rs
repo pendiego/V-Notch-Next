@@ -3,53 +3,70 @@
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
+#[cfg(windows)]
 use std::thread;
 
 use vnotch_core::VnCoreError;
 use vnotch_core::security::paths::paths_overlap;
+use vnotch_core::setup::APP_EXE_NAME;
+#[cfg(windows)]
 use vnotch_core::setup::paths::{requires_admin_for_install_path, validate_install_directory};
-use vnotch_core::setup::{APP_EXE_NAME, APP_NAME, STARTUP_REGISTRY_PATH};
+#[cfg(windows)]
+use vnotch_core::setup::{APP_NAME, STARTUP_REGISTRY_PATH};
+#[cfg(windows)]
 use vnotch_rust::sys::fs::Win32ReparseInspector;
+#[cfg(windows)]
 use vnotch_rust::sys::setup_fs::{
     is_network_drive, is_running_as_administrator, query_known_setup_folders,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::setup_reg::select_default_install_dir;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+#[cfg(windows)]
 use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize};
+#[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_EXPAND_SZ, REG_SZ, RegCloseKey, RegOpenKeyExW,
     RegQueryValueExW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{
     BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, ILFree, SHBrowseForFolderW,
     SHGetPathFromIDListW,
 };
 
 use crate::log;
+#[cfg(windows)]
 use crate::wide::wide;
 
 /// `COINIT_APARTMENTTHREADED`: one apartment per thread, as the shell's folder picker needs.
+#[cfg(windows)]
 const APARTMENT_THREADED: u32 = 0x2;
 
 /// Path buffer length in UTF-16 units (`MAX_PATH`).
+#[cfg(windows)]
 const PATH_UNITS: usize = 260;
 /// Name of the folder the installer creates inside a chosen folder.
 const FOLDER_NAME: &str = "V-Notch";
 
 /// The install directory the wizard proposes when no installation is known.
 #[must_use]
+#[cfg(windows)]
 pub fn default_install_dir() -> String {
     select_default_install_dir()
 }
 
 /// Whether this process runs elevated.
 #[must_use]
+#[cfg(windows)]
 pub fn is_admin() -> bool {
     is_running_as_administrator()
 }
 
 /// Whether installing into `path` needs elevation (drive roots and protected system folders).
 #[must_use]
+#[cfg(windows)]
 pub fn requires_admin(path: &str) -> bool {
     let folders = query_known_setup_folders();
     let protected = [
@@ -65,6 +82,7 @@ pub fn requires_admin(path: &str) -> bool {
 ///
 /// # Errors
 /// Returns the core's message when the directory is unusable.
+#[cfg(windows)]
 pub fn validate_dir(raw: &str) -> Result<String, String> {
     validate_install_directory(raw, &Win32ReparseInspector, &is_network_drive)
         .map_err(|error| message(&error))
@@ -133,6 +151,7 @@ pub fn installation_folder(picked: &str) -> String {
 
 /// Whether the `HKCU` Run value of V-Notch is set to a non-blank command, as the C# checkbox seed.
 #[must_use]
+#[cfg(windows)]
 pub fn startup_registered() -> bool {
     let path = wide(STARTUP_REGISTRY_PATH);
     let name = wide(APP_NAME);
@@ -156,6 +175,7 @@ pub fn startup_registered() -> bool {
     command.is_some_and(|text| !text.trim().is_empty())
 }
 
+#[cfg(windows)]
 fn read_string_value(key: HKEY, name: &[u16]) -> Option<String> {
     let mut kind = 0u32;
     let mut bytes = 0u32;
@@ -199,6 +219,7 @@ fn read_string_value(key: HKEY, name: &[u16]) -> Option<String> {
 /// Opens a folder picker on a worker thread so the window's message loop keeps running. The
 /// receiver yields the chosen folder, or `None` when the picker was dismissed.
 #[must_use]
+#[cfg(windows)]
 pub fn browse_folder(title: &str) -> Receiver<Option<String>> {
     let (sender, receiver) = mpsc::channel();
     let title = wide(title);
@@ -213,6 +234,7 @@ pub fn browse_folder(title: &str) -> Receiver<Option<String>> {
     receiver
 }
 
+#[cfg(windows)]
 fn pick_folder(title: &[u16]) -> Option<String> {
     // SAFETY: initializes COM for this worker thread only; balanced by `CoUninitialize` below.
     let com = unsafe { CoInitializeEx(std::ptr::null(), APARTMENT_THREADED) };
@@ -241,6 +263,7 @@ fn pick_folder(title: &[u16]) -> Option<String> {
     picked
 }
 
+#[cfg(windows)]
 fn selected_path(pidl: *mut windows_sys::Win32::UI::Shell::Common::ITEMIDLIST) -> Option<String> {
     let mut path = [0u16; PATH_UNITS];
     // SAFETY: `pidl` came from `SHBrowseForFolderW` and `path` has `PATH_UNITS` units.
@@ -274,4 +297,50 @@ pub fn launch_installed(install_dir: &Path) {
         }
         Err(error) => log::error("SETUP", &format!("launch failed: {error}")),
     }
+}
+
+/// Linux: no install directory is proposed, so the wizard starts with an empty path.
+#[cfg(not(windows))]
+#[must_use]
+pub fn default_install_dir() -> String {
+    String::new()
+}
+
+/// Linux: there is no elevation check; no install path needs it.
+#[cfg(not(windows))]
+#[must_use]
+pub fn is_admin() -> bool {
+    false
+}
+
+/// Linux: no install path needs elevation.
+#[cfg(not(windows))]
+#[must_use]
+pub fn requires_admin(_path: &str) -> bool {
+    false
+}
+
+/// Linux: install directories are validated by the Windows filesystem rules only.
+///
+/// # Errors
+/// Always fails on this platform.
+#[cfg(not(windows))]
+pub fn validate_dir(_raw: &str) -> Result<String, String> {
+    Err("unsupported on this platform".to_owned())
+}
+
+/// Linux: there is no HKCU Run value, so startup is never registered.
+#[cfg(not(windows))]
+#[must_use]
+pub fn startup_registered() -> bool {
+    false
+}
+
+/// Linux: the folder picker is unavailable, so the receiver yields the dismissed result at once.
+#[cfg(not(windows))]
+#[must_use]
+pub fn browse_folder(_title: &str) -> Receiver<Option<String>> {
+    let (sender, receiver) = mpsc::channel();
+    let _ = sender.send(None);
+    receiver
 }

@@ -163,12 +163,6 @@ pub struct Host {
 }
 
 impl Host {
-    /// A handle with no window, for offscreen rendering. Its window methods do nothing.
-    #[must_use]
-    pub const fn detached() -> Self {
-        Self { hwnd: null_mut() }
-    }
-
     /// Schedules a repaint.
     pub fn redraw(self) {
         // SAFETY: `hwnd` is the live window this handle was created for; InvalidateRect only marks it.
@@ -206,14 +200,6 @@ impl Host {
     pub fn set_ime_caret(self, caret: CaretRect) {
         if let Some(st) = state(self.hwnd) {
             st.ime_caret.set(Some(caret));
-        }
-    }
-
-    /// Clips the window to `rect` (DIPs from its top-left) with corners of `radius`, so a model that paints less than
-    /// its full size shows only that part. Applied after the model returns.
-    pub fn set_shape(self, rect: RectDip, radius: f32) {
-        if let Some(st) = state(self.hwnd) {
-            st.shape.set((rect, radius));
         }
     }
 

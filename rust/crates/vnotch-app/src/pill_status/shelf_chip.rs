@@ -1,12 +1,11 @@
 //! The shelf's count: a translucent capsule with a tray icon and the number of files, between the weather glyph and
 //! the clock. It is left out when there is no room beside the clock.
 
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::core::Result;
-use windows_numerics::Matrix3x2;
+use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
 
-use crate::draw::{Anchor, Color, DrawCx, FitText, TextOptions, Weight};
+use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::icons::{PathPaint, PathStroke};
+use crate::widgets::canvas::Canvas;
 use crate::widgets::pill_layout::{INSET_DIP, clock_chars, mid_y, room_before_clock};
 
 /// Side of the weather glyph slot, in DIPs; the chip starts after it.
@@ -31,9 +30,9 @@ const ICON_UNIT_DIP: f32 = 0.51;
 const ICON_STROKE: f32 = 1.4;
 /// Width of the icon on its canvas, in units (`inbox` spans x 2..22).
 const ICON_WIDTH_UNITS: f32 = 20.0;
-/// Ink of the capsule: white at about 12% over black.
-const CAPSULE: Color = Color(31, 31, 31, 255);
-const INK: Color = Color::WHITE;
+/// Ink of the capsule: the raised surface.
+const CAPSULE: Color = crate::theme::SURFACE_2;
+const INK: Color = crate::theme::INK;
 /// A tray with a dip in its rim (Lucide `inbox`), on a 24 unit canvas.
 const TRAY: &str = "M22 12h-6l-2 3h-4l-2-3H2 M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z";
 /// The tray's left edge and vertical centre on its canvas.
@@ -45,8 +44,8 @@ const TRAY_CENTRE_Y: f32 = 12.0;
 ///
 /// # Errors
 /// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &DrawCx<'_>, area: D2D_RECT_F, count: usize) -> Result<()> {
-    let s = cx.scale;
+pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, count: usize) -> Result<()> {
+    let s = cx.scale();
     let mid = mid_y(area);
     let label = count_label(count);
     let text = FitText {
@@ -93,8 +92,8 @@ fn count_label(count: usize) -> String {
 }
 
 /// The tray icon, its left edge at `left` and its centre on `mid`.
-fn draw_tray(cx: &DrawCx<'_>, left: f32, mid: f32) -> Result<()> {
-    let k = ICON_UNIT_DIP * cx.scale;
+fn draw_tray(cx: &dyn Canvas, left: f32, mid: f32) -> Result<()> {
+    let k = ICON_UNIT_DIP * cx.scale();
     let matrix = Matrix3x2 {
         M11: k,
         M12: 0.0,

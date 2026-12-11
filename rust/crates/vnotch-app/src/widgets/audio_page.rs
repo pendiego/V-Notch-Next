@@ -6,6 +6,8 @@
 //! menu drops in. Changes go to the mixer worker in [`AudioFeed`]; the page keeps the value it shows
 //! while a slider is held and just after, so the poll does not pull a slider back under the pointer.
 
+#[cfg(not(windows))]
+use crate::widgets::canvas::shim::Result;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,9 +15,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vnotch_core::audio::mixer::{AudioDeviceInfo, AudioSessionInfo};
+#[cfg(windows)]
 use windows::Win32::Graphics::Direct2D::{ID2D1Bitmap1, ID2D1DeviceContext};
+#[cfg(windows)]
 use windows::core::{Interface, Result};
 
+#[cfg(windows)]
 use super::Shell;
 use super::audio_layout::{
     MAX_HEIGHT, REVEAL_MS, REVEAL_RISE, ROW_PITCH, SYSTEM_ROWS, Sections, VIEWPORT_TOP, Viewport,
@@ -29,6 +34,7 @@ use super::input::Drag;
 use super::shell::NotchSpace;
 use crate::app_icon;
 use crate::audio_feed::{AudioFeed, IconLookup, MixerView, MixerWrite, VolumeTarget};
+#[cfg(windows)]
 use crate::draw::DrawCx;
 use crate::easing::{Anim, Ease, Motion, now_ms};
 use crate::{i18n, icon_data, log};
@@ -80,12 +86,15 @@ struct DeviceMenu {
 /// applications on screen.
 #[derive(Default)]
 struct IconCache {
+    #[cfg(windows)]
     dc: Option<ID2D1DeviceContext>,
     view: usize,
+    #[cfg(windows)]
     bitmaps: HashMap<String, Option<ID2D1Bitmap1>>,
 }
 
 impl IconCache {
+    #[cfg(windows)]
     fn prepare(&mut self, dc: &ID2D1DeviceContext, view: &Arc<MixerView>) {
         let same_dc = self
             .dc
@@ -192,6 +201,7 @@ struct VolumeDrag {
 }
 
 impl Drag for VolumeDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, x: f32, _y: f32) -> bool {
         shell.audio.set_volume(self.target, SLIDER.ratio_at(x));
         true
@@ -213,6 +223,7 @@ struct ScrollDrag {
 }
 
 impl Drag for ScrollDrag {
+    #[cfg(windows)]
     fn update(&mut self, shell: &Shell, _x: f32, y: f32) -> bool {
         let offset = self.viewport.offset_for_thumb(y - self.grab - VIEWPORT_TOP);
         shell.audio.scroll.set(offset);
@@ -439,6 +450,7 @@ impl AudioPage {
             || self.loading_since.get().is_some()
     }
 
+    #[cfg(windows)]
     /// Draws the page; before the first poll it shows the loading badge.
     ///
     /// # Errors
@@ -507,6 +519,7 @@ impl AudioPage {
         (p, 10.0 * (1.0 - p))
     }
 
+    #[cfg(windows)]
     fn draw_loading(&self, cx: &DrawCx<'_>, space: &NotchSpace, now: f64) -> Result<()> {
         let (alpha, rise, shimmer_from) = if let Some(since) = self.loading_since.get() {
             (1.0, 0.0, since)
@@ -564,6 +577,7 @@ impl AudioPage {
         self.fitted.set(target.fit_height());
     }
 
+    #[cfg(windows)]
     fn draw_content(&self, cx: &DrawCx<'_>, space: &NotchSpace, frame: &Frame<'_>) -> Result<()> {
         let band = frame.band();
         let edges = self.edge_fades(frame);
@@ -605,6 +619,7 @@ impl AudioPage {
         (p as f32, (REVEAL_RISE * (1.0 - p)) as f32)
     }
 
+    #[cfg(windows)]
     fn draw_system(&self, cx: &DrawCx<'_>, space: &NotchSpace, frame: &Frame<'_>) -> Result<()> {
         let (alpha, rise) = self.reveal_at(0, frame.now);
         let (title, device, volume) = (
@@ -638,6 +653,7 @@ impl AudioPage {
         })
     }
 
+    #[cfg(windows)]
     fn draw_system_row(
         &self,
         cx: &DrawCx<'_>,
@@ -674,6 +690,7 @@ impl AudioPage {
         paint::device_pill(&cx, space, &pill)
     }
 
+    #[cfg(windows)]
     fn draw_apps(&self, cx: &DrawCx<'_>, space: &NotchSpace, frame: &Frame<'_>) -> Result<()> {
         let header_index = 1 + if self.system.open.get() {
             SYSTEM_ROWS
@@ -708,6 +725,7 @@ impl AudioPage {
         })
     }
 
+    #[cfg(windows)]
     fn draw_app_row(
         &self,
         cx: &DrawCx<'_>,
@@ -752,6 +770,7 @@ impl AudioPage {
         paint::device_pill(&cx, space, &pill)
     }
 
+    #[cfg(windows)]
     fn icon_bitmap(&self, cx: &DrawCx<'_>, exe: &str) -> Result<Option<ID2D1Bitmap1>> {
         let mut icons = self.icons.borrow_mut();
         if let Some(bitmap) = icons.bitmaps.get(exe) {
@@ -772,6 +791,7 @@ impl AudioPage {
         frame.system_row(index) + PILL_SIZE.1 / 2.0 + MENU_GAP
     }
 
+    #[cfg(windows)]
     /// Draws the open menu from the devices of the latest poll; it closes once no device is left.
     fn draw_menu(&self, cx: &DrawCx<'_>, space: &NotchSpace, frame: &Frame<'_>) -> Result<()> {
         let mut slot = self.menu.borrow_mut();

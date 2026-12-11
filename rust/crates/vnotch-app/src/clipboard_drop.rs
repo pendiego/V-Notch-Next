@@ -8,43 +8,62 @@
     reason = "the #[implement] macro generates COM vtable glue with these shapes"
 )]
 
+#[cfg(windows)]
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::sync::PoisonError;
 
+#[cfg(windows)]
 use vnotch_core::clipboard::model::DEFAULT_MAX_IMPORT_ITEMS;
 use vnotch_core::pill_status::shelf::Shelf;
+#[cfg(windows)]
 use windows::Win32::Foundation::{
     DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HGLOBAL, HWND, POINTL, S_OK,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{
     DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL, TYMED_ISTREAM,
 };
+#[cfg(windows)]
 use windows::Win32::System::Ole::{
     DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop, IDropSource, IDropSource_Impl,
     IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium,
     RevokeDragDrop,
 };
+#[cfg(windows)]
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+#[cfg(windows)]
 use windows::Win32::UI::Shell::SHCreateDataObject;
+#[cfg(windows)]
 use windows::core::{BOOL, HRESULT, Ref, Result, implement};
 
 use crate::clipboard_feed::Job;
+#[cfg(windows)]
 use crate::clipboard_win32::{
-    self, Payload, cf_html_bytes, dib_to_png, drop_files_bytes, hglobal_bytes, hglobal_from,
-    parse_drop_files, png_within_limit, utf8_text, utf16_text,
+    self, cf_html_bytes, dib_to_png, drop_files_bytes, hglobal_bytes, hglobal_from, parse_drop_files,
+    png_within_limit, utf8_text, utf16_text,
 };
+use crate::clipboard_win32::Payload;
 
 /// `CF_TEXT`: 8-bit text in the ANSI code page.
+#[cfg(windows)]
 const CF_TEXT: u16 = 1;
 /// `CF_DIB`: a device-independent bitmap.
+#[cfg(windows)]
 const CF_DIB: u16 = 8;
 /// `CF_UNICODETEXT`: UTF-16 text.
+#[cfg(windows)]
 const CF_UNICODETEXT: u16 = 13;
 /// `CF_HDROP`: the file-drop format of a `DROPFILES` block.
+#[cfg(windows)]
 const CF_HDROP: u16 = 15;
 /// Largest stream read from a dragged format.
+#[cfg(windows)]
 const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 
 /// State shared between the Clipboard page and its drop target.
@@ -60,6 +79,7 @@ pub struct DropState {
 
 impl DropState {
     /// The category drops are assigned to; `None` for All.
+#[cfg(windows)]
     fn target_category(&self) -> Option<String> {
         let category = self
             .category
@@ -113,6 +133,7 @@ impl DropPayload {
 }
 
 /// Registered formats a drop can carry (`ClipboardDropReader.SupportedFormats`).
+#[cfg(windows)]
 struct DropFormats {
     download_url: u16,
     uri_list: u16,
@@ -125,6 +146,7 @@ struct DropFormats {
     png: u16,
 }
 
+#[cfg(windows)]
 fn drop_formats() -> DropFormats {
     let reg = |name: &str| u16::try_from(clipboard_win32::register(name)).unwrap_or(0);
     DropFormats {
@@ -140,6 +162,7 @@ fn drop_formats() -> DropFormats {
     }
 }
 
+#[cfg(windows)]
 fn format_of(cf: u16) -> FORMATETC {
     FORMATETC {
         cfFormat: cf,
@@ -150,6 +173,7 @@ fn format_of(cf: u16) -> FORMATETC {
     }
 }
 
+#[cfg(windows)]
 fn has_format(data: &IDataObject, cf: u16) -> bool {
     let format = format_of(cf);
     // SAFETY: `format` is a complete FORMATETC that outlives the call.
@@ -157,6 +181,7 @@ fn has_format(data: &IDataObject, cf: u16) -> bool {
 }
 
 /// The bytes of format `cf`, from a global block or a stream.
+#[cfg(windows)]
 fn read_format(data: &IDataObject, cf: u16) -> Option<Vec<u8>> {
     if !has_format(data, cf) {
         return None;
@@ -178,6 +203,7 @@ fn read_format(data: &IDataObject, cf: u16) -> Option<Vec<u8>> {
     bytes
 }
 
+#[cfg(windows)]
 fn read_stream(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
@@ -204,15 +230,18 @@ fn read_stream(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>>
     }
 }
 
+#[cfg(windows)]
 fn read_utf8(data: &IDataObject, cf: u16) -> Option<String> {
     read_format(data, cf).map(|bytes| utf8_text(&bytes))
 }
 
+#[cfg(windows)]
 fn read_utf16(data: &IDataObject, cf: u16) -> Option<String> {
     read_format(data, cf).map(|bytes| utf16_text(&bytes))
 }
 
 /// Whether `data` carries any format the history can read (`ClipboardDropReader.Supports`).
+#[cfg(windows)]
 fn supports(data: &IDataObject) -> bool {
     let f = drop_formats();
     [
@@ -235,6 +264,7 @@ fn supports(data: &IDataObject) -> bool {
 }
 
 /// The file paths of the drop, blank ones removed.
+#[cfg(windows)]
 fn read_files(data: &IDataObject) -> Vec<String> {
     read_format(data, CF_HDROP).map_or_else(Vec::new, |bytes| {
         parse_drop_files(&bytes)
@@ -246,6 +276,7 @@ fn read_files(data: &IDataObject) -> Vec<String> {
 
 /// Whether the drag can be taken: files must be local and within the import limit
 /// (`NotchWrapper_DragEnter`); other content only needs a supported format.
+#[cfg(windows)]
 fn can_take(data: &IDataObject) -> bool {
     if has_format(data, CF_HDROP) {
         let files = read_files(data);
@@ -258,6 +289,7 @@ fn can_take(data: &IDataObject) -> bool {
 }
 
 /// Reads everything storable from `data` (`ClipboardDropReader.Read`).
+#[cfg(windows)]
 fn read_payload(data: &IDataObject) -> Option<DropPayload> {
     let f = drop_formats();
     let uri_list = read_utf8(data, f.uri_list)
@@ -285,6 +317,7 @@ fn read_payload(data: &IDataObject) -> Option<DropPayload> {
 
 /// Accepts drops while the page takes them and hands the payload to the store worker. While the notch is folded, file
 /// drops go to the shelf instead.
+#[cfg(windows)]
 #[implement(IDropTarget)]
 pub struct DropSink {
     jobs: Sender<Job>,
@@ -294,6 +327,7 @@ pub struct DropSink {
     current: AtomicBool,
 }
 
+#[cfg(windows)]
 impl DropSink {
     /// A sink that sends drops to `jobs` while `state` accepts them, and files to `shelf` while it is open.
     #[must_use]
@@ -319,6 +353,7 @@ impl DropSink {
 }
 
 /// Writes `effect` through the caller's out-pointer when it is present.
+#[cfg(windows)]
 fn set_effect(out: *mut DROPEFFECT, copy: bool) {
     let effect = if copy {
         DROPEFFECT_COPY
@@ -331,6 +366,7 @@ fn set_effect(out: *mut DROPEFFECT, copy: bool) {
     }
 }
 
+#[cfg(windows)]
 impl IDropTarget_Impl for DropSink_Impl {
     fn DragEnter(
         &self,
@@ -394,6 +430,7 @@ impl IDropTarget_Impl for DropSink_Impl {
 ///
 /// # Errors
 /// Returns the failing OLE call. Must run on the window's UI thread.
+#[cfg(windows)]
 pub fn register(hwnd: *mut std::ffi::c_void, sink: DropSink) -> Result<()> {
     clipboard_win32::set_owner(hwnd);
     // SAFETY: called once on the UI thread before the window takes drops; S_FALSE (already
@@ -405,6 +442,7 @@ pub fn register(hwnd: *mut std::ffi::c_void, sink: DropSink) -> Result<()> {
 }
 
 /// Removes the drop target of `hwnd` before the window is destroyed.
+#[cfg(windows)]
 pub fn revoke(hwnd: *mut std::ffi::c_void) {
     clipboard_win32::set_owner(null_mut());
     // SAFETY: called on the UI thread from WM_DESTROY, while the window still exists.
@@ -412,9 +450,11 @@ pub fn revoke(hwnd: *mut std::ffi::c_void) {
 }
 
 /// The drag source of cards dragged out of the page: drops on release, cancels on Escape.
+#[cfg(windows)]
 #[implement(IDropSource)]
 struct CardSource;
 
+#[cfg(windows)]
 impl IDropSource_Impl for CardSource_Impl {
     fn QueryContinueDrag(&self, fescapepressed: BOOL, grfkeystate: MODIFIERKEYS_FLAGS) -> HRESULT {
         if fescapepressed.as_bool() {
@@ -432,6 +472,7 @@ impl IDropSource_Impl for CardSource_Impl {
 }
 
 /// Attaches `bytes` to `data` as format `cf`; the data object owns the block afterwards.
+#[cfg(windows)]
 fn attach(data: &IDataObject, cf: u32, bytes: &[u8]) -> Result<()> {
     let handle = hglobal_from(bytes);
     if handle.is_null() {
@@ -461,6 +502,7 @@ fn attach(data: &IDataObject, cf: u32, bytes: &[u8]) -> Result<()> {
 }
 
 /// A shell data object carrying the files, text formats and privacy markers of `payload`.
+#[cfg(windows)]
 #[allow(
     clippy::too_many_lines,
     reason = "one straight sequence of draw or parse steps; splitting would only scatter its state"
@@ -509,6 +551,7 @@ fn data_object(payload: &Payload) -> Result<IDataObject> {
 ///
 /// # Errors
 /// Returns the failing shell or OLE call. Must run on the UI thread outside of drawing.
+#[cfg(windows)]
 pub fn drag_out(payload: &Payload) -> Result<()> {
     let data = data_object(payload)?;
     let source: IDropSource = CardSource.into();
@@ -516,4 +559,33 @@ pub fn drag_out(payload: &Payload) -> Result<()> {
     // SAFETY: both COM objects are live for the modal call and `effect` receives the result.
     let hr = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
     hr.ok()
+}
+
+/// Drop target of the notch window; OLE drops exist only on Windows, so this platform takes none.
+#[cfg(not(windows))]
+pub struct DropSink;
+
+#[cfg(not(windows))]
+impl DropSink {
+    /// Takes no drops on this platform.
+    #[must_use]
+    pub fn new(_jobs: Sender<Job>, _state: Arc<DropState>, _shelf: Arc<Shelf>) -> Self {
+        Self
+    }
+}
+
+/// Drop targets are not registered on this platform.
+#[cfg(not(windows))]
+pub fn register(_hwnd: *mut std::ffi::c_void, _sink: DropSink) -> Result<(), String> {
+    Err("unsupported on this platform".to_owned())
+}
+
+/// Nothing is registered on this platform, so there is nothing to remove.
+#[cfg(not(windows))]
+pub fn revoke(_hwnd: *mut std::ffi::c_void) {}
+
+/// Cards cannot be dragged out on this platform.
+#[cfg(not(windows))]
+pub fn drag_out(_payload: &Payload) -> Result<(), String> {
+    Err("unsupported on this platform".to_owned())
 }

@@ -278,6 +278,17 @@ impl Model {
         }))
     }
 
+    /// Whether the bar or a label is still moving at `now`: an animation or the spring runs, a label counts, the
+    /// live bar pulses, or a press is held.
+    #[must_use]
+    pub fn animating(&self, now: f64) -> bool {
+        self.anim.is_some_and(|a| !a.done(now))
+            || self.spring.is_some()
+            || self.text_anim.is_some()
+            || self.pulse_start.is_some()
+            || self.is_pressed()
+    }
+
     /// Whether a seek drag (past the drag threshold) is in progress.
     #[must_use]
     pub const fn is_dragging(&self) -> bool {

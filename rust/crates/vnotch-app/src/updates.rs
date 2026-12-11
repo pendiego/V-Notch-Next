@@ -7,9 +7,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+#[cfg(not(windows))]
+use host::{
+    DownloadVerifyRequest, UpdateCheckRequest, UpdaterEvent, UpdaterHost, UpdaterHostConfig,
+    build_changelog_page_url,
+};
 use vnotch_core::updater::{
     ChangelogMergeRequest, ChangelogSnapshot, ReleaseInfo, UpdateSecurityPolicy,
 };
+#[cfg(windows)]
 use vnotch_rust::sys::m03::updater::{
     DownloadVerifyRequest, UpdateCheckRequest, UpdaterEvent, UpdaterHost, UpdaterHostConfig,
     build_changelog_page_url,
@@ -22,9 +28,9 @@ pub const CURRENT_VERSION: &str = env!("VNOTCH_APP_VERSION");
 const PUBLIC_KEY_PEM: &str = include_str!("../../../../Security/update-public-key.pem");
 const CACHE_FILE_NAME: &str = "update-cache.json";
 const EVENT_BATCH: usize = 64;
-/// The feed and signing key still belong to the upstream project, so installing from it would replace
-/// this fork with upstream's build; keep off until the fork publishes its own signed releases.
-const ENABLED: bool = false;
+/// Updates come from this fork's own signed releases (`pendiego/V-Notch-Next`): the feed, trusted
+/// download hosts and signing key are the fork's.
+const ENABLED: bool = true;
 
 /// Outcome of the latest update check.
 #[derive(Debug, Clone, Default)]
@@ -399,5 +405,108 @@ fn describe_check(state: &CheckState) -> String {
         CheckState::Current => "up to date".to_owned(),
         CheckState::Available(r) => format!("update {} available", r.version),
         CheckState::Failed(e) => format!("failed: {e}"),
+    }
+}
+
+/// Linux stand-in for the Win32 updater host. The feed and installer backend is not ported, and
+/// [`init`] refuses to start while updates are disabled, so no [`UpdaterHost`] value can exist.
+#[cfg(not(windows))]
+#[allow(
+    dead_code,
+    reason = "mirrors the Win32 updater API; only the uninhabited host is built"
+)]
+mod host {
+    use vnotch_core::updater::{
+        ChangelogMergeRequest, ChangelogSnapshot, ReleaseInfo, UpdateSecurityPolicy,
+    };
+
+    pub struct UpdaterHostConfig {
+        pub target_hwnd: isize,
+        pub current_version: String,
+        pub feed_url: Option<String>,
+        pub cache_path: Option<String>,
+        pub public_key_pem: Option<String>,
+    }
+
+    pub struct UpdateCheckRequest {
+        pub current_version: String,
+        pub include_prereleases: bool,
+        pub cached_etag: Option<String>,
+        pub feed_url: Option<String>,
+        pub force_refresh: bool,
+        pub use_feed_cache: bool,
+    }
+
+    pub struct DownloadVerifyRequest {
+        pub download_url: String,
+        pub manifest_url: String,
+        pub manifest_signature_url: String,
+        pub public_key_pem: String,
+        pub expected_version: String,
+        pub expected_installer: String,
+        pub current_version: String,
+        pub destination_path: String,
+        pub security_policy: UpdateSecurityPolicy,
+        pub expected_sha256: Option<String>,
+    }
+
+    pub enum UpdaterEvent {
+        DownloadProgress {
+            job_id: u64,
+            downloaded_bytes: u64,
+            total_bytes: Option<u64>,
+        },
+        CheckCompleted {
+            job_id: u64,
+            not_modified: bool,
+            has_more: bool,
+            etag: Option<String>,
+            retry_after_seconds: Option<u64>,
+            releases: Vec<ReleaseInfo>,
+            cancelled: bool,
+            error_code: Option<&'static str>,
+            error: Option<String>,
+        },
+        DownloadFinished {
+            job_id: u64,
+            verified: bool,
+            path: Option<String>,
+            cancelled: bool,
+            error_code: Option<&'static str>,
+            error: Option<String>,
+        },
+    }
+
+    pub enum UpdaterHost {}
+
+    impl UpdaterHost {
+        pub fn with_config(_config: UpdaterHostConfig) -> Result<Self, String> {
+            Err("the update feed is not available on this platform".to_owned())
+        }
+
+        pub fn merge_changelog(&self, _request: &ChangelogMergeRequest) -> ChangelogSnapshot {
+            match *self {}
+        }
+
+        pub fn drain_events(&self, _max: usize) -> Vec<UpdaterEvent> {
+            match *self {}
+        }
+
+        pub fn start_check_async(&self, _request: UpdateCheckRequest) -> u64 {
+            match *self {}
+        }
+
+        pub fn start_changelog_page_async(&self, _page: u32, _url: String) -> u64 {
+            match *self {}
+        }
+
+        pub fn start_download_and_verify_async(&self, _request: DownloadVerifyRequest) -> u64 {
+            match *self {}
+        }
+    }
+
+    /// The changelog page URL; unreachable on Linux because no host exists to request it.
+    pub fn build_changelog_page_url(_page: u32) -> String {
+        String::new()
     }
 }

@@ -1,0 +1,273 @@
+// One settings row: a section heading, a note, or a card holding one control.
+import { Midnight } from "../theme/midnight.slint";
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { RowData, RowKind, TargetKind, PartKind, Tgt } from "types.slint";
+import {
+    SettingsBridge, Toggle, SliderCtl, Dropdown, Radio, TextField, SecretField,
+    HotkeyField, Swatches, RowButton, ListBlock, PresetList,
+} from "controls.slint";
+
+export component SettingRow inherits VerticalLayout {
+    in property <RowData> data;
+    // Width this row is laid out in, set by the parent. Slint has no height-for-width, so
+    // wrapping text gets an explicit width derived from this, and its height follows.
+    in property <length> avail-width;
+
+    property <bool> is-card: data.kind != RowKind.section
+        && data.kind != RowKind.note
+        && data.kind != RowKind.warning;
+    property <bool> is-slider: data.kind == RowKind.slider;
+    property <bool> is-list: data.kind == RowKind.nav-tabs || data.kind == RowKind.order;
+    property <bool> has-control: data.kind != RowKind.slider
+        && data.kind != RowKind.nav-tabs
+        && data.kind != RowKind.presets;
+
+    // Inline control width (0 when the row has none) and the gap before it.
+    property <length> swatches-w: max(0px, data.swatches.length * Theme.swatch + (data.swatches.length - 1) * Theme.swatch-gap);
+    property <length> button-w: max(96px, button-probe.preferred-width + 2 * Theme.pad-x);
+    property <length> ctrl-w: data.kind == RowKind.toggle ? Theme.toggle-w
+        : data.kind == RowKind.dropdown ? Theme.box-w
+        : data.kind == RowKind.radio ? 2 * Theme.radio-w
+        : (data.kind == RowKind.text || data.kind == RowKind.color || data.kind == RowKind.hotkey || data.kind == RowKind.secret) ? Theme.text-w
+        : data.kind == RowKind.swatches ? swatches-w
+        : data.kind == RowKind.button ? button-w
+        : data.kind == RowKind.order ? 2 * 26px + 6px
+        : data.kind == RowKind.slider ? Theme.value-w
+        : 0px;
+    property <length> ctrl-gap: ctrl-w > 0px ? 12px : 0px;
+    property <length> badge-w: data.badge == "" ? 0px : badge-probe.preferred-width + 14px;
+
+    property <length> card-w: avail-width - (data.child ? 22px : 0px);
+    property <length> text-col-w: card-w - 2 * Theme.pad-x - ctrl-w - ctrl-gap;
+    property <length> label-w: text-col-w - (badge-w > 0px ? badge-w + 8px : 0px);
+
+    padding-left: data.child ? 22px : 0px;
+    vertical-stretch: 0;
+
+    // Measure the caption and the badge; never drawn.
+    button-probe := Text {
+        height: 0px;
+        text: data.caption;
+        font-size: 12px;
+        font-weight: Midnight.bold;
+    }
+
+    badge-probe := Text {
+        height: 0px;
+        text: data.badge;
+        font-size: Midnight.caption;
+    }
+
+    if data.kind == RowKind.section : Rectangle {
+        height: 28px;
+        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 8px;
+
+            Text {
+                text: data.label;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                color: Midnight.ink3;
+                vertical-alignment: center;
+            }
+
+            if data.foldable : Text {
+                text: (data.count > 0 ? "\{data.count}  " : "") + (data.folded ? "+" : "-");
+                font-size: Midnight.body;
+                color: Midnight.ink3;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+
+        TouchArea {
+            enabled: data.enabled && data.foldable;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.main, index: 0 });
+            }
+        }
+    }
+
+    if data.kind == RowKind.note : Text {
+        width: root.avail-width;
+        text: data.label;
+        font-size: Midnight.body;
+        color: Midnight.ink2;
+        wrap: word-wrap;
+        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+    }
+
+    if data.kind == RowKind.warning : Text {
+        width: root.avail-width;
+        text: data.label;
+        font-size: Midnight.body;
+        color: Midnight.warn;
+        wrap: word-wrap;
+        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+    }
+
+    if is-card : Rectangle {
+        // A Rectangle does not take its height from a child layout, so the card height is bound to it.
+        height: max(Theme.min-row-h, card-body.preferred-height);
+        border-radius: Midnight.r-md;
+        background: card-ta.has-hover && data.kind == RowKind.toggle ? Midnight.s2 : Midnight.s1;
+        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+        // Declared first so every control inside sits above it.
+        card-ta := TouchArea {
+            enabled: data.enabled && data.kind == RowKind.toggle;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.row, page: data.page, row: data.row, part: PartKind.main, index: 0 });
+            }
+        }
+
+        card-body := VerticalLayout {
+            padding-left: Theme.pad-x;
+            padding-right: Theme.pad-x;
+            padding-top: Theme.pad-y;
+            padding-bottom: Theme.pad-y;
+            spacing: 6px;
+
+            HorizontalLayout {
+                spacing: root.ctrl-gap;
+                vertical-stretch: 0;
+
+                VerticalLayout {
+                    width: root.text-col-w;
+                    spacing: 4px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Text {
+                            width: root.label-w;
+                            text: data.label;
+                            font-size: Midnight.body;
+                            color: Midnight.ink;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+
+                        if data.badge != "" : Rectangle {
+                            height: 18px;
+                            width: root.badge-w;
+                            border-radius: 9px;
+                            background: Midnight.s2;
+
+                            badge-t := Text {
+                                x: 7px;
+                                height: parent.height;
+                                text: data.badge;
+                                font-size: Midnight.caption;
+                                color: Midnight.ink2;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    for l in data.lines : Text {
+                        width: root.text-col-w;
+                        text: l.text;
+                        font-size: Midnight.caption;
+                        color: Theme.tone(l.tone);
+                        wrap: word-wrap;
+                    }
+                }
+
+                if data.kind == RowKind.slider : VerticalLayout {
+                    alignment: start;
+
+                    Text {
+                        text: data.value-text;
+                        width: Theme.value-w;
+                        font-size: Midnight.body;
+                        color: Midnight.ink2;
+                        horizontal-alignment: right;
+                    }
+                }
+
+                if has-control : VerticalLayout {
+                    alignment: center;
+
+                    if data.kind == RowKind.toggle : Toggle { data: data; }
+                    if data.kind == RowKind.dropdown : Dropdown { data: data; }
+                    if data.kind == RowKind.radio : Radio { data: data; }
+                    if data.kind == RowKind.text : TextField { data: data; }
+                    if data.kind == RowKind.color : TextField { data: data; }
+                    if data.kind == RowKind.hotkey : HotkeyField { data: data; }
+                    if data.kind == RowKind.secret : SecretField { data: data; }
+                    if data.kind == RowKind.swatches : Swatches { data: data; }
+                    if data.kind == RowKind.button : RowButton { data: data; }
+
+                    if data.kind == RowKind.order : HorizontalLayout {
+                        spacing: 6px;
+
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: up-ta.pressed ? Midnight.s1 : (up-ta.has-hover ? Midnight.s3 : Midnight.s2);
+
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 14px;
+                                height: 14px;
+                                d: Icons.up;
+                                stroke: Midnight.ink;
+                            }
+
+                            up-ta := TouchArea {
+                                enabled: data.enabled;
+                                clicked => {
+                                    SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.up, index: 0 });
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 6px;
+                            background: down-ta.pressed ? Midnight.s1 : (down-ta.has-hover ? Midnight.s3 : Midnight.s2);
+
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 14px;
+                                height: 14px;
+                                d: Icons.down;
+                                stroke: Midnight.ink;
+                            }
+
+                            down-ta := TouchArea {
+                                enabled: data.enabled;
+                                clicked => {
+                                    SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.down, index: 0 });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if is-slider : Rectangle {
+                height: Theme.slider-h;
+                SliderCtl { data: data; }
+            }
+
+            if is-list : ListBlock { data: data; }
+            if data.kind == RowKind.presets : PresetList { data: data; }
+        }
+    }
+
+    Rectangle {
+        height: Theme.row-gap;
+    }
+}

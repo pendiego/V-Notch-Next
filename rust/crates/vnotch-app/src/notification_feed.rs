@@ -4,25 +4,36 @@
 //! The listener starts once and polls only while the Show system notifications setting is on. [`take`] hands the
 //! banner the toasts accepted since the last tick, with their logos decoded and cropped.
 
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{Arc, OnceLock};
+#[cfg(windows)]
 use std::thread;
 
+#[cfg(windows)]
 use vnotch_core::notify::{Pixels, crop_bounds};
+#[cfg(windows)]
 use vnotch_rust::sys::m05::notify::{MonitoredToast, NotificationMonitor, activate_app};
 
+#[cfg(windows)]
 use crate::app_icon::{self, RgbaIcon};
 use crate::banner::AppNotice;
+#[cfg(windows)]
 use crate::log;
 
+#[cfg(windows)]
 static MONITOR: OnceLock<NotificationMonitor> = OnceLock::new();
+#[cfg(windows)]
 static STATUS_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// Starts the toast listener once; it polls while `enabled`.
+#[cfg(windows)]
 pub fn start(enabled: bool) {
     MONITOR.get_or_init(|| NotificationMonitor::start(enabled));
 }
 
+#[cfg(windows)]
 /// Starts or pauses polling when the Show system notifications setting changes.
 pub fn set_enabled(enabled: bool) {
     if let Some(monitor) = MONITOR.get() {
@@ -30,6 +41,7 @@ pub fn set_enabled(enabled: bool) {
     }
 }
 
+#[cfg(windows)]
 /// The system notifications accepted since the last call, oldest first, followed by the recorder's notices. The
 /// listener's first failure is logged once.
 #[must_use]
@@ -51,6 +63,7 @@ pub fn take() -> Vec<AppNotice> {
     notices
 }
 
+#[cfg(windows)]
 /// Brings the app that sent a notification to the front, off the UI thread (C# `TryActivateApp`).
 pub fn activate(app_id: String) {
     if app_id.is_empty() {
@@ -61,6 +74,7 @@ pub fn activate(app_id: String) {
     });
 }
 
+#[cfg(windows)]
 fn to_notice(toast: MonitoredToast) -> AppNotice {
     let logo = toast
         .logo
@@ -78,6 +92,7 @@ fn to_notice(toast: MonitoredToast) -> AppNotice {
     }
 }
 
+#[cfg(windows)]
 /// The shell icon of the executable behind `app_id` (C# `TryResolveAppIcon` fallback), when it is a path.
 fn exe_icon(app_id: &str) -> Option<RgbaIcon> {
     if !app_id.contains(['\\', '/']) {
@@ -86,6 +101,7 @@ fn exe_icon(app_id: &str) -> Option<RgbaIcon> {
     app_icon::extract(app_id).map(crop)
 }
 
+#[cfg(windows)]
 /// Decodes an encoded logo into premultiplied BGRA, cropped to its opaque pixels (C# `NormalizeAppIcon`).
 fn decode_logo(bytes: &[u8]) -> Option<RgbaIcon> {
     let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
@@ -104,6 +120,7 @@ fn decode_logo(bytes: &[u8]) -> Option<RgbaIcon> {
     }))
 }
 
+#[cfg(windows)]
 /// Trims `icon` to the bounds of its opaque pixels when those are smaller than the image.
 fn crop(icon: RgbaIcon) -> RgbaIcon {
     let (width, height) = (icon.width as usize, icon.height as usize);
@@ -128,3 +145,22 @@ fn crop(icon: RgbaIcon) -> RgbaIcon {
         bgra,
     }
 }
+
+/// System notifications need the Windows toast listener; on this platform only the recorder's notices arrive.
+#[cfg(not(windows))]
+pub fn start(_enabled: bool) {}
+
+/// No toast listener on this platform; nothing to pause.
+#[cfg(not(windows))]
+pub fn set_enabled(_enabled: bool) {}
+
+/// The recorder's notices, since no toast listener runs on this platform.
+#[cfg(not(windows))]
+#[must_use]
+pub fn take() -> Vec<AppNotice> {
+    crate::recorder::take_notices()
+}
+
+/// No app activation on this platform.
+#[cfg(not(windows))]
+pub fn activate(_app_id: String) {}

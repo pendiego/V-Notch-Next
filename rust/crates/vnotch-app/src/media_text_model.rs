@@ -214,6 +214,17 @@ impl Row {
         }
     }
 
+    /// Whether the row moves at `now`: a morph runs or waits for its throttle, or a layer scrolls.
+    #[must_use]
+    pub fn animating(&self, now: f64) -> bool {
+        self.pending.is_some()
+            || self.layers.iter().any(|l| {
+                l.scroll.is_some()
+                    || now < l.opacity.start + l.opacity.duration
+                    || now < l.slide.start + l.slide.duration
+            })
+    }
+
     /// Restarts the active layer's scroll from the start (C# `RefreshMediaMarquee`).
     pub fn restart_scroll(&mut self, visible: f64, now: f64) {
         let layer = &mut self.layers[self.active];

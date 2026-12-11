@@ -1,0 +1,116 @@
+// The coding-agent parts of the notch (`src/notch_ui/pages/agents.rs`): the ask card a banner shows (header, body lines and
+// the buttons of the current step) and the folded pill's glance (a coloured dot, the most urgent status and the number
+// of busy sessions). Rust lays them out and colours them (`agent_card.rs`, `agents_glance.rs`); these components draw.
+// The banner and the pill mount them. Every length is in DIPs.
+
+export struct AgentLine {
+    // Vertical centre of the line.
+    y: length,
+    text: string,
+}
+
+export struct AgentButtonView {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    label: string,
+    fill: color,
+    ink: color,
+}
+
+export struct AgentCardData {
+    header: string,
+    header-y: length,
+    body: [AgentLine],
+    buttons: [AgentButtonView],
+}
+
+// The ask card's content, in the card's own coordinates (its top-left is the notch's top-left). `pressed` carries the
+// index of the pressed button in `data.buttons`.
+export component AgentCardView inherits Rectangle {
+    in property <AgentCardData> data;
+    callback pressed(int);
+    Text {
+        x: 14px;
+        y: root.data.header-y - 10px;
+        height: 20px;
+        vertical-alignment: center;
+        text: root.data.header;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: #ffffff99;
+    }
+    for line in root.data.body: Text {
+        x: 14px;
+        y: line.y - 10px;
+        height: 20px;
+        vertical-alignment: center;
+        text: line.text;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #ffffff;
+    }
+    for button[index] in root.data.buttons: Rectangle {
+        x: button.x;
+        y: button.y;
+        width: button.w;
+        height: button.h;
+        border-radius: 8px;
+        background: button.fill;
+        Text {
+            text: button.label;
+            font-size: 12.5px;
+            font-weight: 700;
+            color: button.ink;
+        }
+        TouchArea {
+            clicked => {
+                root.pressed(index);
+            }
+        }
+    }
+}
+
+export struct AgentGlanceData {
+    label: string,
+    dot: color,
+    // Busy sessions when several, else empty.
+    count: string,
+}
+
+// The pill's agent glance. The component is the pill's height; `left-edge` and `right-edge` are the pill's content edges.
+export component AgentGlanceView inherits Rectangle {
+    in property <AgentGlanceData> data;
+    in property <length> left-edge;
+    in property <length> right-edge;
+    Rectangle {
+        x: root.left-edge;
+        y: root.height / 2 - 3px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.data.dot;
+    }
+    Text {
+        x: root.left-edge + 13px;
+        y: root.height / 2 - 10px;
+        height: 20px;
+        vertical-alignment: center;
+        text: root.data.label;
+        font-size: 12px;
+        font-weight: 700;
+        color: #ffffff;
+    }
+    Text {
+        x: root.right-edge - self.width;
+        y: root.height / 2 - 10px;
+        height: 20px;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        text: root.data.count;
+        font-size: 12px;
+        font-weight: 700;
+        color: #ffffff99;
+    }
+}

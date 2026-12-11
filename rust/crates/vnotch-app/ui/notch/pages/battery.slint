@@ -1,0 +1,187 @@
+import { Midnight } from "../../theme/midnight.slint";
+import { MProgress } from "../../theme/components.slint";
+// The Battery Hub page (`src/notch_ui/pages/battery.rs`, ported from `widgets/battery_page.rs`): this PC's battery and
+// the connected devices that report a level, three rows a column, two columns, the wheel turning the page.
+// Rust computes the rows (text, inks, icons, fill) and the column layout; this file only draws them.
+
+export struct BatteryRowData {
+    name: string,
+    percent: string,
+    state: string,
+    // 0 plain, 1 charging, 2 low, 3 asleep.
+    tone: int,
+    // This PC's own battery: its name and glyph read brightest.
+    is-pc: bool,
+    // Share of the bar that is filled, 0..1, or below 0 while there is no reading.
+    fill: float,
+    device-icon: string,
+    level-icon: string,
+}
+
+export global BatteryBridge {
+    // The rows of the shown page only.
+    in property <[BatteryRowData]> rows;
+    // Few rows share one wide column, centred from `first-top`.
+    in property <bool> wide;
+    in property <length> first-top: 44px;
+    in property <string> empty-text;
+    in property <string> empty-icon;
+    // The `n/N` mark; empty when the rows fit one page.
+    in property <string> mark;
+    // The wheel moved: positive is up (previous page).
+    callback wheel(float);
+}
+
+component Glyph inherits Path {
+    in property <string> d;
+    viewbox-width: 256;
+    viewbox-height: 256;
+    commands: d;
+}
+
+// Board `battery_row`: a 28 DIP badge, name, state word, level glyph and percentage on one line, a 4 DIP bar below.
+component Row {
+    in property <BatteryRowData> data;
+    in property <length> col-width;
+    property <length> text-left: 38px;
+    property <length> text-width: col-width - text-left;
+    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+
+    Rectangle {
+        x: 0px;
+        y: 2px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+    }
+    Glyph {
+        x: 6px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        d: data.device-icon;
+        fill: (data.tone == 1 || data.tone == 2) ? root.tone-ink : data.is-pc ? Midnight.ink : Midnight.ink2;
+    }
+
+    name := Text {
+        x: text-left;
+        y: 2px;
+        height: 18px;
+        width: min(self.preferred-width, text-width - 88px);
+        text: data.name;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: data.is-pc ? Midnight.ink : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    percent := Text {
+        x: col-width - self.preferred-width;
+        y: 2px;
+        height: 18px;
+        width: self.preferred-width;
+        text: data.percent;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        color: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
+        vertical-alignment: top;
+    }
+    property <length> glyph-left: percent.x - 8px - 16px;
+    Glyph {
+        x: glyph-left;
+        y: 2px;
+        width: 16px;
+        height: 16px;
+        d: data.level-icon;
+        fill: root.tone-ink;
+    }
+    // The state word, left out when it would not fit before the level glyph.
+    if data.state != "": Text {
+        property <length> at: name.x + name.width + 8px;
+        x: at;
+        y: 3px;
+        height: 18px;
+        width: self.preferred-width;
+        text: data.state;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        color: root.tone-ink;
+        vertical-alignment: top;
+        visible: at + self.preferred-width + 8px <= glyph-left;
+    }
+
+    MProgress {
+        x: text-left;
+        y: 24px;
+        width: text-width;
+        value: max(0, data.fill);
+        fill: data.fill < 0 ? transparent : data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
+    }
+}
+
+export component BatteryPage {
+    // The wheel anywhere on the page. A non-interactive Flickable takes only the wheel and lets presses fall through
+    // to the shell (window drag); each wheel move is read as a direction and the viewport put back to the middle.
+    Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: root.height * 3;
+        content-y: -root.height;
+        changed content-y => {
+            if self.content-y != -root.height {
+                BatteryBridge.wheel(self.content-y > -root.height ? 1 : -1);
+                self.content-y = -root.height;
+            }
+        }
+    }
+
+    for r[i] in BatteryBridge.rows: Row {
+        x: BatteryBridge.wide ? 24px : (i < 3 ? Midnight.pad : 248px);
+        y: BatteryBridge.first-top + mod(i, 3) * 42px;
+        data: r;
+        col-width: BatteryBridge.wide ? 432px : 212px;
+    }
+
+    if BatteryBridge.rows.length == 0: Rectangle {
+        x: root.width / 2 - 32px;
+        y: 62px;
+        width: 64px;
+        height: 64px;
+        border-radius: 32px;
+        background: Midnight.s1;
+    }
+    if BatteryBridge.rows.length == 0: Glyph {
+        x: root.width / 2 - 16px;
+        y: 78px;
+        width: 32px;
+        height: 32px;
+        d: BatteryBridge.empty-icon;
+        fill: Midnight.ink3;
+    }
+    if BatteryBridge.rows.length == 0: Text {
+        y: 142px;
+        width: root.width;
+        height: 18px;
+        text: BatteryBridge.empty-text;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+    if BatteryBridge.mark != "": Text {
+        x: root.width - 120px;
+        y: 166px;
+        width: 100px;
+        height: 14px;
+        text: BatteryBridge.mark;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
+        horizontal-alignment: right;
+        vertical-alignment: top;
+    }
+}

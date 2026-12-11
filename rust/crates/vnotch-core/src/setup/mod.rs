@@ -15,9 +15,11 @@ pub const APP_EXE_NAME: &str = "V-Notch.exe";
 /// Standalone uninstaller executable filename.
 pub const UNINSTALLER_EXE_NAME: &str = "uninstall.exe";
 /// Publisher stored in Windows Add/Remove Programs metadata.
-pub const PUBLISHER: &str = "w0otdev";
+pub const PUBLISHER: &str = "pendiego";
 /// Project homepage URL stored in Windows Add/Remove Programs metadata.
-pub const APP_URL: &str = "https://github.com/w0otdev/V-Notch";
+pub const APP_URL: &str = "https://github.com/pendiego/V-Notch-Next";
+/// Official GitHub repository (`owner/name`) that publishes releases and updates.
+pub const RELEASE_REPO: &str = "pendiego/V-Notch-Next";
 /// Installation ownership manifest filename (`v2`).
 pub const MANIFEST_FILE_NAME: &str = "installed-files.json";
 

@@ -115,17 +115,6 @@ impl Bitmap {
         )
     }
 
-    /// The same image at half brightness, alpha unchanged, for the dimmed backdrop of an area selection.
-    #[must_use]
-    pub fn dimmed(&self) -> Vec<u8> {
-        self.bgra
-            .as_chunks::<BPP>()
-            .0
-            .iter()
-            .flat_map(|px| [px[0] >> 1, px[1] >> 1, px[2] >> 1, px[3]])
-            .collect()
-    }
-
     /// The image as a PNG file.
     ///
     /// # Errors
@@ -217,17 +206,6 @@ mod tests {
             })
             .is_none()
         );
-    }
-
-    #[test]
-    fn dimmed_halves_colour_and_keeps_alpha() {
-        let mut b = gradient();
-        b.make_opaque();
-        let d = b.dimmed();
-        assert_eq!(&d[..4], &[0, 0, 0, 255]);
-        assert_eq!(&d[4..8], &[0, 0, 0, 255]);
-        let px = &b.bgra()[8..12];
-        assert_eq!(&d[8..12], &[px[0] >> 1, px[1] >> 1, px[2] >> 1, 255]);
     }
 
     #[test]
