@@ -25,7 +25,7 @@ use vnotch_core::pill_status::{Chip, Transfer};
 use vnotch_core::settings::model::NotchSettings;
 
 use crate::log;
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+use crate::widgets::canvas::shim::{RectF, Result};
 
 /// Pause of the workers between checks of what is switched on.
 const CHECK_EVERY: Duration = Duration::from_millis(500);
@@ -191,12 +191,8 @@ impl PillStatus {
     /// glance. Returns `false` when no such chip is showing.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_first(
-        &self,
-        cx: &dyn crate::widgets::canvas::Canvas,
-        area: D2D_RECT_F,
-    ) -> Result<bool> {
+    /// Returns the failing painter call.
+    pub fn draw_first(&self, cx: &dyn crate::widgets::canvas::Canvas, area: RectF) -> Result<bool> {
         let chips = self.chips();
         let Some(chip) = chips.iter().find(|c| !matches!(c, Chip::Download(_))) else {
             return Ok(false);

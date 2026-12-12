@@ -11,18 +11,18 @@ use std::mem::{size_of, zeroed};
 #[cfg(windows)]
 use std::ptr::null_mut;
 
-use vnotch_core::platform::geometry::{NotchPosition as Fraction, RectI32};
+#[cfg(not(windows))]
+use super::{POINT, RECT};
 #[cfg(windows)]
 use vnotch_core::platform::geometry::PointI32;
-use vnotch_core::settings::model::NotchSettings;
+use vnotch_core::platform::geometry::{NotchPosition as Fraction, RectI32};
 #[cfg(windows)]
 use vnotch_core::settings::model::NotchPosition;
+use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::monitor_get_device_id_utf8;
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
-#[cfg(not(windows))]
-use super::{POINT, RECT};
+use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
@@ -30,32 +30,14 @@ use windows_sys::Win32::Graphics::Gdi::{
 #[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 #[cfg(windows)]
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
-#[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, MONITORINFOF_PRIMARY, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, MONITORINFOF_PRIMARY};
 #[cfg(windows)]
 use windows_sys::core::BOOL;
 
 #[cfg(windows)]
-use super::State;
-#[cfg(windows)]
 use crate::log;
 #[cfg(windows)]
 use crate::settings_ui::live;
-
-/// A press on the notch that may still become a window drag.
-#[derive(Clone, Copy)]
-#[cfg(windows)]
-pub(super) struct WindowDrag {
-    /// Cursor position when the press began, in screen pixels.
-    start: POINT,
-    /// Window position when the press began, in screen pixels.
-    origin: (i32, i32),
-    /// Whether the window has moved past the drag threshold.
-    moved: bool,
-}
 
 /// A display: its enumeration index and stable id (`MonitorIndex` and `MonitorDeviceId`), whether it is the primary
 /// one, and its bounds and DPI.
@@ -201,82 +183,6 @@ pub(crate) fn custom_origin(
         )
         .ok()?;
     Some((anchor.x - window_width / 2, anchor.y))
-}
-
-/// Starts a window drag at the cursor when `AllowNotchDragging` is on (C# `BeginNotchDrag`).
-#[cfg(windows)]
-pub(super) fn begin(st: &State) -> bool {
-    if !live::current().allow_notch_dragging {
-        return false;
-    }
-    let Some(start) = cursor() else {
-        return false;
-    };
-    let rt = st.rt.borrow();
-    st.window_drag.set(Some(WindowDrag {
-        start,
-        origin: (rt.window_left, rt.window_top),
-        moved: false,
-    }));
-    true
-}
-
-/// Moves the window with the cursor once the press has passed 3 DIPs (C# `UpdateNotchDrag`). Returns whether a
-/// window drag is in progress.
-#[cfg(windows)]
-pub(super) fn step(hwnd: HWND, st: &State) -> bool {
-    let Some(mut drag) = st.window_drag.get() else {
-        return false;
-    };
-    let Some(now) = cursor() else {
-        return true;
-    };
-    let scale = st.rt.borrow().scale;
-    let dx = now.x - drag.start.x;
-    let dy = now.y - drag.start.y;
-    let slop = 3.0 * scale;
-    if !drag.moved && f64::from(dx).abs() <= slop && f64::from(dy).abs() <= slop {
-        return true;
-    }
-    drag.moved = true;
-    st.window_drag.set(Some(drag));
-    let (left, top) = (drag.origin.0 + dx, drag.origin.1 + dy);
-    // SAFETY: moves this window on its UI thread, leaving its size and z-order alone.
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            null_mut(),
-            left,
-            top,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
-    let mut rt = st.rt.borrow_mut();
-    rt.window_left = left;
-    rt.window_top = top;
-    true
-}
-
-/// Ends the window drag at release or when capture is lost, and stores the spot the window was left at. Returns
-/// whether the window moved, which makes the press a drag rather than a click (C# `NotchWrapper_MouseLeftButtonUp`).
-#[cfg(windows)]
-pub(super) fn finish(st: &State) -> bool {
-    let Some(drag) = st.window_drag.take() else {
-        return false;
-    };
-    // SAFETY: releases this window's own capture, taken when the press began.
-    unsafe { ReleaseCapture() };
-    if !drag.moved {
-        return false;
-    }
-    let (left, top, width) = {
-        let rt = st.rt.borrow();
-        (rt.window_left, rt.window_top, rt.window_width)
-    };
-    store_spot(left, top, width);
-    true
 }
 
 /// Stores the spot of a window `width` pixels wide left at (`left`, `top`) as the custom position, on the display

@@ -5,8 +5,6 @@
 
 use std::cell::RefCell;
 
-#[cfg(windows)]
-use vnotch_core::platform::NotchView;
 use vnotch_core::platform::{is_os_reserved_hotkey, parse_hotkey_modifiers_utf16};
 #[cfg(windows)]
 use vnotch_core::settings::model::NotchSettings;
@@ -17,8 +15,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
 };
 
-#[cfg(windows)]
-use super::{State, commands, set_expanded, set_keyboard};
 #[cfg(windows)]
 use crate::log;
 
@@ -262,64 +258,6 @@ fn named_oem_vk(name: &str) -> Option<u32> {
     })
 }
 
-/// Runs the shortcut `id` that fired (`WM_HOTKEY`).
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
-#[cfg(windows)]
-pub(super) unsafe fn on_hotkey(hwnd: HWND, id: usize) {
-    // SAFETY: forwarded caller contract.
-    let Some(st) = (unsafe { super::state_ref(hwnd) }) else {
-        return;
-    };
-    match action(i32::try_from(id).unwrap_or(0)) {
-        Action::Clipboard => {
-            // SAFETY: forwarded caller contract.
-            unsafe { toggle_clipboard(hwnd, st) };
-        }
-        Action::Invisible => commands::toggle_invisible(),
-        Action::PlainPaste => crate::clipboard_feed::paste_plain_clipboard(),
-        Action::Recording => crate::recorder::toggle(&crate::settings_ui::live::current()),
-        Action::Notes => {
-            // SAFETY: forwarded caller contract.
-            unsafe { toggle_notes(hwnd, st) };
-        }
-        Action::Spotlight => crate::spotlight_ui::toggle(),
-        Action::Capture(other) => crate::capture::hotkeys::on_hotkey(other),
-    }
-}
-
-/// The Clipboard shortcut: shows the notch if hidden, then opens the Clipboard page, or collapses the notch
-/// when that page is already open (C# `MainWindow.InitializeClipboardHistory` callback).
-///
-/// # Safety
-/// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
-#[cfg(windows)]
-unsafe fn toggle_clipboard(hwnd: HWND, st: &State) {
-    let now = st.rt.borrow().now_ms();
-    if st.shell.greeting_active(now) || st.rt.borrow().animating() {
-        return;
-    }
-    if !st.visible.get() {
-        // SAFETY: forwarded caller contract.
-        unsafe { commands::toggle_visible(hwnd, st) };
-    }
-    if !st.shown.get() {
-        return;
-    }
-    let open = st.rt.borrow().is_expanded() && st.shell.view() == NotchView::Secondary;
-    // SAFETY: forwarded caller contract.
-    unsafe {
-        if open {
-            set_expanded(hwnd, false);
-        } else {
-            set_expanded(hwnd, true);
-            st.shell.set_view(NotchView::Secondary);
-            set_keyboard(hwnd, true);
-        }
-    }
-}
-
 /// Releases every shortcut (`WM_DESTROY`).
 ///
 /// # Safety
@@ -351,33 +289,5 @@ pub(crate) unsafe fn register_notes(hwnd: HWND) {
             "HOTKEY",
             "Ctrl+Alt+Shift+N is taken by another application; open Notes from the navigation bar",
         );
-    }
-}
-
-/// The Notes shortcut: shows the notch if hidden, then opens the Notes page, or collapses the notch when that page is
-/// already open.
-///
-/// # Safety
-/// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
-#[cfg(windows)]
-unsafe fn toggle_notes(hwnd: HWND, st: &State) {
-    let now = st.rt.borrow().now_ms();
-    if st.shell.greeting_active(now) || st.rt.borrow().animating() {
-        return;
-    }
-    if !st.visible.get() {
-        // SAFETY: forwarded caller contract.
-        unsafe { commands::toggle_visible(hwnd, st) };
-    }
-    if !st.shown.get() {
-        return;
-    }
-    let open = st.rt.borrow().is_expanded() && st.shell.view() == NotchView::Notes;
-    // SAFETY: forwarded caller contract.
-    unsafe {
-        set_expanded(hwnd, !open);
-        if !open {
-            st.shell.set_view(NotchView::Notes);
-        }
     }
 }

@@ -4,17 +4,10 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
-};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::{ID2D1Factory, ID2D1PathGeometry};
-#[cfg(windows)]
-use windows::core::Result;
-#[cfg(windows)]
-use windows_numerics::Vector2;
-
+/// Width of each flare joining the notch to the top edge of the screen, in DIPs (`LeftEar`/`RightEar`).
+pub const EAR_WIDTH_DIP: f32 = 17.0;
+/// Height of the flares, in DIPs.
+pub const EAR_HEIGHT_DIP: f32 = 16.0;
 /// Wavelength of the sag in DIPs.
 const WAVE_LENGTH_DIP: f32 = 76.0;
 /// Amplitude of the sag around the pill's bottom edge, in DIPs.
@@ -144,7 +137,7 @@ impl PillEdge {
 
     /// The silhouette's outline from `top` (above the screen edge) down to `bottom`, its bottom edge sagging by
     /// `amount` (`0..=1`) of the full wave, as a closed polygon: top-left, top-right, the right corner arc, the
-    /// bottom edge right to left, then the left corner arc. Shared by the Direct2D painter and the Slint notch.
+    /// bottom edge right to left, then the left corner arc. Shared by the former painter and the Slint notch.
     pub(crate) fn outline_points(&self, (top, bottom): (f32, f32), amount: f32) -> Vec<(f32, f32)> {
         let bottom = bottom + self.ripple_drop();
         let right = self.left + self.width;
@@ -167,37 +160,6 @@ impl PillEdge {
             points.push((self.left + r + r * a.cos(), bottom - r + r * a.sin()));
         }
         points
-    }
-
-    /// The silhouette from `top` (above the screen edge) down to `bottom`, its bottom edge sagging by `amount`
-    /// (`0..=1`) of the full wave.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D call.
-    #[cfg(windows)]
-    pub(super) fn outline(
-        &self,
-        factory: &ID2D1Factory,
-        span: (f32, f32),
-        amount: f32,
-    ) -> Result<ID2D1PathGeometry> {
-        let points = self.outline_points(span, amount);
-        let point = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
-        // SAFETY: plain COM calls on a live factory; the sink is closed before the geometry is returned.
-        unsafe {
-            let geometry = factory.CreatePathGeometry()?;
-            let sink = geometry.Open()?;
-            let mut rest = points.iter().copied();
-            if let Some(first) = rest.next() {
-                sink.BeginFigure(point(first), D2D1_FIGURE_BEGIN_FILLED);
-                for p in rest {
-                    sink.AddLine(point(p));
-                }
-                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-            }
-            sink.Close()?;
-            Ok(geometry)
-        }
     }
 }
 

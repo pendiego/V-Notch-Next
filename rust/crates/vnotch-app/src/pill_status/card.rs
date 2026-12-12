@@ -2,7 +2,7 @@
 //! arrow, the file name with a thin progress bar under it, and the size with the rate on the right; no clock and no
 //! weather (board `Pill/download`).
 
-use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
+use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result};
 use vnotch_core::pill_status::{Transfer, format_bytes, format_rate};
 
 use crate::draw::{Anchor, FitText, TextOptions, Weight};
@@ -37,8 +37,8 @@ const ARROW_STROKE_DIP: f32 = 1.3;
 /// Draws the download card `transfer` in the folded pill `area` (window pixels).
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, transfer: &Transfer) -> Result<()> {
+/// Returns the failing painter call.
+pub fn draw(cx: &dyn Canvas, area: RectF, transfer: &Transfer) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     let chip = (area.left + INSET_DIP * s + CHIP_DIP * s / 2.0, mid);

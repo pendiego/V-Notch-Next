@@ -12,11 +12,11 @@ use std::thread;
 #[cfg(windows)]
 use std::time::{Duration, Instant};
 
-#[cfg(windows)]
-use vnotch_core::ai_usage::{AntigravityGroup, antigravity_usage, parse_agy_usage};
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaAlert, AiQuotaWindow, AiUsageState, ClaudeBridgeSetupStatus,
 };
+#[cfg(windows)]
+use vnotch_core::ai_usage::{AntigravityGroup, antigravity_usage, parse_agy_usage};
 use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::sys::m05::{
@@ -687,14 +687,6 @@ impl AiUsageFeed {
             }
             core.refreshing.store(false, Ordering::Release);
         });
-    }
-
-    /// Refreshes on the calling thread and applies the result at once; used by the offscreen snapshot.
-    pub fn refresh_now(&self) {
-        if let Err(e) = self.core.host.refresh(true) {
-            log::error("AI", &format!("refresh failed: {e}"));
-        }
-        self.core.pump();
     }
 
     /// Takes the quota alerts raised since the last call that may still show: the provider is tracked (Codex

@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::RectF;
 use vnotch_core::privacy::PrivacyIndicatorState;
 
 use super::canvas::Canvas;
@@ -117,20 +117,15 @@ impl DotAnimation {
         motion.busy(now)
     }
 
-    /// Jumps the animation to its final state for `state`; used by the offscreen snapshot.
-    pub fn settle(&self, state: &PrivacyIndicatorState) {
-        self.motion.borrow_mut().settle(now_ms(), color_for(state));
-    }
-
     /// Draws the dot in the collapsed notch `area` (window pixels) for `state`. `place` is the notch area and the left
     /// edge of the temperature text, when one is shown: the dot then sits just left of it instead of under it.
     ///
     /// # Errors
-    /// Returns the failing Direct2D call.
+    /// Returns the failing painter call.
     pub fn draw(
         &self,
         cx: &dyn Canvas,
-        place: (D2D_RECT_F, Option<f32>),
+        place: (RectF, Option<f32>),
         state: &PrivacyIndicatorState,
     ) -> super::canvas::shim::Result<()> {
         let (area, keep_left_of) = place;
@@ -167,7 +162,7 @@ fn glow(
 
 /// Centre of the dot in window pixels: vertically centred like the rest of the pill's content, at the right margin
 /// or, when `keep_left_of` names the temperature's left edge, `gap` DIPs to its left.
-fn dot_center(scale: f32, area: D2D_RECT_F, keep_left_of: Option<f32>, gap: f32) -> (f32, f32) {
+fn dot_center(scale: f32, area: RectF, keep_left_of: Option<f32>, gap: f32) -> (f32, f32) {
     let radius = DIAMETER / 2.0 * scale;
     let at_margin = area.right - RIGHT_MARGIN * scale - radius;
     let x = keep_left_of.map_or(at_margin, |edge| at_margin.min(edge - gap * scale - radius));
@@ -177,7 +172,7 @@ fn dot_center(scale: f32, area: D2D_RECT_F, keep_left_of: Option<f32>, gap: f32)
 /// Draws the microphone (red) and camera (amber) dots side by side, as Island's pill does when both are in use.
 fn draw_pair(
     cx: &dyn Canvas,
-    area: D2D_RECT_F,
+    area: RectF,
     keep_left_of: Option<f32>,
 ) -> super::canvas::shim::Result<()> {
     let radius = DIAMETER / 2.0 * cx.scale();
@@ -212,7 +207,7 @@ fn now_ms() -> f64 {
 mod tests {
     use super::*;
 
-    const AREA: D2D_RECT_F = D2D_RECT_F {
+    const AREA: RectF = RectF {
         left: 0.0,
         top: 4.0,
         right: 300.0,

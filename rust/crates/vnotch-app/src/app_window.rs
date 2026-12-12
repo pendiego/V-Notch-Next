@@ -55,19 +55,6 @@ pub fn track(hwnd: HWND) {
     apply(hwnd, shell, settings_ui::live::current().invisible_mode);
 }
 
-/// Applies Invisible mode to every open app window, called when the setting changes.
-#[cfg(windows)]
-pub fn set_invisible(invisible: bool) {
-    let windows: Vec<Open> = {
-        let mut open = open_windows();
-        open.retain(|w| is_live(w.hwnd));
-        open.clone()
-    };
-    for w in windows {
-        apply(w.hwnd as HWND, w.shell, invisible);
-    }
-}
-
 #[cfg(windows)]
 fn is_live(hwnd: usize) -> bool {
     // SAFETY: `IsWindow` only inspects the handle; a stale handle yields `false`.

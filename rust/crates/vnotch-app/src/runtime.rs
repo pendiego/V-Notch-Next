@@ -7,16 +7,9 @@ use vnotch_core::platform::shell_state::HoverState;
 
 use crate::anim::Tween;
 use crate::banner::{BannerOutline, Geometry, Morph};
-use crate::draw::LocalTime;
-#[cfg(windows)]
-use crate::gfx::Gfx;
-use crate::gfx::{PillMotion, Scene};
-use crate::glass::GlassLook;
 
 /// Gap between the screen top and the dynamic island (`DynamicIslandTopMargin`), in DIPs.
 pub const ISLAND_TOP_MARGIN_DIP: f64 = 8.0;
-/// Duration of the crossfade between the default and glass skins, in milliseconds.
-const SKIN_FADE_MS: f64 = 400.0;
 
 /// Notch geometry and behavior taken from the settings, in DIPs unless noted.
 #[derive(Debug, Clone, Copy)]
@@ -35,8 +28,6 @@ pub struct Metrics {
     pub speed: f64,
     /// Whether dynamic island mode is on: a floating pill with rounded top corners and no flares.
     pub island: bool,
-    /// Liquid Glass look when the glass skin is selected.
-    pub glass: Option<GlassLook>,
 }
 
 impl Metrics {
@@ -53,7 +44,7 @@ impl Metrics {
     /// Whether the flares joining the notch to the screen edge are shown.
     #[must_use]
     pub const fn ears(&self) -> bool {
-        !self.island && self.glass.is_none()
+        !self.island
     }
 }
 
@@ -108,13 +99,6 @@ pub struct Outline {
 
 /// Mutable per-window state; owned by the window and touched only on the UI thread.
 pub struct Runtime {
-#[cfg(windows)]
-    /// Swap chain and drawing resources; `None` until the first successful `place`.
-    pub gfx: Option<Gfx>,
-    /// Whether a frame message is already queued.
-    pub frame_pending: bool,
-    /// Whether a render error was already logged for the current device chain.
-    pub render_failed: bool,
     /// DPI scale of the monitor the window sits on.
     pub scale: f64,
     /// Window left edge in screen pixels.
@@ -137,10 +121,6 @@ pub struct Runtime {
     reduce_motion: bool,
     banner: BannerOutline,
     overlay: Option<Overlay>,
-    /// Crossfade from the default skin (`0`) to the glass skin (`1`).
-    skin: Tween,
-    /// The look of the glass skin that is fading out after a switch back to the default skin.
-    fading_look: Option<GlassLook>,
     start: Instant,
 }
 
@@ -148,18 +128,7 @@ impl Runtime {
     /// Creates the state with the notch collapsed and the expanded size set to `page_size`.
     #[must_use]
     pub fn new(metrics: &Metrics, page_size: (f64, f64)) -> Self {
-        // The skin fades in on start-up, so a glass notch never appears as a hard swap from the default one.
-        let mut skin = Tween::at(0.0);
-        skin.retarget(
-            0.0,
-            f64::from(u8::from(metrics.glass.is_some())),
-            SKIN_FADE_MS,
-        );
         Self {
-#[cfg(windows)]
-            gfx: None,
-            frame_pending: false,
-            render_failed: false,
             scale: 1.0,
             window_left: 0,
             window_top: 0,
@@ -173,8 +142,6 @@ impl Runtime {
             reduce_motion: false,
             banner: BannerOutline::new(),
             overlay: None,
-            skin,
-            fading_look: None,
             start: Instant::now(),
         }
     }
@@ -183,21 +150,6 @@ impl Runtime {
     #[must_use]
     pub fn now_ms(&self) -> f64 {
         self.start.elapsed().as_secs_f64() * 1000.0
-    }
-
-    /// Crossfades between the default skin (`false`) and Liquid Glass (`true`) live; `leaving` is the
-    /// glass look being switched away from, which keeps drawing while it fades out.
-    pub fn set_glass(&mut self, enabled: bool, leaving: Option<GlassLook>) {
-        let now = self.now_ms();
-        self.fading_look = if enabled { None } else { leaving };
-        self.skin
-            .retarget(now, f64::from(u8::from(enabled)), SKIN_FADE_MS);
-    }
-
-    /// Whether the skin crossfade is currently animating.
-    #[must_use]
-    pub fn is_skin_animating(&self) -> bool {
-        !self.skin.done(self.now_ms())
     }
 
     /// Whether the notch is expanded or expanding.
@@ -216,7 +168,7 @@ impl Runtime {
     #[must_use]
     pub fn animating(&self) -> bool {
         let now = self.now_ms();
-        self.expanding() || !self.banner.done(now) || !self.skin.done(now)
+        self.expanding() || !self.banner.done(now)
     }
 
     /// Whether the notch is expanding, collapsing or resizing between pages (C# `_isAnimating`).
@@ -332,48 +284,6 @@ impl Runtime {
             content_alpha: if banner { 1.0 } else { page_alpha },
             notch_alpha: 1.0,
             offset: self.banner.offset(),
-        }
-    }
-
-    /// Current notch size in physical pixels as `(width, height)`.
-    #[must_use]
-    pub fn shape_px(&self, metrics: &Metrics) -> (f64, f64) {
-        let o = self.outline(metrics);
-        (o.width * self.scale, o.height * self.scale)
-    }
-
-    /// Current offset of the notch from its resting place in physical pixels as `(x, y)`.
-    #[must_use]
-    pub fn offset_px(&self, metrics: &Metrics) -> (f64, f64) {
-        let o = self.outline(metrics);
-        (o.offset.0 * self.scale, o.offset.1 * self.scale)
-    }
-
-    /// Builds the frame to draw now.
-    #[must_use]
-    pub fn scene(&self, metrics: &Metrics) -> Scene {
-        let o = self.outline(metrics);
-        let now = self.now_ms();
-        Scene {
-            width: (o.width * self.scale) as f32,
-            height: (o.height * self.scale) as f32,
-            radius: (o.radius * self.scale) as f32,
-            content_alpha: o.content_alpha,
-            notch_alpha: o.notch_alpha,
-            offset: (
-                (o.offset.0 * self.scale) as f32,
-                (o.offset.1 * self.scale) as f32,
-            ),
-            scale: self.scale as f32,
-            time: LocalTime::now(),
-            glass: metrics
-                .glass
-                .or_else(|| self.fading_look.filter(|_| self.is_skin_animating())),
-            skin_mix: self.skin.value(now) as f32,
-            top: (metrics.top_offset_dip() * self.scale) as f32,
-            round_top: metrics.island,
-            ears: metrics.ears(),
-            pill: PillMotion::default(),
         }
     }
 }

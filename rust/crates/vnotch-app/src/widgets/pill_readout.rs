@@ -5,7 +5,7 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::RectF;
 use super::canvas::shim::Result;
 use vnotch_core::power::weather::WeatherForecast;
 
@@ -241,8 +241,8 @@ fn extent(cx: &dyn Canvas, row: &[(Piece<'_>, f32)]) -> Result<f32> {
 }
 
 /// The area that starts `x` pixels in: the weather glyph draws `INSET_DIP` in from its area's left edge.
-fn area_from(area: D2D_RECT_F, x: f32, scale: f32) -> D2D_RECT_F {
-    D2D_RECT_F {
+fn area_from(area: RectF, x: f32, scale: f32) -> RectF {
+    RectF {
         left: x - INSET_DIP * scale,
         ..area
     }
@@ -268,7 +268,7 @@ fn draw_usage(cx: &dyn Canvas, ring: &PillRing, (x, mid): (f32, f32)) -> Result<
     )
 }
 
-fn draw_piece(cx: &dyn Canvas, area: D2D_RECT_F, piece: &Piece<'_>, x: f32) -> Result<()> {
+fn draw_piece(cx: &dyn Canvas, area: RectF, piece: &Piece<'_>, x: f32) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     match piece {
@@ -295,12 +295,7 @@ fn draw_piece(cx: &dyn Canvas, area: D2D_RECT_F, piece: &Piece<'_>, x: f32) -> R
 }
 
 /// Draws `row` in a line from `x`; returns where its last part starts.
-fn draw_line(
-    cx: &dyn Canvas,
-    area: D2D_RECT_F,
-    row: &[(Piece<'_>, f32)],
-    mut x: f32,
-) -> Result<f32> {
+fn draw_line(cx: &dyn Canvas, area: RectF, row: &[(Piece<'_>, f32)], mut x: f32) -> Result<f32> {
     let mut last = x;
     for (piece, gap) in row {
         draw_piece(cx, area, piece, x)?;
@@ -417,10 +412,10 @@ impl PillReadout {
 /// dot takes left of the temperature (see `privacy_dot::reserved_dip`), which the sensors row leaves free.
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
+/// Returns the failing painter call.
 pub fn draw(
     cx: &dyn Canvas,
-    place: (D2D_RECT_F, f32),
+    place: (RectF, f32),
     shown: PillContent,
     feed: &Feed,
 ) -> Result<Option<f32>> {
@@ -441,12 +436,7 @@ const MAX_DROPPED: usize = 4;
 /// The computer load row: the clock, the processor, memory, graphics and network readouts, the headphones'
 /// charge, and the temperature, in one line centred in the pill. When everything does not fit between the
 /// pill's insets it gives up readouts (see [`MAX_DROPPED`]) instead of spilling over the pill's ends.
-fn draw_sensors(
-    cx: &dyn Canvas,
-    area: D2D_RECT_F,
-    feed: &Feed,
-    dot_dip: f32,
-) -> Result<Option<f32>> {
+fn draw_sensors(cx: &dyn Canvas, area: RectF, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
     let mut room = (area.right - area.left) - 2.0 * INSET_DIP * cx.scale();
     if dot_dip > 0.0 && feed.weather.is_none() {
         // No temperature to keep clear of: the dot sits at the pill's right margin, over the row's end.
@@ -497,7 +487,7 @@ fn fraction(percent: f64) -> f32 {
 
 /// The AI usage row: the weather, the clock, one ring (with its percentage when the setting is on) per provider, and
 /// the temperature, in one line centred in the pill.
-fn draw_ai(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
+fn draw_ai(cx: &dyn Canvas, area: RectF, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
     let labels: Vec<String> = feed
         .rings
         .iter()
@@ -588,7 +578,7 @@ fn sensors_row<'a>(
 
 /// The timer row: the weather at the left end, the temperature at the right, and between them the label (when
 /// the timer has one), the ring, the countdown and the clock, centred in the pill.
-fn draw_timer(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed) -> Result<Option<f32>> {
+fn draw_timer(cx: &dyn Canvas, area: RectF, feed: &Feed) -> Result<Option<f32>> {
     if let Some(f) = &feed.weather {
         weather_glance::draw_glyph(cx, area, f)?;
     }
@@ -624,7 +614,7 @@ fn draw_timer(cx: &dyn Canvas, area: D2D_RECT_F, feed: &Feed) -> Result<Option<f
 }
 
 /// The temperature at the right end of the pill, in the row's face; returns its left edge in pixels.
-fn draw_temp(cx: &dyn Canvas, area: D2D_RECT_F, forecast: &WeatherForecast) -> Result<f32> {
+fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<f32> {
     let label = temp_label(forecast);
     let block = row_text(&label, ROW_DIP, INK, cx);
     let right = right_edge(area, cx.scale());

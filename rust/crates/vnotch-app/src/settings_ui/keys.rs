@@ -7,7 +7,7 @@ use super::search::Entry;
 use super::textbuf::TextBuf;
 use super::ui::{Focus, Part, Reaction, Target, Ui};
 use super::{edit, pages::PAGES};
-use crate::window_kit::clipboard;
+use crate::clipboard;
 
 /// Win32 virtual-key codes the window handles.
 pub mod vk {

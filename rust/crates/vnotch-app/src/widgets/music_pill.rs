@@ -3,13 +3,9 @@
 //! snapshot tool forces this state with a procedural sunset, a fixed bar pose and a fixed ripple phase, so the
 //! comparison with `ref/live-pills.png` is deterministic.
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::D2D_RECT_F;
+use crate::widgets::canvas::shim::RectF;
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
-
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 
 use super::pill_layout::INSET_DIP;
 use crate::draw::Color;
@@ -43,8 +39,8 @@ pub(crate) fn ripple_phase(now_ms: f64) -> f32 {
 
 /// `area` moved horizontally by `dx` pixels.
 #[must_use]
-pub(crate) const fn shift_x(area: D2D_RECT_F, dx: f32) -> D2D_RECT_F {
-    D2D_RECT_F {
+pub(crate) const fn shift_x(area: RectF, dx: f32) -> RectF {
+    RectF {
         left: area.left + dx,
         right: area.right + dx,
         ..area
@@ -54,7 +50,7 @@ pub(crate) const fn shift_x(area: D2D_RECT_F, dx: f32) -> D2D_RECT_F {
 /// The areas the weather glyph and the temperature are drawn in: each is `area` moved so its edge lands on the
 /// music layout's position, the glyph's left edge and the temperature's right edge (pixels).
 #[must_use]
-pub(crate) fn weather_areas(area: D2D_RECT_F, scale: f32) -> (D2D_RECT_F, D2D_RECT_F) {
+pub(crate) fn weather_areas(area: RectF, scale: f32) -> (RectF, RectF) {
     let centre = f32::midpoint(area.left, area.right);
     let glyph_left = centre + GLYPH_LEFT_DIP * scale;
     let temp_right = centre + TEMP_RIGHT_DIP * scale;

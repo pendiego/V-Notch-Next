@@ -289,12 +289,6 @@ impl Model {
             || self.is_pressed()
     }
 
-    /// Whether a seek drag (past the drag threshold) is in progress.
-    #[must_use]
-    pub const fn is_dragging(&self) -> bool {
-        self.dragging
-    }
-
     /// Whether a press on the bar is held (click seek pending or drag).
     #[must_use]
     pub const fn is_pressed(&self) -> bool {
@@ -1314,18 +1308,6 @@ mod tests {
             );
         }
         assert!((m.ratio(4000.0) - 0.5).abs() < 0.01);
-    }
-
-    #[test]
-    fn drag_needs_the_threshold_and_seeks_near_the_end_safely() {
-        let mut m = Model::new(half_step);
-        m.on_media(&media("Song", false, 20.0), true, 0.0);
-        m.render(Some(frame(20.0, Phase::Other)), 3000.0);
-        m.press(10.0, 0.05, 3000.0);
-        assert!(!m.drag(20.0, 0.1));
-        assert!(m.drag(40.0, 1.0));
-        assert!(m.is_dragging());
-        assert_eq!(m.release(3100.0), Some(198.5));
     }
 
     #[test]

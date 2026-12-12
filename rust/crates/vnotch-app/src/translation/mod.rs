@@ -20,22 +20,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
+#[cfg(not(windows))]
+use crate::settings_ui::HWND;
+use bridge::TranslationEngine;
 use vnotch_core::VnCoreError;
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::{NetworkPrivacyFlags, network_privacy_allows};
 use vnotch_core::translation::{PromptKind, english_name, normalize_language};
-use bridge::TranslationEngine;
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
-#[cfg(not(windows))]
-use crate::settings_ui::HWND;
 
+use crate::clipboard;
 use crate::hub;
 use crate::i18n::tr;
 use crate::log;
+use crate::mailbox::Mailbox;
 use crate::slint_ui::runtime;
-use crate::window_kit::clipboard;
-use crate::window_kit::mailbox::Mailbox;
 
 use bridge::Dirs;
 use model_status::Model;
@@ -46,7 +46,8 @@ use status::{Status, Tone, Transfer};
 /// The source text of the `--fixture` states.
 const FIXTURE_TEXT: &str = "The notch remembers where you left the cursor, so the next translation starts where you stopped.";
 /// Its translation in the `ready` fixture.
-const FIXTURE_RESULT: &str = "O notch lembra onde você deixou o cursor, então a próxima tradução começa onde você parou.";
+const FIXTURE_RESULT: &str =
+    "O notch lembra onde você deixou o cursor, então a próxima tradução começa onde você parou.";
 
 /// Size of the translation window in DIPs.
 const SIZE: (f32, f32) = (560.0, 372.0);

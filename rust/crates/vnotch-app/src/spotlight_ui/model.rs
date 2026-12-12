@@ -15,13 +15,13 @@ use vnotch_rust::events::{EventQueue, WM_VNOTCH_WAKE};
 use vnotch_rust::sys::m09::events::{SPOTLIGHT_EVENT_QUEUE_CAP, SpotlightEvent};
 
 use crate::anim::Tween;
+use crate::clipboard;
 use crate::easing::now_ms;
 use crate::i18n::{fill, tr};
 use crate::log;
+use crate::mailbox::Mailbox;
 #[cfg(windows)]
 use crate::tray::{CMD_HIDE_FULLSCREEN, CMD_QUIT, CMD_SETTINGS};
-use crate::window_kit::clipboard;
-use crate::window_kit::mailbox::Mailbox;
 
 use super::command::{AppAction, Command, command_for};
 use super::engine::{Debounce, Engine, Outcome, Stale};

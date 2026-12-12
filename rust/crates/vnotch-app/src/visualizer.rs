@@ -1,6 +1,6 @@
 //! The music visualizer of the collapsed notch (C# `Controls/MusicVisualizer.cs`): five bars driven by one
 //! shared WASAPI loopback capture, and a play/pause morph into a glyph when the play state changes. The rules
-//! live in `visualizer_math`; this module owns the capture worker and the Direct2D drawing.
+//! live in `visualizer_math`; this module owns the capture worker and the native drawing.
 
 #[cfg(windows)]
 use std::sync::atomic::AtomicI64;
@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 #[cfg(windows)]
 use std::thread;
 
+use crate::widgets::canvas::shim::{Result, Vector2};
 use vnotch_core::audio::dsp::{
     BarFrameBuffers, BarFrameInput, bar_frame, compute_hashes_str, step_spring,
 };
@@ -29,22 +30,6 @@ use vnotch_rust::sys::m07::loopback::{
 #[cfg(windows)]
 use vnotch_rust::sys::m07::mixer::{volume_source_create, volume_source_destroy};
 #[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_FILL_MODE_WINDING,
-    D2D1_GRADIENT_STOP,
-};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, ID2D1Brush,
-    ID2D1DeviceContext, ID2D1LinearGradientBrush, ID2D1PathGeometry, ID2D1RenderTarget,
-};
-#[cfg(windows)]
-use windows::core::Result;
-#[cfg(windows)]
-use windows_numerics::{Matrix3x2, Vector2};
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::{Result, Vector2};
-#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
 #[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -52,17 +37,17 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use std::fmt::Write as _;
 
 use crate::draw::Color;
-#[cfg(windows)]
-use crate::draw::DrawCx;
-use crate::widgets::canvas::Canvas;
 use crate::easing::now_ms;
-#[cfg(windows)]
-use crate::visualizer_math::{DeviceEvent, activity_needs_restart, event_restarts_capture, has_fresh_audio};
 use crate::visualizer_math::{
     BAR_PITCH_DIP, BAR_WIDTH_DIP, FrameClock, PLAYBACK_FEEDBACK_SECONDS, RunClock, VIZ_HEIGHT,
     VIZ_WIDTH, VisualizerState, capture_retry_due, dark_channel, feedback_active, feedback_targets,
     morph_stop,
 };
+#[cfg(windows)]
+use crate::visualizer_math::{
+    DeviceEvent, activity_needs_restart, event_restarts_capture, has_fresh_audio,
+};
+use crate::widgets::canvas::Canvas;
 
 /// Bars in the visualizer (`BarCount`).
 const BAR_COUNT: usize = 5;
@@ -78,7 +63,7 @@ const COMPACT_BARS: usize = 4;
 /// Device notifications drained per capture check.
 const EVENT_BATCH: usize = 256;
 
-/// Narrows a device-independent value to the `f32` Direct2D takes. Pixel values stay far inside `f32` range.
+/// Narrows a device-independent value to the `f32` native takes. Pixel values stay far inside `f32` range.
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
@@ -636,39 +621,7 @@ impl Visualizer {
         }
     }
 
-#[cfg(windows)]
-    /// Paints the current frame with the visualizer's top-left corner at `origin` (pixels) in `tint`, scaled by the
-    /// frame's fade: the four bars, or the play/pause morph while the play state changes. The bars are drawn sharp.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D call.
-    pub fn draw(&self, cx: &DrawCx<'_>, origin: (f32, f32), tint: Color) -> Result<()> {
-        let scale = f64::from(cx.scale);
-        let frame = self.frame(scale);
-        let fade = to_f32(frame.step.frame_opacity);
-        if fade <= 0.0 {
-            return Ok(());
-        }
-        let place = Placement {
-            x: f64::from(origin.0),
-            y: f64::from(origin.1),
-            scale,
-        };
-        if frame.step.morph_opacity > 0.0 {
-            let alpha = cx.alpha * fade * to_f32(frame.step.morph_opacity);
-            paint_morph(cx.dc, &frame, place, alpha)?;
-        }
-        if frame.step.bars_opacity > 0.0 {
-            let color = Color(
-                tint.0,
-                tint.1,
-                tint.2,
-                alpha_byte(fade * to_f32(frame.step.bars_opacity)),
-            );
-            paint_bars(cx, origin, &self.bars.draw, color)?;
-        }
-        Ok(())
-    }
+    #[cfg(windows)]
 
     /// [`Self::draw`] on a [`Canvas`] (the Slint notch): the same bars and morph, the morph's vertical gradient painted
     /// by [`Canvas::gradient_path`].
@@ -692,7 +645,13 @@ impl Visualizer {
             for quad in frame.quads.as_chunks::<8>().0 {
                 for (i, corner) in quad.as_chunks::<2>().0.iter().enumerate() {
                     let p = place.point((corner[0], corner[1]));
-                    let _ = write!(data, "{}{:.3},{:.3} ", if i == 0 { 'M' } else { 'L' }, p.X, p.Y);
+                    let _ = write!(
+                        data,
+                        "{}{:.3},{:.3} ",
+                        if i == 0 { 'M' } else { 'L' },
+                        p.X,
+                        p.Y
+                    );
                 }
                 data.push_str("Z ");
             }
@@ -932,42 +891,6 @@ impl Drop for Visualizer {
     }
 }
 
-#[cfg(windows)]
-/// A linear gradient brush from `top` at the brush's `y = 0` to `bottom` at `y = 1`, with `alpha` opacity.
-/// Callers map the unit square onto the shape with the brush transform.
-fn vertical_gradient(
-    dc: &ID2D1DeviceContext,
-    top: [f32; 4],
-    bottom: [f32; 4],
-    alpha: f32,
-) -> Result<ID2D1LinearGradientBrush> {
-    let stop = |position: f32, color: [f32; 4]| D2D1_GRADIENT_STOP {
-        position,
-        color: D2D1_COLOR_F {
-            r: color[0],
-            g: color[1],
-            b: color[2],
-            a: color[3],
-        },
-    };
-    let stops = [stop(0.0, top), stop(1.0, bottom)];
-    let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-        startPoint: Vector2 { X: 0.0, Y: 0.0 },
-        endPoint: Vector2 { X: 0.0, Y: 1.0 },
-    };
-    // The device context's own `CreateGradientStopCollection` takes the D2D 1.1 arguments; the render target's
-    // takes the gamma and extend mode this gradient needs, so the call goes through the base interface.
-    let target: &ID2D1RenderTarget = dc;
-    // SAFETY: plain Direct2D calls on live objects; `stops` and `props` outlive the calls that read them.
-    unsafe {
-        let collection =
-            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-        let brush = target.CreateLinearGradientBrush(&raw const props, None, &collection)?;
-        brush.SetOpacity(alpha);
-        Ok(brush)
-    }
-}
-
 /// Paints the compact pill's bars (Island's look): flat, rounded bars in `color` (its alpha is the bars' opacity),
 /// one per leading `heights` entry (a fraction of the visualizer height), centred on the visualizer's middle.
 fn paint_bars(cx: &dyn Canvas, origin: (f32, f32), heights: &[f64], color: Color) -> Result<()> {
@@ -990,82 +913,6 @@ fn paint_bars(cx: &dyn Canvas, origin: (f32, f32), heights: &[f64], color: Color
 )]
 fn alpha_byte(alpha: f32) -> u8 {
     (alpha.clamp(0.0, 1.0) * 255.0).round() as u8
-}
-
-#[cfg(windows)]
-/// Paints the morph (C# `_morphGeometry`): the five bar quads as one filled path, with the morph brush blended
-/// toward white by the icon mix.
-fn paint_morph(dc: &ID2D1DeviceContext, frame: &Frame, place: Placement, alpha: f32) -> Result<()> {
-    let mut points = [[Vector2 { X: 0.0, Y: 0.0 }; 4]; BAR_COUNT];
-    for (quad, corners) in frame.quads.as_chunks::<8>().0.iter().zip(points.iter_mut()) {
-        for (corner, point) in quad.as_chunks::<2>().0.iter().zip(corners.iter_mut()) {
-            *point = place.point((corner[0], corner[1]));
-        }
-    }
-    let (min, max) = bounds(&points);
-    let mix = to_f32(frame.icon_mix);
-    let brush = vertical_gradient(
-        dc,
-        morph_stop(BASE_COLOR, mix),
-        morph_stop(dark_color(), mix),
-        alpha,
-    )?;
-    let matrix = Matrix3x2 {
-        M11: max.X - min.X,
-        M12: 0.0,
-        M21: 0.0,
-        M22: max.Y - min.Y,
-        M31: min.X,
-        M32: min.Y,
-    };
-    let geometry = morph_geometry(dc, &points)?;
-    // SAFETY: plain Direct2D calls on the live context; `matrix` outlives the call that reads it.
-    unsafe {
-        brush.SetTransform(&raw const matrix);
-        dc.FillGeometry(&geometry, &brush, None::<&ID2D1Brush>);
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-/// The smallest and largest corner of all quads.
-fn bounds(points: &[[Vector2; 4]; BAR_COUNT]) -> (Vector2, Vector2) {
-    let mut min = Vector2 {
-        X: f32::MAX,
-        Y: f32::MAX,
-    };
-    let mut max = Vector2 {
-        X: f32::MIN,
-        Y: f32::MIN,
-    };
-    for corner in points.iter().flatten() {
-        min.X = min.X.min(corner.X);
-        min.Y = min.Y.min(corner.Y);
-        max.X = max.X.max(corner.X);
-        max.Y = max.Y.max(corner.Y);
-    }
-    (min, max)
-}
-
-#[cfg(windows)]
-/// A path of one closed, filled, non-zero figure per quad (C# `StreamGeometry` with `FillRule.Nonzero`).
-fn morph_geometry(
-    dc: &ID2D1DeviceContext,
-    points: &[[Vector2; 4]; BAR_COUNT],
-) -> Result<ID2D1PathGeometry> {
-    // SAFETY: plain Direct2D calls on live objects; the sink is closed before the geometry is used.
-    unsafe {
-        let geometry = dc.GetFactory()?.CreatePathGeometry()?;
-        let sink = geometry.Open()?;
-        sink.SetFillMode(D2D1_FILL_MODE_WINDING);
-        for quad in points {
-            sink.BeginFigure(quad[0], D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLines(&quad[1..]);
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-        }
-        sink.Close()?;
-        Ok(geometry)
-    }
 }
 
 #[cfg(test)]

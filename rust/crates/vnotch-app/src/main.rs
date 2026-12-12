@@ -25,10 +25,27 @@ mod capture;
 mod changelog_window;
 mod claude_statusline;
 mod cli;
+#[cfg(windows)]
+mod clipboard;
 mod clipboard_bitmaps;
 mod clipboard_drop;
 mod clipboard_feed;
 mod clipboard_paste;
+#[cfg(not(windows))]
+/// Linux stand-in for the Win32 clipboard: nothing is readable or writable.
+mod clipboard {
+    /// The clipboard's text; always `None` on this platform.
+    #[must_use]
+    pub fn get_text() -> Option<String> {
+        None
+    }
+
+    /// Replaces the clipboard's text; always rejected on this platform.
+    #[must_use]
+    pub fn set_text(_text: &str) -> bool {
+        false
+    }
+}
 mod clipboard_win32;
 mod controls;
 mod debug_hud;
@@ -37,7 +54,6 @@ mod draw;
 mod easing;
 mod flow;
 mod fonts;
-mod gfx;
 mod glass;
 mod greeting;
 mod hub;
@@ -48,6 +64,7 @@ mod instance;
 mod local_time;
 mod localsend;
 mod log;
+mod mailbox;
 mod media_art;
 mod media_display;
 mod media_feed;
@@ -63,6 +80,7 @@ mod notch_ui;
 mod notes;
 mod notification_feed;
 mod pathdata;
+mod pill_motion;
 mod pill_status;
 mod power;
 mod privacy_feed;
@@ -73,11 +91,10 @@ mod runtime;
 mod settings;
 mod settings_ui;
 mod setup_wizard;
-mod snapshot;
+mod slint_ui;
 mod spotlight_ui;
 mod theme;
 mod ticks;
-mod slint_ui;
 mod translation;
 mod tray;
 mod tray_icon_data;
@@ -87,15 +104,14 @@ mod visualizer_math;
 mod weather_feed;
 mod wide;
 mod widgets;
-mod window_kit;
 
 use vnotch_core::settings::model::NotchSettings;
 
 /// Bottom corner radius of the expanded notch, in DIPs: the Island panel radius from the theme.
 const EXPANDED_RADIUS_DIP: f64 = 34.0;
 
-/// The notch geometry, skin and behaviour from the settings; `scale` is physical pixels per DIP.
-pub(crate) fn metrics_from(cfg: &NotchSettings, scale: f64) -> runtime::Metrics {
+/// The notch geometry and behaviour from the settings.
+pub(crate) fn metrics_from(cfg: &NotchSettings) -> runtime::Metrics {
     let island = cfg.enable_dynamic_island_mode;
     let (width, height, radius) = if island {
         let height = f64::from(cfg.dynamic_island_height);
@@ -108,11 +124,6 @@ pub(crate) fn metrics_from(cfg: &NotchSettings, scale: f64) -> runtime::Metrics 
             height * f64::from(cfg.pill_radius_percent) / 100.0,
         )
     };
-    let glass = glass::is_glass_style(&cfg.notch_style).then(|| {
-        let refresh = visualizer::primary_refresh_hz();
-        let animation_fps = widgets::animation_rate(cfg);
-        glass::GlassLook::from_config(&cfg.liquid_glass, scale as f32, animation_fps, refresh)
-    });
     runtime::Metrics {
         width,
         height,
@@ -121,7 +132,6 @@ pub(crate) fn metrics_from(cfg: &NotchSettings, scale: f64) -> runtime::Metrics 
         hover_margin: cfg.hover_zone_margin,
         speed: cfg.animation_speed,
         island,
-        glass,
     }
 }
 

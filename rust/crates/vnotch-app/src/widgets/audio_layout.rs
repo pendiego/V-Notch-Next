@@ -22,8 +22,6 @@ pub const CHROME: f32 = 52.0;
 pub const MIN_HEIGHT: f32 = 150.0;
 /// Largest notch height of the Audio page.
 pub const MAX_HEIGHT: f32 = 378.0;
-/// Diameter of a slider thumb.
-pub const THUMB: f32 = 14.0;
 /// Smallest scrollbar thumb.
 pub const MIN_SCROLL_THUMB: f32 = 18.0;
 /// Scrollbar inset from the viewport's top and bottom.

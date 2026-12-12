@@ -1,13 +1,8 @@
 //! The folded pill's resting clock and its charging row (Island's "Time and charge" pill): the clock, then a battery
 //! with the percentage beside it, centred as one group while the battery is on power.
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+use crate::widgets::canvas::shim::{RectF, Result};
 use vnotch_core::power::battery::BatterySnapshot;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::Canvas;
@@ -89,13 +84,8 @@ pub(crate) fn figure<'a>(
 /// clock, battery and percentage.
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw_clock(
-    cx: &dyn Canvas,
-    area: D2D_RECT_F,
-    text: &str,
-    charge: Option<&Charge>,
-) -> Result<()> {
+/// Returns the failing painter call.
+pub fn draw_clock(cx: &dyn Canvas, area: RectF, text: &str, charge: Option<&Charge>) -> Result<()> {
     let s = cx.scale();
     let center = (
         f32::midpoint(area.left, area.right) + ROW_SHIFT_DIP * s,

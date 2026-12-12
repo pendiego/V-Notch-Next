@@ -1,19 +1,18 @@
 //! The pet: a round "dot" character sits at the left end of the folded pill and the weather moves to the right of
 //! the clock. Its eyes and face lean toward the pointer. The art is vector in DIPs from the pill's centre and top edge.
 
-use vnotch_core::power::weather::WeatherForecast;
-use super::canvas::shim::D2D_RECT_F;
-use super::canvas::shim::Result;
 use super::canvas::shim::Matrix3x2;
+use super::canvas::shim::RectF;
+use super::canvas::shim::Result;
+use vnotch_core::power::weather::WeatherForecast;
 
 use super::canvas::Canvas;
 use super::idle_pill;
-use super::pill_layout::{CLOCK_CHAR_DIP, clock_chars};
 use super::pill_layout::INSET_DIP;
+use super::pill_layout::{CLOCK_CHAR_DIP, clock_chars};
 use super::pill_readout::clock_text;
 use super::weather_glance;
 use crate::draw::{Color, LocalTime};
-use crate::gfx::Scene;
 use crate::icons::{PathPaint, PathStroke};
 
 /// The clock's centre, in DIPs from the pill's centre: the clock sits a little left of centre beside the cat.
@@ -21,17 +20,6 @@ const CLOCK_DX_DIP: f32 = -4.0;
 /// The weather glyph's left edge and the temperature's right edge, in DIPs from the pill's centre.
 const GLYPH_LEFT_DIP: f32 = 37.5;
 const TEMP_RIGHT_DIP: f32 = 77.8;
-
-/// The pet's body: taller than the notch and rounder at the bottom, in DIPs.
-const BODY_HEIGHT_DIP: f32 = 38.5;
-const BODY_RADIUS_DIP: f32 = 18.5;
-
-/// Reshapes the folded pill's `scene` to the pet's taller body, flat at the bottom: the pet sits on a still body.
-pub fn shape(scene: &mut Scene) {
-    scene.height = BODY_HEIGHT_DIP * scene.scale;
-    scene.radius = BODY_RADIUS_DIP * scene.scale;
-    scene.pill.depth = 0.0;
-}
 
 const BODY_INK: Color = Color(0xC4, 0xC2, 0xFF, 255);
 const SHADE_INK: Color = Color(0x9A, 0x97, 0xEE, 255);
@@ -48,17 +36,17 @@ const MOUTH: &str = "M -66.2,24.4 Q -64,26.6 -61.8,24.4";
 const CHEEK_DX: f32 = 7.4;
 const CHEEK_DY: f32 = 4.2;
 
-fn centre_x(area: D2D_RECT_F) -> f32 {
+fn centre_x(area: RectF) -> f32 {
     f32::midpoint(area.left, area.right)
 }
 
 /// Window pixels of the point `dx, dy` DIPs from the pill's centre and top edge.
-fn at(area: D2D_RECT_F, scale: f32, dx: f32, dy: f32) -> (f32, f32) {
+fn at(area: RectF, scale: f32, dx: f32, dy: f32) -> (f32, f32) {
     (centre_x(area) + dx * scale, area.top + dy * scale)
 }
 
 /// The cat's frame: DIPs from the pill's centre and top edge, scaled to the window.
-fn frame(area: D2D_RECT_F, scale: f32) -> Matrix3x2 {
+fn frame(area: RectF, scale: f32) -> Matrix3x2 {
     Matrix3x2 {
         M11: scale,
         M12: 0.0,
@@ -88,7 +76,7 @@ fn gaze(centre: (f32, f32), pointer: (f32, f32), scale: f32) -> (f32, f32) {
 }
 
 /// Draws the dot at the left end of the pet pill `area`, looking at `pointer` (window pixels).
-fn draw_dot(cx: &dyn Canvas, area: D2D_RECT_F, pointer: (f32, f32)) -> Result<()> {
+fn draw_dot(cx: &dyn Canvas, area: RectF, pointer: (f32, f32)) -> Result<()> {
     let s = cx.scale();
     let (bx, by, radius) = BODY;
     let body = at(area, s, bx, by);
@@ -133,9 +121,9 @@ pub fn clock_shift_dip(cfg: &vnotch_core::settings::model::NotchSettings) -> f32
 }
 
 /// The clock's area: the pill moved so the clock centres `CLOCK_DX_DIP` from the pill's centre.
-fn clock_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
+fn clock_area(area: RectF, scale: f32) -> RectF {
     let dx = CLOCK_DX_DIP * scale;
-    D2D_RECT_F {
+    RectF {
         left: area.left + dx,
         right: area.right + dx,
         ..area
@@ -143,8 +131,8 @@ fn clock_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
 }
 
 /// The area whose left inset puts the weather glyph's left edge at `GLYPH_LEFT_DIP`.
-fn glyph_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
-    D2D_RECT_F {
+fn glyph_area(area: RectF, scale: f32) -> RectF {
+    RectF {
         left: centre_x(area)
             + (GLYPH_LEFT_DIP + clock_shift_dip(&crate::settings_ui::live::current()) - INSET_DIP)
                 * scale,
@@ -153,8 +141,8 @@ fn glyph_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
 }
 
 /// The area whose right inset puts the temperature's right edge at `TEMP_RIGHT_DIP`.
-fn temp_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
-    D2D_RECT_F {
+fn temp_area(area: RectF, scale: f32) -> RectF {
+    RectF {
         right: centre_x(area)
             + (TEMP_RIGHT_DIP + clock_shift_dip(&crate::settings_ui::live::current()) + INSET_DIP)
                 * scale,
@@ -165,15 +153,15 @@ fn temp_area(area: D2D_RECT_F, scale: f32) -> D2D_RECT_F {
 /// Draws the dot and the clock of the pet pill `area`; the dot looks at `pointer` (window pixels).
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
+/// Returns the failing painter call.
 pub fn draw_face(
     cx: &dyn Canvas,
-    area: D2D_RECT_F,
+    area: RectF,
     time: &LocalTime,
     pointer: (f32, f32),
 ) -> Result<()> {
     let back = clock_shift_dip(&crate::settings_ui::live::current()) * cx.scale();
-    let dot_area = D2D_RECT_F {
+    let dot_area = RectF {
         left: area.left - back,
         right: area.right - back,
         ..area
@@ -185,10 +173,10 @@ pub fn draw_face(
 /// Draws the weather of `forecast` beside the clock of the pet pill `area`; placeholders while it `loading`.
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
+/// Returns the failing painter call.
 pub fn draw_weather(
     cx: &dyn Canvas,
-    area: D2D_RECT_F,
+    area: RectF,
     forecast: Option<&WeatherForecast>,
     loading: bool,
 ) -> Result<()> {
@@ -206,7 +194,7 @@ pub fn draw_weather(
     let shift = clock_shift_dip(&cfg);
     let clock_right = CLOCK_DX_DIP + clock_chars(&cfg) as f32 * CLOCK_CHAR_DIP / 2.0;
     let left = glyph_left_dip(temp_left, clock_right, GLYPH_LEFT_DIP + shift);
-    let glyph = D2D_RECT_F {
+    let glyph = RectF {
         left: centre_x(area) + (left + weather_glance::GLYPH_SHIFT_DIP - INSET_DIP) * s,
         ..area
     };
@@ -232,7 +220,7 @@ fn glyph_left_dip(temp_left: f32, clock_right: f32, usual_left: f32) -> f32 {
 /// Returns the failing `DirectWrite` call.
 pub fn temp_left(
     cx: &dyn Canvas,
-    area: D2D_RECT_F,
+    area: RectF,
     forecast: Option<&WeatherForecast>,
 ) -> Result<Option<f32>> {
     forecast

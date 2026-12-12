@@ -8,8 +8,6 @@ use crate::easing::{Anim, Ease, Motion, ping_pong};
 /// Time from the completion to the overlay's entrance: the C# notch first resizes to the pill over
 /// 420 ms.
 pub const ENTRANCE_DELAY: f64 = 420.0;
-/// Left edge of the "00:00" text in the pill.
-pub const TEXT_LEFT: f32 = 14.0;
 /// Size of each button's hit box.
 pub const BUTTON: f32 = 24.0;
 /// Distance of the dismiss button's center from the pill's right edge.

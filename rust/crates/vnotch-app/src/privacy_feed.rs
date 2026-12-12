@@ -9,9 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::thread;
-use std::time::Duration;
-#[cfg(windows)]
-use std::time::Instant;
 
 use vnotch_core::privacy::PrivacyIndicatorState;
 #[cfg(windows)]
@@ -71,21 +68,6 @@ impl PrivacyFeed {
     #[must_use]
     pub fn latest(&self) -> Option<PrivacyIndicatorState> {
         self.shared.latest.lock().ok()?.clone()
-    }
-
-    /// Waits up to `timeout` for the first report; used by the offscreen snapshot.
-    #[must_use]
-    pub fn wait_first(&self, timeout: Duration) -> Option<PrivacyIndicatorState> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            if let Some(state) = self.latest() {
-                return Some(state);
-            }
-            if Instant::now() >= deadline {
-                return None;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 }
 

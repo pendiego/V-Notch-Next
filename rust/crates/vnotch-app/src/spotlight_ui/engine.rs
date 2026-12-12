@@ -26,9 +26,9 @@ use vnotch_rust::sys::m09::shell_launcher::open_web_url;
 #[cfg(windows)]
 use crate::log;
 #[cfg(windows)]
-use crate::settings::local_dir;
+use crate::mailbox::Mailbox;
 #[cfg(windows)]
-use crate::window_kit::mailbox::Mailbox;
+use crate::settings::local_dir;
 
 /// Most results one query returns.
 const RESULT_LIMIT: i32 = 40;
@@ -208,7 +208,7 @@ impl Engine {
     ///
     /// # Errors
     /// Always: the search engine is unavailable on this platform.
-    pub fn start(_outcomes: crate::window_kit::mailbox::Mailbox<Outcome>) -> Result<Self, String> {
+    pub fn start(_outcomes: crate::mailbox::Mailbox<Outcome>) -> Result<Self, String> {
         Err("the spotlight engine is unavailable on this platform".to_owned())
     }
 

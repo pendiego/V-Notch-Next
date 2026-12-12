@@ -1,7 +1,7 @@
 //! The shelf's count: a translucent capsule with a tray icon and the number of files, between the weather glyph and
 //! the clock. It is left out when there is no room beside the clock.
 
-use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
+use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result};
 
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::icons::{PathPaint, PathStroke};
@@ -43,8 +43,8 @@ const TRAY_CENTRE_Y: f32 = 12.0;
 /// would touch the clock.
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, count: usize) -> Result<()> {
+/// Returns the failing painter call.
+pub fn draw(cx: &dyn Canvas, area: RectF, count: usize) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     let label = count_label(count);

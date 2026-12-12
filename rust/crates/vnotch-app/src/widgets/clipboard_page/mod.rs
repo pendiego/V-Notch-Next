@@ -7,22 +7,16 @@
 //! the regions it drew, so presses, wheel and hover act on exactly what the user sees.
 
 mod actions;
-mod canvas;
-#[cfg(windows)]
-mod dialogs;
 mod dust;
 mod field;
+mod format;
 mod gestures;
 mod layout;
-#[cfg(windows)]
-mod lock;
 mod menu;
-mod panels;
 mod selection;
 mod sending;
 pub(crate) mod slint_api;
 mod thumbs;
-mod view;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -35,24 +29,14 @@ use vnotch_core::clipboard::model::{
 };
 use vnotch_core::clipboard::store::SearchPageRequest;
 use vnotch_core::clipboard::tray_ui::{ScrollStepInput, step_cards_frame, step_category_frame};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
-#[cfg(windows)]
-use windows::core::Result;
 
 use super::input::KeyboardRequest;
-#[cfg(windows)]
-use super::shell::NotchSpace;
 use crate::clipboard_bitmaps::Bgra;
 use crate::clipboard_drop::DropPayload;
 use crate::clipboard_feed::naming::{self, DEFAULT_ORDER};
 use crate::clipboard_feed::{self, ClipboardFeed, Job, Prepared, Reply};
-#[cfg(windows)]
-use crate::draw::DrawCx;
 use crate::tray_icon_data as glyph;
 use crate::{i18n, ticks::now_ticks};
-#[cfg(windows)]
-use canvas::Canvas;
 use field::Field;
 use layout::{PAGE_WIDTH, Region, strip_width};
 use selection::Selection;
@@ -157,8 +141,6 @@ enum Panel {
         ticket: u64,
         text: String,
         image: Option<Bgra>,
-        #[cfg(windows)]
-        bitmap: Option<(windows::Win32::Graphics::Direct2D::ID2D1Bitmap1, (u32, u32))>,
         sensitive: bool,
         scroll: f32,
         /// Shows the QR code of the text instead of the text itself.
@@ -381,10 +363,7 @@ pub struct ClipboardPage {
     state: RefCell<State>,
     regions: RefCell<Vec<Region>>,
     thumbs: RefCell<Thumbs>,
-    #[cfg(windows)]
-    dash: RefCell<Option<ID2D1StrokeStyle>>,
     dust: RefCell<dust::DustOverlay>,
-    menu_popup: RefCell<menu::MenuPopup>,
     screen_origin: Cell<(f32, f32)>,
     now_ms: Cell<f64>,
     dirty: Cell<bool>,
@@ -401,10 +380,7 @@ impl ClipboardPage {
             state: RefCell::new(State::new()),
             regions: RefCell::new(Vec::new()),
             thumbs: RefCell::new(Thumbs::default()),
-            #[cfg(windows)]
-            dash: RefCell::new(None),
             dust: RefCell::new(dust::DustOverlay::new()),
-            menu_popup: RefCell::new(menu::MenuPopup::new()),
             screen_origin: Cell::new((0.0, 0.0)),
             now_ms: Cell::new(0.0),
             dirty: Cell::new(false),
@@ -413,20 +389,9 @@ impl ClipboardPage {
         }
     }
 
-    /// Updates the screen-space origin (in DIPs) of the notch page's top-left corner.
-    pub fn set_screen_origin(&self, origin: (f32, f32)) {
-        self.screen_origin.set(origin);
-    }
-
     /// Updates the current frame clock in milliseconds.
     pub fn set_frame_time(&self, now_ms: f64) {
         self.now_ms.set(now_ms);
-    }
-
-    /// Whether the page needs another animation frame (particle dissolution or pending UI update).
-    #[must_use]
-    pub fn wants_frames(&self) -> bool {
-        self.dirty.get() || self.dust.borrow().wants_frames()
     }
 
     /// The history this page shows.
@@ -499,7 +464,6 @@ impl ClipboardPage {
         st.hidden_at = Some(Instant::now());
         drop(st);
         self.hide_private_content();
-        self.menu_popup.borrow().close();
         self.close_label_editor();
         self.thumbs.borrow_mut().clear();
         if self.feed.is_unlocked() {
@@ -632,8 +596,6 @@ impl ClipboardPage {
         st.revealed.retain(|id, _| live.contains(id));
         self.dust.borrow_mut().retain(&live);
         drop(st);
-        #[cfg(windows)]
-        self.thumbs.borrow_mut().forget_images_not_in(&live);
     }
 
     /// Starts a search when the history, the category or the settled query changed.
@@ -731,47 +693,6 @@ impl ClipboardPage {
         self.load_more();
     }
 
-    #[cfg(windows)]
-    /// Draws the page into the notch's expanded area.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub(in crate::widgets) fn draw(&self, cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
-        self.dirty.set(false);
-        self.prepare_frame();
-        self.thumbs.borrow_mut().begin(cx.dc);
-        self.regions.borrow_mut().clear();
-        let c = Canvas {
-            cx,
-            space,
-            regions: &self.regions,
-        };
-        let result = self.draw_all(&c);
-        self.thumbs.borrow_mut().end();
-        result
-    }
-
-    /// Periodic work outside of drawing: replies, clipboard writes, drags and the cache release
-    /// after the page has been hidden for a while.
-    pub fn tick(&self) {
-        self.poll();
-        let menu_action = self.menu_popup.borrow().take_action();
-        if let Some((action, ids)) = menu_action {
-            self.menu_action(action, ids);
-            self.dirty.set(true);
-        }
-        let drag = self.state.borrow_mut().pending_drag.take();
-        if let Some(prepared) = drag {
-            self.run_drag(prepared);
-        }
-        let mut st = self.state.borrow_mut();
-        if st.hidden_at.is_some_and(|at| at.elapsed() >= CACHE_RELEASE) {
-            st.hidden_at = None;
-            drop(st);
-            self.feed.send(Job::TrimCaches);
-        }
-    }
-
     /// Keeps the drop target's category in step with the page.
     fn publish_category(&self, category: &str) {
         category.clone_into(
@@ -794,15 +715,6 @@ impl ClipboardPage {
     #[must_use]
     pub fn take_collapse(&self) -> bool {
         self.collapse.replace(false)
-    }
-
-    fn hit_at(&self, x: f32, y: f32) -> Option<layout::Hit> {
-        self.regions
-            .borrow()
-            .iter()
-            .rev()
-            .find(|r| layout::inside(r.rect, x, y))
-            .map(|r| r.hit)
     }
 }
 

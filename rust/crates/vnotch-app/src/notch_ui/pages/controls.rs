@@ -11,7 +11,7 @@
 //! and closes the list once `sync` stopped coming (the notch collapsed).
 //!
 //! Battery tile: it reads the system battery every second. The old tile showed the battery the settings pick as the
-//! source (a Bluetooth device); that choice lives in the Direct2D shell's sensors and is not reachable from a page yet.
+//! source (a Bluetooth device); that choice lives in the former shell's sensors and is not reachable from a page yet.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

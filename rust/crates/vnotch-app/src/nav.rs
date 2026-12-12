@@ -39,11 +39,6 @@ const LIFT_RISE: f64 = -2.5;
 /// Offsets closer than this to their target are not glided again (C# 0.5 DIP tolerance).
 const RETARGET_EPSILON: f64 = 0.5;
 
-/// Gap between the icon and the label inside the active tab's pill.
-pub const PILL_GAP: f32 = 2.0;
-/// Space after the label inside the active tab's pill.
-pub const PILL_PAD: f32 = 10.0;
-
 /// Left edge of slot `index` when every tab is a plain icon slot (the layout while a tab is pressed or glides).
 #[must_use]
 pub fn slot_left(index: usize) -> f32 {
@@ -145,12 +140,6 @@ impl Reorder {
             lift: Motion::at(0.0),
             lifted: 0,
         }
-    }
-
-    /// Whether a tab is held down, dragging or not yet.
-    #[must_use]
-    pub const fn pressed(&self) -> bool {
-        self.press.is_some()
     }
 
     /// Whether the held tab has become a reorder drag: only then does the strip drop its label for the fixed slots,
@@ -287,7 +276,10 @@ mod tests {
         let cells = uniform_cells(6);
         assert_eq!(cell_hit(&cells, 25.0, 14.0), Some(0));
         assert_eq!(cell_hit(&cells, 51.0, 14.0), Some(1));
-        assert_eq!(cell_hit(&cells, slot_left(0) + SLOT + GAP / 2.0, 14.0), None);
+        assert_eq!(
+            cell_hit(&cells, slot_left(0) + SLOT + GAP / 2.0, 14.0),
+            None
+        );
         assert_eq!(cell_hit(&cells, slot_left(5) + 10.0, 14.0), Some(5));
     }
 

@@ -1,5 +1,5 @@
 //! The Camera page on Slint: the preview well, its camera glyph, the live preview with its morph and the "No camera
-//! detected" overlay. The capture worker ([`CameraFeed`]) and the morph timeline ([`PreviewMotion`]) are the Direct2D
+//! detected" overlay. The capture worker ([`CameraFeed`]) and the morph timeline ([`PreviewMotion`]) are the native
 //! page's own; only the drawing moved to `ui/notch/pages/camera.slint`.
 //!
 //! # How a frame reaches Slint

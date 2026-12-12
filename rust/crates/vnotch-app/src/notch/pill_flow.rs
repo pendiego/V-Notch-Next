@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use vnotch_core::settings::model::NotchSettings;
 
-use crate::gfx::PillMotion;
+use crate::pill_motion::PillMotion;
 
 /// Time of one drift cycle at normal speed, in milliseconds.
 pub(crate) const DRIFT_PERIOD_MS: f32 = 6000.0;

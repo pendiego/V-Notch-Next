@@ -1,7 +1,7 @@
 //! DEBUG SAMPLES, FOR THE OFFSCREEN SNAPSHOT TOOL ONLY.
 //!
-//! `vnotch --snapshot <png> --sample <ai|toast|quota>` draws these fixed values so a card or a quota row can be
-//! checked without a live notification or a live quota. Nothing in this module is used when the app runs.
+//! `vnotch --snapshot-window notch` (with `--pill <kind>`) and the offscreen overlay fixtures draw these fixed values so
+//! a card, a quota row or a folded-pill content kind can be checked without live data. Nothing in this module is used when the app runs.
 
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaAlert, AiQuotaWindow, AiUsageState, ClaudeBridgeSetupStatus,
@@ -12,39 +12,6 @@ use crate::ai_feed::{AiAppearance, AiModel};
 use crate::banner::{Card, Geometry, quota_card};
 use crate::banner_layout::Measure;
 use crate::local_time::now_unix_sec;
-
-/// The sample the snapshot tool can draw.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sample {
-    /// Two quota windows on the AI page.
-    Ai,
-    /// An AI quota alert banner.
-    Quota,
-    /// The Battery page with more rows than fit one page, first page.
-    Battery,
-    /// The same rows after one wheel notch down: the last page.
-    BatteryLast,
-    /// The Battery page with two devices, as a typical desk: one wide column.
-    BatteryFew,
-    /// The Clipboard tray with a PNG, a PDF and a folder imported through the real store.
-    Pocket,
-}
-
-impl Sample {
-    /// The sample named by the `--sample` flag.
-    #[must_use]
-    pub fn parse(key: &str) -> Option<Self> {
-        match key.to_ascii_lowercase().as_str() {
-            "ai" => Some(Self::Ai),
-            "quota" => Some(Self::Quota),
-            "battery" => Some(Self::Battery),
-            "batterylast" => Some(Self::BatteryLast),
-            "batteryfew" => Some(Self::BatteryFew),
-            "pocket" => Some(Self::Pocket),
-            _ => None,
-        }
-    }
-}
 
 /// A Ready account with `windows`, last updated 40 s before `now`, for the AI page sample.
 fn ready_usage(provider: &str, now: i64, windows: Vec<AiQuotaWindow>) -> AiAccountUsage {

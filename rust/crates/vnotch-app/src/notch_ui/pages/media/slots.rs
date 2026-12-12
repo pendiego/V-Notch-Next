@@ -1,5 +1,5 @@
 //! The Media page's widget slot when it shows the system monitor, the AI usage stat or the weather
-//! (`ui/notch/pages/media_slots.slint`). The models are the Direct2D widgets' (`widgets/system_monitor_widget.rs`,
+//! (`ui/notch/pages/media_slots.slint`). The models are the former widgets' (`widgets/system_monitor_widget.rs`,
 //! `widgets/ai_stat_widget/view.rs`, `widgets/weather_widget.rs`); this pushes their values to [`MediaSlotBridge`].
 
 use std::cell::RefCell;

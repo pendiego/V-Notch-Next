@@ -48,20 +48,6 @@ impl Field {
         true
     }
 
-    /// Appends a printable character within the limit; returns whether the text changed.
-    pub fn push(&mut self, c: char) -> bool {
-        if c.is_control() || self.chars() >= self.max_chars {
-            return false;
-        }
-        self.text.push(c);
-        true
-    }
-
-    /// Removes the last character; returns whether the text changed.
-    pub fn pop(&mut self) -> bool {
-        self.text.pop().is_some()
-    }
-
     /// Empties the field, overwriting the old bytes.
     pub fn clear(&mut self) {
         drop(self.take_bytes());
@@ -80,41 +66,5 @@ impl Drop for Field {
     fn drop(&mut self) {
         let mut bytes = std::mem::take(&mut self.text).into_bytes();
         bytes.fill(0);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Field;
-
-    #[test]
-    fn push_respects_the_limit_and_rejects_control_characters() {
-        let mut f = Field::new(3);
-        assert!(f.push('a'));
-        assert!(!f.push('\u{7}'));
-        assert!(f.push('😀'));
-        assert!(f.push('b'));
-        assert!(!f.push('c'));
-        assert_eq!(f.text(), "a😀b");
-        assert_eq!(f.chars(), 3);
-        assert!(f.pop());
-        assert!(f.pop());
-        assert_eq!(f.text(), "a");
-    }
-
-    #[test]
-    fn take_bytes_empties_the_field() {
-        let mut f = Field::new(6);
-        for c in "123456".chars() {
-            f.push(c);
-        }
-        let mut digits = f.take_bytes();
-        assert_eq!(digits, b"123456");
-        assert!(f.is_empty());
-        digits.fill(0);
-        f.push('9');
-        f.clear();
-        assert!(f.is_empty());
-        assert!(!f.pop());
     }
 }

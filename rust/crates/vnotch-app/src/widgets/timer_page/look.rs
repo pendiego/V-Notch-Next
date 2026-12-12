@@ -11,7 +11,7 @@ use super::{
 pub(crate) const NOISE_KEYS: [&str; NOISES.len()] = NOISES;
 
 /// What the Slint Timer page draws from at one instant, as plain numbers (`[a, r, g, b]` colours, DIPs, `0..=1`
-/// opacities). Built by [`TimerPage::look`] from the same motion state the Direct2D painter reads.
+/// opacities). Built by [`TimerPage::look`] from the same motion state the former painter reads.
 #[derive(Debug, Clone)]
 #[allow(
     clippy::struct_excessive_bools,

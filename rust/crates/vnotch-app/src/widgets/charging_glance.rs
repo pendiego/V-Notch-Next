@@ -2,15 +2,10 @@
 //! status ("Charging", "Fully charged", "On battery"), the percentage, the power draw and a small
 //! battery for three seconds (C# `MainWindow.Battery` `ShowChargingGlance`).
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+use crate::widgets::canvas::shim::{RectF, Result};
 use std::cell::{Cell, RefCell};
 
 use vnotch_core::power::battery::BatterySnapshot;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, Faded, text};
@@ -116,8 +111,8 @@ impl ChargingGlance {
     /// Draws the glance inside the collapsed notch `area` (window pixels).
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
+    /// Returns the failing painter call.
+    pub fn draw(&self, cx: &dyn Canvas, area: RectF) -> Result<()> {
         let now_ms = now_ms();
         let active = self.active.borrow();
         let Some(glance) = active
@@ -145,7 +140,7 @@ impl ChargingGlance {
 fn draw_texts(
     cx: &dyn Canvas,
     glance: &Glance,
-    area: D2D_RECT_F,
+    area: RectF,
     (icon_left, cy): (f32, f32),
 ) -> Result<()> {
     let s = cx.scale();
@@ -164,7 +159,7 @@ fn draw_texts(
     let left = area.left + MARGIN_LEFT * s;
     let status = i18n::tr(glance.status_key);
     let block = text(&status, FONT_DIP, theme::INK, cx);
-    let clip = D2D_RECT_F {
+    let clip = RectF {
         right: right.max(left),
         left,
         ..area

@@ -11,7 +11,7 @@ use std::thread;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 use crate::app_icon::{self, RgbaIcon};
-use crate::window_kit::mailbox::Mailbox;
+use crate::mailbox::Mailbox;
 
 /// An icon the loader read (`None` when the file has none) for the path it was asked for.
 type Loaded = (String, Option<Arc<RgbaIcon>>);

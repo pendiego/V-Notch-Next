@@ -4,12 +4,7 @@
 
 use std::time::Duration;
 
-#[cfg(not(windows))]
-use super::canvas::shim::{D2D_RECT_F, Result};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
+use super::canvas::shim::{RectF, Result};
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, text};
@@ -131,8 +126,8 @@ fn stop_box(width: f32, row: f32) -> (f32, f32, f32, f32) {
 /// drew, so the clock and the weather leave the pill to it.
 ///
 /// # Errors
-/// Returns the failing Direct2D or DirectWrite call.
-pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F) -> Result<bool> {
+/// Returns the failing painter call.
+pub fn draw(cx: &dyn Canvas, area: RectF) -> Result<bool> {
     let Some(glance) = active() else {
         return Ok(false);
     };
@@ -176,7 +171,7 @@ struct Frame<'c> {
 }
 
 impl<'c> Frame<'c> {
-    fn new(cx: &'c dyn Canvas, area: D2D_RECT_F) -> Self {
+    fn new(cx: &'c dyn Canvas, area: RectF) -> Self {
         let scale = cx.scale();
         Self {
             cx,

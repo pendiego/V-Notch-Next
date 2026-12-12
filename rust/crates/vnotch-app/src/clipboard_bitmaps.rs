@@ -1,23 +1,11 @@
 //! Pixel preparation for the Clipboard page, done on the store worker: cover-fitted thumbnails with
 //! rounded top corners, fitted detail images and shell icons, all as premultiplied BGRA ready for
-//! the Direct2D bitmaps the UI thread uploads.
+//! the native bitmaps the UI thread uploads.
 
 use image::imageops::FilterType;
 use image::{ImageFormat, RgbaImage};
 #[cfg(windows)]
 use vnotch_rust::sys::m04::shell_icons::extract_icon_or_thumbnail_bgra8;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
-};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1DeviceContext,
-};
-#[cfg(windows)]
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-#[cfg(windows)]
-use windows::core::Result;
 
 /// `SHGFI_USEFILEATTRIBUTES`: look the icon up by name without touching the file.
 #[cfg(windows)]
@@ -175,36 +163,4 @@ fn push_premultiplied(out: &mut Vec<u8>, rgba: [u8; 4], coverage: f32) {
         channel(rgba[0]),
         (alpha * 255.0).round() as u8,
     ]);
-}
-
-/// Uploads `image` to a Direct2D bitmap usable on `dc`.
-///
-/// # Errors
-/// Returns the failing `CreateBitmap` call.
-#[cfg(windows)]
-pub fn upload(dc: &ID2D1DeviceContext, image: &Bgra) -> Result<ID2D1Bitmap1> {
-    let props = D2D1_BITMAP_PROPERTIES1 {
-        pixelFormat: D2D1_PIXEL_FORMAT {
-            format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-        },
-        dpiX: 96.0,
-        dpiY: 96.0,
-        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-        colorContext: std::mem::ManuallyDrop::new(None),
-    };
-    let size = D2D_SIZE_U {
-        width: image.width,
-        height: image.height,
-    };
-    // SAFETY: `image.pixels` holds `width * height` premultiplied pixels with a pitch of
-    // `width * 4`, and the bitmap copies them during the call.
-    unsafe {
-        dc.CreateBitmap(
-            size,
-            Some(image.pixels.as_ptr().cast()),
-            image.width * 4,
-            &raw const props,
-        )
-    }
 }

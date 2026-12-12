@@ -12,17 +12,13 @@ use vnotch_core::updater::ReleaseInfo;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
 
-#[cfg(windows)]
-use super::pin;
-#[cfg(windows)]
-use super::State;
 use super::request_quit;
+#[cfg(windows)]
+use crate::i18n;
+use crate::log;
 use crate::updates::{self, CheckState, DownloadState, UpdateService};
 #[cfg(windows)]
 use crate::wide::wide;
-#[cfg(windows)]
-use crate::{app_settings, i18n};
-use crate::log;
 
 /// Folder under the temp directory the installer is downloaded into; the What's New window uses it too.
 const DOWNLOAD_DIR: &str = "updates";
@@ -33,34 +29,6 @@ const POLL_EVERY_TICKS: u32 = 8;
 static INSTALL_PENDING: AtomicBool = AtomicBool::new(false);
 /// Clock ticks seen while a download is pending.
 static TICKS: AtomicU32 = AtomicU32::new(0);
-
-/// A left press at `(x, y)` (DIPs from the notch's top-left) on the open notch: the battery opens its Windows page,
-/// the update icon starts or launches the update, the gear opens settings. Returns whether the press was on any.
-#[cfg(windows)]
-pub(super) fn press(st: &State, x: f32, y: f32) -> bool {
-    if !pressable(st) {
-        return false;
-    }
-    let width = page_width(st);
-    if st.shell.press_battery(x, y, width) {
-        return true;
-    }
-    if st.shell.update_hit(x, y, width) {
-        update_clicked();
-        return true;
-    }
-    if st.shell.pin_hit(x, y, width) {
-        pin::toggle();
-        return true;
-    }
-    open_if_gear(st, x, y, width)
-}
-
-/// A right press on the gear opens settings too; the update icon ignores the right button.
-#[cfg(windows)]
-pub(super) fn gear_press(st: &State, x: f32, y: f32) -> bool {
-    pressable(st) && open_if_gear(st, x, y, page_width(st))
-}
 
 /// Installs the update a click started, once its download is verified, and reports a failed download.
 /// Called from the clock, which checks the download only every few ticks.
@@ -88,30 +56,6 @@ pub(crate) fn poll_install() {
             install_failed(&error);
         }
     }
-}
-
-/// Whether a press may act now: not while the greeting plays or a banner is up (C# `IsGreetingInteractionBlocked`).
-#[cfg(windows)]
-fn pressable(st: &State) -> bool {
-    let now = st.rt.borrow().now_ms();
-    !st.shell.greeting_active(now) && !st.shell.banner_open()
-}
-
-/// The width of the open page in DIPs.
-#[cfg(windows)]
-fn page_width(st: &State) -> f32 {
-    st.shell.page_size_now(st.metrics.get().island).0 as f32
-}
-
-/// Opens the settings window when `(x, y)` is on the gear.
-#[cfg(windows)]
-fn open_if_gear(st: &State, x: f32, y: f32, width: f32) -> bool {
-    if !st.shell.gear_hit(x, y, width) {
-        return false;
-    }
-    log::info("NOTCH", "settings gear pressed");
-    app_settings::open_settings("");
-    true
 }
 
 /// Starts the download of the offered update, or launches the installer when it is already verified. A

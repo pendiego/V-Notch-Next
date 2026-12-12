@@ -18,10 +18,12 @@ use std::process::Command;
 #[cfg(windows)]
 use std::ptr::{null, null_mut};
 
+#[cfg(not(windows))]
+use super::store::{INSPECTOR, PROTECTOR};
 use vnotch_core::security::launcher::{UrlPrefixClass, validate_url};
-use vnotch_core::security::paths::{SafeDeleteMode, safe_delete_path, validate_delete_path};
 #[cfg(windows)]
 use vnotch_core::security::paths::is_reparse_point_attr;
+use vnotch_core::security::paths::{SafeDeleteMode, safe_delete_path, validate_delete_path};
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::{NetworkPrivacyFlags, network_privacy_allows};
 use vnotch_core::settings::store::{
@@ -33,8 +35,6 @@ use vnotch_rust::sys::dpapi::Win32DpapiProtector;
 use vnotch_rust::sys::fs::Win32ReparseInspector;
 #[cfg(windows)]
 use vnotch_rust::sys::m04::process_startup::{startup_is_enabled, startup_set_enabled_u16};
-#[cfg(not(windows))]
-use super::store::{INSPECTOR, PROTECTOR};
 #[cfg(windows)]
 use windows::Win32::Foundation::{HWND as ComHwnd, RPC_E_CHANGED_MODE};
 #[cfg(windows)]
@@ -71,9 +71,9 @@ use super::live;
 use super::schema::{ActionCx, Confirm, Notice, Tone};
 use super::tr_fmt;
 use crate::i18n::tr;
+use crate::local_time::SYSTEMTIME;
 #[cfg(windows)]
 use crate::wide::wide;
-use crate::local_time::SYSTEMTIME;
 use crate::{log, settings};
 
 #[cfg(windows)]
@@ -290,14 +290,7 @@ pub fn restart_with_notice() -> Option<Notice> {
         Err(e) => return Some(unexpected(&e.to_string())),
     };
     let dir = exe.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    // The new shell keeps the notch this one runs.
-    let legacy = std::env::args().filter(|a| a == "--legacy-notch");
-    if let Err(e) = Command::new(&exe)
-        .arg("--restart")
-        .args(legacy)
-        .current_dir(dir)
-        .spawn()
-    {
+    if let Err(e) = Command::new(&exe).arg("--restart").current_dir(dir).spawn() {
         log::error("APP", &format!("Restart failed: {e}"));
         return Some(unexpected(&e.to_string()));
     }
@@ -357,7 +350,10 @@ pub fn open_url(url: &str) {
         return;
     }
     if let Err(e) = Command::new("xdg-open").arg(url).spawn() {
-        log::error("SAFE-LAUNCHER", &format!("Failed to launch URL: {url} ({e})"));
+        log::error(
+            "SAFE-LAUNCHER",
+            &format!("Failed to launch URL: {url} ({e})"),
+        );
     }
 }
 
@@ -517,7 +513,7 @@ fn delete_files_under(dir: &Path, roots: &[String]) -> usize {
             let Ok(meta) = entry.metadata() else {
                 return 0;
             };
-#[cfg(windows)]
+            #[cfg(windows)]
             if is_reparse_point_attr(meta.file_attributes()) {
                 return 0;
             }

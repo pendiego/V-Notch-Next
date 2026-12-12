@@ -133,18 +133,6 @@ impl DotMotion {
         [mix(0), mix(1), mix(2)]
     }
 
-    /// Jumps to the settled look for `rgb` (or hidden); used by the offscreen snapshot.
-    pub fn settle(&mut self, now: f64, color: Option<[f64; 3]>) {
-        *self = Self::default();
-        if let Some(rgb) = color {
-            self.wanted = true;
-            self.shown = true;
-            self.set_color(rgb);
-            self.panel.set(1.0);
-            self.breath_start = Some(now);
-        }
-    }
-
     /// Whether the dot still needs repainting: shown, or fading out.
     #[must_use]
     pub fn busy(&self, now: f64) -> bool {

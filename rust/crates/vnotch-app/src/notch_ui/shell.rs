@@ -1,5 +1,5 @@
 //! The notch shell's state on Slint: the expansion and page-size tweens ([`Runtime`], the same timing source as the
-//! `DirectComposition` notch), the navigation tabs and their reorder, the folded pill's liquid motion, and the pages.
+//! `layered-window` notch), the navigation tabs and their reorder, the folded pill's liquid motion, and the pages.
 //! Every tick it pushes the frame to [`NotchBridge`] and asks the active page to sync. It never touches the window:
 //! `host.rs` owns the HWND, the region, input routing and the timers.
 
@@ -16,21 +16,21 @@ use super::overlay::{Overlays, PushIn, StepIn};
 use super::pages::{self, NotchPage, PageCx};
 use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
-use crate::gfx::PillMotion;
 use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
 use crate::notch::pin;
+use crate::pill_motion::PillMotion;
 use crate::runtime::{Metrics, Runtime};
 use crate::slint_ui::generated::{NotchBridge, NotchTab, NotchWindow, PillBridge, PillItem};
 use crate::widgets::canvas::Canvas;
-use crate::widgets::pill_look::PillLook;
-use crate::widgets::shell::{
+use crate::widgets::notch_chrome::{
     GEAR_RIGHT, PIN_RIGHT, icon_for, initial_tabs, persist_tab_order, status_target_hit,
 };
-use crate::widgets::shell::{
+use crate::widgets::notch_chrome::{
     NotchSpace, PIN_RIGHT_BATTERY, PIN_RIGHT_TRAY, STATUS_TOP, UPDATE_GREEN, UPDATE_RIGHT,
     update_offered, update_progress_label,
 };
+use crate::widgets::pill_look::PillLook;
 use crate::{i18n, icon_data, log, theme};
 
 /// The pet's body: taller and rounder than the notch, and the garland's capsule drop, in DIPs (`pill_pet`, `pill_garland`).
@@ -271,7 +271,7 @@ impl Shell {
 
     /// Re-reads the live settings: geometry, speed, hover margin and the tab bar. `scale` is the monitor's DPI scale.
     pub(crate) fn apply_settings(&mut self, cfg: &NotchSettings, scale: f64) {
-        self.metrics = crate::metrics_from(cfg, scale);
+        self.metrics = crate::metrics_from(cfg);
         #[allow(clippy::cast_possible_truncation, reason = "a DPI scale fits in f32")]
         self.set_scale(scale as f32);
         self.tabs = initial_tabs(cfg);
@@ -611,7 +611,7 @@ impl Shell {
             return Some(LIQUID_PERIOD);
         }
         // The fastest the wave's edge moves vertically: amplitude times angular speed, in pixels per second.
-        let speed = f64::from(crate::gfx::WAVE_DEPTH_DIP)
+        let speed = f64::from(crate::pill_motion::WAVE_DEPTH_DIP)
             * cfg.pill_wave_depth
             * std::f64::consts::TAU
             * 1000.0
@@ -862,10 +862,10 @@ fn pointer_pulls(rect: &NotchRect, (x, y): (f64, f64), motion: PillMotion, reach
     near || motion.reach > 0.001 || motion.ripple.is_some()
 }
 
-/// The page box of `view`: its Slint page's size, or the Direct2D page's size while it has none.
+/// The page box of `view`: its Slint page's size, or the former page's size while it has none.
 fn page_size(pages: &[Box<dyn NotchPage>], view: NotchView, island: bool) -> (f64, f64) {
     pages.iter().find(|p| p.view() == view).map_or_else(
-        || crate::widgets::page_size(view, island),
+        || crate::widgets::notch_chrome::page_size(view, island),
         |p| p.size(island),
     )
 }

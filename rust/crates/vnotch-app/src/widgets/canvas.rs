@@ -1,45 +1,28 @@
 //! The drawing surface of the folded pill's and the status row's painters.
 //!
-//! The painters (`pill_readout`, `idle_pill`, `privacy_dot`, ...) draw through [`Canvas`] instead of `DrawCx`, so the
-//! same layout code serves the Direct2D notch (`DrawCx` implements it) and the Slint notch
-//! (`notch_ui::pill_cx::PillCx` collects the primitives and Slint draws them).
+//! The painters (`pill_readout`, `idle_pill`, `privacy_dot`, ...) draw through [`Canvas`]; the Slint notch
+//! (`notch_ui::pill_cx::PillCx`) collects the primitives and Slint draws them.
 
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D1_GRADIENT_STOP};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_ROUNDED_RECT, ID2D1RadialGradientBrush, ID2D1RenderTarget,
-};
-
-use self::shim::{D2D_RECT_F, Matrix3x2, Result};
-#[cfg(windows)]
-use self::shim::Vector2;
+use self::shim::{Matrix3x2, RectF, Result};
 
 use crate::draw::{Anchor, Color, FitText, Stroke, TextOptions, Weight};
-#[cfg(windows)]
-use crate::draw::DrawCx;
 use crate::icons::{PathPaint, PathStroke, Viewbox};
 
-/// Geometry and result types of the Direct2D stack. Windows re-exports the `windows` crate's types; Linux, which
-/// has no Direct2D, defines same-shaped stand-ins so the portable painters compile unchanged.
+/// Geometry and result types of the painters. Windows re-exports the `windows` crate's error and the
+/// `windows_numerics` transforms; Linux defines same-shaped stand-ins so the portable painters compile unchanged.
 pub(crate) mod shim {
-    #[cfg(windows)]
-    pub(crate) use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
     #[cfg(windows)]
     pub(crate) use windows::core::Result;
     #[cfg(windows)]
     pub(crate) use windows_numerics::{Matrix3x2, Vector2};
 
-    /// Linux `Result`: nothing on Linux draws through Direct2D, so no error value ever exists.
+    /// Linux `Result`: nothing on Linux draws through native, so no error value ever exists.
     #[cfg(not(windows))]
     pub(crate) type Result<T, E = core::convert::Infallible> = core::result::Result<T, E>;
 
-    /// Linux stand-in for `D2D_RECT_F`: the same four edges.
-    #[cfg(not(windows))]
-    #[allow(non_camel_case_types)]
+    /// A rectangle by its four edges.
     #[derive(Debug, Clone, Copy, Default, PartialEq)]
-    pub(crate) struct D2D_RECT_F {
+    pub(crate) struct RectF {
         pub left: f32,
         pub top: f32,
         pub right: f32,
@@ -186,7 +169,7 @@ pub(crate) trait Canvas {
     /// Advance width of `block` in pixels.
     fn text_width(&self, block: &FitText<'_>) -> Result<f32>;
     /// Runs `f` with drawing clipped to `rect`.
-    fn clipped(&self, rect: D2D_RECT_F, f: &mut dyn FnMut() -> Result<()>) -> Result<()>;
+    fn clipped(&self, rect: RectF, f: &mut dyn FnMut() -> Result<()>) -> Result<()>;
     /// Paints the path `data` mapped by `transform`.
     fn path(&self, data: &str, transform: Matrix3x2, paint: &PathPaint) -> Result<()>;
     /// Bounds `(min_x, min_y, max_x, max_y)` of the path `data` in its own units.
@@ -395,7 +378,7 @@ impl Canvas for Faded<'_> {
     fn text_width(&self, block: &FitText<'_>) -> Result<f32> {
         self.inner.text_width(block)
     }
-    fn clipped(&self, rect: D2D_RECT_F, f: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    fn clipped(&self, rect: RectF, f: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         self.inner.clipped(rect, f)
     }
     fn path(&self, data: &str, transform: Matrix3x2, paint: &PathPaint) -> Result<()> {
@@ -428,149 +411,5 @@ impl Canvas for Faded<'_> {
     }
     fn gradient_path(&self, data: &str, stops: ([f32; 4], [f32; 4]), alpha: f32) -> Result<()> {
         self.inner.gradient_path(data, stops, alpha * self.factor)
-    }
-}
-
-#[cfg(windows)]
-impl Canvas for DrawCx<'_> {
-    fn scale(&self) -> f32 {
-        self.scale
-    }
-    fn line(&self, from: (f32, f32), to: (f32, f32), stroke: Stroke) -> Result<()> {
-        Self::line(self, from, to, stroke)
-    }
-    fn rounded_rect(&self, rect: (f32, f32, f32, f32), radius: f32, color: Color) -> Result<()> {
-        Self::rounded_rect(self, rect, radius, color)
-    }
-    fn circle(&self, center: (f32, f32), radius: f32, color: Color) -> Result<()> {
-        Self::circle(self, center, radius, color)
-    }
-    fn ellipse(&self, center: (f32, f32), radii: (f32, f32), color: Color) -> Result<()> {
-        Self::ellipse(self, center, radii, color)
-    }
-    fn text_anchored(&self, block: &FitText<'_>, at: (f32, f32), anchor: Anchor) -> Result<()> {
-        Self::text_anchored(self, block, at, anchor)
-    }
-    fn text_with(&self, block: &FitText<'_>, at: (f32, f32), options: TextOptions) -> Result<f32> {
-        Self::text_with(self, block, at, options)
-    }
-    fn text_width(&self, block: &FitText<'_>) -> Result<f32> {
-        Self::text_width(self, block)
-    }
-    fn clipped(&self, rect: D2D_RECT_F, f: &mut dyn FnMut() -> Result<()>) -> Result<()> {
-        Self::clipped(self, rect, f)
-    }
-    fn path(&self, data: &str, transform: Matrix3x2, paint: &PathPaint) -> Result<()> {
-        Self::path(self, data, transform, paint)
-    }
-    fn path_bounds(&self, data: &str) -> Option<(f32, f32, f32, f32)> {
-        Self::path_bounds(self, data)
-    }
-    fn stroke_rounded_rect(
-        &self,
-        rect: (f32, f32, f32, f32),
-        radius: f32,
-        (width, color): (f32, Color),
-    ) -> Result<()> {
-        let brush = self.brush(color)?;
-        let shape = D2D1_ROUNDED_RECT {
-            rect: D2D_RECT_F {
-                left: rect.0,
-                top: rect.1,
-                right: rect.0 + rect.2,
-                bottom: rect.1 + rect.3,
-            },
-            radiusX: radius,
-            radiusY: radius,
-        };
-        // SAFETY: drawing between BeginDraw/EndDraw on a live context; `shape` outlives the call.
-        unsafe {
-            self.dc
-                .DrawRoundedRectangle(&raw const shape, &brush, width, None);
-        }
-        Ok(())
-    }
-    fn gradient_path(&self, data: &str, stops: ([f32; 4], [f32; 4]), alpha: f32) -> Result<()> {
-        // The Direct2D notch paints the visualizer's morph with its own gradient brush (`Visualizer::draw`); this
-        // is only the flat mean of the two stops for a caller that has no gradient.
-        let mean = |i: usize| f32::midpoint(stops.0[i], stops.1[i]);
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "colour channels are clamped to 0..=255"
-        )]
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let color = Color(
-            byte(mean(0)),
-            byte(mean(1)),
-            byte(mean(2)),
-            byte(mean(3) * alpha),
-        );
-        self.path(data, Matrix3x2::identity(), &fill_only(color))
-    }
-    fn glow(&self, glow: Glow) -> Result<()> {
-        let brush = radial_brush(self, glow)?;
-        let ellipse = D2D1_ELLIPSE {
-            point: Vector2 {
-                X: glow.center.0,
-                Y: glow.center.1,
-            },
-            radiusX: glow.radius,
-            radiusY: glow.radius,
-        };
-        // SAFETY: drawing between BeginDraw/EndDraw on a live context; the brush outlives the call.
-        unsafe { self.dc.FillEllipse(&raw const ellipse, &brush) };
-        Ok(())
-    }
-}
-
-#[cfg(windows)]
-#[allow(
-    clippy::too_many_lines,
-    reason = "the stop list and brush properties are flat data"
-)]
-/// A radial brush of the glow's colour that fades from its opacity at the centre out to its radius.
-fn radial_brush(cx: &DrawCx<'_>, glow: Glow) -> Result<ID2D1RadialGradientBrush> {
-    let Glow {
-        center,
-        radius,
-        rgb,
-        alpha,
-    } = glow;
-    let colour = |a: f32| D2D1_COLOR_F {
-        r: f32::from(rgb[0]) / 255.0,
-        g: f32::from(rgb[1]) / 255.0,
-        b: f32::from(rgb[2]) / 255.0,
-        a: a * cx.alpha,
-    };
-    let stops = [
-        D2D1_GRADIENT_STOP {
-            position: 0.0,
-            color: colour(alpha),
-        },
-        D2D1_GRADIENT_STOP {
-            position: 0.4,
-            color: colour(alpha * 0.7),
-        },
-        D2D1_GRADIENT_STOP {
-            position: 1.0,
-            color: colour(0.0),
-        },
-    ];
-    let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-        center: Vector2 {
-            X: center.0,
-            Y: center.1,
-        },
-        gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
-        radiusX: radius,
-        radiusY: radius,
-    };
-    let target: &ID2D1RenderTarget = cx.dc;
-    // SAFETY: plain COM calls on the live render target; `stops` and `props` outlive the calls.
-    unsafe {
-        let collection =
-            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-        target.CreateRadialGradientBrush(&raw const props, None, &collection)
     }
 }

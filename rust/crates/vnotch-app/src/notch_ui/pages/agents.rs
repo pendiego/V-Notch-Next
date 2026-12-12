@@ -1,5 +1,5 @@
 //! The coding-agent parts of the notch on Slint (`ui/notch/pages/agents.slint`): the ask card's content and the folded
-//! pill's glance. The layout is the one the Direct2D `widgets/agent_card.rs` and `agents_glance.rs` draw (the card's own
+//! pill's glance. The layout is the one the former `widgets/agent_card.rs` and `agents_glance.rs` draw (the card's own
 //! geometry from `crate::agents::card`, colours from the theme); these functions only convert it. The banner queue
 //! mounts `AgentCardView` and the pill mounts `AgentGlanceView`.
 

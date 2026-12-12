@@ -13,17 +13,15 @@ use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, HWND_MESSAGE, SendMessageW, WM_COPYDATA,
+    FindWindowExW, HWND_MESSAGE, SendMessageW, WM_COPYDATA,
 };
 
 #[cfg(windows)]
-use crate::notch::CLASS_NAME;
-#[cfg(windows)]
-use crate::wide::wide;
+use crate::changelog_window;
 #[cfg(windows)]
 use crate::log;
 #[cfg(windows)]
-use crate::changelog_window;
+use crate::wide::wide;
 
 /// Flag that opens the What's new window; honoured on a fresh launch and in a forwarded one.
 pub const WHATS_NEW_FLAG: &str = "--whats-new";
@@ -90,22 +88,14 @@ pub fn run_uninstaller(args: &[String]) -> ExitCode {
     }
 }
 
-/// Sends `args` to the running shell: the legacy notch window, else the settings host message window the Slint notch's
-/// shell runs; returns whether a shell accepted them.
+/// Sends `args` to the running shell: the settings host message window the Slint notch's shell runs; returns whether a
+/// shell accepted them.
 #[must_use]
 #[cfg(windows)]
 pub fn forward_to_running_shell(args: &[String]) -> bool {
-    let class = wide(CLASS_NAME);
     let host = wide(crate::settings_ui::HOST_CLASS);
-    // SAFETY: both class names are NUL-terminated and outlive the calls; a null window name matches any title.
-    let hwnd = unsafe {
-        let notch = FindWindowW(class.as_ptr(), null());
-        if notch.is_null() {
-            FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), host.as_ptr(), null())
-        } else {
-            notch
-        }
-    };
+    // SAFETY: the class name is NUL-terminated and outlives the call; a null window name matches any title.
+    let hwnd = unsafe { FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), host.as_ptr(), null()) };
     if hwnd.is_null() {
         return false;
     }
