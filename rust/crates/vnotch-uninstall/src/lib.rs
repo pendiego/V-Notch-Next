@@ -136,13 +136,43 @@ fn cleanup_installed_files_with_retries(install_dir: &str) -> bool {
     false
 }
 
+/// True only when `exe` is the temp copy the uninstaller schedules: `<temp>/V-Notch/uninst-<parent_pid>.exe`, with
+/// neither the file nor its folder a reparse point. A normal install must never act as the worker.
+fn is_scheduled_worker(exe: &Path, temp_dir: &str, parent_pid: u32) -> bool {
+    let expected = Path::new(temp_dir)
+        .join(APP_NAME)
+        .join(format!("uninst-{parent_pid}.exe"));
+    let Some(folder) = exe.parent() else {
+        return false;
+    };
+    for path in [folder, exe] {
+        match vnotch_core::seam::FileReparseInspector::inspect_entry(&Win32ReparseInspector, path) {
+            Ok(Some(meta)) if !is_reparse_point_attr(meta.attributes) => {}
+            _ => return false,
+        }
+    }
+    match (fs::canonicalize(exe), fs::canonicalize(&expected)) {
+        (Ok(actual), Ok(wanted)) => actual == wanted,
+        _ => false,
+    }
+}
+
 fn run_cleanup_worker(parent_pid: u32, install_dir: &str) -> ExitCode {
+    let Ok((worker_exe, worker_dir)) = current_exe_and_dir() else {
+        return ExitCode::from(2);
+    };
+    if !is_scheduled_worker(
+        &worker_exe,
+        &query_known_setup_folders().temp_dir,
+        parent_pid,
+    ) {
+        // Not the scheduled temp copy: touch nothing, delete nothing, not even this exe.
+        return ExitCode::from(2);
+    }
     let wait_res = wait_for_process_exit(parent_pid, CLEANUP_WORKER_WAIT_PARENT_MS);
     let cleaned =
         should_run_worker_cleanup(&wait_res) && cleanup_installed_files_with_retries(install_dir);
-    if let Ok((worker_exe, temp_dir)) = current_exe_and_dir() {
-        let _ = spawn_self_delete_cmd(&worker_exe, &temp_dir);
-    }
+    let _ = spawn_self_delete_cmd(&worker_exe, &worker_dir);
     if cleaned {
         ExitCode::SUCCESS
     } else {
@@ -497,5 +527,64 @@ mod tests {
         assert!(!should_run_worker_cleanup(&Err(VnCoreError::Failure(
             "access denied".to_owned(),
         ))));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod worker_guard_tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vn-wguard-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn only_the_scheduled_temp_copy_is_a_worker() {
+        let temp = scratch("ok");
+        let folder = temp.join(APP_NAME);
+        fs::create_dir_all(&folder).unwrap();
+        let temp_str = temp.to_string_lossy().into_owned();
+        let scheduled = folder.join("uninst-4242.exe");
+        fs::write(&scheduled, b"x").unwrap();
+        assert!(is_scheduled_worker(&scheduled, &temp_str, 4242));
+        // Right folder, wrong parent pid.
+        assert!(!is_scheduled_worker(&scheduled, &temp_str, 4243));
+        // A normal-named copy, even inside the temp folder.
+        let normal = folder.join("V-Notch.exe");
+        fs::write(&normal, b"x").unwrap();
+        assert!(!is_scheduled_worker(&normal, &temp_str, 4242));
+        // The scheduled name outside the temp folder.
+        let outside = temp.join("uninst-4242.exe");
+        fs::write(&outside, b"x").unwrap();
+        assert!(!is_scheduled_worker(&outside, &temp_str, 4242));
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn a_junctioned_temp_folder_is_not_trusted() {
+        let temp = scratch("junction");
+        let real = temp.join("real");
+        fs::create_dir_all(&real).unwrap();
+        let exe = real.join("uninst-7.exe");
+        fs::write(&exe, b"x").unwrap();
+        let link = temp.join(APP_NAME);
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&real)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        assert!(made, "mklink /J failed");
+        let via_link = link.join("uninst-7.exe");
+        assert!(!is_scheduled_worker(&via_link, &temp.to_string_lossy(), 7));
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "rmdir"])
+            .arg(&link)
+            .output();
+        let _ = fs::remove_dir_all(&temp);
     }
 }
