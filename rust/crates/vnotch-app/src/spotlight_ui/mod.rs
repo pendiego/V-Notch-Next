@@ -12,7 +12,7 @@ mod layout;
 mod list;
 mod model;
 #[cfg(windows)]
-mod place;
+pub(crate) mod place;
 mod rows;
 mod session;
 

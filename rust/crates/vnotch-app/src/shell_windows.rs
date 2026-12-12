@@ -193,6 +193,21 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
             scale,
             flag_value(args, "--query").map(String::as_str),
         ),
+        "tray" => {
+            let state = tray::MenuState {
+                visible: !args.iter().any(|a| a == "--hidden"),
+                invisible: args.iter().any(|a| a == "--invisible"),
+            };
+            tray_menu::write_snapshot(&path, scale, state)
+        }
+        "dialog" => {
+            let buttons = if flag_value(args, "--fixture").map(String::as_str) == Some("yesno") {
+                message_dialog::Buttons::YesNo
+            } else {
+                message_dialog::Buttons::Ok
+            };
+            message_dialog::write_snapshot(&path, scale, buttons)
+        }
         "notch" => notch_snapshot(args, &path, scale),
         key => match hub::Window::from_key(key) {
             Some(window) => hub_snapshot(window, &path, scale, args),
@@ -227,7 +242,7 @@ fn hub_snapshot(
 fn is_window_snapshot(key: &str) -> bool {
     matches!(
         key,
-        "setup" | "changelog" | "capture" | "spotlight" | "notch"
+        "setup" | "changelog" | "capture" | "spotlight" | "notch" | "tray" | "dialog"
     ) || hub::Window::from_key(key).is_some()
 }
 

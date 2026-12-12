@@ -28,7 +28,9 @@ const TOP_FRACTION: f32 = 0.28;
 
 /// Where the bar opens: the work area and device scale of the monitor under the pointer.
 pub struct Target {
-    work: RECT,
+    pub(crate) work: RECT,
+    /// The pointer in device pixels, when the target was taken.
+    pub(crate) cursor: POINT,
     /// Device pixels per DIP on that monitor.
     pub scale: f32,
 }
@@ -51,6 +53,7 @@ impl Target {
             }
             Self {
                 work: info.rcWork,
+                cursor: point,
                 scale: dpi_x.max(1) as f32 / DEFAULT_DPI as f32,
             }
         }

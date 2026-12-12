@@ -4,21 +4,15 @@
 //! `InstallAvailableUpdateAsync`).
 
 use std::path::Path;
-#[cfg(windows)]
-use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use vnotch_core::updater::ReleaseInfo;
-#[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
 
 use super::request_quit;
 #[cfg(windows)]
 use crate::i18n;
 use crate::log;
 use crate::updates::{self, CheckState, DownloadState, UpdateService};
-#[cfg(windows)]
-use crate::wide::wide;
 
 /// Folder under the temp directory the installer is downloaded into; the What's New window uses it too.
 const DOWNLOAD_DIR: &str = "updates";
@@ -95,21 +89,15 @@ fn launch(installer: &Path) {
     }
 }
 
-/// Logs an update that could not be installed and tells the user with the C# message box.
+/// Logs an update that could not be installed and tells the user in a message box.
 #[cfg(windows)]
 fn install_failed(error: &str) {
     log::error("UPDATE", error);
-    let text = wide(&i18n::tr("error.updateFailed"));
-    let title = wide(&i18n::tr("error.updateFailedTitle"));
-    // SAFETY: both strings are NUL-terminated and live for the call; the box has no owner window.
-    unsafe {
-        MessageBoxW(
-            null_mut(),
-            text.as_ptr(),
-            title.as_ptr(),
-            MB_OK | MB_ICONWARNING,
-        )
-    };
+    let spec = crate::message_dialog::Spec::ok(
+        i18n::tr("error.updateFailedTitle"),
+        i18n::tr("error.updateFailed"),
+    );
+    crate::message_dialog::show(spec, |_| {});
 }
 
 /// Logs an update that could not be installed; this platform has no message box.
