@@ -117,7 +117,7 @@ export component MessageDialogWindow inherits Window {
                 if root.yes-no: MButton {
                     label: root.yes-label;
                     kind: 0;
-                    width: 96px;
+                    width: 160px;
                     clicked => {
                         MessageDialogBridge.answer(2);
                     }
@@ -125,7 +125,7 @@ export component MessageDialogWindow inherits Window {
                 if root.yes-no: MButton {
                     label: root.no-label;
                     kind: 1;
-                    width: 96px;
+                    width: 160px;
                     clicked => {
                         MessageDialogBridge.answer(3);
                     }
