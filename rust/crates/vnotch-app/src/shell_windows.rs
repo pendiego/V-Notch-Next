@@ -36,7 +36,7 @@ fn run(args: &[String]) -> ExitCode {
             init_log();
             setup_wizard::run(&parsed)
         }
-        cli::Launch::Uninstall => cli::run_uninstaller(args),
+        cli::Launch::Uninstall => vnotch_uninstall::run(args),
         cli::Launch::Unsupported(message) => {
             init_log();
             log::error("CLI", message);
@@ -252,6 +252,10 @@ pub(crate) fn main() -> ExitCode {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let args: Vec<String> = std::env::args().collect();
+    // The detached cleanup worker is a temp copy of this exe: it must never reach single-instance or shell startup.
+    if args.get(1).map(String::as_str) == Some(vnotch_uninstall::CLEANUP_WORKER_FLAG) {
+        return vnotch_uninstall::run(&args[1..]);
+    }
     if let Some(i) = args.iter().position(|a| a == "--agent-hook") {
         return agents::run_hook(&args[i + 1..]);
     }

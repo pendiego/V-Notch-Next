@@ -1,11 +1,10 @@
-//! Command-line routing and hand-off: which window a launch opens, the sibling uninstaller, and how
+//! Command-line routing and hand-off: which window a launch opens, and how
 //! a second launch passes its arguments to the shell that is already running.
 
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 #[cfg(windows)]
 use std::ptr::null;
 
-use vnotch_core::setup::UNINSTALLER_EXE_NAME;
 use vnotch_core::setup::cli::{CliMode, CliParsedArgs, parse_cli_full};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
@@ -43,7 +42,7 @@ pub enum Launch {
     Shell(ShellLaunch),
     /// Setup wizard or silent auto-update, with the parsed options.
     Setup(CliParsedArgs),
-    /// Hand off to the standalone uninstaller.
+    /// Run the uninstaller in this process.
     Uninstall,
     /// A legacy helper that the native shell does not provide; the message says why.
     Unsupported(&'static str),
@@ -71,20 +70,6 @@ pub fn route(args: &[String]) -> Launch {
             whats_new,
             wait_for_previous: true,
         }),
-    }
-}
-
-/// Starts the standalone uninstaller next to this executable with the same arguments.
-pub fn run_uninstaller(args: &[String]) -> ExitCode {
-    let Ok(exe) = std::env::current_exe() else {
-        return ExitCode::from(1);
-    };
-    match Command::new(exe.with_file_name(UNINSTALLER_EXE_NAME))
-        .args(args)
-        .spawn()
-    {
-        Ok(_) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::from(1),
     }
 }
 

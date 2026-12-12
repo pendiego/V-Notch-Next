@@ -6080,6 +6080,7 @@ dependencies = [
  "tokio",
  "vnotch-core",
  "vnotch-ffi",
+ "vnotch-uninstall",
  "wayland-client",
  "windows",
  "windows-collections",

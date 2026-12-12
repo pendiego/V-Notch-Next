@@ -12,8 +12,6 @@ pub mod uninstall;
 pub const APP_NAME: &str = "V-Notch";
 /// Primary executable filename.
 pub const APP_EXE_NAME: &str = "V-Notch.exe";
-/// Standalone uninstaller executable filename.
-pub const UNINSTALLER_EXE_NAME: &str = "uninstall.exe";
 /// Publisher stored in Windows Add/Remove Programs metadata.
 pub const PUBLISHER: &str = "pendiego";
 /// Project homepage URL stored in Windows Add/Remove Programs metadata.

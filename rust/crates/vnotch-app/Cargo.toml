@@ -27,6 +27,7 @@ slint = { version = "~1.19", default-features = false, features = ["compat-1-18"
 qrcode = { version = "0.15", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+vnotch-uninstall = { path = "../vnotch-uninstall" }
 windows = { workspace = true, features = [
     "Devices_Enumeration",
     "Devices_Radios",

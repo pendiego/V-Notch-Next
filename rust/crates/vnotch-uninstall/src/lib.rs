@@ -1,7 +1,7 @@
-//! Standalone V-Notch uninstaller binary (`uninstall.exe`), zero `.NET` or `VNotch.Native.dll` deps.
+//! The V-Notch uninstaller, run in-process by `vnotch.exe --uninstall`: Slint confirmation window, the
+//! uninstall steps and the detached worker that removes the install folder once the app has exited.
 
 #![deny(unsafe_code)]
-#![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod ui;
 
@@ -80,19 +80,26 @@ impl LocCatalog {
     }
 }
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|s| s.to_string_lossy().into_owned())
-        .collect();
-    if let Some(worker) = parse_cleanup_worker_args(&args) {
-        return run_cleanup_worker(worker.0, &worker.1);
+/// First argument of the detached worker that deletes the install folder after the uninstaller exits.
+pub const CLEANUP_WORKER_FLAG: &str = "--cleanup-worker";
+
+/// Runs the uninstaller for `args` (without the program name): the cleanup worker when `args` start with
+/// [`CLEANUP_WORKER_FLAG`], otherwise the confirmation window, or the silent flow with a quiet flag.
+///
+/// Meant to be called from the installed `vnotch.exe` itself, before any shell startup.
+#[must_use]
+pub fn run(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) == Some(CLEANUP_WORKER_FLAG) {
+        return match parse_cleanup_worker_args(args) {
+            Some((pid, dir)) => run_cleanup_worker(pid, &dir),
+            None => ExitCode::from(2),
+        };
     }
-    run_interactive_or_silent(&args)
+    run_interactive_or_silent(args)
 }
 
 fn parse_cleanup_worker_args(args: &[String]) -> Option<(u32, String)> {
-    if args.first().map(String::as_str) != Some("--cleanup-worker") {
+    if args.first().map(String::as_str) != Some(CLEANUP_WORKER_FLAG) {
         return None;
     }
     let mut pid: Option<u32> = None;

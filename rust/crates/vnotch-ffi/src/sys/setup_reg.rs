@@ -7,7 +7,7 @@ use vnotch_core::VnCoreError;
 use vnotch_core::setup::paths::select_install_directory;
 use vnotch_core::setup::{
     APP_NAME, APP_REGISTRY_PATH, APP_URL, LEGACY_INNO_UNINSTALL_KEY, PUBLISHER,
-    STARTUP_REGISTRY_PATH, UNINSTALL_REGISTRY_PATH, UNINSTALLER_EXE_NAME,
+    STARTUP_REGISTRY_PATH, UNINSTALL_REGISTRY_PATH,
 };
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
@@ -224,23 +224,16 @@ pub fn register_uninstall(
     set_string_value(key.0, "DisplayIcon", &exe_str)?;
     set_string_value(key.0, "InstallLocation", &dir_str)?;
 
-    let uninst = install_dir.join(UNINSTALLER_EXE_NAME);
-    if uninst.is_file() {
-        let u = uninst.to_string_lossy();
-        set_string_value(key.0, "UninstallString", &format!("\"{u}\""))?;
-        set_string_value(key.0, "QuietUninstallString", &format!("\"{u}\" /S"))?;
-    } else {
-        set_string_value(
-            key.0,
-            "UninstallString",
-            &format!("\"{exe_str}\" --uninstall"),
-        )?;
-        set_string_value(
-            key.0,
-            "QuietUninstallString",
-            &format!("\"{exe_str}\" --uninstall --quiet"),
-        )?;
-    }
+    set_string_value(
+        key.0,
+        "UninstallString",
+        &format!("\"{exe_str}\" --uninstall"),
+    )?;
+    set_string_value(
+        key.0,
+        "QuietUninstallString",
+        &format!("\"{exe_str}\" --uninstall --quiet"),
+    )?;
 
     let app_key = create_subkey(HKEY_CURRENT_USER, APP_REGISTRY_PATH, KEY_SET_VALUE)?;
     set_string_value(app_key.0, "InstallDir", &dir_str)?;

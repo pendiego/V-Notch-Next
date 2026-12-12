@@ -1,4 +1,4 @@
-//! Compiles the uninstaller's Slint window, filters `Locales/*.json` to uninstaller keys, and emits the Win32 manifest `.res`.
+//! Compiles the uninstaller's Slint window and filters `Locales/*.json` to uninstaller keys.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -28,31 +28,6 @@ const UNINSTALLER_KEYS: &[&str] = &[
     "setup.btn.finish",
 ];
 
-const UNINSTALL_MANIFEST_XML: &str = r#"<?xml version="1.0" encoding="utf-8" standalone="yes"?>
-<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="2.5.0.0" processorArchitecture="amd64" name="VNotch.Uninstall" type="win32"/>
-  <description>V-Notch Uninstaller</description>
-  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
-    <security>
-      <requestedPrivileges>
-        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
-      </requestedPrivileges>
-    </security>
-  </trustInfo>
-  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
-    <application>
-      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
-    </application>
-  </compatibility>
-  <application xmlns="urn:schemas-microsoft-com:asm.v3">
-    <windowsSettings>
-      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
-      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
-    </windowsSettings>
-  </application>
-</assembly>
-"#;
-
 fn main() {
     let config = slint_build::CompilerConfiguration::new().with_style("fluent-dark".into());
     if let Err(e) = slint_build::compile_with_config("ui/uninstall.slint", config) {
@@ -72,12 +47,6 @@ fn main() {
     let locales_out = out_dir.join("uninstall_locales.json");
     let serialized = serde_json::to_vec(&filtered).unwrap_or_else(|_| b"{}".to_vec());
     let _ = fs::write(&locales_out, serialized);
-
-    let res_path = out_dir.join("vnotch_uninstall_manifest.res");
-    let res_bytes = build_manifest_res(UNINSTALL_MANIFEST_XML.as_bytes());
-    if fs::write(&res_path, res_bytes).is_ok() {
-        println!("cargo:rustc-link-arg-bins={}", res_path.display());
-    }
 }
 
 fn collect_filtered_locales(locales_dir: &Path) -> BTreeMap<String, BTreeMap<String, String>> {
@@ -113,61 +82,4 @@ fn filter_locale_map(map: &Map<String, Value>) -> BTreeMap<String, String> {
         }
     }
     out
-}
-
-struct ResHeader {
-    data_size: u32,
-    header_size: u32,
-    res_type: u16,
-    res_id: u16,
-    memory_flags: u16,
-    lang_id: u16,
-}
-
-fn build_manifest_res(manifest_xml: &[u8]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(64 + manifest_xml.len() + 4);
-    // Standard 32-byte Win32 .res empty header record.
-    push_res_header(
-        &mut buf,
-        &ResHeader {
-            data_size: 0,
-            header_size: 32,
-            res_type: 0,
-            res_id: 0,
-            memory_flags: 0,
-            lang_id: 0,
-        },
-    );
-    let data_size = u32::try_from(manifest_xml.len()).unwrap_or(0);
-    // RT_MANIFEST (24), resource ID 1, language 0x0409 (en-US).
-    push_res_header(
-        &mut buf,
-        &ResHeader {
-            data_size,
-            header_size: 32,
-            res_type: 24,
-            res_id: 1,
-            memory_flags: 0x1030,
-            lang_id: 0x0409,
-        },
-    );
-    buf.extend_from_slice(manifest_xml);
-    while !buf.len().is_multiple_of(4) {
-        buf.push(0);
-    }
-    buf
-}
-
-fn push_res_header(buf: &mut Vec<u8>, hdr: &ResHeader) {
-    buf.extend_from_slice(&hdr.data_size.to_le_bytes());
-    buf.extend_from_slice(&hdr.header_size.to_le_bytes());
-    buf.extend_from_slice(&0xFFFF_u16.to_le_bytes());
-    buf.extend_from_slice(&hdr.res_type.to_le_bytes());
-    buf.extend_from_slice(&0xFFFF_u16.to_le_bytes());
-    buf.extend_from_slice(&hdr.res_id.to_le_bytes());
-    buf.extend_from_slice(&0_u32.to_le_bytes()); // DataVersion
-    buf.extend_from_slice(&hdr.memory_flags.to_le_bytes());
-    buf.extend_from_slice(&hdr.lang_id.to_le_bytes());
-    buf.extend_from_slice(&0_u32.to_le_bytes()); // Version
-    buf.extend_from_slice(&0_u32.to_le_bytes()); // Characteristics
 }
