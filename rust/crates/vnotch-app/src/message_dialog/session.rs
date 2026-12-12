@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, LogicalSize};
+use slint::{CloseRequestResponse, ComponentHandle, LogicalSize};
 #[cfg(windows)]
 use slint::{PhysicalPosition, WindowPosition};
 
@@ -35,8 +35,13 @@ struct Dialog {
 /// Opens a box for `spec`; `on_answer` runs with the answer when the user chooses one.
 pub(super) fn show(spec: Spec, on_answer: Box<dyn FnOnce(Answer)>) {
     let Some(dialog) = ensure() else {
+        on_answer(Answer::Failed);
         return;
     };
+    let replaced = dialog.pending.borrow_mut().take();
+    if let Some((_, old)) = replaced {
+        old(Answer::Dismissed);
+    }
     fill(&dialog.view, &spec);
     let height = dialog.view.get_panel_height();
     dialog
@@ -62,7 +67,10 @@ pub(super) fn show(spec: Spec, on_answer: Box<dyn FnOnce(Answer)>) {
     }
     if let Err(e) = dialog.view.show() {
         log::error(TAG, &format!("show: {e}"));
-        dialog.pending.borrow_mut().take();
+        let failed = dialog.pending.borrow_mut().take();
+        if let Some((_, on_answer)) = failed {
+            on_answer(Answer::Failed);
+        }
         return;
     }
     #[cfg(windows)]
@@ -119,6 +127,15 @@ fn wire(dialog: &Rc<Dialog>) {
             if let Some(dialog) = weak.upgrade() {
                 finish(&dialog, Answer::from_button(code));
             }
+        }
+    });
+    dialog.view.window().on_close_requested({
+        let weak = weak.clone();
+        move || {
+            if let Some(dialog) = weak.upgrade() {
+                finish(&dialog, Answer::from_close());
+            }
+            CloseRequestResponse::KeepWindowShown
         }
     });
     bridge.on_key(move |code| {

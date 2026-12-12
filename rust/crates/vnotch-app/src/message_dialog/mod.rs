@@ -52,10 +52,27 @@ impl Spec {
     }
 }
 
-/// Opens a box for `spec` from any thread; `on_answer` runs on the Slint thread with the answer.
+/// Opens a box for `spec` from any thread; `on_answer` runs once with the answer, on the Slint thread, or with
+/// [`Answer::Failed`] when the box could not be shown (on the calling thread if the Slint loop is not running).
 #[cfg(windows)]
 pub fn show(spec: Spec, on_answer: impl FnOnce(Answer) + Send + 'static) {
-    crate::slint_ui::runtime::post(move || session::show(spec, Box::new(on_answer)));
+    use std::sync::{Arc, Mutex};
+    type Callback = Box<dyn FnOnce(Answer) + Send>;
+    let slot: Arc<Mutex<Option<Callback>>> = Arc::new(Mutex::new(Some(Box::new(on_answer))));
+    let posted = Arc::clone(&slot);
+    let result = crate::slint_ui::runtime::try_post(move || {
+        let callback = posted.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(callback) = callback {
+            session::show(spec, callback);
+        }
+    });
+    if let Err(e) = result {
+        crate::log::error("DIALOG", &format!("not shown: {e}"));
+        let callback = slot.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(callback) = callback {
+            callback(Answer::Failed);
+        }
+    }
 }
 
 /// Puts `spec`'s texts and buttons into the window.

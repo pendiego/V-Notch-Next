@@ -97,7 +97,11 @@ fn install_failed(error: &str) {
         i18n::tr("error.updateFailedTitle"),
         i18n::tr("error.updateFailed"),
     );
-    crate::message_dialog::show(spec, |_| {});
+    crate::message_dialog::show(spec, |answer| {
+        if answer == crate::message_dialog::Answer::Failed {
+            log::error("UPDATE", "the update failure notice could not be shown");
+        }
+    });
 }
 
 /// Logs an update that could not be installed; this platform has no message box.

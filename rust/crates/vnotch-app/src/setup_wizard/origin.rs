@@ -23,16 +23,21 @@ pub(super) fn check(installer_path: Option<&str>) -> Option<ExitCode> {
         return None;
     }
 
-    if confirm(&origin) {
-        open_official_releases();
-        Some(ExitCode::SUCCESS)
-    } else {
-        None
+    match confirm(&origin) {
+        Some(Answer::Yes) => {
+            open_official_releases();
+            Some(ExitCode::SUCCESS)
+        }
+        Some(Answer::Failed) | None => {
+            log::error("SETUP", "download origin warning could not be shown");
+            Some(ExitCode::FAILURE)
+        }
+        Some(_) => None,
     }
 }
 
-/// Asks in a Slint box; true only when the user chose the official download (Escape means ignore).
-fn confirm(origin: &str) -> bool {
+/// Asks in a Slint box; `None` when no answer ever arrived.
+fn confirm(origin: &str) -> Option<Answer> {
     let spec = Spec::yes_no(
         i18n::tr("integrity.warningTitle"),
         i18n::tr_with("integrity.untrustedSource", &[origin]),
@@ -43,7 +48,7 @@ fn confirm(origin: &str) -> bool {
     message_dialog::show(spec, move |answer| {
         let _ = tx.send(answer);
     });
-    rx.recv() == Ok(Answer::Yes)
+    rx.recv().ok()
 }
 
 fn open_official_releases() {

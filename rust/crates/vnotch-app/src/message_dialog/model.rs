@@ -17,9 +17,17 @@ pub enum Answer {
     Yes,
     No,
     Dismissed,
+    /// The box could not be shown; nobody answered.
+    Failed,
 }
 
 impl Answer {
+    /// The answer for closing the window (Alt+F4, taskbar): the same as Escape.
+    #[must_use]
+    pub const fn from_close() -> Self {
+        Self::Dismissed
+    }
+
     /// The answer for a button code the window sends: 1 OK, 2 Yes, 3 No; anything else is a dismissal.
     #[must_use]
     pub const fn from_button(code: i32) -> Self {
@@ -66,6 +74,13 @@ mod tests {
         assert_eq!(Answer::from_button(2), Answer::Yes);
         assert_eq!(Answer::from_button(3), Answer::No);
         assert_eq!(Answer::from_button(0), Answer::Dismissed);
+    }
+
+    #[test]
+    fn closing_the_window_dismisses_and_is_not_a_failure() {
+        assert_eq!(Answer::from_close(), Answer::Dismissed);
+        assert_ne!(Answer::from_close(), Answer::Failed);
+        assert_eq!(Answer::from_button(99), Answer::Dismissed);
     }
 
     #[test]
