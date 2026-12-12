@@ -11,9 +11,14 @@ authors.workspace = true
 vnotch-core = { path = "../vnotch-core" }
 vnotch-ffi = { path = "../vnotch-ffi", default-features = false }
 serde_json.workspace = true
+slint = { version = "~1.19", default-features = false, features = ["compat-1-18", "std", "backend-winit", "renderer-software", "unstable-winit-030", "raw-window-handle-06"] }
 
 [build-dependencies]
 serde_json.workspace = true
+slint-build = "~1.19"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+image = { workspace = true }

@@ -1,4 +1,4 @@
-//! Filters `Locales/*.json` to uninstaller keys and emits a pure-Rust Win32 `ComCtl32` v6 `.res` manifest.
+//! Compiles the uninstaller's Slint window, filters `Locales/*.json` to uninstaller keys, and emits the Win32 manifest `.res`.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -24,24 +24,14 @@ const UNINSTALLER_KEYS: &[&str] = &[
     "setup.uninstall.confirm",
     "setup.uninstall.title",
     "aiUsage.remove",
+    "dialog.cancel",
+    "setup.btn.finish",
 ];
 
 const UNINSTALL_MANIFEST_XML: &str = r#"<?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="2.5.0.0" processorArchitecture="amd64" name="VNotch.Uninstall" type="win32"/>
   <description>V-Notch Uninstaller</description>
-  <dependency>
-    <dependentAssembly>
-      <assemblyIdentity
-        type="win32"
-        name="Microsoft.Windows.Common-Controls"
-        version="6.0.0.0"
-        processorArchitecture="amd64"
-        publicKeyToken="6595b64144ccf1df"
-        language="*"
-      />
-    </dependentAssembly>
-  </dependency>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
@@ -64,6 +54,11 @@ const UNINSTALL_MANIFEST_XML: &str = r#"<?xml version="1.0" encoding="utf-8" sta
 "#;
 
 fn main() {
+    let config = slint_build::CompilerConfiguration::new().with_style("fluent-dark".into());
+    if let Err(e) = slint_build::compile_with_config("ui/uninstall.slint", config) {
+        println!("cargo:warning=slint compile failed: {e}");
+        std::process::exit(1);
+    }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_default());
     let locales_dir = manifest_dir

@@ -1,7 +1,9 @@
 //! Standalone V-Notch uninstaller binary (`uninstall.exe`), zero `.NET` or `VNotch.Native.dll` deps.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg_attr(not(test), windows_subsystem = "windows")]
+
+mod ui;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -37,11 +39,10 @@ use vnotch_rust::sys::setup_shell::{
     remove_shortcuts, spawn_cleanup_worker, spawn_self_delete_cmd, stop_running_vnotch_instances,
     wait_for_process_exit,
 };
-use vnotch_rust::sys::uninstall_ui::{
-    get_user_default_ui_language_code, show_uninstall_dialog_utf8,
-};
+use vnotch_rust::sys::uninstall_ui::get_user_default_ui_language_code;
 
-const IDYES: i32 = 6;
+/// Steps the progress view reports, in run order (see `run_flow`).
+const STEP_COUNT: u8 = 6;
 const DELETE_ATTEMPTS: usize = 5;
 const DELETE_RETRY_DELAY_MS: u64 = 250;
 const FILTERED_LOCALES_JSON: &str =
@@ -146,49 +147,80 @@ fn run_interactive_or_silent(args: &[String]) -> ExitCode {
     let silent = args.iter().any(|a| is_silent_arg(a));
     let folders = query_known_setup_folders();
     let loc = LocCatalog::load(&resolve_saved_language(&folders));
-    if !silent && !confirm_uninstall(&loc) {
-        return ExitCode::from(1);
+    if silent {
+        return ExitCode::from(run_flow(&folders, &loc, &|_, _| {}).code);
     }
+    ui::run_interactive(loc, folders)
+}
+
+/// How a run ended: its exit code, and the message the interactive window shows, if any.
+struct Outcome {
+    code: u8,
+    dialog: Option<Dialog>,
+}
+
+impl Outcome {
+    fn quiet(code: u8) -> Self {
+        Self { code, dialog: None }
+    }
+
+    fn shown(code: u8, dialog: Dialog) -> Self {
+        Self {
+            code,
+            dialog: Some(dialog),
+        }
+    }
+}
+
+/// A message for the interactive window: its title and body, as a success or a warning.
+#[derive(Clone)]
+struct Dialog {
+    success: bool,
+    title: String,
+    body: String,
+}
+
+/// The uninstall after the user confirmed: the gates, stopping the app, then removing everything.
+fn run_flow(
+    folders: &KnownSetupFolders,
+    loc: &LocCatalog,
+    progress: &dyn Fn(u8, String),
+) -> Outcome {
     let Ok((current_exe, exe_dir)) = current_exe_and_dir() else {
-        return ExitCode::from(2);
+        return Outcome::quiet(2);
     };
     let exe_dir_str = exe_dir.to_string_lossy().into_owned();
     let Ok(install_dir) =
         validate_directory(&exe_dir_str, &Win32ReparseInspector, &is_network_drive)
     else {
-        return ExitCode::from(1);
+        return Outcome::quiet(1);
     };
-    if check_elevation_gate(&install_dir, &folders, &loc, silent) {
-        return ExitCode::from(1);
+    if let Some(outcome) = check_elevation_gate(&install_dir, folders, loc) {
+        return outcome;
     }
-    if let Some(code) = preflight_and_stop(&install_dir, &loc, silent) {
-        return code;
+    if let Some(outcome) = preflight_and_stop(&install_dir, loc, progress) {
+        return outcome;
     }
     let mut errors = Vec::new();
-    run_best_effort_cleanup(&install_dir, &folders, &loc, &mut errors);
+    run_best_effort_cleanup(&install_dir, folders, loc, progress, &mut errors);
+    report(progress, 5, loc, "uninstall.action.removeInstallFolder");
     record_err(
         &mut errors,
         loc.get("uninstall.action.removeInstallFolder"),
-        schedule_worker_cleanup(&current_exe, &install_dir, &folders),
+        schedule_worker_cleanup(&current_exe, &install_dir, folders),
     );
-    show_result_dialog(&loc, &errors, silent);
-    ExitCode::from(if errors.is_empty() { 0 } else { 2 })
-}
-
-fn confirm_uninstall(loc: &LocCatalog) -> bool {
-    show_uninstall_dialog_utf8(
-        loc.get("uninstall.confirmMessage"),
-        loc.get("uninstall.title"),
-        0,
-    ) == Ok(IDYES)
+    if errors.is_empty() {
+        Outcome::shown(0, success_dialog(loc))
+    } else {
+        Outcome::shown(2, warning_dialog(loc, &errors))
+    }
 }
 
 fn check_elevation_gate(
     install_dir: &str,
     folders: &KnownSetupFolders,
     loc: &LocCatalog,
-    silent: bool,
-) -> bool {
+) -> Option<Outcome> {
     let protected = [
         folders.windows.as_str(),
         folders.program_files.as_str(),
@@ -196,19 +228,24 @@ fn check_elevation_gate(
         folders.program_data.as_str(),
     ];
     if requires_admin_for_install_path(install_dir, &protected) && !is_running_as_administrator() {
-        if !silent {
-            let _ = show_uninstall_dialog_utf8(
-                loc.get("setup.uninstall.adminRequired"),
-                loc.get("uninstall.title"),
-                2,
-            );
-        }
-        return true;
+        return Some(Outcome::shown(
+            1,
+            Dialog {
+                success: false,
+                title: loc.get("uninstall.title").to_owned(),
+                body: loc.get("setup.uninstall.adminRequired").to_owned(),
+            },
+        ));
     }
-    false
+    None
 }
 
-fn preflight_and_stop(install_dir: &str, loc: &LocCatalog, silent: bool) -> Option<ExitCode> {
+fn preflight_and_stop(
+    install_dir: &str,
+    loc: &LocCatalog,
+    progress: &dyn Fn(u8, String),
+) -> Option<Outcome> {
+    report(progress, 0, loc, "uninstall.action.stopApp");
     let mut errors = Vec::new();
     record_err(
         &mut errors,
@@ -231,31 +268,32 @@ fn preflight_and_stop(install_dir: &str, loc: &LocCatalog, silent: bool) -> Opti
     if errors.is_empty() {
         return None;
     }
-    if !silent {
-        let msg = loc.format("uninstall.warningMessage", &errors.join("\n  - "));
-        let _ = show_uninstall_dialog_utf8(&msg, loc.get("uninstall.warningTitle"), 2);
-    }
-    Some(ExitCode::from(2))
+    Some(Outcome::shown(2, warning_dialog(loc, &errors)))
 }
 
 fn run_best_effort_cleanup(
     install_dir: &str,
     folders: &KnownSetupFolders,
     loc: &LocCatalog,
+    progress: &dyn Fn(u8, String),
     errors: &mut Vec<String>,
 ) {
+    report(progress, 1, loc, "uninstall.action.removeStartup");
     record_err(
         errors,
         loc.get("uninstall.action.removeStartup"),
         remove_startup_registration(),
     );
     remove_uninstall_registration();
+    report(progress, 2, loc, "uninstall.action.removeShortcuts");
     record_err(
         errors,
         loc.get("uninstall.action.removeShortcuts"),
         remove_shortcuts(),
     );
+    report(progress, 3, loc, "aiUsage.remove");
     remove_claude_bridge_best_effort(folders, loc, errors);
+    report(progress, 4, loc, "uninstall.action.removeData");
     record_err(
         errors,
         loc.get("uninstall.action.removeData"),
@@ -386,20 +424,25 @@ fn resolve_saved_language(folders: &KnownSetupFolders) -> String {
     get_user_default_ui_language_code()
 }
 
-fn show_result_dialog(loc: &LocCatalog, errors: &[String], silent: bool) {
-    if silent {
-        return;
+fn success_dialog(loc: &LocCatalog) -> Dialog {
+    Dialog {
+        success: true,
+        title: loc.get("uninstall.successTitle").to_owned(),
+        body: loc.get("uninstall.successMessage").to_owned(),
     }
-    if errors.is_empty() {
-        let _ = show_uninstall_dialog_utf8(
-            loc.get("uninstall.successMessage"),
-            loc.get("uninstall.successTitle"),
-            1,
-        );
-    } else {
-        let msg = loc.format("uninstall.warningMessage", &errors.join("\n  - "));
-        let _ = show_uninstall_dialog_utf8(&msg, loc.get("uninstall.warningTitle"), 2);
+}
+
+fn warning_dialog(loc: &LocCatalog, errors: &[String]) -> Dialog {
+    Dialog {
+        success: false,
+        title: loc.get("uninstall.warningTitle").to_owned(),
+        body: loc.format("uninstall.warningMessage", &errors.join("\n  - ")),
     }
+}
+
+/// Tells the window which step starts next, named by the locale key `key`.
+fn report(progress: &dyn Fn(u8, String), step: u8, loc: &LocCatalog, key: &str) {
+    progress(step, loc.get(key).to_owned());
 }
 
 fn record_err(errors: &mut Vec<String>, action: &str, res: Result<(), VnCoreError>) {
