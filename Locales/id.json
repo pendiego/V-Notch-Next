@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "Jam Kata",
   "settings.cornerRadius": "Radius Sudut",
   "settings.cornerRadius.hint": "Pilih sudut yang lebih siku untuk menambah ruang atau sudut membulat bergaya Dynamic Island.",
-  "settings.currentVersion": "Versi saat ini: {0}",
   "settings.disableAutoClose": "Klik untuk menutup (tanpa tutup otomatis)",
   "settings.disableAutoClose.hint": "Biarkan notch tetap terbuka saat kursor menjauh; klik untuk menutupnya.",
   "settings.display": "PERANGKAT",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "Refraksi via GPU (eksperimental)",
   "settings.gpuRefraction.hint": "Proses pembiasan kaca dengan GPU alih-alih CPU untuk mengurangi penggunaan prosesor. Nonaktifkan jika tampilannya berubah atau GPU tidak mendukungnya.",
   "settings.header.privacy": "PRIVASI DAN MODE OFFLINE",
+  "settings.header.subtitle": "Atur perilaku, tampilan, dan integrasi dengan sistem.",
   "settings.height": "Tinggi",
   "settings.height.hint": "Atur tinggi notch saat diciutkan.",
   "settings.helloGreeting": "Animasi salam saat startup",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "Tinggi bilah",
   "settings.aiUsage.motionIntensity": "Intensitas gerakan",
   "settings.about.section": "TENTANG",
-  "settings.credit.fork": "Fork dari V-Notch oleh w0otdev",
-  "settings.about.version": "Versi",
   "settings.native.notWired": "Disimpan untuk aplikasi C#; aplikasi native belum menggunakannya.",
   "settings.capture": "Tangkapan layar",
   "settings.capture.hint": "Tangkapan area dan layar penuh, pengenalan teks (OCR), pemilih warna, dan pemindaian QR. Hapus pintasan untuk mematikan fitur itu.",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "Pill: rekaman dan siaran OBS",
   "settings.pillStatusSteam": "Pill: unduhan Steam",
   "settings.pillStatusVpn": "Pill: koneksi VPN",
-  "settings.remindersEnabled": "Tampilkan pengingat dari Catatan"
+  "settings.remindersEnabled": "Tampilkan pengingat dari Catatan",
+  "settings.hotkey.reserved": "Windows menyimpan pintasan ini untuk dirinya sendiri. Pilih yang lain.",
+  "settings.hotkey.taken": "Sudah dipakai oleh “{0}”. Hapus pintasan itu dahulu atau pilih yang lain.",
+  "settings.unit.days": " hari",
+  "settings.hotkey.press": "Tekan pintasan (Backspace menghapus)",
+  "settings.hotkey.none": "Tidak ada",
+  "settings.hotkey.refused": "Tidak terdaftar: program lain sudah memakai pintasan ini, atau Windows menyimpannya."
 }

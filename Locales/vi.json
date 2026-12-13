@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "Đồng hồ chữ",
   "settings.cornerRadius": "Bo góc",
   "settings.cornerRadius.hint": "Chọn góc vuông để có thêm không gian hoặc góc bo tròn như Dynamic Island.",
-  "settings.currentVersion": "Phiên bản hiện tại: {0}",
   "settings.disableAutoClose": "Nhấp để đóng (không tự đóng)",
   "settings.disableAutoClose.hint": "Giữ notch mở khi con trỏ rời đi. Nhấp để đóng.",
   "settings.display": "THIẾT BỊ",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "Khúc xạ bằng GPU (thử nghiệm)",
   "settings.gpuRefraction.hint": "Dùng GPU để xử lý hiệu ứng khúc xạ kính thay vì CPU nhằm tiết kiệm tài nguyên. Hãy tắt tùy chọn này nếu hình ảnh hiển thị bất thường hoặc GPU không hỗ trợ.",
   "settings.header.privacy": "QUYỀN RIÊNG TƯ & NGOẠI TUYẾN",
+  "settings.header.subtitle": "Tinh chỉnh hành vi, giao diện và tích hợp hệ thống.",
   "settings.height": "Chiều cao",
   "settings.height.hint": "Độ dày của notch ở chế độ thu gọn.",
   "settings.helloGreeting": "Hiện lời chào khi khởi động",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "Chiều cao thanh",
   "settings.aiUsage.motionIntensity": "Cường độ chuyển động",
   "settings.about.section": "GIỚI THIỆU",
-  "settings.credit.fork": "Bản fork của V-Notch do w0otdev phát triển",
-  "settings.about.version": "Phiên bản",
   "settings.native.notWired": "Đã lưu cho ứng dụng C#; ứng dụng gốc chưa dùng cài đặt này.",
   "settings.capture": "Chụp màn hình",
   "settings.capture.hint": "Chụp ảnh vùng và toàn màn hình, nhận dạng văn bản (OCR), bộ chọn màu và quét QR. Xóa phím tắt để tắt tính năng tương ứng.",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "Viên thuốc: ghi và phát trực tiếp OBS",
   "settings.pillStatusSteam": "Viên thuốc: tải xuống Steam",
   "settings.pillStatusVpn": "Viên thuốc: kết nối VPN",
-  "settings.remindersEnabled": "Hiển thị nhắc nhở từ Ghi chú"
+  "settings.remindersEnabled": "Hiển thị nhắc nhở từ Ghi chú",
+  "settings.hotkey.reserved": "Windows giữ phím tắt này cho riêng mình. Hãy chọn phím khác.",
+  "settings.hotkey.taken": "Đã được “{0}” sử dụng. Hãy xóa phím tắt đó trước hoặc chọn phím khác.",
+  "settings.unit.days": " ngày",
+  "settings.hotkey.press": "Nhấn phím tắt (Backspace để xóa)",
+  "settings.hotkey.none": "Không",
+  "settings.hotkey.refused": "Chưa đăng ký: chương trình khác đã dùng phím tắt này, hoặc Windows giữ riêng phím này."
 }

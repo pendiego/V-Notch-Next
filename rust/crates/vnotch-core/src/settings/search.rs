@@ -100,7 +100,19 @@ fn filter_normalized_chars(decomposed: &str) -> String {
         if is_combining_mark(ch) {
             continue;
         }
-        let norm_ch = if ch == 'đ' || ch == 'Đ' { 'd' } else { ch };
+        if matches!(ch, 'ß' | 'ẞ') {
+            res.push_str("ss");
+            prev_sep = false;
+            continue;
+        }
+        let norm_ch = match ch {
+            'đ' | 'Đ' => 'd',
+            // No Unicode decomposition: fold to the letter a keyboard without them types.
+            'ı' => 'i',
+            'ł' | 'Ł' => 'l',
+            'ø' | 'Ø' => 'o',
+            other => other,
+        };
         if is_letter_or_digit(norm_ch) {
             res.push(norm_ch);
             prev_sep = false;
@@ -1077,6 +1089,13 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn normalization_folds_turkish_and_central_european_letters() {
+        assert_eq!(normalize("Şarkı değiştiğinde", None), "sarki degistiginde");
+        assert_eq!(normalize("Łódź Ķīlis Ŵales Ĥáj", None), "lodz kilis wales haj");
+        assert_eq!(normalize("Schließen", None), "schliessen");
+    }
 
     #[test]
     fn normalization_handles_ascii_and_vietnamese() {

@@ -19,6 +19,8 @@ use crate::seam::SecretProtector;
 
 /// Current settings schema version matching `SettingsMigrator.CurrentVersion`.
 pub const CURRENT_SETTINGS_VERSION: i32 = 15;
+/// The tab set of `NotchSettings::default()`: 1 added Controls, Notes, Battery and LocalSend to the C# tabs.
+pub const NAV_TABS_REVISION: i32 = 1;
 /// Default system battery identifier (`NotchSettings.SystemBatteryDeviceId`).
 pub const SYSTEM_BATTERY_DEVICE_ID: &str = "";
 /// Auto Bluetooth battery identifier (`NotchSettings.AutoBluetoothBatteryDeviceId`).
@@ -36,7 +38,7 @@ pub const DEFAULT_OBS_PORT: i32 = 4455;
 pub const DOUBLE_EQ_TOLERANCE: f64 = 0.0001;
 
 /// Protected credential JSON property names encrypted on disk with DPAPI.
-pub const SECRET_FIELD_KEYS: [&str; 3] = ["YouTubeApiKey", "SpotifySpDc", "ObsWebSocketPassword"];
+pub const SECRET_FIELD_KEYS: [&str; 3] = ["YouTubeApiKey", "SpotifySpDc", "ObsWebsocketPassword"];
 
 /// Relative anchor position of a dragged notch on its target monitor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -592,6 +594,10 @@ pub struct NotchSettings {
     /// Visible comma-separated navigation tabs.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub visible_nav_tabs: String,
+    /// The newest tab set the tab lists were upgraded to (`NAV_TABS_REVISION`); a file without it is older and
+    /// gets the upgrade once. Kept apart from `SettingsVersion`, which matches the C# app.
+    #[serde(default)]
+    pub nav_tabs_revision: i32,
     /// Clock widget face style.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub clock_page_style: String,
@@ -844,10 +850,12 @@ impl Default for NotchSettings {
             track_antigravity_usage: false,
             ai_usage_antigravity_claude_group: false,
             codex_usage_executable: String::new(),
-            nav_tab_order: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery"
+            nav_tab_order: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend"
                 .to_owned(),
             visible_nav_tabs:
-                "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery".to_owned(),
+                "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend"
+                    .to_owned(),
+            nav_tabs_revision: NAV_TABS_REVISION,
             clock_page_style: "analog".to_owned(),
             process_priority: "Normal".to_owned(),
             gpu_preference: 0,
@@ -920,9 +928,13 @@ impl NotchSettings {
         self.ai_usage_bar_height = self.ai_usage_bar_height.clamp(3, 10);
         self.ai_usage_motion_intensity = self.ai_usage_motion_intensity.clamp(0, 100);
         self.recording_fps = if self.recording_fps == 60 { 60 } else { 30 };
-        if !matches!(self.recording_quality.as_str(), "low" | "medium" | "high") {
-            "medium".clone_into(&mut self.recording_quality);
-        }
+        // The recorder reads the text case-insensitively; keep the stored value in the form the dropdown lists.
+        let quality = self.recording_quality.trim().to_ascii_lowercase();
+        self.recording_quality = if matches!(quality.as_str(), "low" | "medium" | "high") {
+            quality
+        } else {
+            "medium".to_owned()
+        };
         self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
         self.adopt_new_nav_tabs();
         self.ai_usage_codex_color =
@@ -935,13 +947,19 @@ impl NotchSettings {
     }
 
     /// Adds the newer Rust-only tabs to a tab list that still is an untouched earlier default, so existing
-    /// installs see them; a list the user reordered or trimmed is left alone.
+    /// installs see them; a list the user reordered or trimmed is left alone. Runs once per file (gated by
+    /// `nav_tabs_revision`): a list the user later trims back to an old default's shape must stay as chosen.
     fn adopt_new_nav_tabs(&mut self) {
-        const EARLIER_DEFAULTS: [&str; 2] = [
+        if self.nav_tabs_revision >= NAV_TABS_REVISION {
+            return;
+        }
+        self.nav_tabs_revision = NAV_TABS_REVISION;
+        const EARLIER_DEFAULTS: [&str; 3] = [
             "Media,Secondary,Timer,AudioMixer,Camera,AiUsage",
             "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes",
+            "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery",
         ];
-        const NEW: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery";
+        const NEW: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend";
         for tabs in [&mut self.nav_tab_order, &mut self.visible_nav_tabs] {
             if EARLIER_DEFAULTS.contains(&tabs.as_str()) {
                 NEW.clone_into(tabs);
@@ -996,6 +1014,7 @@ impl NotchSettings {
         let mut root: serde_json::Map<String, Value> = serde_json::from_str(raw_json)
             .map_err(|_| VnCoreError::InvalidArg("invalid NotchSettings JSON"))?;
         decrypt_secret_fields(&mut root, protector)?;
+        coerce_to_default_types(&mut root);
         let mut settings: Self = serde_json::from_value(Value::Object(root))
             .map_err(|_| VnCoreError::InvalidArg("invalid NotchSettings fields"))?;
         settings.apply_property_constraints();
@@ -1297,6 +1316,7 @@ impl NotchSettings {
         str_bytes_eq(&self.codex_usage_executable, &o.codex_usage_executable)
             && str_bytes_eq(&self.nav_tab_order, &o.nav_tab_order)
             && str_bytes_eq(&self.visible_nav_tabs, &o.visible_nav_tabs)
+            && self.nav_tabs_revision == o.nav_tabs_revision
             && str_bytes_eq(&self.clock_page_style, &o.clock_page_style)
             && str_bytes_eq(&self.process_priority, &o.process_priority)
             && str_bytes_eq(&self.ai_usage_codex_color, &o.ai_usage_codex_color)
@@ -1394,6 +1414,49 @@ pub fn clamp_double_fallback(value: f64, min: f64, max: f64, fallback: f64) -> f
         value.clamp(min, max)
     } else {
         fallback
+    }
+}
+
+/// Makes every known scalar field of the disk document loadable, so one bad hand-edited value never makes the
+/// whole file unreadable (which would quarantine it and reset every setting): a field of the wrong JSON type is
+/// dropped (its default applies) and a number that does not fit an integer field is rounded and clamped to `i32`.
+fn coerce_to_default_types(root: &mut serde_json::Map<String, Value>) {
+    let Ok(Value::Object(defaults)) = serde_json::to_value(NotchSettings::default()) else {
+        return;
+    };
+    coerce_map(root, &defaults);
+    if let Some(Value::Object(glass_defaults)) = defaults.get("LiquidGlass") {
+        for key in ["LiquidGlass", "LiquidGlassCustom"] {
+            if let Some(Value::Object(glass)) = root.get_mut(key) {
+                coerce_map(glass, glass_defaults);
+            }
+        }
+    }
+}
+
+fn coerce_map(map: &mut serde_json::Map<String, Value>, defaults: &serde_json::Map<String, Value>) {
+    map.retain(|key, value| defaults.get(key).is_none_or(|default| coerce_value(value, default)));
+}
+
+/// Fixes `value` to the type of `default`; `false` drops a value that cannot be fixed.
+fn coerce_value(value: &mut Value, default: &Value) -> bool {
+    match default {
+        Value::Bool(_) => value.is_boolean(),
+        Value::String(_) => value.is_string() || value.is_null(),
+        Value::Number(n) if n.is_f64() => value.is_number(),
+        Value::Number(_) => {
+            let Some(n) = value.as_f64() else {
+                return false;
+            };
+            if value.as_i64().and_then(|v| i32::try_from(v).ok()).is_none() {
+                #[allow(clippy::cast_possible_truncation, reason = "clamped to the i32 range first")]
+                let fixed = n.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+                *value = Value::from(fixed);
+            }
+            true
+        }
+        // Nested objects and options keep serde's own rules.
+        _ => true,
     }
 }
 

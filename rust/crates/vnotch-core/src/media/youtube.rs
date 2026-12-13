@@ -285,17 +285,37 @@ pub fn determine_is_auto_generated(kind: &str, name: &str, vss_id: &str) -> bool
     lower.contains("auto-generated") || lower.contains("auto generated") || lower.contains("(auto)")
 }
 
+/// A subtitle preference: language codes in priority order, and whether the list ends in "any track" (`auto`).
+struct SubtitlePreference {
+    codes: Vec<String>,
+    any: bool,
+}
+
+impl SubtitlePreference {
+    /// `preferred` is one code (`en-US`) or a comma-separated priority list; `auto` ends the list.
+    fn parse(preferred: &str) -> Self {
+        let mut codes = Vec::new();
+        let mut any = false;
+        for token in preferred.split(',').map(|t| t.trim().to_ascii_lowercase()) {
+            if token == "auto" {
+                any = true;
+                break;
+            }
+            if !token.is_empty() {
+                codes.push(token);
+            }
+        }
+        Self { codes, any }
+    }
+}
+
 /// Orders available subtitle tracks by language preference, manual before auto-generated.
 #[must_use]
 pub fn select_best_subtitle_track<'a>(
     tracks: &'a [YoutubeSubtitleTrack],
     preferred_lang: &str,
 ) -> Option<&'a YoutubeSubtitleTrack> {
-    let pref = preferred_lang.trim().to_ascii_lowercase();
-    let pref_base = pref.split('-').next().unwrap_or("");
-    tracks
-        .iter()
-        .max_by_key(|track| score_subtitle_track(track, &pref, pref_base))
+    order_subtitle_tracks(tracks, preferred_lang).into_iter().next()
 }
 
 /// Returns all subtitle tracks sorted descending by preference score (`select_best_subtitle_track` order).
@@ -304,29 +324,39 @@ pub fn order_subtitle_tracks<'a>(
     tracks: &'a [YoutubeSubtitleTrack],
     preferred_lang: &str,
 ) -> Vec<&'a YoutubeSubtitleTrack> {
-    let pref = preferred_lang.trim().to_ascii_lowercase();
-    let pref_base = pref.split('-').next().unwrap_or("");
+    let pref = SubtitlePreference::parse(preferred_lang);
     let mut ranked: Vec<(i32, usize, &'a YoutubeSubtitleTrack)> = tracks
         .iter()
         .enumerate()
-        .map(|(i, t)| (score_subtitle_track(t, &pref, pref_base), i, t))
+        .map(|(i, t)| (score_subtitle_track(t, &pref), i, t))
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     ranked.into_iter().map(|(_, _, t)| t).collect()
 }
 
-fn score_subtitle_track(track: &YoutubeSubtitleTrack, pref: &str, pref_base: &str) -> i32 {
+/// The first listed code decides, so a track matching an earlier code always outranks one matching a later code.
+fn score_subtitle_track(track: &YoutubeSubtitleTrack, pref: &SubtitlePreference) -> i32 {
     let code = track.language_code.to_ascii_lowercase();
     let base = code.split('-').next().unwrap_or("");
-    let lang_score: i32 = if !pref.is_empty() && code == pref {
-        400
-    } else if !pref_base.is_empty() && base == pref_base {
-        300
-    } else if code == "en" || base == "en" {
+    let listed = pref.codes.iter().enumerate().find_map(|(i, want)| {
+        let want_base = want.split('-').next().unwrap_or("");
+        let specificity = if code == *want {
+            400
+        } else if !want_base.is_empty() && base == want_base {
+            300
+        } else {
+            return None;
+        };
+        let rank = i32::try_from(pref.codes.len() - i).unwrap_or(1);
+        Some(rank * 1000 + specificity)
+    });
+    let lang_score = listed.unwrap_or(if pref.any {
+        100
+    } else if base == "en" {
         200
     } else {
         100
-    };
+    });
     let manual_bonus = if track.is_auto_generated { 0 } else { 50 };
     lang_score + manual_bonus
 }
@@ -1589,6 +1619,26 @@ mod tests {
         ];
         let best = select_best_subtitle_track(&tracks, "en-US");
         assert_eq!(best.map(|t| t.language_code.as_str()), Some("en-US"));
+    }
+
+    #[test]
+    fn subtitle_priority_list_is_followed_in_order() {
+        let track = |code: &str, auto: bool| YoutubeSubtitleTrack {
+            language_code: code.into(),
+            is_auto_generated: auto,
+            ..Default::default()
+        };
+        let tracks = vec![track("ja", false), track("en", false), track("pt-BR", false)];
+        let first =
+            |pref: &str| select_best_subtitle_track(&tracks, pref).map(|t| t.language_code.clone());
+        assert_eq!(first("pt,en").as_deref(), Some("pt-BR"));
+        assert_eq!(first("ja,pt").as_deref(), Some("ja"));
+        assert_eq!(first("xx,en").as_deref(), Some("en"));
+        // `auto` means any track: the first one listed wins, English gets no head start.
+        assert_eq!(first("auto").as_deref(), Some("ja"));
+        assert_eq!(first("de,auto,en").as_deref(), Some("ja"));
+        // Nothing listed keeps the English default.
+        assert_eq!(first("").as_deref(), Some("en"));
     }
 
     #[test]

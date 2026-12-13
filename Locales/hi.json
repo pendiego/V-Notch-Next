@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "शब्दों वाली घड़ी",
   "settings.cornerRadius": "कोने का घुमाव",
   "settings.cornerRadius.hint": "ज़्यादा जगह के लिए सीधे कोने या Dynamic Island जैसे गोल कोने चुनें।",
-  "settings.currentVersion": "मौजूदा संस्करण: {0}",
   "settings.disableAutoClose": "क्लिक करके बंद करें (अपने-आप बंद न हो)",
   "settings.disableAutoClose.hint": "कर्सर हटने पर भी नॉच खुला रखें; बंद करने के लिए क्लिक करें।",
   "settings.display": "डिवाइस",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "GPU रिफ़्रैक्शन (प्रायोगिक)",
   "settings.gpuRefraction.hint": "CPU का इस्तेमाल काफ़ी कम करने के लिए ग्लास रिफ़्रैक्शन GPU पर रेंडर करें। रूप अलग दिखे या GPU इसे सपोर्ट न करे तो बंद कर दें।",
   "settings.header.privacy": "गोपनीयता और केवल-स्थानीय",
+  "settings.header.subtitle": "व्यवहार, दृश्य और सिस्टम एकीकरण को अपने अनुसार सेट करें।",
   "settings.height": "ऊँचाई",
   "settings.height.hint": "बंद नॉच की ऊँचाई तय करें।",
   "settings.helloGreeting": "शुरू होने पर नमस्ते एनिमेशन",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "बार की ऊँचाई",
   "settings.aiUsage.motionIntensity": "गति की तीव्रता",
   "settings.about.section": "के बारे में",
-  "settings.credit.fork": "w0otdev द्वारा V-Notch का फ़ोर्क",
-  "settings.about.version": "संस्करण",
   "settings.native.notWired": "C# ऐप के लिए सहेजा गया; नेटिव ऐप अभी इसका उपयोग नहीं करता।",
   "settings.capture": "स्क्रीन कैप्चर",
   "settings.capture.hint": "क्षेत्र और पूरे स्क्रीन के स्क्रीनशॉट, टेक्स्ट पहचान (OCR), रंग चुनने का टूल और QR स्कैन। किसी फ़ीचर को बंद करने के लिए उसका शॉर्टकट हटा दें।",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "पिल: OBS रिकॉर्डिंग और स्ट्रीमिंग",
   "settings.pillStatusSteam": "पिल: Steam डाउनलोड",
   "settings.pillStatusVpn": "पिल: VPN कनेक्शन",
-  "settings.remindersEnabled": "Notes से रिमाइंडर दिखाएँ"
+  "settings.remindersEnabled": "Notes से रिमाइंडर दिखाएँ",
+  "settings.hotkey.reserved": "Windows यह शॉर्टकट अपने लिए सुरक्षित रखता है। कोई दूसरा चुनें।",
+  "settings.hotkey.taken": "पहले से “{0}” द्वारा उपयोग में है। पहले उस शॉर्टकट को हटाएं या कोई दूसरा चुनें।",
+  "settings.unit.days": " दिन",
+  "settings.hotkey.press": "शॉर्टकट दबाएं (Backspace से हटता है)",
+  "settings.hotkey.none": "कोई नहीं",
+  "settings.hotkey.refused": "पंजीकृत नहीं: यह शॉर्टकट कोई अन्य प्रोग्राम पहले से उपयोग कर रहा है, या Windows ने इसे आरक्षित रखा है।"
 }

@@ -21,6 +21,9 @@ pub(super) fn shown_badge(r: &Row, s: &NotchSettings) -> Option<&'static str> {
 }
 
 pub(super) fn hint_text(r: &Row, s: &NotchSettings) -> Option<String> {
+    if let Some(why) = r.off_hint.filter(|_| r.enabled.is_some_and(|p| !p(s))) {
+        return Some(i18n::tr(why));
+    }
     let text = match r.hint {
         Hint::None => return None,
         Hint::Auto => {

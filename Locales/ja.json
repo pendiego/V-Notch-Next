@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "ワードクロック",
   "settings.cornerRadius": "角丸の半径",
   "settings.cornerRadius.hint": "角を立てて領域を広くするか、丸みを帯びた Dynamic Island スタイルにするかを調整します。",
-  "settings.currentVersion": "現在のバージョン: {0}",
   "settings.disableAutoClose": "クリックで閉じる（自動的に閉じない）",
   "settings.disableAutoClose.hint": "カーソルが離れてもノッチを開いたままにし、クリックで閉じるようにします。",
   "settings.display": "デバイス",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "GPU 屈折（試験機能）",
   "settings.gpuRefraction.hint": "ガラスの屈折処理を CPU ではなく GPU で行い、CPU 使用率を大幅に下げます。表示が変わる場合や GPU が対応していない場合はオフにしてください。",
   "settings.header.privacy": "プライバシーとローカル専用",
+  "settings.header.subtitle": "動作、外観、システム連携を調整します。",
   "settings.height": "高さ",
   "settings.height.hint": "ノッチを折りたたんだときの高さを調整します。",
   "settings.helloGreeting": "起動時に挨拶を表示する",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "バーの高さ",
   "settings.aiUsage.motionIntensity": "モーションの強さ",
   "settings.about.section": "について",
-  "settings.credit.fork": "w0otdev による V-Notch のフォーク",
-  "settings.about.version": "バージョン",
   "settings.native.notWired": "C#版アプリ用に保存されています。ネイティブアプリではまだ使用されません。",
   "settings.capture": "画面のキャプチャ",
   "settings.capture.hint": "範囲とフルスクリーンのスクリーンショット、テキスト認識（OCR）、カラーピッカー、QR スキャン。ショートカットを消すと、その機能はオフになります。",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "ピル: OBS の録画と配信",
   "settings.pillStatusSteam": "ピル: Steam のダウンロード",
   "settings.pillStatusVpn": "ピル: VPN 接続",
-  "settings.remindersEnabled": "メモのリマインダーを表示"
+  "settings.remindersEnabled": "メモのリマインダーを表示",
+  "settings.hotkey.reserved": "このショートカットは Windows が予約しています。別のものを選んでください。",
+  "settings.hotkey.taken": "すでに「{0}」で使われています。先にそちらを消去するか、別のショートカットを選んでください。",
+  "settings.unit.days": "日",
+  "settings.hotkey.press": "ショートカットを押してください（Backspace で消去）",
+  "settings.hotkey.none": "なし",
+  "settings.hotkey.refused": "登録されていません：別のプログラムがこのショートカットをすでに使用しているか、Windows が予約しています。"
 }

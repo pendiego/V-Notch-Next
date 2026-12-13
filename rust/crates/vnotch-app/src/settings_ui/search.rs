@@ -64,6 +64,11 @@ impl Index {
     /// Builds the index for the active language, adding English texts so English words always match.
     #[must_use]
     pub fn build() -> Self {
+        Self::build_with(i18n::language(), &i18n::tr)
+    }
+
+    /// Builds the index for `language`, whose texts `tr` looks up (the key itself when missing).
+    pub(super) fn build_with(language: String, tr: Translate<'_>) -> Self {
         let english = LocaleService::new(&[]);
         english.set_language("en");
         let en = |key: &str| -> String {
@@ -71,11 +76,11 @@ impl Index {
             if text == key { String::new() } else { text }
         };
         let local = |key: &str| -> String {
-            let text = i18n::tr(key);
+            let text = tr(key);
             if text == key { String::new() } else { text }
         };
         let mut index = Self {
-            language: i18n::language(),
+            language,
             arena: String::new(),
             spans: Vec::new(),
             entries: Vec::new(),

@@ -662,7 +662,12 @@ impl PillModel {
             edge: PillEdge {
                 left: area.left,
                 width: area.right - area.left,
-                radius: cfg.pill_radius_percent as f32 / 100.0 * height,
+                // The body's own radius: half the height on the island, the setting's share otherwise (`metrics_from`).
+                radius: if cfg.enable_dynamic_island_mode {
+                    0.5
+                } else {
+                    cfg.pill_radius_percent as f32 / 100.0
+                } * height,
                 scale: scene.input.scale,
                 motion,
             },

@@ -137,14 +137,20 @@ pub fn options(row: &Row, s: &NotchSettings) -> Vec<Choice> {
 
 /// Stored value of a dropdown row as option text.
 pub fn choice_value(row: &Row, s: &mut NotchSettings) -> String {
-    let Control::Choice(store, _) = row.control else {
+    let Control::Choice(store, options) = row.control else {
         return String::new();
     };
-    match store {
+    let stored = match store {
         Store::Str(f) => f(s).clone(),
         Store::Int(f) => f(s).to_string(),
         Store::Custom(get, _) => get(s),
-    }
+    };
+    // A language code without a catalog runs in the fallback language: show that one, not the first option.
+    let unknown_language = matches!(options, Options::Languages)
+        && !i18n::languages()
+            .iter()
+            .any(|l| l.code.eq_ignore_ascii_case(&stored));
+    if unknown_language { i18n::language() } else { stored }
 }
 
 /// Index of the selected option; unknown values select the first option, as a C# `ComboBox`
@@ -248,7 +254,7 @@ pub(super) fn customized_pages(draft: &mut NotchSettings) -> Vec<bool> {
         .collect()
 }
 
-/// Whether a row's stored value differs from the default. Only rows that edit one plain field can tell.
+/// Whether a row's stored value differs from the default. Buttons, presets and status rows store nothing.
 fn row_customized(row: &Row, draft: &mut NotchSettings, defaults: &mut NotchSettings) -> bool {
     match row.control {
         Control::Toggle { field, .. } | Control::Radio(field, _, _) => {
@@ -263,6 +269,16 @@ fn row_customized(row: &Row, draft: &mut NotchSettings, defaults: &mut NotchSett
         Control::Choice(Store::Str(field), _) | Control::Text(field, _) => {
             *field(draft) != *field(defaults)
         }
+        Control::Choice(Store::Custom(get, _), _) => get(draft) != get(defaults),
+        Control::Secret(field) => {
+            field(draft).as_deref().unwrap_or_default() != field(defaults).as_deref().unwrap_or_default()
+        }
+        Control::Accent => draft.accent_color != defaults.accent_color,
+        Control::NavTabs => {
+            let tabs = |s: &NotchSettings| (nav_tab_order(s), super::live::visible_nav_tabs(s));
+            tabs(draft) != tabs(defaults)
+        }
+        Control::Order(list) => (list.items)(draft) != (list.items)(defaults),
         _ => false,
     }
 }
@@ -281,23 +297,24 @@ pub fn nav_tab_order(s: &NotchSettings) -> Vec<String> {
     .collect()
 }
 
-/// Whether tab `token` shows in the notch (Media always; Camera follows `HideCamera`).
+/// Whether tab `token` shows in the notch: exactly the list the notch builds (`live::visible_nav_tabs`).
 #[must_use]
 pub fn nav_tab_visible(s: &NotchSettings, token: &str) -> bool {
-    if token.eq_ignore_ascii_case("Media") {
-        return true;
-    }
-    if token.eq_ignore_ascii_case("Camera") {
-        return !s.hide_camera;
-    }
-    if token.eq_ignore_ascii_case("Controls") && !s.module_controls {
-        return false;
-    }
-    value::csv_has_token(&s.visible_nav_tabs, token)
+    value::csv_has_token(&super::live::visible_nav_tabs(s), token)
+}
+
+/// Whether `token` is the only tab the notch shows: its checkbox is locked, the notch needs one tab.
+pub fn is_last_visible_tab(s: &NotchSettings, token: &str) -> bool {
+    nav_tab_visible(s, token)
+        && nav_tab_order(s)
+            .iter()
+            .filter(|t| nav_tab_visible(s, t))
+            .count()
+            == 1
 }
 
 /// Supported navigation tabs and the i18n keys of their names (C# `GetNavTabDefinitions`).
-pub(super) const NAV_TABS: [(&str, &str); 8] = [
+pub(super) const NAV_TABS: [(&str, &str); 10] = [
     ("Media", "nav.media"),
     ("Secondary", "nav.clipboard"),
     ("Timer", "nav.timer"),
@@ -305,7 +322,9 @@ pub(super) const NAV_TABS: [(&str, &str); 8] = [
     ("Camera", "nav.camera"),
     ("AiUsage", "nav.aiUsage"),
     ("Controls", "nav.controls"),
+    ("Notes", "nav.notes"),
     ("Battery", "nav.battery"),
+    ("LocalSend", "nav.localsend"),
 ];
 
 /// Selection ids of the preset list rows: the user backup first when one exists, then the presets.
@@ -343,5 +362,63 @@ mod tests {
         assert_eq!(ACCENTS.len(), ACCENTS_STRONG.len());
         assert_eq!(accent_index("teal"), 8);
         assert_eq!(accent_index("Teal"), 0);
+    }
+
+    fn with_tabs(visible: &str, hide_camera: bool, module_controls: bool) -> NotchSettings {
+        NotchSettings {
+            visible_nav_tabs: visible.to_owned(),
+            hide_camera,
+            module_controls,
+            ..NotchSettings::default()
+        }
+    }
+
+    #[test]
+    fn tab_checkboxes_show_what_the_notch_lists() {
+        // Camera off the visible list while HideCamera is off: the notch hides it, so the list must not claim it shows.
+        let s = with_tabs("Media,Timer", false, true);
+        assert!(!nav_tab_visible(&s, "Camera"));
+        assert!(nav_tab_visible(&s, "Timer"));
+        // Media can be hidden like any other tab.
+        let s = with_tabs("Timer", false, true);
+        assert!(!nav_tab_visible(&s, "Media"));
+        assert!(is_last_visible_tab(&s, "Timer"), "the only tab left is locked");
+        assert!(!is_last_visible_tab(&with_tabs("Media,Timer", false, true), "Timer"));
+        // A list the overrides leave empty falls back to Media, so the notch keeps a tab.
+        let s = with_tabs("Camera", true, true);
+        assert!(nav_tab_visible(&s, "Media"));
+        assert!(is_last_visible_tab(&s, "Media"));
+        // Hide camera and the Controls module override the list.
+        let s = with_tabs("Media,Camera,Controls", true, false);
+        assert!(!nav_tab_visible(&s, "Camera"));
+        assert!(!nav_tab_visible(&s, "Controls"));
+    }
+
+    #[test]
+    fn the_sidebar_dot_sees_accent_tabs_order_and_keys() {
+        let mut s = NotchSettings::default();
+        assert!(customized_pages(&mut s).iter().all(|c| !c), "defaults carry no dot");
+        let mut s = NotchSettings {
+            accent_color: "teal".to_owned(),
+            ..NotchSettings::default()
+        };
+        assert!(customized_pages(&mut s).iter().any(|c| *c), "accent");
+        let mut s = NotchSettings {
+            visible_nav_tabs: "Media".to_owned(),
+            ..NotchSettings::default()
+        };
+        assert!(customized_pages(&mut s).iter().any(|c| *c), "hidden tabs");
+        let mut s = NotchSettings {
+            obs_websocket_password: Some("key".to_owned()),
+            ..NotchSettings::default()
+        };
+        assert!(customized_pages(&mut s).iter().any(|c| *c), "OBS password");
+    }
+
+    #[test]
+    fn notes_is_a_listed_tab() {
+        assert!(NAV_TABS.iter().any(|(k, _)| *k == "Notes"));
+        let s = NotchSettings::default();
+        assert!(nav_tab_order(&s).iter().any(|t| t == "Notes"));
     }
 }

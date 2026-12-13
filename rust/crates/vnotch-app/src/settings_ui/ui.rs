@@ -260,14 +260,14 @@ impl Ui {
             && !(row.child && !self.searching() && !self.enabled(entry))
     }
 
-    /// Whether the section heading `section` hides its rows: every section but a page's first starts
+    /// Whether the section heading `section` hides its rows: every section but a page's first (or one marked `open`) starts
     /// folded and a click flips it. Search never folds.
     #[must_use]
     pub fn folded(&self, section: Entry) -> bool {
         !self.searching()
             && section.row > 0
             && matches!(section.row().control, Control::Section)
-            && !self.flipped.contains(&section)
+            && section.row().open == self.flipped.contains(&section)
     }
 
     /// Foldable heading `section` (not a page's first row, and not while searching).
@@ -451,6 +451,10 @@ impl Ui {
         self.query = TextBuf::default();
         self.results.clear();
         crate::log::info("SETTINGS", &format!("page {}", PAGES[index].id));
+        if PAGES[index].id == "devices" {
+            // Hardware may have changed since the window opened.
+            super::devices::refresh();
+        }
         Reaction::Redraw
     }
 
@@ -529,18 +533,23 @@ impl Ui {
         }
     }
 
-    /// C# `UpdateNavTabVisibility`: the Camera tab mirrors `HideCamera`; Media cannot be hidden.
+    /// C# `UpdateNavTabVisibility`: the Camera tab mirrors `HideCamera` and the Controls tab `ModuleControls` (when shown);
+    /// the last tab shown cannot be hidden.
     fn flip_tab(&mut self, index: usize) {
         let order = edit::nav_tab_order(&self.draft);
         let Some(token) = order.get(index) else {
             return;
         };
-        if token.eq_ignore_ascii_case("Media") {
+        if edit::is_last_visible_tab(&self.draft, token) {
             return;
         }
         let visible = edit::nav_tab_visible(&self.draft, token);
         if token == "Camera" {
             self.draft.hide_camera = visible;
+        }
+        if token == "Controls" && !visible {
+            // The tab is hidden while the module is off: ticking it turns the module on.
+            self.draft.module_controls = true;
         }
         let tabs = super::value::csv_with_token(&self.draft.visible_nav_tabs, token, !visible);
         self.draft.visible_nav_tabs = tabs;
@@ -648,8 +657,13 @@ impl Ui {
 
     /// Shows a refusal under the focused field.
     pub fn refuse_field(&mut self, key: &str) {
+        self.refuse_field_text(i18n::tr(key));
+    }
+
+    /// Shows the refusal `text` under the focused field.
+    pub fn refuse_field_text(&mut self, text: String) {
         if let Focus::Field(entry) = self.focus {
-            self.post(entry, Notice::new(i18n::tr(key), Tone::Error));
+            self.post(entry, Notice::new(text, Tone::Error));
         }
     }
 
@@ -760,6 +774,10 @@ impl Ui {
     fn reset(&mut self) {
         let mut defaults = NotchSettings::default();
         super::glass::ensure_custom(&mut defaults);
+        // Bookkeeping, not preferences: a reset must not look like an old file or bring back first-run notices.
+        defaults.settings_version = self.draft.settings_version;
+        defaults.last_run_version.clone_from(&self.draft.last_run_version);
+        defaults.has_seen_cpp26_notice = self.draft.has_seen_cpp26_notice;
         self.draft = defaults;
         self.commit_draft();
         self.research();
@@ -849,6 +867,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_open_section_starts_unfolded_and_folds_on_click() {
+        let page = super::super::pages::index_of("appearance").expect("page");
+        let skins = (0..PAGES[page].rows.len())
+            .map(|row| Entry { page, row })
+            .find(|e| e.row().label == "settings.skins")
+            .expect("skins section");
+        let pill = (0..PAGES[page].rows.len())
+            .map(|row| Entry { page, row })
+            .find(|e| e.row().label == "settings.secPill")
+            .expect("pill section");
+        let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+        assert!(!ui.folded(skins), "marked open");
+        assert!(ui.folded(pill), "others stay folded");
+        ui.activate_control(skins, Part::Main);
+        assert!(ui.folded(skins));
+        ui.activate_control(pill, Part::Main);
+        assert!(!ui.folded(pill));
+    }
+
+    #[test]
     fn repeated_close_requests_keep_asking_while_edits_are_unsaved() {
         let mut draft = live::baseline();
         draft.enable_weather = !draft.enable_weather;
@@ -860,8 +898,40 @@ mod tests {
     }
 
     #[test]
+    fn ticking_the_controls_tab_turns_the_module_back_on() {
+        let draft = NotchSettings {
+            module_controls: false,
+            ..NotchSettings::default()
+        };
+        let mut ui = Ui::new(0, draft, std::ptr::null_mut());
+        let index = edit::nav_tab_order(&ui.draft)
+            .iter()
+            .position(|t| t == "Controls")
+            .unwrap();
+        assert!(!edit::nav_tab_visible(&ui.draft, "Controls"));
+        ui.flip_tab(index);
+        assert!(ui.draft.module_controls);
+        assert!(edit::nav_tab_visible(&ui.draft, "Controls"));
+    }
+
+    #[test]
     fn close_request_closes_when_nothing_is_unsaved() {
         let mut ui = Ui::new(0, live::baseline(), std::ptr::null_mut());
         assert!(matches!(ui.request_close(), Reaction::Close));
+    }
+
+    #[test]
+    fn reset_restores_preferences_but_keeps_the_file_bookkeeping() {
+        let mut draft = live::baseline();
+        draft.settings_version = 15;
+        draft.last_run_version = "9.9.9".to_owned();
+        draft.has_seen_cpp26_notice = true;
+        draft.enable_weather = !NotchSettings::default().enable_weather;
+        let mut ui = Ui::new(0, draft, std::ptr::null_mut());
+        ui.reset();
+        assert_eq!(ui.draft.enable_weather, NotchSettings::default().enable_weather);
+        assert_eq!(ui.draft.settings_version, 15);
+        assert_eq!(ui.draft.last_run_version, "9.9.9");
+        assert!(ui.draft.has_seen_cpp26_notice);
     }
 }

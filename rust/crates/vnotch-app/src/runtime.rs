@@ -28,6 +28,8 @@ pub struct Metrics {
     pub speed: f64,
     /// Whether dynamic island mode is on: a floating pill with rounded top corners and no flares.
     pub island: bool,
+    /// Whether the Liquid Glass skin is on: no flares, a translucent body.
+    pub glass: bool,
 }
 
 impl Metrics {
@@ -41,10 +43,11 @@ impl Metrics {
         }
     }
 
-    /// Whether the flares joining the notch to the screen edge are shown.
+    /// Whether the flares joining the notch to the screen edge are shown: not on the island and not on the glass
+    /// skin, whose body is one plain panel.
     #[must_use]
     pub const fn ears(&self) -> bool {
-        !self.island
+        !self.island && !self.glass
     }
 }
 

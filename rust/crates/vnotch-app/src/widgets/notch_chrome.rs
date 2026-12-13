@@ -64,6 +64,7 @@ pub fn view_for_key(key: &str) -> Option<NotchView> {
         "notes" => Some(NotchView::Notes),
         "controls" => Some(NotchView::Controls),
         "battery" => Some(NotchView::Battery),
+        "localsend" => Some(NotchView::LocalSend),
         _ => None,
     }
 }
@@ -79,6 +80,7 @@ const fn key_for(view: NotchView) -> &'static str {
         NotchView::Notes => "Notes",
         NotchView::Controls => "Controls",
         NotchView::Battery => "Battery",
+        NotchView::LocalSend => "LocalSend",
         NotchView::Media | NotchView::Compact => "Media",
     }
 }
@@ -92,10 +94,7 @@ pub(crate) fn persist_tab_order(dragged: NotchView, target: NotchView) {
     if saved.eq_ignore_ascii_case(&cfg.nav_tab_order) {
         return;
     }
-    let mut next = (*cfg).clone();
-    next.nav_tab_order = saved;
-    crate::settings_ui::live::preview(&next);
-    if let Err(e) = crate::settings_ui::live::apply() {
+    if let Err(e) = crate::settings_ui::live::apply_change(|s| s.nav_tab_order.clone_from(&saved)) {
         crate::log::error("NAV", &e);
     }
 }
@@ -111,6 +110,7 @@ pub(crate) fn icon_for(view: NotchView) -> &'static str {
         NotchView::Notes => icon_data::NAV_NOTES,
         NotchView::Controls => icon_data::NAV_CONTROLS,
         NotchView::Battery => icon_data::NAV_BATTERY,
+        NotchView::LocalSend => icon_data::NAV_LOCALSEND,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
     }
 }
@@ -143,6 +143,7 @@ pub fn page_size(view: NotchView, island: bool) -> (f64, f64) {
         NotchView::Timer => (600.0, 376.0),
         NotchView::Controls => (600.0, controls_page::PAGE_HEIGHT),
         NotchView::Battery => battery_page::PAGE_SIZE,
+        NotchView::LocalSend => (480.0, 212.0),
         NotchView::AudioMixer => (620.0, 378.0),
         NotchView::Camera => (520.0, 328.0),
         NotchView::AiUsage => (480.0, 154.0),
@@ -181,20 +182,18 @@ pub(crate) fn cycle_expanded_widget(forward: bool) {
         "sysmon",
         "aiusage",
     ];
-    let mut next = (*live::current()).clone();
     let len = ORDER.len();
     let current = ORDER
         .iter()
-        .position(|w| w.eq_ignore_ascii_case(&next.expanded_widget))
+        .position(|w| w.eq_ignore_ascii_case(&live::current().expanded_widget))
         .unwrap_or(0);
     let index = if forward {
         (current + 1) % len
     } else {
         (current + len - 1) % len
     };
-    ORDER[index].clone_into(&mut next.expanded_widget);
-    live::preview(&next);
-    if let Err(e) = live::apply() {
+    let widget = ORDER[index];
+    if let Err(e) = live::apply_change(|s| widget.clone_into(&mut s.expanded_widget)) {
         crate::log::error("WIDGET", &e);
     }
 }

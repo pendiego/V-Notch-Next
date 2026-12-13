@@ -1,13 +1,15 @@
 //! Keyboard input of the settings window: text editing with selection and clipboard, shortcut capture,
 //! and the arrow keys of sliders, radios, swatches and lists. Tab and the sidebar search belong to Slint.
 
-use super::hotkey::{self, Capture, Mods};
+use super::hotkey::{self, Capture, Mods, Unusable};
 use super::schema::{Control, TextKind};
 use super::search::Entry;
 use super::textbuf::TextBuf;
+use super::tr_fmt;
 use super::ui::{Focus, Part, Reaction, Target, Ui};
 use super::{edit, pages::PAGES};
 use crate::clipboard;
+use crate::i18n::tr;
 
 /// Win32 virtual-key codes the window handles.
 pub mod vk {
@@ -141,7 +143,17 @@ impl Ui {
         match hotkey::capture(key.vk, key.mods) {
             Capture::Pending => return Reaction::None,
             Capture::Clear => self.field = TextBuf::default(),
-            Capture::Shortcut(s) => self.field = TextBuf::new(&s),
+            Capture::Shortcut(s) => {
+                if let Some(why) = self.unusable_shortcut(&s) {
+                    let note = match why {
+                        Unusable::Reserved => tr("settings.hotkey.reserved"),
+                        Unusable::Taken(label) => tr_fmt("settings.hotkey.taken", &[&tr(label)]),
+                    };
+                    self.refuse_field_text(note);
+                    return Reaction::Redraw;
+                }
+                self.field = TextBuf::new(&s);
+            }
             Capture::Invalid if key.vk == vk::RETURN => {
                 self.blur_field();
                 return Reaction::Redraw;
@@ -153,6 +165,30 @@ impl Ui {
         }
         self.sync_field(true);
         Reaction::Redraw
+    }
+
+    /// Why `gesture` cannot go into the focused shortcut field: reserved by Windows or used by another shortcut.
+    fn unusable_shortcut(&self, gesture: &str) -> Option<Unusable> {
+        let Focus::Field(entry) = self.focus else {
+            return None;
+        };
+        let mut scratch = self.draft.clone();
+        let mut others: Vec<(&'static str, String)> = hotkey::FIXED
+            .iter()
+            .map(|(label, g)| (*label, (*g).to_owned()))
+            .collect();
+        for (page, rows) in PAGES.iter().enumerate() {
+            for (row, r) in rows.rows.iter().enumerate() {
+                if let Control::Text(field, TextKind::Hotkey) = r.control
+                    && (Entry { page, row }) != entry
+                    // A switched-off Spotlight registers nothing (`spotlight_ui::hotkey_gesture`).
+                    && (self.draft.spotlight_enabled || r.label != "settings.spotlight.hotkey")
+                {
+                    others.push((r.label, field(&mut scratch).clone()));
+                }
+            }
+        }
+        hotkey::unusable(gesture, &others)
     }
 
     // ---- focused control ----------------------------------------------------------------------
@@ -299,4 +335,78 @@ fn edit_text(buf: &mut TextBuf, key: Key) -> Option<bool> {
         _ => return None,
     }
     Some(buf.text() != before)
+}
+
+#[cfg(test)]
+mod tests {
+    use vnotch_core::settings::model::NotchSettings;
+
+    use super::*;
+
+    fn behavior_entry(label: &str) -> Entry {
+        let page = PAGES.iter().position(|p| p.id == "behavior").unwrap();
+        let row = PAGES[page]
+            .rows
+            .iter()
+            .position(|r| r.label == label)
+            .unwrap();
+        Entry { page, row }
+    }
+
+    fn type_shortcut(label: &str, vk: u32) -> (Ui, Entry) {
+        let entry = behavior_entry(label);
+        let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
+        ui.focus = Focus::Field(entry);
+        ui.field = TextBuf::default();
+        let mods = Mods {
+            ctrl: true,
+            alt: true,
+            shift: true,
+            win: false,
+        };
+        ui.key(Key { vk, mods });
+        (ui, entry)
+    }
+
+    #[test]
+    fn a_shortcut_another_row_already_has_is_refused() {
+        // Ctrl+Alt+Shift+V is the plain-text paste default; the recording row may not take it.
+        let (ui, entry) = type_shortcut("settings.recording.hotkey", 0x56);
+        assert_eq!(ui.draft.recording_hotkey, "Ctrl+Alt+Shift+R");
+        assert!(ui.notice(entry).is_some());
+        // Ctrl+Alt+Shift+N belongs to the Notes page, whatever the settings say.
+        let (ui, _) = type_shortcut("settings.recording.hotkey", 0x4E);
+        assert_eq!(ui.draft.recording_hotkey, "Ctrl+Alt+Shift+R");
+    }
+
+    #[test]
+    fn a_switched_off_spotlight_does_not_hold_its_shortcut() {
+        let entry = behavior_entry("settings.recording.hotkey");
+        let key = Key {
+            vk: 0x4B,
+            mods: Mods {
+                ctrl: true,
+                alt: true,
+                shift: true,
+                win: false,
+            },
+        };
+        for (enabled, expected) in [(true, "Ctrl+Alt+Shift+R"), (false, "Ctrl+Alt+Shift+K")] {
+            let mut settings = NotchSettings::default();
+            settings.spotlight_hotkey = "Ctrl+Alt+Shift+K".to_owned();
+            settings.spotlight_enabled = enabled;
+            let mut ui = Ui::new(entry.page, settings, std::ptr::null_mut());
+            ui.focus = Focus::Field(entry);
+            ui.field = TextBuf::default();
+            ui.key(key);
+            assert_eq!(ui.draft.recording_hotkey, expected);
+        }
+    }
+
+    #[test]
+    fn a_free_shortcut_is_stored() {
+        let (ui, entry) = type_shortcut("settings.recording.hotkey", 0x42);
+        assert_eq!(ui.draft.recording_hotkey, "Ctrl+Alt+Shift+B");
+        assert!(ui.notice(entry).is_none());
+    }
 }

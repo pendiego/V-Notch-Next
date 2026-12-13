@@ -44,6 +44,8 @@ pub enum NotchView {
     Notes = 8,
     /// Battery Hub view: this PC's battery and the connected Bluetooth device batteries.
     Battery = 9,
+    /// LocalSend view: nearby devices and sending files or the clipboard to them.
+    LocalSend = 10,
 }
 
 impl NotchView {
@@ -61,6 +63,7 @@ impl NotchView {
             7 => Some(Self::Controls),
             8 => Some(Self::Notes),
             9 => Some(Self::Battery),
+            10 => Some(Self::LocalSend),
             _ => None,
         }
     }

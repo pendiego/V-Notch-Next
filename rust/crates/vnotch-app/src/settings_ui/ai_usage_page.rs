@@ -254,20 +254,36 @@ fn claude_gate(settings: &NotchSettings) -> Gate {
     }
 }
 
+/// The monitor only polls what both the edited and the saved settings allow, so before Apply it still reports the
+/// saved gate (`Disabled`, `PrivacyBlocked`). The page shows the edited gate then, not a state the toggle contradicts.
+fn follow_edit(reported: AiAccountUsage, gate: Gate) -> AiAccountUsage {
+    let held_back = matches!(
+        reported.state,
+        AiUsageState::Disabled | AiUsageState::PrivacyBlocked
+    );
+    if held_back && reported.state != gate.state() {
+        AiAccountUsage::with_state(&reported.provider, gate.state())
+    } else {
+        reported
+    }
+}
+
 /// The Codex state the page shows: the monitor's, or the state its gate implies before it reports.
 fn codex_usage(settings: &NotchSettings) -> AiAccountUsage {
+    let gate = codex_gate(settings);
     SOURCE.get().map_or_else(
-        || AiAccountUsage::with_state("Codex", codex_gate(settings).state()),
-        |source| source.codex(),
+        || AiAccountUsage::with_state("Codex", gate.state()),
+        |source| follow_edit(source.codex(), gate),
     )
 }
 
 /// The Claude Code state the page shows: the monitor's, or the state its gate implies before it
 /// reports.
 fn claude_usage(settings: &NotchSettings) -> AiAccountUsage {
+    let gate = claude_gate(settings);
     SOURCE.get().map_or_else(
-        || AiAccountUsage::with_state("Claude", claude_gate(settings).state()),
-        |source| source.claude(),
+        || AiAccountUsage::with_state("Claude", gate.state()),
+        |source| follow_edit(source.claude(), gate),
     )
 }
 
@@ -421,11 +437,10 @@ fn monitoring(settings: &NotchSettings) -> bool {
     settings.enable_ai_usage_monitoring
 }
 
-/// Refresh needs monitoring, a tracked provider, and no refresh already running.
+/// Refresh needs monitoring and a tracked provider. While one runs the button stays listed and
+/// reads "Loading"; `refresh_limits` ignores the press, so a second poll is never started.
 fn can_refresh(settings: &NotchSettings) -> bool {
-    !REFRESHING.load(Ordering::Acquire)
-        && monitoring(settings)
-        && (settings.track_codex_usage || settings.track_claude_usage)
+    monitoring(settings) && (settings.track_codex_usage || settings.track_claude_usage)
 }
 
 fn custom_palette(settings: &NotchSettings) -> bool {
@@ -436,8 +451,9 @@ fn antigravity_tracked(settings: &NotchSettings) -> bool {
     settings.track_antigravity_usage
 }
 
+/// The folded pill draws rings only while monitoring is on (`PillModel::ai_pill_on`).
 fn pill_rings_on(settings: &NotchSettings) -> bool {
-    settings.pill_show_ai
+    settings.pill_show_ai && settings.enable_ai_usage_monitoring
 }
 
 /// Claude Code's bridge is the one in `settings.json` (C# `MatchesBridgeCommand`). False while the
@@ -496,6 +512,8 @@ fn refresh_limits(_cx: &mut ActionCx<'_>) -> Option<Notice> {
     if REFRESHING.swap(true, Ordering::AcqRel) {
         return None;
     }
+    // A failure shown by an earlier press (offline) must not outlive a press that succeeds.
+    *lock(&FEEDBACK) = None;
     std::thread::spawn(move || {
         if let Err(e) = source.refresh(true) {
             log::error(
@@ -721,7 +739,9 @@ pub const ROWS: &[Row] = &[
     .when(antigravity_tracked)
     .child(),
     Row::section("aiUsage.pillSection"),
-    Row::toggle("aiUsage.pillRings", |s| &mut s.pill_show_ai).hint(Hint::Key("aiUsage.pillHint")),
+    Row::toggle("aiUsage.pillRings", |s| &mut s.pill_show_ai)
+        .hint(Hint::Key("aiUsage.pillHint"))
+        .when(monitoring),
     Row::radio(
         "aiUsage.pillWindow",
         |s| &mut s.pill_ai_weekly,
@@ -1092,5 +1112,55 @@ mod tests {
         };
         assert_eq!(probe.codex_found(r"C:\tools\codex.exe"), Some(true));
         assert_eq!(probe.codex_found(r"C:\other\codex.exe"), None);
+    }
+
+    #[test]
+    fn the_page_shows_the_edited_gate_while_the_monitor_still_holds_the_saved_one() {
+        let held = |state| AiAccountUsage::with_state("Codex", state);
+        // Saved off, edited on: Loading instead of a "Disabled" line under a toggle that is on.
+        let shown = follow_edit(held(AiUsageState::Disabled), Gate::Open);
+        assert_eq!(shown.state, AiUsageState::Loading);
+        // Saved blocked, edited open.
+        let shown = follow_edit(held(AiUsageState::PrivacyBlocked), Gate::Open);
+        assert_eq!(shown.state, AiUsageState::Loading);
+        // Edited off while the monitor still reports: the saved-off state is kept.
+        let shown = follow_edit(held(AiUsageState::Disabled), Gate::Off);
+        assert_eq!(shown.state, AiUsageState::Disabled);
+        // A real reading is never replaced.
+        let shown = follow_edit(held(AiUsageState::Ready), Gate::Open);
+        assert_eq!(shown.state, AiUsageState::Ready);
+        let shown = follow_edit(held(AiUsageState::NotInstalled), Gate::Open);
+        assert_eq!(shown.state, AiUsageState::NotInstalled);
+    }
+
+    #[test]
+    fn refresh_button_stays_listed_while_a_refresh_runs() {
+        let mut settings = NotchSettings::default();
+        assert!(!can_refresh(&settings), "monitoring is off by default");
+        settings.enable_ai_usage_monitoring = true;
+        settings.track_codex_usage = false;
+        settings.track_claude_usage = false;
+        assert!(!can_refresh(&settings), "no provider to poll");
+        settings.track_claude_usage = true;
+        REFRESHING.store(true, Ordering::Release);
+        let listed = can_refresh(&settings);
+        REFRESHING.store(false, Ordering::Release);
+        assert!(listed, "a running refresh must not hide the button");
+    }
+
+    #[test]
+    fn pill_ring_options_follow_the_toggle_and_monitoring() {
+        let mut settings = NotchSettings {
+            pill_show_ai: true,
+            ..NotchSettings::default()
+        };
+        assert!(
+            !pill_rings_on(&settings),
+            "the pill draws no rings without monitoring"
+        );
+        settings.enable_ai_usage_monitoring = true;
+        assert!(pill_rings_on(&settings));
+        settings.pill_show_ai = false;
+        assert!(!pill_rings_on(&settings));
     }
 }

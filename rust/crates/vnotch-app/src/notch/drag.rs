@@ -114,11 +114,18 @@ fn display_from(monitor: HMONITOR, info: &MONITORINFOEXW, position: usize) -> Di
     let device = String::from_utf16_lossy(&info.szDevice[..len]);
     Display {
         index: i32::try_from(position).unwrap_or(i32::MAX),
-        id: monitor_get_device_id_utf8(&device),
+        id: monitor_id(&device),
         primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
         rect: info.monitorInfo.rcMonitor,
         dpi: dpi_x.max(96),
     }
+}
+
+/// The stable id of a display; its device name when Windows reports none (as the Devices page saves it).
+#[cfg(windows)]
+fn monitor_id(device: &str) -> String {
+    let id = monitor_get_device_id_utf8(device);
+    if id.is_empty() { device.to_owned() } else { id }
 }
 
 #[cfg(windows)]
@@ -143,15 +150,22 @@ pub(crate) fn cursor() -> Option<POINT> {
     (unsafe { GetCursorPos(&raw mut point) } != 0).then_some(point)
 }
 
-/// The bounds and DPI of the display a custom spot lives on, when the spot is set and its display is connected.
-/// `None` keeps placement on the primary display, as it is without a custom spot.
+/// The display of the saved monitor choice (`MonitorDeviceId`, else `MonitorIndex`), or `None` for the primary
+/// display: when nothing is chosen, or the chosen display is not connected.
 #[cfg(windows)]
 pub(crate) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
-    cfg.custom_notch_position.as_ref()?;
-    displays()
-        .into_iter()
-        .find(|display| display.id == cfg.monitor_device_id)
-        .map(|display| (display.rect, display.dpi))
+    let all = displays();
+    chosen_display(&all, cfg.monitor_index, &cfg.monitor_device_id).map(|d| (d.rect, d.dpi))
+}
+
+/// The display a saved choice names: by id when one is saved, else by index. Index 0 without an id is the default
+/// choice, which is the primary display, so it names none.
+#[cfg(windows)]
+fn chosen_display<'a>(all: &'a [Display], index: i32, saved_id: &str) -> Option<&'a Display> {
+    if saved_id.is_empty() {
+        return all.iter().find(|d| index != 0 && d.index == index);
+    }
+    all.iter().find(|d| d.id.eq_ignore_ascii_case(saved_id))
 }
 
 /// The display a saved spot resolves on: its bounds, DPI scale and the notch size in DIPs.
@@ -212,12 +226,12 @@ pub(crate) fn store_spot(left: i32, top: i32, width: i32) {
 /// (C# `StoreNotchPosition`).
 #[cfg(windows)]
 fn save(spot: NotchPosition, display: &Display) {
-    let mut next = (*live::current()).clone();
-    next.custom_notch_position = Some(spot);
-    next.monitor_index = display.index;
-    next.monitor_device_id.clone_from(&display.id);
-    live::preview(&next);
-    if let Err(e) = live::apply() {
+    let result = live::apply_change(|s| {
+        s.custom_notch_position = Some(spot.clone());
+        s.monitor_index = display.index;
+        s.monitor_device_id.clone_from(&display.id);
+    });
+    if let Err(e) = result {
         log::error("NOTCH", &e);
     }
 }
@@ -237,3 +251,44 @@ pub(crate) fn placement_display(_cfg: &NotchSettings) -> Option<(RECT, u32)> {
 /// Custom-position store is Windows-only until the Linux placement backend exists.
 #[cfg(not(windows))]
 pub(crate) fn store_spot(_left: i32, _top: i32, _width: i32) {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn display(index: i32, id: &str) -> Display {
+        Display {
+            index,
+            id: id.to_owned(),
+            primary: index == 0,
+            rect: RECT {
+                left: index * 1920,
+                top: 0,
+                right: (index + 1) * 1920,
+                bottom: 1080,
+            },
+            dpi: 96,
+        }
+    }
+
+    #[test]
+    fn saved_id_picks_its_display_ignoring_case() {
+        let all = [display(0, "A"), display(1, r"\\?\DISPLAY#GSM")];
+        let found = chosen_display(&all, 0, r"\\?\display#gsm").expect("connected display");
+        assert_eq!(found.index, 1);
+    }
+
+    #[test]
+    fn unplugged_saved_display_falls_back_to_primary() {
+        let all = [display(0, "A")];
+        assert!(chosen_display(&all, 1, "gone").is_none());
+    }
+
+    #[test]
+    fn default_choice_stays_on_primary_and_legacy_index_is_honoured() {
+        let all = [display(0, "A"), display(1, "B")];
+        assert!(chosen_display(&all, 0, "").is_none());
+        assert_eq!(chosen_display(&all, 1, "").map(|d| d.index), Some(1));
+        assert!(chosen_display(&all, 5, "").is_none());
+    }
+}

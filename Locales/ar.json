@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "ساعة نصية",
   "settings.cornerRadius": "نصف قطر الزوايا",
   "settings.cornerRadius.hint": "اختر زوايا أكثر حدة لتوفير مساحة أو زوايا مستديرة بنمط Dynamic Island.",
-  "settings.currentVersion": "الإصدار الحالي: {0}",
   "settings.disableAutoClose": "الإغلاق بالنقر (تعطيل الإغلاق التلقائي)",
   "settings.disableAutoClose.hint": "إبقاء النتوء مفتوحاً بعد ابتعاد المؤشر، والنقر عليه لإغلاقه.",
   "settings.display": "الأجهزة",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "انكسار الزجاج عبر معالج الرسومات (تجريبي)",
   "settings.gpuRefraction.hint": "معالجة انكسار الزجاج على GPU بدلًا من CPU لتقليل استخدام المعالج. عطّل الخيار إذا تغيّر المظهر أو كان GPU لا يدعمه.",
   "settings.header.privacy": "الخصوصية والعمل دون اتصال",
+  "settings.header.subtitle": "اضبط السلوك والمظهر والتكامل مع النظام.",
   "settings.height": "الارتفاع",
   "settings.height.hint": "ضبط ارتفاع النتوء عند طيه.",
   "settings.helloGreeting": "عرض تحية الترحيب عند بدء التشغيل",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "ارتفاع الشريط",
   "settings.aiUsage.motionIntensity": "شدة الحركة",
   "settings.about.section": "حول",
-  "settings.credit.fork": "نسخة معدّلة من V-Notch بواسطة w0otdev",
-  "settings.about.version": "الإصدار",
   "settings.native.notWired": "محفوظ لتطبيق C#؛ التطبيق الأصلي لا يستخدمه بعد.",
   "settings.capture": "التقاط الشاشة",
   "settings.capture.hint": "لقطات للمنطقة والشاشة كاملة، والتعرف على النص (OCR)، وأداة اختيار الألوان، ومسح QR. امسح الاختصار لإيقاف الميزة.",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "الكبسولة: تسجيل OBS والبث",
   "settings.pillStatusSteam": "الكبسولة: تنزيلات Steam",
   "settings.pillStatusVpn": "الكبسولة: اتصال VPN",
-  "settings.remindersEnabled": "عرض تذكيرات الملاحظات"
+  "settings.remindersEnabled": "عرض تذكيرات الملاحظات",
+  "settings.hotkey.reserved": "يحتفظ Windows بهذا الاختصار لنفسه. اختر اختصارًا آخر.",
+  "settings.hotkey.taken": "مستخدم بالفعل بواسطة «{0}». امسح ذلك الاختصار أولًا أو اختر اختصارًا آخر.",
+  "settings.unit.days": " أيام",
+  "settings.hotkey.press": "اضغط على الاختصار (Backspace للمسح)",
+  "settings.hotkey.none": "لا شيء",
+  "settings.hotkey.refused": "لم يتم التسجيل: يستخدم برنامج آخر هذا الاختصار بالفعل، أو أن Windows يحتفظ به."
 }

@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "문장 시계",
   "settings.cornerRadius": "모서리 곡률",
   "settings.cornerRadius.hint": "직각에 가깝게 하거나 부드러운 다이내믹 아일랜드 캡슐 형태로 조절합니다.",
-  "settings.currentVersion": "현재 버전: {0}",
   "settings.disableAutoClose": "클릭 시 닫기 (자동 닫힘 해제)",
   "settings.disableAutoClose.hint": "마우스가 벗어나도 노치를 계속 열어 두고 클릭해야만 닫히도록 설정합니다.",
   "settings.display": "장치 관리",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "GPU 굴절 가속 (실험적 기능)",
   "settings.gpuRefraction.hint": "유리 굴절을 CPU 대신 GPU로 처리하여 CPU 사용량을 줄입니다. 화면이 다르게 보이거나 GPU에서 지원하지 않으면 끄세요.",
   "settings.header.privacy": "개인정보 보호 및 오프라인 모드",
+  "settings.header.subtitle": "동작, 화면 표시, 시스템 통합을 조정합니다.",
   "settings.height": "높이",
   "settings.height.hint": "콤팩트 노치의 기본 두께를 조절합니다.",
   "settings.helloGreeting": "시작 시 필기체 인사말 표시",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "막대 높이",
   "settings.aiUsage.motionIntensity": "모션 강도",
   "settings.about.section": "정보",
-  "settings.credit.fork": "w0otdev의 V-Notch 포크",
-  "settings.about.version": "버전",
   "settings.native.notWired": "C# 앱용으로 저장되었으며 네이티브 앱에서는 아직 사용되지 않습니다.",
   "settings.capture": "화면 캡처",
   "settings.capture.hint": "영역 및 전체 화면 스크린샷, 텍스트 인식(OCR), 색상 추출기, QR 스캔. 단축키를 지우면 해당 기능이 꺼집니다.",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "알약: OBS 녹화 및 방송",
   "settings.pillStatusSteam": "알약: Steam 다운로드",
   "settings.pillStatusVpn": "알약: VPN 연결",
-  "settings.remindersEnabled": "메모의 알림 표시"
+  "settings.remindersEnabled": "메모의 알림 표시",
+  "settings.hotkey.reserved": "이 단축키는 Windows에서 예약되어 있습니다. 다른 단축키를 선택하세요.",
+  "settings.hotkey.taken": "이미 “{0}”에서 사용 중입니다. 해당 단축키를 먼저 지우거나 다른 단축키를 선택하세요.",
+  "settings.unit.days": "일",
+  "settings.hotkey.press": "단축키를 누르세요 (Backspace로 지우기)",
+  "settings.hotkey.none": "없음",
+  "settings.hotkey.refused": "등록되지 않음: 다른 프로그램이 이미 이 단축키를 사용 중이거나 Windows에서 예약되어 있습니다."
 }

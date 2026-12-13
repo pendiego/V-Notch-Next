@@ -158,18 +158,19 @@ pub fn import(cx: &mut ActionCx<'_>) -> Option<Notice> {
 }
 
 /// Deletes the cache folders and the cache files under `%APPDATA%\V-Notch` and the executable folder
-/// (C# `ClearCache_Click`, `DeleteCacheDirectories`, `DeleteExplicitCacheFiles`).
+/// (C# `ClearCache_Click`, `DeleteCacheDirectories`, `DeleteExplicitCacheFiles`), and what this shell
+/// caches under `%LOCALAPPDATA%\V-Notch`.
 pub fn clear_cache(_cx: &mut ActionCx<'_>) -> Option<Notice> {
-    let Some(app_data) = app_data_dir() else {
-        return Some(cache_notice(0));
-    };
     let roots = delete_roots();
-    let dirs: usize = cache_dirs(&app_data)
-        .iter()
-        .map(|dir| delete_cache_dir(dir, &roots))
-        .sum();
-    let files = exe_dir().map_or(0, |exe| delete_cache_files(&app_data, &exe, &roots));
-    Some(cache_notice(dirs + files))
+    let mut count = settings::local_dir().map_or(0, |local| delete_local_cache(&local, &roots));
+    if let Some(app_data) = app_data_dir() {
+        count += cache_dirs(&app_data)
+            .iter()
+            .map(|dir| delete_cache_dir(dir, &roots))
+            .sum::<usize>();
+        count += exe_dir().map_or(0, |exe| delete_cache_files(&app_data, &exe, &roots));
+    }
+    Some(cache_notice(count))
 }
 
 /// Deletes the diagnostic log, its `.old` backup and every crash log (C# `RuntimeLog.ClearLogAsync`
@@ -485,6 +486,24 @@ fn delete_roots() -> Vec<String> {
 
 fn cache_dirs(app_data: &Path) -> Vec<PathBuf> {
     CACHE_SUBDIRS.iter().map(|sub| app_data.join(sub)).collect()
+}
+
+/// The forecast and the update feed this shell caches under `%LOCALAPPDATA%\V-Notch`.
+const LOCAL_CACHE_FILES: [&str; 2] = ["weather-cache.json", "update-cache.json"];
+/// The currency rates the translation window caches under `%LOCALAPPDATA%\V-Notch`.
+const LOCAL_CACHE_DIR: &str = "currency-rates";
+
+/// Deletes the shell's own caches under `local`; notes, clipboard history, models and usage stay.
+fn delete_local_cache(local: &Path, roots: &[String]) -> usize {
+    let files = LOCAL_CACHE_FILES
+        .iter()
+        .map(|name| local.join(name))
+        .filter(|file| {
+            file.is_file()
+                && safe_delete_path(file, SafeDeleteMode::File, roots, &INSPECTOR).is_ok()
+        })
+        .count();
+    files + delete_cache_dir(&local.join(LOCAL_CACHE_DIR), roots)
 }
 
 fn cache_files(app_data: &Path, exe_dir: &Path) -> [PathBuf; 2] {
@@ -967,6 +986,35 @@ mod tests {
                 "temp"
             ]
         );
+    }
+
+    #[test]
+    fn local_cache_clearing_keeps_the_users_own_files() {
+        let local = std::env::temp_dir().join(format!("vnotch-cache-test-{}", std::process::id()));
+        let rates = local.join(LOCAL_CACHE_DIR);
+        fs::create_dir_all(&rates).expect("scratch folders");
+        for name in [
+            "weather-cache.json",
+            "update-cache.json",
+            "notes.json",
+            "spotlight-usage.json",
+        ] {
+            fs::write(local.join(name), "{}").expect("scratch file");
+        }
+        fs::write(rates.join("usd.json"), "{}").expect("scratch file");
+        let roots = [local.to_string_lossy().into_owned()];
+        let deleted = delete_local_cache(&local, &roots);
+        let kept: Vec<bool> = ["notes.json", "spotlight-usage.json"]
+            .iter()
+            .map(|name| local.join(name).is_file())
+            .collect();
+        let gone = !local.join("weather-cache.json").exists()
+            && !local.join("update-cache.json").exists()
+            && !rates.join("usd.json").exists();
+        let _ = fs::remove_dir_all(&local);
+        assert_eq!(deleted, 3);
+        assert!(gone);
+        assert_eq!(kept, [true, true]);
     }
 
     #[test]

@@ -301,6 +301,8 @@ pub fn selected(s: &NotchSettings) -> String {
 /// Selects `preset` as C# `GlassPresetCombo_SelectionChanged`: a built-in preset (or the custom slot)
 /// replaces the glass values while the target FPS, GPU modes and capture hiding are kept.
 pub fn select(s: &mut NotchSettings, preset: &str) {
+    // A built-in preset overwrites the live values: keep them first, so "Custom" can bring them back.
+    ensure_custom(s);
     let next = match look(preset) {
         Some(l) => Some(config_of(&l)),
         None => s.liquid_glass_custom.clone(),
@@ -337,7 +339,7 @@ pub fn ensure_custom(s: &mut NotchSettings) {
 /// Whether the Liquid Glass skin is selected.
 #[must_use]
 pub fn is_glass(s: &NotchSettings) -> bool {
-    s.notch_style.eq_ignore_ascii_case("liquidglass")
+    crate::glass::is_glass_style(&s.notch_style)
 }
 
 #[cfg(test)]
@@ -368,6 +370,17 @@ mod tests {
         assert!((s.liquid_glass.blur_amount - 0.35).abs() < 1e-9);
         select(&mut s, CUSTOM);
         assert_eq!(s.liquid_glass_preset, CUSTOM);
+        assert!((s.liquid_glass.blur_amount - 0.77).abs() < 1e-9);
+    }
+
+    #[test]
+    fn custom_slot_survives_the_first_preset_pick_of_a_legacy_file() {
+        // A file with the glass skin and tuned values but no custom slot (never opened in the C# window).
+        let mut s = NotchSettings::default();
+        s.liquid_glass.blur_amount = 0.77;
+        assert!(s.liquid_glass_custom.is_none());
+        select(&mut s, "thick");
+        select(&mut s, CUSTOM);
         assert!((s.liquid_glass.blur_amount - 0.77).abs() < 1e-9);
     }
 

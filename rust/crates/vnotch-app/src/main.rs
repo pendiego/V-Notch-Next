@@ -134,6 +134,7 @@ pub(crate) fn metrics_from(cfg: &NotchSettings) -> runtime::Metrics {
         hover_margin: cfg.hover_zone_margin,
         speed: cfg.animation_speed,
         island,
+        glass: glass::is_glass_style(&cfg.notch_style),
     }
 }
 

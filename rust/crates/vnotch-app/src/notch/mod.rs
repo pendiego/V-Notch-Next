@@ -57,8 +57,13 @@ pub fn post_command(command: usize) {
 /// Starts an update check with the live prerelease preference.
 #[cfg(windows)]
 pub(crate) fn check_for_updates() {
+    let cfg = settings_ui::live::current();
+    if cfg.enable_local_only_mode {
+        log::info("UPDATE", "check blocked by local-only mode");
+        return;
+    }
     match updates::init() {
-        Ok(service) => service.check(settings_ui::live::current().include_prerelease_updates),
+        Ok(service) => service.check(cfg.include_prerelease_updates),
         Err(e) => log::error("UPDATE", &e),
     }
 }

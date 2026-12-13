@@ -125,10 +125,10 @@ fn shutdown_services() {
 fn start_updates(cfg: &NotchSettings, whats_new: bool) {
     agents::apply_settings(cfg);
     match updates::init() {
-        Ok(service) if cfg.auto_check_updates => {
+        Ok(service) if cfg.auto_check_updates && !cfg.enable_local_only_mode => {
             service.check(cfg.include_prerelease_updates);
         }
-        Ok(_) => log::info("UPDATE", "automatic check disabled"),
+        Ok(_) => log::info("UPDATE", "automatic check disabled or blocked by local-only mode"),
         Err(e) => log::error("UPDATE", &e),
     }
     if whats_new && let Err(e) = changelog_window::open() {

@@ -295,6 +295,10 @@ pub struct Row {
     pub after: Option<fn(&mut NotchSettings)>,
     /// i18n key of the text an empty, unfocused text box shows (`Control::Text` rows only).
     pub placeholder: Option<&'static str>,
+    /// i18n key of the reason shown under the row while its enablement rule fails.
+    pub off_hint: Option<&'static str>,
+    /// Section heading that starts unfolded (a page's first section always is).
+    pub open: bool,
 }
 
 impl Row {
@@ -311,6 +315,8 @@ impl Row {
             keywords: None,
             after: None,
             placeholder: None,
+            off_hint: None,
+            open: false,
         }
     }
 
@@ -475,6 +481,21 @@ impl Row {
             badge_when: Some(pred),
             ..self
         }
+    }
+
+    /// The same row, explaining under it (i18n `key`) why it is inert while its enablement rule fails.
+    #[must_use]
+    pub const fn why_off(self, key: &'static str) -> Self {
+        Self {
+            off_hint: Some(key),
+            ..self
+        }
+    }
+
+    /// A section heading that starts unfolded.
+    #[must_use]
+    pub const fn open(self) -> Self {
+        Self { open: true, ..self }
     }
 
     /// The same row, indented under the previous one.

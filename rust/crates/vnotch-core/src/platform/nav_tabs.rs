@@ -16,8 +16,8 @@ pub const SUPPORTED_NAV_TAB_KEYS: [&str; 6] = [
     "AiUsage",
 ];
 
-/// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes and Battery tabs, last.
-pub const NAV_TAB_KEYS: [&str; 9] = [
+/// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes, Battery and LocalSend tabs, last.
+pub const NAV_TAB_KEYS: [&str; 10] = [
     "Media",
     "Secondary",
     "Timer",
@@ -27,6 +27,7 @@ pub const NAV_TAB_KEYS: [&str; 9] = [
     "Controls",
     "Notes",
     "Battery",
+    "LocalSend",
 ];
 
 const HYSTERESIS_BAND_FACTOR: f64 = 0.55;

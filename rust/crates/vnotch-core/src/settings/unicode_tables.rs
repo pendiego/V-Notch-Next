@@ -69,15 +69,17 @@ const fn fold_latin_base(ch: char) -> Option<char> {
     if let Some(mapped) = fold_latin_a_to_i(ch) {
         return Some(mapped);
     }
-    fold_latin_n_to_z(ch)
+    if let Some(mapped) = fold_latin_n_to_z(ch) {
+        return Some(mapped);
+    }
+    fold_latin_j_to_w(ch)
 }
 
 const fn fold_latin_a_to_i(ch: char) -> Option<char> {
     match ch {
         '\u{00C0}'..='\u{00C5}'
         | '\u{00E0}'..='\u{00E5}'
-        | '\u{0102}'
-        | '\u{0103}'
+        | '\u{0100}'..='\u{0105}'
         | '\u{1EA0}'..='\u{1EB7}' => Some('a'),
         '\u{00C7}' | '\u{00E7}' | '\u{0106}'..='\u{010D}' => Some('c'),
         '\u{00D0}' | '\u{00F0}' | '\u{010E}'..='\u{0111}' => Some('d'),
@@ -85,6 +87,8 @@ const fn fold_latin_a_to_i(ch: char) -> Option<char> {
         | '\u{00E8}'..='\u{00EB}'
         | '\u{0112}'..='\u{011B}'
         | '\u{1EB8}'..='\u{1EC7}' => Some('e'),
+        '\u{011C}'..='\u{0123}' => Some('g'),
+        '\u{0124}'..='\u{0127}' => Some('h'),
         '\u{00CC}'..='\u{00CF}'
         | '\u{00EC}'..='\u{00EF}'
         | '\u{0128}'..='\u{0130}'
@@ -117,6 +121,18 @@ const fn fold_latin_n_to_z(ch: char) -> Option<char> {
         | '\u{0176}'..='\u{0178}'
         | '\u{1EF2}'..='\u{1EF9}' => Some('y'),
         '\u{0179}'..='\u{017E}' => Some('z'),
+        _ => None,
+    }
+}
+
+const fn fold_latin_j_to_w(ch: char) -> Option<char> {
+    match ch {
+        '\u{0154}'..='\u{0159}' => Some('r'),
+        '\u{0134}'..='\u{0135}' => Some('j'),
+        '\u{0136}'..='\u{0137}' => Some('k'),
+        '\u{0139}'..='\u{013E}' | '\u{0141}'..='\u{0142}' => Some('l'),
+        '\u{0162}'..='\u{0167}' => Some('t'),
+        '\u{0174}'..='\u{0175}' => Some('w'),
         _ => None,
     }
 }

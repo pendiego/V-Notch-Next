@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "Metin Saati",
   "settings.cornerRadius": "Köşe Yuvarlama Yarıçapı",
   "settings.cornerRadius.hint": "Daha keskin köşeler veya yumuşak Dynamic Island görünümü için ayarlayın.",
-  "settings.currentVersion": "Mevcut sürüm: {0}",
   "settings.disableAutoClose": "Tıklayınca Kapat (otomatik kapanmasın)",
   "settings.disableAutoClose.hint": "İmleç uzaklaştığında çentiği açık tutar; kapatmak için tıklamanız gerekir.",
   "settings.display": "AYGITLAR",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "GPU ile Kırılma İşleme (deneysel)",
   "settings.gpuRefraction.hint": "Camdaki ışık kırılmasını CPU yerine GPU ile hesaplayarak işlemci kullanımını azaltır. Görünüm değişirse veya GPU desteklemiyorsa kapatın.",
   "settings.header.privacy": "GİZLİLİK VE ÇEVRİMDIŞI MOD",
+  "settings.header.subtitle": "Davranışı, görünümü ve sistem entegrasyonunu ayarlayın.",
   "settings.height": "Yükseklik",
   "settings.height.hint": "Daraltılmış çentiğin yüksekliğini ayarlar.",
   "settings.helloGreeting": "Başlangıçta selamlama animasyonu",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "Çubuk yüksekliği",
   "settings.aiUsage.motionIntensity": "Hareket yoğunluğu",
   "settings.about.section": "HAKKINDA",
-  "settings.credit.fork": "w0otdev'in V-Notch çatalı",
-  "settings.about.version": "Sürüm",
   "settings.native.notWired": "C# uygulaması için kaydedildi; yerel uygulama bunu henüz kullanmıyor.",
   "settings.capture": "Ekran yakalama",
   "settings.capture.hint": "Alan ve tam ekran görüntüleri, metin tanıma (OCR), renk seçici ve QR tarama. Bir özelliği kapatmak için kısayolunu temizleyin.",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "Hap: OBS kaydı ve yayını",
   "settings.pillStatusSteam": "Hap: Steam indirmeleri",
   "settings.pillStatusVpn": "Hap: VPN bağlantısı",
-  "settings.remindersEnabled": "Notlar'dan hatırlatıcıları göster"
+  "settings.remindersEnabled": "Notlar'dan hatırlatıcıları göster",
+  "settings.hotkey.reserved": "Windows bu kısayolu kendisi için ayırır. Başka bir tane seçin.",
+  "settings.hotkey.taken": "Zaten “{0}” tarafından kullanılıyor. Önce o kısayolu temizleyin veya başka birini seçin.",
+  "settings.unit.days": " gün",
+  "settings.hotkey.press": "Kısayola basın (Backspace temizler)",
+  "settings.hotkey.none": "Yok",
+  "settings.hotkey.refused": "Kaydedilmedi: başka bir program bu kısayolu zaten kullanıyor veya Windows onu ayırıyor."
 }

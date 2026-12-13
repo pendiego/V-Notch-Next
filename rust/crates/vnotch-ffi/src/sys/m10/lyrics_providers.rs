@@ -972,15 +972,42 @@ fn filter_and_order_tracks(text: &str, cfg: &SubtitleConfigJson) -> Vec<YoutubeS
     let Ok(parsed_yt) = parse_youtube_payload(YoutubeParseKind::InnerTubePlayer, text) else {
         return Vec::new();
     };
+    let native = native_language(&parsed_yt.subtitle_tracks);
     let eligible: Vec<YoutubeSubtitleTrack> = parsed_yt
         .subtitle_tracks
         .into_iter()
         .filter(|t| cfg.allow_auto_generated || !t.is_auto_generated)
         .collect();
-    order_subtitle_tracks(&eligible, &cfg.preferred_language)
-        .into_iter()
-        .cloned()
-        .collect()
+    order_subtitle_tracks(
+        &eligible,
+        &resolve_subtitle_modes(&cfg.preferred_language, &native),
+    )
+    .into_iter()
+    .cloned()
+    .collect()
+}
+
+/// The language the video is spoken in: its auto-generated track's, else the first listed track's.
+fn native_language(tracks: &[YoutubeSubtitleTrack]) -> String {
+    tracks
+        .iter()
+        .find(|t| t.is_auto_generated)
+        .or_else(|| tracks.first())
+        .map_or_else(String::new, |t| t.language_code.clone())
+}
+
+/// The settings' subtitle modes (`native`, `english`, `auto`) as language codes in the same order; other tokens
+/// are language codes already and pass through.
+fn resolve_subtitle_modes(priority: &str, native: &str) -> String {
+    priority
+        .split(',')
+        .map(|token| match token.trim().to_ascii_lowercase().as_str() {
+            "native" => native.to_owned(),
+            "english" => "en".to_owned(),
+            other => other.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn strip_fmt_srv3(url: &str) -> String {
@@ -1064,5 +1091,32 @@ mod tests {
         assert!(host.try_serve_or_coalesce_subtitles(("v1|en|true", "v1"), 2, true));
         let waiters = host.sub_in_flight.lock().remove("v1|en|true");
         assert_eq!(waiters, Some(vec![1, 2]));
+    }
+}
+
+#[cfg(test)]
+mod subtitle_mode_tests {
+    use super::*;
+
+    fn track(code: &str, auto: bool) -> YoutubeSubtitleTrack {
+        YoutubeSubtitleTrack {
+            language_code: code.to_owned(),
+            is_auto_generated: auto,
+            ..YoutubeSubtitleTrack::default()
+        }
+    }
+
+    #[test]
+    fn native_mode_follows_the_spoken_language_and_the_listed_order_wins() {
+        let tracks = [track("en", false), track("pt", false), track("pt", true)];
+        let native = native_language(&tracks);
+        assert_eq!(native, "pt");
+        let order = |priority: &str| {
+            let pref = resolve_subtitle_modes(priority, &native);
+            order_subtitle_tracks(&tracks, &pref)[0].language_code.clone()
+        };
+        assert_eq!(order("native,english,auto"), "pt");
+        assert_eq!(order("english,native,auto"), "en");
+        assert_eq!(native_language(&[track("ja", false), track("en", false)]), "ja");
     }
 }

@@ -87,11 +87,22 @@ fn spawn(job: impl FnOnce() + Send + 'static) {
 /// The folder screenshots go to: the setting when it names one, else `Pictures\V-Notch`.
 #[must_use]
 pub fn screenshot_dir(setting: &str) -> PathBuf {
-    let typed = setting.trim();
+    resolve_screenshot_dir(setting, &pictures_dir())
+}
+
+/// [`screenshot_dir`] over the Pictures folder `pictures`: a relative setting is taken under it (never under the
+/// process's working directory, which is wherever Windows started the app), and the quotes Explorer's "Copy as path"
+/// adds are dropped.
+fn resolve_screenshot_dir(setting: &str, pictures: &Path) -> PathBuf {
+    let typed = setting.trim().trim_matches('"').trim();
     if typed.is_empty() {
-        pictures_dir().join(FOLDER)
+        return pictures.join(FOLDER);
+    }
+    let typed = PathBuf::from(typed);
+    if typed.is_absolute() {
+        typed
     } else {
-        PathBuf::from(typed)
+        pictures.join(typed)
     }
 }
 
@@ -242,4 +253,26 @@ fn copy_payload(payload: &Payload) -> Result<(), String> {
         }
     }
     Err("the clipboard is busy".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screenshot_folder_is_resolved_under_pictures_unless_absolute() {
+        let pictures = Path::new(r"C:\Users\me\Pictures");
+        assert_eq!(
+            resolve_screenshot_dir("", pictures),
+            PathBuf::from(r"C:\Users\me\Pictures\V-Notch")
+        );
+        assert_eq!(
+            resolve_screenshot_dir("Shots", pictures),
+            PathBuf::from(r"C:\Users\me\Pictures\Shots")
+        );
+        assert_eq!(
+            resolve_screenshot_dir("\"D:\\Shots\" ", pictures),
+            PathBuf::from(r"D:\Shots")
+        );
+    }
 }

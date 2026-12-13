@@ -38,6 +38,7 @@ pub struct MigrationDiagnostic {
 /// Builds a [`MigrationDiagnostic`] describing why `migrate_json_str` rejected `raw_json`.
 #[must_use]
 pub fn diagnose_migration_invalid_arg(raw_json: &str) -> MigrationDiagnostic {
+    let raw_json = raw_json.trim_start_matches('\u{feff}');
     if trim_unicode_whitespace(raw_json).is_empty() {
         return MigrationDiagnostic {
             error_code: "INVALID_SETTINGS",
@@ -150,6 +151,8 @@ pub fn migrate_json_str(
     raw_json: &str,
     protector: &dyn SecretProtector,
 ) -> Result<MigrationOutcome, VnCoreError> {
+    // Notepad and other editors save UTF-8 with a BOM, which JSON parsers reject.
+    let raw_json = raw_json.trim_start_matches('\u{feff}');
     if trim_unicode_whitespace(raw_json).is_empty() {
         return Err(VnCoreError::InvalidArg("settings JSON is null or empty"));
     }

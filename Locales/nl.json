@@ -347,7 +347,6 @@
   "settings.clockPageStyle.wordclock": "Woordklok",
   "settings.cornerRadius": "Hoekradius",
   "settings.cornerRadius.hint": "Kies rechtere hoeken voor meer ruimte of afgeronde hoeken in de stijl van Dynamic Island.",
-  "settings.currentVersion": "Huidige versie: {0}",
   "settings.disableAutoClose": "Klikken om te sluiten (geen autosluiting)",
   "settings.disableAutoClose.hint": "Houdt de notch open wanneer de cursor weggaat; klik om hem handmatig te sluiten.",
   "settings.display": "APPARATEN",
@@ -457,6 +456,7 @@
   "settings.gpuRefraction": "Lichtbreking via GPU (experimenteel)",
   "settings.gpuRefraction.hint": "Berekent glasbreking op de GPU in plaats van de CPU om het processorgebruik te verlagen. Schakel uit als de weergave afwijkt of je GPU dit niet ondersteunt.",
   "settings.header.privacy": "PRIVACY EN OFFLINE MODUS",
+  "settings.header.subtitle": "Pas gedrag, uiterlijk en systeemintegratie aan.",
   "settings.height": "Hoogte",
   "settings.height.hint": "Past de hoogte van de ingeklapte notch aan.",
   "settings.helloGreeting": "Begroeting bij opstarten",
@@ -1410,8 +1410,6 @@
   "settings.aiUsage.barHeight": "Balkhoogte",
   "settings.aiUsage.motionIntensity": "Bewegingsintensiteit",
   "settings.about.section": "OVER",
-  "settings.credit.fork": "Fork van V-Notch door w0otdev",
-  "settings.about.version": "Versie",
   "settings.native.notWired": "Opgeslagen voor de C#-app; de native app gebruikt dit nog niet.",
   "settings.capture": "Schermopname maken",
   "settings.capture.hint": "Screenshots van een gebied en van het hele scherm, tekstherkenning (OCR), kleurkiezer en QR-scan. Wis een sneltoets om die functie uit te schakelen.",
@@ -1496,5 +1494,11 @@
   "settings.pillStatusObs": "Pil: OBS-opname en -streaming",
   "settings.pillStatusSteam": "Pil: Steam-downloads",
   "settings.pillStatusVpn": "Pil: VPN-verbinding",
-  "settings.remindersEnabled": "Herinneringen uit Notities tonen"
+  "settings.remindersEnabled": "Herinneringen uit Notities tonen",
+  "settings.hotkey.reserved": "Windows houdt deze sneltoets voor zichzelf. Kies een andere.",
+  "settings.hotkey.taken": "Al in gebruik door „{0}”. Wis eerst die sneltoets of kies een andere.",
+  "settings.unit.days": " dagen",
+  "settings.hotkey.press": "Druk op de sneltoets (Backspace wist)",
+  "settings.hotkey.none": "Geen",
+  "settings.hotkey.refused": "Niet geregistreerd: een ander programma gebruikt deze sneltoets al, of Windows houdt hem gereserveerd."
 }

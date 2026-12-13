@@ -107,6 +107,8 @@ pub(crate) struct Shell {
     /// Pixels per DIP of the monitor the notch is on; the pill's painters draw in pixels.
     scale: f32,
     last_accent: Option<(u8, u8, u8)>,
+    /// The glass look last pushed (`Some(None)`: pushed as off), so a settings change re-pushes it once.
+    last_glass: Option<Option<crate::glass::GlassLook>>,
 }
 
 impl Shell {
@@ -144,6 +146,7 @@ impl Shell {
             look: PillLook::Notch,
             scale: 1.0,
             last_accent: None,
+            last_glass: None,
         }
     }
 
@@ -237,14 +240,19 @@ impl Shell {
         page_size(&self.pages, self.view, self.metrics.island)
     }
 
-    /// Starts expanding or collapsing; returns whether anything changed. Opening shows the Media page unless the
-    /// settings reopen the last page.
+    /// Starts expanding or collapsing; returns whether anything changed. Opening shows the Media page (the first tab
+    /// when Media is hidden) unless the settings reopen the last page.
     pub(crate) fn set_expanded(&mut self, expanded: bool, cfg: &NotchSettings) -> bool {
         if self.rt.is_expanded() == expanded {
             return false;
         }
         if expanded && !cfg.reopen_last_view_on_expand {
-            self.set_view(NotchView::Media);
+            let home = if self.tabs.contains(&NotchView::Media) {
+                NotchView::Media
+            } else {
+                self.tabs.first().copied().unwrap_or(NotchView::Media)
+            };
+            self.set_view(home);
         }
         if expanded {
             // Opening the notch another way removes the completion overlay.
@@ -453,6 +461,11 @@ impl Shell {
         if self.last_accent != Some(accent) {
             self.last_accent = Some(accent);
             crate::slint_ui::sync_accent(cx.ui);
+        }
+        let glass = crate::glass::look(cfg, accent);
+        if self.last_glass != Some(glass) {
+            self.last_glass = Some(glass);
+            push_glass(&cx.ui.global::<NotchBridge<'_>>(), glass);
         }
         let saver = self.pill.battery_saver();
         if saver != self.saver_seen {
@@ -868,6 +881,22 @@ fn page_size(pages: &[Box<dyn NotchPage>], view: NotchView, island: bool) -> (f6
         || crate::widgets::notch_chrome::page_size(view, island),
         |p| p.size(island),
     )
+}
+
+/// Pushes the glass skin's look to the notch body, or switches the skin off.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "an outline width in tenths of a DIP is far below f32's exact integers"
+)]
+fn push_glass(bridge: &NotchBridge<'_>, look: Option<crate::glass::GlassLook>) {
+    let color = |(r, g, b, a): crate::glass::Rgba| slint::Color::from_argb_u8(a, r, g, b);
+    bridge.set_glass(look.is_some());
+    if let Some(look) = look {
+        bridge.set_glass_fill(color(look.fill));
+        bridge.set_glass_edge(color(look.edge));
+        bridge.set_glass_edge_width(look.edge_tenths as f32 / 10.0);
+        bridge.set_glass_sheen(color(look.sheen));
+    }
 }
 
 /// Replaces the tab model's rows with `shown`.
