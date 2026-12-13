@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -14,14 +14,19 @@ use std::time::Duration;
 use reqwest::Url;
 use reqwest::blocking::{Body, Client};
 
+use super::cert;
 use super::dto::{FileDto, PrepareResponse, PrepareUpload};
 use super::{DeviceInfo, Item, Phone};
 use crate::log;
 
 const FAILED: &str = "clipboard.sendFailed";
+/// The internal reason of a stopped send; never shown.
+const CANCELLED: &str = "cancelled";
 /// How long the phone's user has to accept.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(180);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How often a send waiting for the phone checks for a cancel.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// What a send reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,15 +37,22 @@ pub enum Event {
     Done,
     /// The `i18n` key of why it stopped.
     Failed(&'static str),
+    /// Stopped on request.
+    Cancelled,
 }
 
-/// Sends `items` to `target` on its own thread.
-pub fn spawn(target: Phone, items: Vec<Item>, me: DeviceInfo) -> Receiver<Event> {
+/// Sends `items` to `target` on its own thread; setting `cancelled` stops it.
+pub fn spawn(
+    target: Phone,
+    items: Vec<Item>,
+    me: DeviceInfo,
+    cancelled: Arc<AtomicBool>,
+) -> Receiver<Event> {
     let (tx, rx) = mpsc::channel();
     let fallback = tx.clone();
     let spawned = thread::Builder::new()
         .name("vnotch-localsend-send".to_owned())
-        .spawn(move || run(&target, items, &me, &tx));
+        .spawn(move || run(&target, items, &me, &cancelled, &tx));
     if let Err(e) = spawned {
         log::error("LOCALSEND", &format!("send thread failed: {e}"));
         let _ = fallback.send(Event::Failed(FAILED));
@@ -48,26 +60,39 @@ pub fn spawn(target: Phone, items: Vec<Item>, me: DeviceInfo) -> Receiver<Event>
     rx
 }
 
-fn run(target: &Phone, items: Vec<Item>, me: &DeviceInfo, tx: &Sender<Event>) {
-    let event = match send(target, items, me, tx) {
+fn run(
+    target: &Phone,
+    items: Vec<Item>,
+    me: &DeviceInfo,
+    cancelled: &Arc<AtomicBool>,
+    tx: &Sender<Event>,
+) {
+    let event = match send(target, items, me, tx, cancelled) {
         Ok(()) => Event::Done,
+        Err(CANCELLED) => Event::Cancelled,
         Err(key) => Event::Failed(key),
     };
     let _ = tx.send(event);
 }
 
 /// The HTTP(S) client for one send: no proxy on the LAN, no overall timeout (large files take long).
-fn client() -> Result<Client, &'static str> {
+fn client(cert: Option<&cert::Cert>) -> Result<Client, &'static str> {
     // shortcut: the phone's self-signed certificate is accepted without pinning its SHA-256 to the fingerprint; no
     // protection against a MITM on the LAN. Pin it once devices are remembered.
-    Client::builder()
+    let mut builder = Client::builder()
         .no_proxy()
         .tls_danger_accept_invalid_certs(true)
         .tls_danger_accept_invalid_hostnames(true)
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(None::<Duration>)
-        .build()
-        .map_err(|e| failed("client", &e))
+        .timeout(None::<Duration>);
+    // Phones refuse an HTTPS handshake without a client certificate (see `cert`).
+    if let Some(cert) = cert {
+        match reqwest::Identity::from_pkcs12_der(&cert.pfx, cert::password()) {
+            Ok(identity) => builder = builder.identity(identity),
+            Err(e) => log::error("LOCALSEND", &format!("client certificate unusable: {}", chain(&e))),
+        }
+    }
+    builder.build().map_err(|e| failed("client", &e))
 }
 
 fn send(
@@ -75,11 +100,17 @@ fn send(
     items: Vec<Item>,
     me: &DeviceInfo,
     tx: &Sender<Event>,
+    cancelled: &Arc<AtomicBool>,
 ) -> Result<(), &'static str> {
-    let client = client()?;
+    let cert = if target.https { cert::load_or_create() } else { None };
+    let me = &DeviceInfo {
+        fingerprint: cert.as_ref().map_or_else(|| me.fingerprint.clone(), |c| c.fingerprint.clone()),
+        ..me.clone()
+    };
+    let client = client(cert.as_ref())?;
     let scheme = if target.https { "https" } else { "http" };
     let base = format!("{scheme}://{}:{}/api/localsend/v2", target.ip, target.port);
-    let Some(session) = prepare(&client, &base, &items, me)? else {
+    let Some(session) = prepare(&client, &base, &items, me, cancelled)? else {
         return Ok(());
     };
     let total: u64 = items
@@ -94,15 +125,18 @@ fn send(
         let Some(token) = session.files.get(&id) else {
             continue;
         };
-        let counting = Counting::start(&sent, total, tx);
+        let counting = Counting::start(&sent, total, tx, cancelled);
         let ids = [
             ("sessionId", session.session_id.as_str()),
             ("fileId", &id),
             ("token", token),
         ];
-        if upload(&client, url(&base, "upload", &ids), item, counting).is_err() {
+        let stopped = cancelled.load(Ordering::Acquire);
+        if stopped || upload(&client, url(&base, "upload", &ids), item, counting).is_err() {
             cancel(&client, &base, &session.session_id);
-            return Err(FAILED);
+            // A cancel mid-upload surfaces as a failed read.
+            let stopped = stopped || cancelled.load(Ordering::Acquire);
+            return Err(if stopped { CANCELLED } else { FAILED });
         }
     }
     Ok(())
@@ -130,6 +164,7 @@ fn prepare(
     base: &str,
     items: &[Item],
     me: &DeviceInfo,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<Option<PrepareResponse>, &'static str> {
     let files = items
         .iter()
@@ -140,10 +175,47 @@ fn prepare(
         info: me.clone(),
         files,
     };
+    // The request blocks until the phone's user answers; it runs apart so a cancel returns at once. If the phone
+    // accepts after that, the request's thread ends the session it opened.
+    let (tx, rx) = mpsc::channel();
+    let (client, base, flag) = (client.clone(), base.to_owned(), Arc::clone(cancel));
+    thread::Builder::new()
+        .name("vnotch-localsend-prepare".to_owned())
+        .spawn(move || {
+            let answer = prepare_request(&client, &base, &body);
+            if let Ok(Some(session)) = &answer
+                && flag.load(Ordering::Acquire)
+            {
+                self::cancel(&client, &base, &session.session_id);
+            }
+            let _ = tx.send(answer);
+        })
+        .map_err(|e| {
+            log::error("LOCALSEND", &format!("prepare thread failed: {e}"));
+            FAILED
+        })?;
+    loop {
+        match rx.recv_timeout(CANCEL_POLL) {
+            Ok(answer) => return answer,
+            Err(mpsc::RecvTimeoutError::Timeout) if cancel.load(Ordering::Acquire) => {
+                return Err(CANCELLED);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(FAILED),
+        }
+    }
+}
+
+/// The blocking `prepare-upload` request; `None` when the phone took everything at once (a text message, 204).
+fn prepare_request(
+    client: &Client,
+    base: &str,
+    body: &PrepareUpload,
+) -> Result<Option<PrepareResponse>, &'static str> {
     let reply = client
         .post(format!("{base}/prepare-upload"))
         .timeout(ACCEPT_TIMEOUT)
-        .json(&body)
+        .json(body)
         .send()
         .map_err(|e| failed("prepare-upload", &e))?;
     match reply.status().as_u16() {
@@ -178,7 +250,7 @@ fn upload(client: &Client, url: Option<Url>, item: Item, counting: Counting<()>)
         }
     };
     let reply = client.post(url).body(body).send().map_err(|e| {
-        log::error("LOCALSEND", &format!("upload: {e}"));
+        log::error("LOCALSEND", &format!("upload: {}", chain(&e)));
     })?;
     if reply.status().as_u16() != 200 {
         log::error("LOCALSEND", &format!("upload answered {}", reply.status()));
@@ -194,17 +266,19 @@ struct Counting<R> {
     total: u64,
     last: u8,
     tx: Sender<Event>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl Counting<()> {
-    /// A counter of the `total` bytes to send that carries on from what `sent` holds.
-    fn start(sent: &Arc<AtomicU64>, total: u64, tx: &Sender<Event>) -> Self {
+    /// A counter of the `total` bytes to send that carries on from what `sent` holds; reading stops once `cancel` is set.
+    fn start(sent: &Arc<AtomicU64>, total: u64, tx: &Sender<Event>, cancel: &Arc<AtomicBool>) -> Self {
         Self {
             inner: (),
             last: percent(sent.load(Ordering::Relaxed), total),
             sent: Arc::clone(sent),
             total,
             tx: tx.clone(),
+            cancel: Arc::clone(cancel),
         }
     }
 
@@ -215,12 +289,16 @@ impl Counting<()> {
             total: self.total,
             last: self.last,
             tx: self.tx,
+            cancel: self.cancel,
         }
     }
 }
 
 impl<R: Read> Read for Counting<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cancel.load(Ordering::Acquire) {
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled"));
+        }
         let n = self.inner.read(buf)?;
         let sent = self.sent.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
         let pct = percent(sent, self.total);
@@ -237,8 +315,20 @@ fn percent(sent: u64, total: u64) -> u8 {
 }
 
 fn failed(what: &str, e: &reqwest::Error) -> &'static str {
-    log::error("LOCALSEND", &format!("{what}: {e}"));
+    log::error("LOCALSEND", &format!("{what}: {}", chain(e)));
     FAILED
+}
+
+/// `e` and every error under it ("error sending request" alone hides a TLS or socket cause).
+fn chain(e: &dyn std::error::Error) -> String {
+    let mut text = e.to_string();
+    let mut source = e.source();
+    while let Some(inner) = source {
+        text.push_str(": ");
+        text.push_str(&inner.to_string());
+        source = inner.source();
+    }
+    text
 }
 
 fn item_size(item: &Item) -> u64 {
@@ -318,13 +408,15 @@ mod tests {
             ip: Ipv4Addr::LOCALHOST,
             port,
             https: false,
+            kind: crate::localsend::DeviceKind::Mobile,
+            model: None,
         };
         (phone, worker)
     }
 
     fn events_of(phone: &Phone, items: Vec<Item>) -> Vec<Event> {
         let (tx, rx) = mpsc::channel();
-        run(phone, items, &DeviceInfo::default(), &tx);
+        run(phone, items, &DeviceInfo::default(), &Arc::default(), &tx);
         rx.try_iter().collect()
     }
 

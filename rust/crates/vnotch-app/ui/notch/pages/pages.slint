@@ -5,6 +5,7 @@ import { MediaPage } from "media.slint";
 import { TimerPage } from "timer.slint";
 import { ControlsPage } from "controls.slint";
 import { BatteryPage } from "battery.slint";
+import { LocalSendPage } from "localsend.slint";
 import { AiUsagePage } from "ai_usage.slint";
 import { AudioPage } from "audio.slint";
 import { CameraPage } from "camera.slint";
@@ -26,6 +27,10 @@ export component NotchPages {
         height: root.height;
     }
     if page == "battery": BatteryPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "localsend": LocalSendPage {
         width: root.width;
         height: root.height;
     }

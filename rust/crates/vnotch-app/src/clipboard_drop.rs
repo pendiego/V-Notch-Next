@@ -66,6 +66,54 @@ const CF_HDROP: u16 = 15;
 #[cfg(windows)]
 const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 
+/// Files dropped on the LocalSend page, with the device shown as the recipient when they were dropped; the page takes
+/// them on its next tick.
+static LOCALSEND_DROPS: Mutex<Option<(u64, Vec<String>)>> = Mutex::new(None);
+/// Whether the LocalSend page is the active one: file drops then go to it instead of the tray.
+static LOCALSEND_ACCEPTING: AtomicBool = AtomicBool::new(false);
+/// The device a drop on the LocalSend page goes to; `None` refuses drops (no device picked).
+static LOCALSEND_TARGET: Mutex<Option<u64>> = Mutex::new(None);
+
+/// The LocalSend page is the active page with `target` as the recipient a drop goes to, or (`on` false) stopped
+/// being it, which also drops what it has not taken yet.
+pub fn set_localsend_accepting(on: bool, target: Option<u64>) {
+    *LOCALSEND_TARGET
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = target.filter(|_| on);
+    LOCALSEND_ACCEPTING.store(on, std::sync::atomic::Ordering::Release);
+    if !on {
+        LOCALSEND_DROPS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
+}
+
+fn localsend_target() -> Option<u64> {
+    *LOCALSEND_TARGET
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The files dropped since the last call and the recipient they were dropped for.
+pub fn take_localsend_drops() -> Option<(u64, Vec<String>)> {
+    LOCALSEND_DROPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+/// Queues `files` for `target`; a drop for another device replaces what that one has not taken.
+fn queue_localsend(target: u64, files: Vec<String>) {
+    let mut drops = LOCALSEND_DROPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match drops.as_mut() {
+        Some((id, queued)) if *id == target => queued.extend(files),
+        _ => *drops = Some((target, files)),
+    }
+}
+
 /// State shared between the Clipboard page and its drop target.
 #[derive(Debug, Default)]
 pub struct DropState {
@@ -345,8 +393,12 @@ impl DropSink {
             && !self.state.dragging_out.load(Ordering::Acquire)
     }
 
-    /// Whether `data` can be dropped now: any storable content on the history page, or local files on the shelf.
+    /// Whether `data` can be dropped now: local files on the LocalSend page with a recipient shown, any storable
+    /// content on the history page, or local files on the shelf.
     fn accepts(&self, data: &IDataObject) -> bool {
+        if LOCALSEND_ACCEPTING.load(Ordering::Acquire) {
+            return localsend_target().is_some() && has_format(data, CF_HDROP) && can_take(data);
+        }
         (self.open() && can_take(data))
             || (self.shelf.is_open() && has_format(data, CF_HDROP) && can_take(data))
     }
@@ -408,9 +460,15 @@ impl IDropTarget_Impl for DropSink_Impl {
             Ok(data) if take => read_payload(data),
             _ => None,
         };
-        let copy = payload.is_some();
+        let mut copy = payload.is_some();
         if let Some(payload) = payload {
-            if self.open() {
+            if LOCALSEND_ACCEPTING.load(Ordering::Acquire) {
+                // The recipient is the one shown when the files landed, never one picked later.
+                match localsend_target() {
+                    Some(target) => queue_localsend(target, payload.files),
+                    None => copy = false,
+                }
+            } else if self.open() {
                 let category = self.state.target_category();
                 let _ = self.jobs.send(Job::ImportDrop {
                     payload: Box::new(payload),
@@ -588,4 +646,28 @@ pub fn revoke(_hwnd: *mut std::ffi::c_void) {}
 #[cfg(not(windows))]
 pub fn drag_out(_payload: &Payload) -> Result<(), String> {
     Err("unsupported on this platform".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // One test: the LocalSend drop slots are process-wide statics.
+    #[test]
+    fn localsend_drops_stay_bound_to_their_recipient_and_die_with_the_page() {
+        set_localsend_accepting(true, Some(7));
+        queue_localsend(7, vec!["a".into()]);
+        queue_localsend(7, vec!["b".into()]);
+        set_localsend_accepting(true, Some(9));
+        assert_eq!(take_localsend_drops(), Some((7, vec!["a".into(), "b".into()])));
+
+        queue_localsend(9, vec!["c".into()]);
+        set_localsend_accepting(false, Some(9));
+        assert_eq!(take_localsend_drops(), None);
+        assert_eq!(localsend_target(), None);
+
+        set_localsend_accepting(true, None);
+        assert_eq!(localsend_target(), None);
+        set_localsend_accepting(false, None);
+    }
 }

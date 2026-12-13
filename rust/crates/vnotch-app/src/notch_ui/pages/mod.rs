@@ -15,6 +15,7 @@ mod battery;
 mod camera;
 pub(crate) mod clipboard;
 mod controls;
+mod localsend;
 pub(crate) mod media;
 mod notes;
 pub(crate) mod svg;
@@ -94,6 +95,7 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(timer::Timer::default()),
         Box::new(controls::Controls::default()),
         Box::new(battery::Battery::default()),
+        Box::new(localsend::LocalSend::default()),
         Box::new(ai_usage::AiUsage::default()),
         Box::new(audio::Audio::default()),
         Box::new(camera::Camera::default()),

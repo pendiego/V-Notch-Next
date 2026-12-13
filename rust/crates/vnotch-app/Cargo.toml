@@ -13,6 +13,7 @@ name = "vnotch"
 path = "src/main.rs"
 
 [dependencies]
+socket2 = "0.6"
 vnotch-core = { path = "../vnotch-core" }
 vnotch-ffi = { path = "../vnotch-ffi" }
 tokio.workspace = true

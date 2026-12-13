@@ -6077,6 +6077,7 @@ dependencies = [
  "slint",
  "slint-build",
  "smithay-client-toolkit 0.19.2",
+ "socket2",
  "tokio",
  "vnotch-core",
  "vnotch-ffi",
