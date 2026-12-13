@@ -7,15 +7,17 @@
 #[cfg(windows)]
 use std::io::Read;
 #[cfg(windows)]
-use std::os::windows::process::CommandExt;
+use std::fs::File;
+#[cfg(windows)]
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 #[cfg(windows)]
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::process::{Child, Command, ExitStatus, Stdio};
 #[cfg(windows)]
 use std::ptr;
 #[cfg(windows)]
 use std::sync::mpsc;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
@@ -28,11 +30,20 @@ use serde::Deserialize;
 #[cfg(windows)]
 use vnotch_core::setup::STARTUP_REGISTRY_PATH;
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows_sys::Win32::Foundation::{
+    ERROR_SUCCESS, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+};
+#[cfg(windows)]
+use windows_sys::Win32::System::Pipes::CreatePipe;
 #[cfg(windows)]
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 #[cfg(windows)]
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+    GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_FORCEOFFFEEDBACK, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+};
 
 #[cfg(windows)]
 use crate::log;
@@ -105,6 +116,7 @@ pub fn parse_devices(json: &str) -> Vec<WirelessDevice> {
 pub struct BatteryHubFeed {
     devices: Arc<Mutex<Vec<WirelessDevice>>>,
     wanted: Arc<Mutex<bool>>,
+    ready: Arc<AtomicBool>,
     worker: Thread,
 }
 
@@ -130,13 +142,17 @@ impl BatteryHubFeed {
     fn spawn(wanted: bool, prewarm: bool) -> Self {
         let devices = Arc::new(Mutex::new(Vec::new()));
         let wanted = Arc::new(Mutex::new(wanted));
-        let (worker_devices, worker_wanted) = (Arc::clone(&devices), Arc::clone(&wanted));
-        let worker = thread::spawn(move || run_feed(&worker_devices, &worker_wanted, prewarm))
+        let ready = Arc::new(AtomicBool::new(false));
+        let (worker_devices, worker_wanted, worker_ready) =
+            (Arc::clone(&devices), Arc::clone(&wanted), Arc::clone(&ready));
+        let worker =
+            thread::spawn(move || run_feed(&worker_devices, &worker_wanted, &worker_ready, prewarm))
             .thread()
             .clone();
         Self {
             devices,
             wanted,
+            ready,
             worker,
         }
     }
@@ -159,10 +175,21 @@ impl BatteryHubFeed {
             .lock()
             .map_or_else(|_| Vec::new(), |d| d.clone())
     }
+
+    /// Whether the first refresh has finished (with devices, none, or an error), so an empty list means none.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
 }
 
 #[cfg(windows)]
-fn run_feed(devices: &Mutex<Vec<WirelessDevice>>, wanted: &Mutex<bool>, prewarm: bool) {
+fn run_feed(
+    devices: &Mutex<Vec<WirelessDevice>>,
+    wanted: &Mutex<bool>,
+    ready: &AtomicBool,
+    prewarm: bool,
+) {
     let mut last_error: Option<String> = None;
     let mut first = prewarm;
     loop {
@@ -185,6 +212,7 @@ fn run_feed(devices: &Mutex<Vec<WirelessDevice>>, wanted: &Mutex<bool>, prewarm:
             }
         };
         publish_if_changed(devices, list);
+        ready.store(true, Ordering::Release);
         thread::park_timeout(REFRESH_INTERVAL);
     }
 }
@@ -273,48 +301,137 @@ fn query(exe: &Path) -> Result<Vec<WirelessDevice>, String> {
 
 #[cfg(windows)]
 fn query_within(exe: &Path, timeout: Duration) -> Result<Vec<WirelessDevice>, String> {
-    let mut child = Command::new(exe)
-        .arg("--json")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("BatteryHub start failed: {e}"))?;
-    let mut stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "BatteryHub has no stdout".to_owned())?;
+    let (process, stdout) = spawn_quiet(exe)?;
     let (sender, output) = mpsc::channel();
     thread::spawn(move || {
         let mut text = String::new();
-        let _ = stdout.read_to_string(&mut text);
+        let _ = File::from(stdout).read_to_string(&mut text);
         let _ = sender.send(text);
     });
     let deadline = Instant::now() + timeout;
-    let status = wait_exit(&mut child, deadline)?;
+    let code = wait_exit(&process, deadline)?;
     let left = deadline.saturating_duration_since(Instant::now());
     match output.recv_timeout(left) {
-        Ok(text) if status.success() => Ok(parse_devices(&text)),
-        Ok(_) => Err(format!("BatteryHub --json exited with {status}")),
+        Ok(text) if code == 0 => Ok(parse_devices(&text)),
+        Ok(_) => Err(format!("BatteryHub --json exited with code {code}")),
         Err(_) => Err("BatteryHub --json output timed out".to_owned()),
     }
 }
 
-/// Waits for `child` to exit by `deadline`; past it the child is killed and reaped.
+/// Starts `exe --json` with its stdout on a pipe and returns the process and the pipe's read end.
+///
+/// `BatteryHub` is a GUI program: started the usual way, Windows shows the "app starting" cursor for the seconds it
+/// takes to read the receivers. `STARTF_FORCEOFFFEEDBACK` keeps the cursor as it is; std cannot set it on stable Rust
+/// (`startupinfo_force_feedback` is unstable), so this calls `CreateProcessW`. The handle list makes the child inherit
+/// only the pipe's write end.
 #[cfg(windows)]
-fn wait_exit(child: &mut Child, deadline: Instant) -> Result<ExitStatus, String> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("BatteryHub --json timed out".to_owned());
-            }
+fn spawn_quiet(exe: &Path) -> Result<(OwnedHandle, OwnedHandle), String> {
+    let (mut read, mut write): (HANDLE, HANDLE) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: two out-pointers to locals; default security, so neither end is inheritable yet.
+    if unsafe { CreatePipe(&raw mut read, &raw mut write, ptr::null(), 0) } == 0 {
+        return Err(format!("BatteryHub pipe failed: {}", std::io::Error::last_os_error()));
+    }
+    // SAFETY: both handles were just created and are owned only here.
+    let (read, write) = unsafe { (OwnedHandle::from_raw_handle(read), OwnedHandle::from_raw_handle(write)) };
+    // stdin and stderr go to `NUL`, as `Stdio::null()` did: with `STARTF_USESTDHANDLES` every standard handle should
+    // be a valid inheritable one.
+    let null: OwnedHandle = File::options()
+        .read(true)
+        .write(true)
+        .open("NUL")
+        .map_err(|e| format!("BatteryHub NUL failed: {e}"))?
+        .into();
+    // shortcut: these two handles are inheritable from here to their drop below, so a std `Command` spawned on
+    // another thread in that window would also inherit them (and hold the pipe open until it exits); move to
+    // never-inheritable duplicates if another feed ever spawns at the same moment.
+    for handle in [&write, &null] {
+        // SAFETY: a valid handle owned above.
+        if unsafe { SetHandleInformation(handle.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+            return Err(format!("BatteryHub pipe failed: {}", std::io::Error::last_os_error()));
         }
     }
+
+    let mut size = 0usize;
+    // SAFETY: the size query: a null list and an out-pointer; it fails by design and fills `size`.
+    unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 1, 0, &raw mut size) };
+    // usize cells: the list must be pointer aligned.
+    let mut list = vec![0usize; size.div_ceil(size_of::<usize>())];
+    let attrs: LPPROC_THREAD_ATTRIBUTE_LIST = list.as_mut_ptr().cast();
+    let inherit = [write.as_raw_handle(), null.as_raw_handle()];
+    // SAFETY: `list` holds `size` bytes as asked; `inherit` outlives the list, which is deleted before both drop.
+    let ready = unsafe {
+        InitializeProcThreadAttributeList(attrs, 1, 0, &raw mut size) != 0
+            && UpdateProcThreadAttribute(
+                attrs,
+                0,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                inherit.as_ptr().cast(),
+                size_of_val(&inherit),
+                ptr::null_mut(),
+                ptr::null(),
+            ) != 0
+    };
+    if !ready {
+        return Err(format!("BatteryHub attributes failed: {}", std::io::Error::last_os_error()));
+    }
+
+    let mut info = STARTUPINFOEXW::default();
+    info.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(0);
+    info.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK;
+    info.StartupInfo.hStdInput = null.as_raw_handle();
+    info.StartupInfo.hStdOutput = write.as_raw_handle();
+    info.StartupInfo.hStdError = null.as_raw_handle();
+    info.lpAttributeList = attrs;
+    let mut command = wide(&format!("\"{}\" --json", exe.display()));
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: a mutable NUL-terminated command line, a filled `STARTUPINFOEXW` whose list and handles are alive, and
+    // an out-struct.
+    let started = unsafe {
+        CreateProcessW(
+            ptr::null(),
+            command.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            1,
+            CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+            ptr::null(),
+            ptr::null(),
+            (&raw const info).cast(),
+            &raw mut process,
+        )
+    };
+    let error = std::io::Error::last_os_error();
+    // SAFETY: initialized above; nothing uses the list after this.
+    unsafe { DeleteProcThreadAttributeList(attrs) };
+    drop((write, null));
+    if started == 0 {
+        return Err(format!("BatteryHub start failed: {error}"));
+    }
+    // SAFETY: both handles come from a successful `CreateProcessW` and are owned only here.
+    let (handle, _thread) = unsafe {
+        (OwnedHandle::from_raw_handle(process.hProcess), OwnedHandle::from_raw_handle(process.hThread))
+    };
+    Ok((handle, read))
+}
+
+/// Waits for `process` to exit by `deadline` and returns its exit code; past it the process is killed.
+#[cfg(windows)]
+fn wait_exit(process: &OwnedHandle, deadline: Instant) -> Result<u32, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX - 1);
+    // SAFETY: a valid process handle owned by the caller.
+    if unsafe { WaitForSingleObject(process.as_raw_handle(), ms) } != WAIT_OBJECT_0 {
+        // SAFETY: as above; a process that just exited makes this fail harmlessly.
+        unsafe {
+            TerminateProcess(process.as_raw_handle(), 1);
+            WaitForSingleObject(process.as_raw_handle(), 1000);
+        }
+        return Err("BatteryHub --json timed out".to_owned());
+    }
+    let mut code = 0u32;
+    // SAFETY: the process has exited; `code` is an out-pointer to a local.
+    unsafe { GetExitCodeProcess(process.as_raw_handle(), &raw mut code) };
+    Ok(code)
 }
 
 /// Prints the devices `BatteryHub` reports now (`cargo test -p vnotch-app batteryhub -- --ignored --nocapture`).
@@ -450,5 +567,11 @@ impl BatteryHubFeed {
     #[must_use]
     pub fn devices(&self) -> Vec<WirelessDevice> {
         Vec::new()
+    }
+
+    /// Always ready: there is nothing to wait for here.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        true
     }
 }

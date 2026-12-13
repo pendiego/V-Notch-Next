@@ -16,6 +16,8 @@ use std::collections::{HashMap, VecDeque};
 #[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender};
 #[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::thread::{self, Thread};
@@ -88,6 +90,7 @@ const OP_MARK_DISMISSED: u32 = 1;
 pub struct BluetoothFeed {
     devices: Arc<Mutex<Vec<BluetoothBatteryDevice>>>,
     wanted: Arc<Mutex<bool>>,
+    ready: Arc<AtomicBool>,
     worker: Thread,
 }
 
@@ -113,13 +116,17 @@ impl BluetoothFeed {
     fn spawn(wanted: bool, prewarm: bool) -> Self {
         let devices = Arc::new(Mutex::new(Vec::new()));
         let wanted = Arc::new(Mutex::new(wanted));
-        let (worker_devices, worker_wanted) = (Arc::clone(&devices), Arc::clone(&wanted));
-        let worker = thread::spawn(move || run_battery(&worker_devices, &worker_wanted, prewarm))
+        let ready = Arc::new(AtomicBool::new(false));
+        let (worker_devices, worker_wanted, worker_ready) =
+            (Arc::clone(&devices), Arc::clone(&wanted), Arc::clone(&ready));
+        let worker =
+            thread::spawn(move || run_battery(&worker_devices, &worker_wanted, &worker_ready, prewarm))
             .thread()
             .clone();
         Self {
             devices,
             wanted,
+            ready,
             worker,
         }
     }
@@ -142,10 +149,21 @@ impl BluetoothFeed {
             .lock()
             .map_or_else(|_| Vec::new(), |d| d.clone())
     }
+
+    /// Whether the first refresh has finished (with devices, none, or an error), so an empty list means none.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
 }
 
 #[cfg(windows)]
-fn run_battery(devices: &Mutex<Vec<BluetoothBatteryDevice>>, wanted: &Mutex<bool>, prewarm: bool) {
+fn run_battery(
+    devices: &Mutex<Vec<BluetoothBatteryDevice>>,
+    wanted: &Mutex<bool>,
+    ready: &AtomicBool,
+    prewarm: bool,
+) {
     let host = PowerBtMonitorHost::for_session(0);
     let mut first = prewarm;
     loop {
@@ -158,6 +176,7 @@ fn run_battery(devices: &Mutex<Vec<BluetoothBatteryDevice>>, wanted: &Mutex<bool
             Ok(list) => publish_if_changed(devices, list),
             Err(e) => log::error("BLUETOOTH", &format!("device refresh failed: {e}")),
         }
+        ready.store(true, Ordering::Release);
         thread::park_timeout(REFRESH_INTERVAL);
     }
 }
@@ -786,6 +805,12 @@ impl BluetoothFeed {
     #[must_use]
     pub fn devices(&self) -> Vec<BluetoothBatteryDevice> {
         Vec::new()
+    }
+
+    /// Always ready: there is nothing to wait for here.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        true
     }
 }
 
