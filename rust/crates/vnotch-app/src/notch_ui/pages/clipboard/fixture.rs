@@ -30,6 +30,11 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(4);
 /// The steps the environment asks for: `VNOTCH_CLIPBOARD_SNAPSHOT`, after the `sample` step and the overlay step the
 /// two shortcut variables stand for.
 pub(super) fn env_spec() -> Option<String> {
+    // The variables can leak into the environment of a real launch (a shell that rendered snapshots); there the
+    // fixture would import fake cards into the user's history and block the page for its step timeouts.
+    if !crate::slint_ui::offscreen::active() {
+        return None;
+    }
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let (sample, overlay) = (
         var("VNOTCH_CLIPBOARD_SAMPLE"),

@@ -112,7 +112,14 @@ pub fn start() -> ClipboardFeed {
     let (jobs, job_rx) = mpsc::channel();
     let (reply_tx, replies) = mpsc::channel();
     let (ready_tx, ready_rx) = mpsc::channel::<()>();
-    let root = settings::local_dir().map(|dir| dir.join("clipboard"));
+    // A snapshot process never touches the real history: its fixtures import sample cards, and a shell that forgot
+    // to point LOCALAPPDATA elsewhere would put them into the user's store.
+    // shortcut: one folder per snapshot process, left in %TEMP%; sweep old ones if snapshots ever run in bulk.
+    let root = if crate::slint_ui::offscreen::active() {
+        Some(std::env::temp_dir().join(format!("vnotch-snapshot-clipboard-{}", std::process::id())))
+    } else {
+        settings::local_dir().map(|dir| dir.join("clipboard"))
+    };
     let mut workers = Vec::new();
     let store = spawn_store(
         Arc::clone(&shared),

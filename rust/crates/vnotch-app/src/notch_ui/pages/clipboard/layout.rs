@@ -13,7 +13,7 @@ const LEFT: f32 = 28.0;
 const CELL_HEIGHT: f32 = 38.0;
 const ROW_WIDTH: f32 = 564.0;
 /// The content area of a panel: top and height (`panels::CONTENT`).
-const CONTENT_TOP: f32 = 106.0;
+const CONTENT_TOP: f32 = 132.0;
 /// Width of one character of the 12.5 DIP label (about half its size in Segoe UI).
 const CHAR_WIDTH: f32 = 12.5 * 0.52;
 
@@ -58,7 +58,7 @@ pub(super) fn menu_geometry(items: usize, separators: usize) -> (f32, f32) {
     const ROW: f32 = 34.0;
     const NAV_BOTTOM: f32 = 36.0;
     const ROOM: f32 = 302.0 - NAV_BOTTOM - 3.0;
-    const CARD_TOP: f32 = 100.0;
+    const CARD_TOP: f32 = 126.0;
     let fixed = 2.0 * PAD + separators as f32 * SEPARATOR;
     let row = if items == 0 {
         ROW
@@ -164,7 +164,7 @@ mod tests {
     fn a_short_menu_keeps_the_old_row_height_beside_the_card() {
         let (row, top) = menu_geometry(3, 1);
         assert!((row - 34.0).abs() < f32::EPSILON);
-        assert!((top - 100.0).abs() < f32::EPSILON);
+        assert!((top - 126.0).abs() < f32::EPSILON);
     }
 
     #[test]

@@ -40,13 +40,13 @@ export component LockScreen inherits Rectangle {
     property <bool> back: ClipboardBridge.pin-back;
     // The stack's height, centred in the 168 DIP strip.
     property <length> stack: 151px + (back ? 34px : 0px) + (forgot ? 29px : 0px);
-    property <length> ptop: 90px + (168px - stack) / 2;
+    property <length> ptop: 116px + (168px - stack) / 2;
     property <length> pin-y: ptop + 91px;
     property <length> hint-y: pin-y + 36px + 8px;
     property <length> back-y: hint-y + 16px + 6px;
     property <length> forgot-y: hint-y + 16px + (back ? 6px + 28px : 0px) + 6px;
     TouchArea {
-        y: 90px;
+        y: 116px;
         height: 168px;
         scroll-event(e) => {
             ClipboardBridge.wheel(1, e.delta-y / 60px);
@@ -250,7 +250,7 @@ export component DetailsPanel inherits Surface {
 export component GroupsPanel inherits Surface {
     for g in ClipboardBridge.groups: Rectangle {
         x: g.x - 12px;
-        y: g.y - 90px;
+        y: g.y - 116px;
         width: g.width;
         height: 38px;
         property <bool> hov: g-ta.has-hover;
@@ -309,7 +309,7 @@ export component GroupsPanel inherits Surface {
 export component ResetPanel inherits Rectangle {
     property <length> left: 78px;
     property <length> total: 21px + 2px + hint.preferred-height + 6px + 36px + 32px;
-    property <length> ptop: 90px + (168px - total) / 2;
+    property <length> ptop: 116px + (168px - total) / 2;
     Surface {
         x: root.left - 18px;
         y: root.ptop - 6px;
@@ -427,7 +427,7 @@ export component StatusToast inherits Rectangle {
     width: 14px + root.lead + root.text-w + (root.bar ? 84px : 0px) + 14px;
     height: root.h;
     x: (620px - self.width) / 2;
-    y: 258px - 8px - self.height;
+    y: 284px - 8px - self.height;
     border-radius: self.height / 2;
     background: Midnight.s2;
     border-width: 1px;
