@@ -1,11 +1,20 @@
 //! Offscreen rendering for the `--snapshot-window` modes: Slint draws into memory, never a screen.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::rc::Rc;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, PlatformError, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
+
+/// Set once the offscreen platform is installed: this process only renders snapshots.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process renders snapshots (`install` ran), so snapshot-only fixtures may run.
+pub(crate) fn active() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+}
 
 /// Hands Slint a window that renders into memory instead of a screen.
 struct Offscreen(Rc<MinimalSoftwareWindow>);
@@ -26,6 +35,7 @@ pub(crate) fn install() -> Result<Rc<MinimalSoftwareWindow>, String> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(window.clone())))
         .map_err(|_| "slint platform already set".to_owned())?;
+    ACTIVE.store(true, Ordering::Relaxed);
     Ok(window)
 }
 

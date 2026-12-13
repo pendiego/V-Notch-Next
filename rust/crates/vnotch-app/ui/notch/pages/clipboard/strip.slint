@@ -35,14 +35,6 @@ export component Header inherits Rectangle {
     // An empty tray has nothing to clear, so the search takes the button's place.
     property <bool> can-clear: !(ClipboardBridge.card-count == 0 && !ClipboardBridge.searching);
     property <length> search-right: root.can-clear ? 528px : 600px;
-    // The band right of the navigation strip is the page's own surface: a press there does not collapse the notch.
-    TouchArea {
-        x: 170px;
-        y: 0px;
-        width: root.width - 170px;
-        height: 98px;
-    }
-
     HeaderButton {
         cx: 491px;
         d: ClipboardBridge.icons.add;
@@ -68,7 +60,7 @@ export component Header inherits Rectangle {
     // The section row: the title and the count on the left, the search and CLEAR on the right.
     title := Text {
         x: 20px;
-        y: 44px;
+        y: 48px;
         height: 28px;
         text: ClipboardBridge.t.section-title;
         font-size: Midnight.label;
@@ -78,7 +70,7 @@ export component Header inherits Rectangle {
     }
     Text {
         x: 20px + title.preferred-width + 12px;
-        y: 44px;
+        y: 48px;
         height: 28px;
         text: ClipboardBridge.items-text;
         font-size: Midnight.caption;
@@ -88,7 +80,7 @@ export component Header inherits Rectangle {
     }
     if root.can-clear: MButton {
         x: 536px;
-        y: 44px;
+        y: 48px;
         width: 64px;
         height: 28px;
         kind: 2;
@@ -99,7 +91,7 @@ export component Header inherits Rectangle {
     }
     Rectangle {
         x: root.search-right - 200px;
-        y: 44px;
+        y: 48px;
         width: 200px;
         height: 28px;
         border-radius: Midnight.r-md;
@@ -197,7 +189,7 @@ export component ChipRow inherits Rectangle {
         x: 20px - ClipboardBridge.chip-scroll + ClipboardBridge.chip-elastic;
         y: 0px;
         height: root.height;
-        spacing: 6px;
+        spacing: 8px;
         alignment: start;
         for chip[i] in ClipboardBridge.chips: Rectangle {
             property <bool> hov: chip-ta.has-hover;
@@ -525,8 +517,18 @@ component Card inherits Rectangle {
 // The cards start 20 DIPs from the left and 150 apart (`CARD_LEFT`, `CARD_STEP`).
 export component Strip inherits Rectangle {
     clip: true;
-    // The zone is the page's own surface and takes the wheel.
+    // The zone takes the wheel; a press outside the cards goes to the shell, like the notch body elsewhere.
     TouchArea {
+        pointer-event(e) => {
+            ClipboardBridge.body-pointer(
+                e.kind == PointerEventKind.down ? "down" : e.kind == PointerEventKind.up ? "up" : e.kind == PointerEventKind.cancel ? "cancel" : "move",
+                e.button == PointerEventButton.left ? "left" : e.button == PointerEventButton.right ? "right" : e.button == PointerEventButton.middle ? "middle" : "other",
+                (self.absolute-position.x + self.mouse-x) / 1px,
+                (self.absolute-position.y + self.mouse-y) / 1px);
+        }
+        moved => {
+            ClipboardBridge.body-pointer("move", "", (self.absolute-position.x + self.mouse-x) / 1px, (self.absolute-position.y + self.mouse-y) / 1px);
+        }
         scroll-event(e) => {
             ClipboardBridge.wheel(1, e.delta-y / 60px);
             accept

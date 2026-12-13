@@ -203,6 +203,9 @@ export global ClipboardBridge {
     callback chips-width(length);
     // The wheel, in detents (positive up): area 0 the chip row, 1 the strip or a panel, 2 a dialog.
     callback wheel(int, float);
+    // A press on the strip outside any card, in window DIPs (kind, button, x, y): handed to the shell like a press on
+    // the notch body, so it collapses (or drags) the notch as on other pages.
+    callback body-pointer(string, string, float, float);
     callback card-click(int);
     callback card-pin(int);
     callback card-more(int);

@@ -4,7 +4,7 @@
 
 **A notch / Dynamic Island overlay for Windows, written in Rust.**
 
-Media, timers, audio, clipboard, AI usage limits and more, folded into a pill at the top of your screen.
+Media, timers, audio, clipboard, LocalSend, AI usage limits and more, folded into a pill at the top of your screen.
 
 [![Release](https://img.shields.io/github/v/release/pendiego/V-Notch-Next?style=flat-square)](https://github.com/pendiego/V-Notch-Next/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/pendiego/V-Notch-Next/ci.yml?style=flat-square&label=build)](https://github.com/pendiego/V-Notch-Next/actions)
@@ -18,7 +18,7 @@ Media, timers, audio, clipboard, AI usage limits and more, folded into a pill at
 
 ---
 
-V-Notch Next is a native Windows app with no .NET runtime and no installer. It is a fork of
+V-Notch Next is a native Windows app with no .NET runtime. It is a fork of
 [w0otdev/V-Notch](https://github.com/w0otdev/V-Notch) (Apache-2.0) with its own branding, settings window and
 release pipeline. The application code is Rust. The only non-Rust sources are the HLSL shader of the glass
 effect, which is compiled at runtime for Direct3D 11, and a small PowerShell launcher string for the Claude
@@ -26,26 +26,30 @@ Code status line (see below); the rest are assets (fonts, icons, locales).
 
 ## Download
 
-1. Grab `V-Notch-Next-vX.Y.Z-windows-x64.zip` from the [Releases](https://github.com/pendiego/V-Notch-Next/releases) page.
-2. Unzip it anywhere and run `vnotch.exe`.
+From the [Releases](https://github.com/pendiego/V-Notch-Next/releases) page, pick one:
 
-Requires Windows 10 or later, x64. Nothing is installed; the app keeps its settings and data under your user
-profile.
+- **Installer:** `V-Notch-Setup.exe` installs per user (no admin), can start with Windows and updates itself from
+  signed releases.
+- **Portable:** `V-Notch-Next-vX.Y.Z-windows-x64.zip`. Unzip it anywhere and run `vnotch.exe`.
+
+Requires Windows 10 or later, x64. Settings and data are kept under your user profile.
 
 ## Features
 
-The notch folds into a small pill and expands on hover or click into pages you can reorder in **Settings**.
+The notch folds into a small pill and expands on hover or click into pages. In **Settings → Appearance** you choose
+which pages appear and in what order; any page can be hidden, as long as one stays.
 
 | Page | What it does |
 |---|---|
 | **Media** | Now-playing card with artwork, progress, transport controls, lyrics and a visualizer. |
 | **Timer** | Countdown timer and reminders, with a completion animation and notification. |
 | **Audio mixer** | Per-app volume and output / input device switching. |
-| **Clipboard tray** | Recent clipboard history with sensitive-content filtering. |
+| **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space and sensitive-content filtering. |
 | **Camera** | Live camera view from the notch, with a selectable camera. |
 | **Notes** | Short notes kept next to the rest of your widgets. |
 | **Controls** | Wi-Fi, Bluetooth and other quick toggles. |
-| **Battery** | Battery status, plus the batteries of connected devices. |
+| **Battery** | Battery status, plus the batteries of Bluetooth devices and, with [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) installed, 2.4 GHz wireless devices. |
+| **LocalSend** | Send the clipboard or files to phones and PCs on your network running [LocalSend](https://localsend.org). |
 | **AI Subscriptions** | Remaining allowance and reset times of your Codex and Claude Code plans. |
 
 Around the pages:
@@ -53,7 +57,7 @@ Around the pages:
 - **Folded pill:** shows what matters at a glance (music, timer, charging, weather, privacy indicators) with a liquid animation.
 - **Dynamic Island mode** and a **Liquid Glass** skin with adjustable bevel and refraction.
 - **Spotlight search**, **live translation** (see [Translation](docs/TRANSLATION_LITE.md): offline, CPU-only) and an **agent card** that answers Claude Code / Codex permission requests from the notch.
-- **Settings window** with backup and transfer, drag-to-reorder pages, accent colour and per-feature privacy switches.
+- **Settings window** with content presets (Minimal, Balanced, Everything), backup and transfer, accent colour and per-feature privacy switches.
 - **17 languages**: Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish and Vietnamese.
 
 ### AI usage monitoring
@@ -111,7 +115,8 @@ The workspace keeps the upstream layout: `Fonts/`, `Locales/`, `Services/icons/`
 
 - On every push to `main` or `master` it reads `version` from `rust/Cargo.toml` (`[workspace.package]`).
 - If the release `v<version>` does not exist yet, it builds `vnotch.exe` in release mode with that version stamped
-  in, zips it with the licence files and publishes `v<version>`.
+  in and publishes `v<version>` with the portable zip, `SHA256SUMS.txt` and `V-Notch-Setup.exe`. When the
+  `UPDATE_SIGNING_KEY` secret is set, it also attaches the signed update manifest the auto-updater checks.
 - To ship a new release, bump the version in `rust/Cargo.toml` (and `rust/Cargo.lock`) and push.
 - It can also be started by hand from the Actions tab (`Run workflow`).
 

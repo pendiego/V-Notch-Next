@@ -24,6 +24,8 @@ export global BatteryBridge {
     // Few rows share one wide column, centred from `first-top`.
     in property <bool> wide;
     in property <length> first-top: 44px;
+    // The device lists have not answered yet: placeholder rows shimmer where the rows will be.
+    in property <bool> loading;
     in property <string> empty-text;
     in property <string> empty-icon;
     // The `n/N` mark; empty when the rows fit one page.
@@ -37,6 +39,31 @@ component Glyph inherits Path {
     viewbox-width: 256;
     viewbox-height: 256;
     commands: d;
+}
+
+// A placeholder shape (designs.here `Skeleton`): a well that a soft band of light crosses. Every bone takes the band
+// from the same `sweep` (window x), so it reads as one light passing over the page, not each bone on its own.
+component Bone inherits Rectangle {
+    in property <length> sweep;
+    clip: true;
+    border-radius: self.height / 2;
+    background: Midnight.s2;
+    Rectangle {
+        x: root.sweep - root.absolute-position.x - self.width / 2;
+        width: 140px;
+        background: @linear-gradient(90deg, transparent 0%, Midnight.ink.with-alpha(0.07) 50%, transparent 100%);
+    }
+}
+
+// A row's skeleton, on the geometry of `Row`: the badge, the name, the percentage and the bar.
+component BoneRow {
+    in property <length> col-width;
+    in property <length> name-width;
+    in property <length> sweep;
+    Bone { x: 0px; y: 2px; width: 28px; height: 28px; sweep: root.sweep; }
+    Bone { x: 38px; y: 6px; width: root.name-width; height: 9px; sweep: root.sweep; }
+    Bone { x: root.col-width - 30px; y: 6px; width: 30px; height: 9px; sweep: root.sweep; }
+    Bone { x: 38px; y: 24px; width: root.col-width - 38px; height: 4px; sweep: root.sweep; }
 }
 
 // Board `battery_row`: a 28 DIP badge, name, state word, level glyph and percentage on one line, a 4 DIP bar below.
@@ -145,7 +172,20 @@ export component BatteryPage {
         col-width: BatteryBridge.wide ? 432px : 212px;
     }
 
-    if BatteryBridge.rows.length == 0: Rectangle {
+    // The band's centre in window x: it enters left of the page and leaves right of it every 1.6 s. Bindings are lazy:
+    // only the bones read it, so `animation-tick()` asks for frames only while they show.
+    property <length> sweep: root.absolute-position.x - 140px + mod(animation-tick() / 1.6s, 1.0) * (root.width + 280px);
+    if BatteryBridge.loading && BatteryBridge.rows.length == 0: Rectangle {
+        for w[i] in [150px, 210px, 120px]: BoneRow {
+            x: 24px;
+            y: BatteryBridge.first-top + i * 42px;
+            col-width: 432px;
+            name-width: w;
+            sweep: root.sweep;
+        }
+    }
+
+    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Rectangle {
         x: root.width / 2 - 32px;
         y: 62px;
         width: 64px;
@@ -153,7 +193,7 @@ export component BatteryPage {
         border-radius: 32px;
         background: Midnight.s1;
     }
-    if BatteryBridge.rows.length == 0: Glyph {
+    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Glyph {
         x: root.width / 2 - 16px;
         y: 78px;
         width: 32px;
@@ -161,7 +201,7 @@ export component BatteryPage {
         d: BatteryBridge.empty-icon;
         fill: Midnight.ink3;
     }
-    if BatteryBridge.rows.length == 0: Text {
+    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Text {
         y: 142px;
         width: root.width;
         height: 18px;

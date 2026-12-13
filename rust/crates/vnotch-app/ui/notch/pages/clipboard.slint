@@ -1,7 +1,7 @@
 // The Clipboard page on Slint (`src/notch_ui/pages/clipboard`): search, category chips, the strip of cards, the card
 // menu, the details, categories and reset panels, the Private lock, the delete and label dialogs, the approval prompt
 // and the status toast. Positions are DIPs from the notch's top-left, as the Direct2D painter (`widgets/clipboard_page`)
-// had them. The page box is 620x302.
+// had them. The page box is 620x302; the strip of cards and its panels take y 116..284.
 
 import { ClipboardBridge } from "clipboard/bridge.slint";
 import { Header, ChipRow, Strip } from "clipboard/strip.slint";
@@ -74,17 +74,17 @@ export component ClipboardPage inherits FocusScope {
         x: 0px;
         y: 0px;
         width: root.width;
-        height: 90px;
+        height: 112px;
     }
     if !ClipboardBridge.locked: Strip {
         x: 0px;
-        y: 90px;
+        y: 116px;
         width: root.width;
         height: 168px;
     }
     ChipRow {
         x: 0px;
-        y: 74px;
+        y: 88px;
         width: root.width;
         height: 24px;
     }
@@ -96,13 +96,13 @@ export component ClipboardPage inherits FocusScope {
     }
     if ClipboardBridge.panel == 1: DetailsPanel {
         x: 12px;
-        y: 90px;
+        y: 116px;
         width: 596px;
         height: 168px;
     }
     if ClipboardBridge.panel == 2: GroupsPanel {
         x: 12px;
-        y: 90px;
+        y: 116px;
         width: 596px;
         height: 168px;
     }
@@ -114,7 +114,7 @@ export component ClipboardPage inherits FocusScope {
     }
     if ClipboardBridge.approval: ApprovalPanel {
         x: 12px;
-        y: 90px;
+        y: 116px;
         width: 596px;
         height: 168px;
     }

@@ -27,6 +27,8 @@ use crate::{i18n, icon_data, power};
 
 /// How often the PC's battery and the device lists are read while the page shows.
 const POLL: Duration = Duration::from_secs(1);
+/// How often while the device lists have not answered yet, so the rows replace the placeholders as soon as they can.
+const LOADING_POLL: Duration = Duration::from_millis(100);
 /// Where the first row starts (board `ROW_Y[0]`, under the nav row), and the bottom of the content area.
 const TOP: f32 = 44.0;
 const CONTENT_BOTTOM: f32 = 180.0;
@@ -41,8 +43,8 @@ fn centred_top(count: usize) -> f32 {
     TOP + ((CONTENT_BOTTOM - TOP) - block).max(0.0) / 2.0
 }
 
-/// What was last pushed: the rows and the page they were cut for.
-type Shown = (Vec<BatteryRow>, usize);
+/// What was last pushed: the rows, the page they were cut for, and whether the lists were still loading.
+type Shown = (Vec<BatteryRow>, usize, bool);
 
 /// The Battery page's model: its feeds, the current page (turned by the wheel) and what the page last got.
 pub(crate) struct Battery {
@@ -53,6 +55,8 @@ pub(crate) struct Battery {
     page: Rc<Cell<usize>>,
     count: Rc<Cell<usize>>,
     rows: Vec<BatteryRow>,
+    /// Nothing to show yet and a device list has not answered: the page shows placeholder rows, not "none found".
+    loading: bool,
     shown: Option<Shown>,
     sample: Option<Vec<BatteryRow>>,
 }
@@ -73,6 +77,7 @@ impl Default for Battery {
             page: Rc::new(Cell::new(page)),
             count: Rc::new(Cell::new(0)),
             rows: Vec::new(),
+            loading: sample.is_none(),
             shown: None,
             sample,
         }
@@ -109,12 +114,15 @@ fn page_rows(all: &[BatteryRow], page: usize) -> (&[BatteryRow], usize) {
 }
 
 impl Battery {
-    /// Re-reads the PC's battery and the device lists once per [`POLL`].
+    /// Re-reads the PC's battery and the device lists once per [`POLL`] ([`LOADING_POLL`] while loading).
     fn poll(&mut self, now: Instant) {
-        if self.polled.is_some_and(|at| now.duration_since(at) < POLL) {
+        let every = if self.loading { LOADING_POLL } else { POLL };
+        if self.polled.is_some_and(|at| now.duration_since(at) < every) {
             return;
         }
         self.polled = Some(now);
+        // Read before the lists: a feed sets it after publishing, so a ready feed's list is already its answer.
+        let ready = self.batteryhub.ready() && self.bluetooth.ready();
         self.rows = self.sample.clone().unwrap_or_else(|| {
             self.pc = power::battery_now();
             rows(
@@ -123,6 +131,7 @@ impl Battery {
                 &self.batteryhub.devices(),
             )
         });
+        self.loading = self.sample.is_none() && !ready && self.rows.is_empty();
         self.count.set(self.rows.len());
     }
 }
@@ -160,14 +169,17 @@ impl NotchPage for Battery {
         self.poll(now);
         let (visible, page) = page_rows(&self.rows, self.page.get());
         self.page.set(page);
-        let next = (self.rows.clone(), page);
+        let next = (self.rows.clone(), page, self.loading);
         if self.shown.as_ref() != Some(&next) {
             let bridge = cx.ui.global::<BatteryBridge<'_>>();
             let data: Vec<BatteryRowData> = visible.iter().map(row_data).collect();
             let wide = self.rows.len() <= PER_COLUMN;
             bridge.set_rows(ModelRc::new(VecModel::from(data)));
             bridge.set_wide(wide);
-            bridge.set_first_top(if wide {
+            bridge.set_loading(self.loading);
+            bridge.set_first_top(if self.loading {
+                centred_top(3)
+            } else if wide {
                 centred_top(self.rows.len())
             } else {
                 TOP
@@ -182,7 +194,11 @@ impl NotchPage for Battery {
             });
             self.shown = Some(next);
         }
-        Wake::After(POLL)
+        if self.loading {
+            Wake::Frame
+        } else {
+            Wake::After(POLL)
+        }
     }
 }
 

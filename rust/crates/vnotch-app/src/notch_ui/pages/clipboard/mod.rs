@@ -37,7 +37,7 @@ use super::{NotchPage, PageCx};
 use crate::clipboard_feed::ThumbKey;
 use crate::easing::now_ms;
 use crate::notch_ui::bridge::{FrameRequest, Wake};
-use crate::slint_ui::generated::{ClipboardBridge, NotchWindow};
+use crate::slint_ui::generated::{ClipboardBridge, NotchBridge, NotchWindow};
 use crate::widgets::clipboard_page::ClipboardPage;
 use crate::widgets::clipboard_page::slint_api::{
     Button, Focus, Hit, MenuAction, View, field_limit,
@@ -444,11 +444,19 @@ impl Shared {
         self.page.slint_drag_chips(requested);
     }
 
-    fn chip_release(&self, index: i32) {
-        let drag = self.local.borrow_mut().chip_drag.take();
-        let clicked = drag.is_some_and(|d| !d.moved);
-        if clicked && let Ok(i) = usize::try_from(index) {
-            self.press(Hit::Chip(i));
+    /// Ends a press on the chip row. A click (no drag) on a chip picks it; a click on the row's background returns its
+    /// window x, so the caller hands it to the shell like a press on the notch body.
+    fn chip_release(&self, index: i32) -> Option<f32> {
+        let drag = self.local.borrow_mut().chip_drag.take()?;
+        if drag.moved {
+            return None;
+        }
+        match usize::try_from(index) {
+            Ok(i) => {
+                self.press(Hit::Chip(i));
+                None
+            }
+            Err(_) => Some(drag.start_x),
         }
     }
 
@@ -595,9 +603,26 @@ impl NotchPage for Clipboard {
         let l = link.clone();
         b.on_chip_move(move |x| l.run(|s, _| s.chip_move(x)));
         let l = link.clone();
-        b.on_chip_release(move |i| l.run(|s, _| s.chip_release(i)));
+        let ui = cx.ui.as_weak();
+        b.on_chip_release(move |i| {
+            let mut background = None;
+            l.run(|s, _| background = s.chip_release(i));
+            if let (Some(x), Some(ui)) = (background, ui.upgrade()) {
+                // The middle of the chip row (page y 88, 24 high), in window DIPs.
+                let notch = ui.global::<NotchBridge<'_>>();
+                let y = notch.get_notch_y() + 100.0;
+                notch.invoke_pointer("down".into(), "left".into(), x, y);
+                notch.invoke_pointer("up".into(), "left".into(), x, y);
+            }
+        });
         let l = link.clone();
         b.on_chips_width(move |w| l.run(|s, _| s.page.slint_chips_width(w)));
+        let ui = cx.ui.as_weak();
+        b.on_body_pointer(move |kind, button, x, y| {
+            if let Some(ui) = ui.upgrade() {
+                ui.global::<NotchBridge<'_>>().invoke_pointer(kind, button, x, y);
+            }
+        });
         let l = link.clone();
         b.on_wheel(move |area, steps| {
             l.run(|s, b| {
