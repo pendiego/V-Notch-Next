@@ -1,26 +1,14 @@
 //! Application icons for the mixer: read from an executable through the shell at 48 px (sharp at the
-//! 18-DIP size up to 250 % scaling), kept as premultiplied BGRA pixels, and uploaded to Direct2D on
+//! 18-DIP size up to 250 % scaling), kept as premultiplied BGRA pixels, and uploaded to native on
 //! the draw device.
 
 #[cfg(windows)]
-use std::mem::{ManuallyDrop, size_of, zeroed};
+use std::mem::{size_of, zeroed};
 #[cfg(windows)]
 use std::ptr::null_mut;
 
 #[cfg(windows)]
 use vnotch_rust::sys::m04::shell_icons::extract_icon_or_thumbnail_bgra8;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
-};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1DeviceContext,
-};
-#[cfg(windows)]
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-#[cfg(windows)]
-use windows::core::Result;
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
@@ -235,37 +223,6 @@ fn premultiply(bgra: &mut [u8]) {
         for channel in &mut px[..3] {
             *channel = ((u32::from(*channel) * alpha + 127) / 255) as u8;
         }
-    }
-}
-
-/// Uploads `icon` as a premultiplied bitmap usable on `dc`.
-///
-/// # Errors
-/// Returns the Direct2D failure.
-#[cfg(windows)]
-pub fn upload(dc: &ID2D1DeviceContext, icon: &RgbaIcon) -> Result<ID2D1Bitmap1> {
-    let props = D2D1_BITMAP_PROPERTIES1 {
-        pixelFormat: D2D1_PIXEL_FORMAT {
-            format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-        },
-        dpiX: 96.0,
-        dpiY: 96.0,
-        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-        colorContext: ManuallyDrop::new(None),
-    };
-    let size = D2D_SIZE_U {
-        width: icon.width,
-        height: icon.height,
-    };
-    // SAFETY: the pixels outlive the call; Direct2D copies them into the new bitmap.
-    unsafe {
-        dc.CreateBitmap(
-            size,
-            Some(icon.bgra.as_ptr().cast()),
-            icon.width * 4,
-            &raw const props,
-        )
     }
 }
 

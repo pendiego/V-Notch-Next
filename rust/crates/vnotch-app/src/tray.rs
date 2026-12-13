@@ -1,4 +1,4 @@
-//! Notification-area icon and its context menu.
+//! Notification-area icon and its context menu. The menu is drawn in Slint ([`crate::tray_menu`]); the icon is native.
 
 #[cfg(windows)]
 use std::mem::{size_of, zeroed};
@@ -7,26 +7,25 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{HWND, POINT};
+use windows_sys::Win32::Foundation::HWND;
 #[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON, HMENU, IDI_APPLICATION,
-    IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, LoadIconW, LoadImageW, MF_CHECKED, MF_SEPARATOR,
-    MF_STRING, MF_UNCHECKED, PostMessageW, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WM_APP, WM_NULL,
-    GetSystemMetrics, SM_CXSMICON, SM_CYSMICON,
+    DestroyIcon, GetSystemMetrics, HICON, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE,
+    LR_LOADFROMFILE, LoadIconW, LoadImageW, SM_CXSMICON, SM_CYSMICON, WM_APP,
 };
 #[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
 #[cfg(windows)]
-use crate::i18n;
+use crate::slint_ui::runtime;
 #[cfg(windows)]
 use crate::wide::{copy_into, wide};
+#[cfg(windows)]
+use crate::tray_menu;
 #[cfg(not(windows))]
 use crate::settings_ui::HWND;
 
@@ -147,31 +146,12 @@ impl Tray {
         }
     }
 
-    /// Shows the context menu at the cursor and posts the chosen command to `hwnd`.
+    /// Opens the context menu at the pointer. A chosen item posts its command id to `hwnd` as `WM_COMMAND`, the same
+    /// message the native menu sent.
     pub fn show_menu(hwnd: HWND, state: MenuState) {
-        let mut pt = POINT { x: 0, y: 0 };
-        // SAFETY: standard popup-menu sequence on the calling UI thread; every pointer is valid.
-        unsafe {
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return;
-            }
-            append_items(menu, state);
-            GetCursorPos(&raw mut pt);
-            // Required so the menu dismisses when focus moves elsewhere.
-            SetForegroundWindow(hwnd);
-            TrackPopupMenu(
-                menu,
-                TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
-                pt.x,
-                pt.y,
-                0,
-                hwnd,
-                null(),
-            );
-            PostMessageW(hwnd, WM_NULL, 0, 0);
-            DestroyMenu(menu);
-        }
+        let owner = hwnd as usize;
+        let entries = tray_menu::entries(state, crate::i18n::tr);
+        runtime::post(move || tray_menu::show(owner as HWND, entries));
     }
 }
 
@@ -182,74 +162,6 @@ impl Drop for Tray {
             // SAFETY: the handle came from `LoadImageW` and the tray is unregistered before it drops.
             unsafe { DestroyIcon(self.icon) };
         }
-    }
-}
-
-/// Appends one labelled item (`key` is a locale key) to `menu`.
-///
-/// # Safety
-/// `menu` must be a live popup menu on the calling thread.
-#[cfg(windows)]
-unsafe fn item(menu: HMENU, id: usize, key: &str) {
-    let text = wide(&i18n::tr(key));
-    // SAFETY: `menu` is live (caller contract); the label buffer outlives the call.
-    unsafe { AppendMenuW(menu, MF_STRING, id, text.as_ptr()) };
-}
-
-/// Appends a separator to `menu`.
-///
-/// # Safety
-/// `menu` must be a live popup menu on the calling thread.
-#[cfg(windows)]
-unsafe fn separator(menu: HMENU) {
-    // SAFETY: as above; a separator takes no label buffer.
-    unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, null()) };
-}
-
-/// Appends a checkable item labelled by locale key `key`, ticked when `checked`.
-///
-/// # Safety
-/// `menu` must be a live popup menu on the calling thread.
-#[cfg(windows)]
-unsafe fn check_item(menu: HMENU, id: usize, key: &str, checked: bool) {
-    let text = wide(&i18n::tr(key));
-    let tick = if checked { MF_CHECKED } else { MF_UNCHECKED };
-    // SAFETY: `menu` is live (caller contract); the label buffer outlives the call.
-    unsafe { AppendMenuW(menu, MF_STRING | tick, id, text.as_ptr()) };
-}
-
-/// Appends the items in the C# `TrayIcon.ContextMenu` order (`MainWindow.xaml`). What's New and Check for
-/// updates have no C# tray item; they stay after Settings, as the Rust app's own entries.
-///
-/// # Safety
-/// `menu` must be a live popup menu on the calling thread.
-#[cfg(windows)]
-unsafe fn append_items(menu: HMENU, state: MenuState) {
-    let toggle = if state.visible {
-        "tray.hide"
-    } else {
-        "tray.show"
-    };
-    let invisible = if state.invisible {
-        "settings.privacy.invisible.disable"
-    } else {
-        "settings.privacy.invisible.enable"
-    };
-    // SAFETY: forwarded caller contract for every call below.
-    unsafe {
-        item(menu, CMD_EXPAND, "tooltip.expand");
-        item(menu, CMD_TOGGLE, toggle);
-        item(menu, CMD_RESET, "tray.reset");
-        item(menu, CMD_RECORD, "tray.recording");
-        separator(menu);
-        item(menu, CMD_SETTINGS, "tray.settings");
-        item(menu, CMD_WHATS_NEW, "changelog.title");
-        item(menu, CMD_CHECK_UPDATES, "tooltip.checkUpdates");
-        separator(menu);
-        check_item(menu, CMD_INVISIBLE, invisible, state.invisible);
-        item(menu, CMD_RESTART, "tray.restart");
-        separator(menu);
-        item(menu, CMD_QUIT, "tray.exit");
     }
 }
 

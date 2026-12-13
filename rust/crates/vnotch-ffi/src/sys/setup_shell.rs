@@ -220,7 +220,7 @@ pub fn spawn_self_delete_cmd(worker_exe: &Path, temp_dir: &Path) -> Result<(), V
     let t_str = temp_dir.to_string_lossy().replace('"', "");
     let cmd_exe = Path::new(&system32_dir()).join("cmd.exe");
     let cmdline = format!(
-        "\"{}\" /d /c \"for /L %i in (1,1,10) do @(del /f /q \"{w_str}\" >nul 2>&1 & if not exist \"{w_str}\" (rmdir \"{t_str}\" >nul 2>&1 & exit /b 0) & ping -n 2 127.0.0.1 >nul)\"",
+        "\"{}\" /d /c \"for /L %i in (1,1,10) do @(del /f /q \"{w_str}\" >nul 2>&1 & if exist \"{w_str}\" (ping -n 2 127.0.0.1 >nul) else (rmdir \"{t_str}\" >nul 2>&1 & exit /b 0))\"",
         cmd_exe.display()
     );
     spawn_detached_process(Some(&cmd_exe), &cmdline, &system32_dir())

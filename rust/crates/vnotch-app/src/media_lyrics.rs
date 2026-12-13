@@ -60,6 +60,11 @@ impl LyricsConfig {
     }
 }
 
+/// Whether the privacy settings let the app fetch YouTube subtitles.
+pub(crate) fn subtitles_allowed(cfg: &NotchSettings) -> bool {
+    network_allows(cfg, FEATURE_SUBTITLES)
+}
+
 /// Whether the network privacy settings allow `feature` (C# `NetworkPrivacy.Allows`).
 pub(crate) fn network_allows(cfg: &NotchSettings, feature: i32) -> bool {
     network_privacy_allows(
@@ -135,6 +140,13 @@ impl LyricsCoordinator {
     /// Applies changed settings; the next track change uses them. Changed subtitle settings are sent to the host
     /// and the video on screen is requested again.
     pub fn configure(&mut self, config: LyricsConfig) {
+        if self.config.spotify && !config.spotify {
+            // Local-only mode or "online lyrics" off: no result of a running lookup may arrive and the lines shown go.
+            self.job = None;
+            self.spotify_lines = None;
+            self.state.searching = false;
+            self.publish();
+        }
         let subtitles_changed = self.config.subtitles != config.subtitles
             || self.config.subtitle_priority != config.subtitle_priority
             || self.config.allow_auto_generated != config.allow_auto_generated;

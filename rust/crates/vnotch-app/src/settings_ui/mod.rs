@@ -11,6 +11,8 @@ pub mod live;
 mod actions;
 mod ai_usage_page;
 mod devices;
+#[cfg(test)]
+mod consistency;
 mod edit;
 mod glass;
 mod hotkey;
@@ -45,7 +47,7 @@ pub use slint::snapshot::run as snapshot_run;
 pub(crate) use slint::close_for_shutdown as close_slint_for_shutdown;
 #[cfg(windows)]
 pub(crate) use slint::msg_hook;
-pub use window::{open, open_page};
+pub use window::{open, open_page, request_repaint};
 #[cfg(windows)]
 pub use window::register_host;
 #[cfg(windows)]

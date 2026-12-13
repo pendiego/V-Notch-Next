@@ -13,6 +13,7 @@ name = "vnotch"
 path = "src/main.rs"
 
 [dependencies]
+socket2 = "0.6"
 vnotch-core = { path = "../vnotch-core" }
 vnotch-ffi = { path = "../vnotch-ffi" }
 tokio.workspace = true
@@ -27,6 +28,7 @@ slint = { version = "~1.19", default-features = false, features = ["compat-1-18"
 qrcode = { version = "0.15", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+vnotch-uninstall = { path = "../vnotch-uninstall" }
 windows = { workspace = true, features = [
     "Devices_Enumeration",
     "Devices_Radios",
@@ -39,13 +41,9 @@ windows = { workspace = true, features = [
     "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",
     "Win32_Foundation",
-    "Win32_Graphics_Direct2D",
-    "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Direct3D_Fxc",
-    "Win32_Graphics_DirectComposition",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",

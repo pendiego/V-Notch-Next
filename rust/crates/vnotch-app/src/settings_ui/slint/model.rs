@@ -280,7 +280,10 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
         selected: 0,
         text: String::new(),
         focused,
-        placeholder: row.placeholder.map_or_else(String::new, tr),
+        placeholder: row.placeholder.map_or_else(
+            || hotkey_placeholder(row.control, focused),
+            tr,
+        ),
         revealed: ui.revealed.contains(&entry),
         swatches: Vec::new(),
         caption: String::new(),
@@ -344,7 +347,7 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
                         .find(|(k, _)| k.eq_ignore_ascii_case(&token))
                         .map_or_else(|| token.clone(), |(_, key)| tr(key)),
                     checked: edit::nav_tab_visible(&ui.draft, &token),
-                    locked: token.eq_ignore_ascii_case("Media"),
+                    locked: edit::is_last_visible_tab(&ui.draft, &token),
                     selected: i == ui.selected_item(entry),
                     ..Item::default()
                 })
@@ -507,6 +510,15 @@ fn dialog_view(confirm: Confirm) -> DialogView {
     }
 }
 
+/// What an empty shortcut box says: how to fill it while it listens, "None" otherwise.
+fn hotkey_placeholder(control: Control, focused: bool) -> String {
+    match control {
+        Control::Text(_, TextKind::Hotkey) if focused => tr("settings.hotkey.press"),
+        Control::Text(_, TextKind::Hotkey) => tr("settings.hotkey.none"),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::super::live;
@@ -529,23 +541,36 @@ mod tests {
     }
 
     #[test]
-    fn appearance_pairs_alternate() {
+    fn appearance_pairs_group_toggles_and_size_sliders() {
         let ui = ui_on("appearance");
-        let (left, right) = pairs_of(&ui)
-            .into_iter()
-            .next()
-            .expect("appearance has a pair of toggles or sliders");
         let label = |e: &Entry| e.row().label;
         let keys = |v: &[Entry]| v.iter().map(label).collect::<Vec<_>>();
+        let pairs = pairs_of(&ui);
+        let (left, right) = &pairs[0];
+        assert_eq!((keys(left), keys(right)), (vec!["settings.pillShowLine"], vec!["settings.dynamicIslandMode"]));
+        let (left, right) = &pairs[1];
         assert_eq!(
-            keys(&left),
-            [
-                "settings.dynamicIslandMode",
-                "settings.height",
-                "settings.pillShowLine"
-            ]
+            (keys(left), keys(right)),
+            (
+                vec!["settings.width", "settings.pillRadius"],
+                vec!["settings.height"]
+            )
         );
-        assert_eq!(keys(&right), ["settings.width", "settings.pillRadius"]);
+    }
+
+    #[test]
+    fn island_mode_keeps_the_toggles_paired_with_its_sliders_below() {
+        let mut ui = ui_on("appearance");
+        ui.draft.enable_dynamic_island_mode = true;
+        let keys = |v: &[Entry]| v.iter().map(|e| e.row().label).collect::<Vec<_>>();
+        let shapes = shapes(&ui);
+        let at = shapes
+            .iter()
+            .position(|s| matches!(s, Shape::Pair(l, _) if l[0].row().label == "settings.pillShowLine"))
+            .expect("the line toggle opens a pair");
+        let Shape::Pair(left, right) = &shapes[at] else { unreachable!() };
+        assert_eq!((keys(left), keys(right)), (vec!["settings.pillShowLine"], vec!["settings.dynamicIslandMode"]));
+        assert!(matches!(&shapes[at + 1], Shape::Wide(e) if e.row().label == "settings.dynamicIslandWidth"));
     }
 
     #[test]

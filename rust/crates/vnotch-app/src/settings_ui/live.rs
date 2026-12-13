@@ -28,8 +28,8 @@ use crate::{i18n, log, settings};
 /// Posted to every subscribed window after the settings change; the window re-reads [`current`].
 pub const SETTINGS_CHANGED: u32 = WM_APP + 3;
 
-/// The navigation tabs the notch shows: `VisibleNavTabs`, without `Camera` when `HideCamera` is set and without
-/// `Controls` when `ModuleControls` is off.
+/// The navigation tabs the notch shows: `VisibleNavTabs` without `Camera` when `HideCamera` is set and without
+/// `Controls` when `ModuleControls` is off. A list left with no tab shows `Media`, so the notch always has one.
 #[must_use]
 pub fn visible_nav_tabs(settings: &NotchSettings) -> String {
     let mut tabs = settings.visible_nav_tabs.clone();
@@ -38,6 +38,12 @@ pub fn visible_nav_tabs(settings: &NotchSettings) -> String {
     }
     if !settings.module_controls {
         tabs = value::csv_with_token(&tabs, "Controls", false);
+    }
+    let known = super::edit::NAV_TABS
+        .iter()
+        .any(|(token, _)| value::csv_has_token(&tabs, token));
+    if !known {
+        tabs = value::csv_with_token(&tabs, "Media", true);
     }
     tabs
 }
@@ -120,6 +126,13 @@ pub fn begin_session() -> NotchSettings {
     let mut draft = (*current()).clone();
     draft.auto_start = actions::is_auto_start_enabled();
     if let Some(live) = LIVE.get() {
+        // The live settings must agree with the draft, or Save would re-register startup against what
+        // the switch showed and a change from another window would flip the switch back.
+        let mut current = live.current.write().unwrap_or_else(PoisonError::into_inner);
+        if current.auto_start != draft.auto_start {
+            *current = Arc::new(draft.clone());
+        }
+        drop(current);
         *lock(&live.session) = Some(SettingsEditSession::new(&draft));
     }
     draft
@@ -196,6 +209,42 @@ pub fn apply() -> Result<(), String> {
     Ok(())
 }
 
+/// Applies a change made outside the settings window (tray command, shortcut, dragging the notch) and saves it.
+/// While the settings window has unsaved previews open, only the change is saved on top of the committed settings, so
+/// closing that window still reverts the previews. `change` runs on both snapshots and must set values, not toggle.
+///
+/// # Errors
+/// Returns a message when the file cannot be written.
+pub fn apply_change(change: impl Fn(&mut NotchSettings)) -> Result<(), String> {
+    let mut next = (*current()).clone();
+    change(&mut next);
+    preview(&next);
+    let Some(live) = LIVE.get() else {
+        return Ok(());
+    };
+    let Some(mut committed) = lock(&live.session)
+        .as_ref()
+        .map(SettingsEditSession::baseline)
+    else {
+        return apply();
+    };
+    change(&mut committed);
+    normalize_settings(&mut committed);
+    let saved = live.file.as_ref().map_or_else(
+        || Err("settings file unavailable; changes last only for this session".to_owned()),
+        |file| lock(file).save(&committed),
+    );
+    if let Err(e) = saved {
+        log::error("SETTINGS", &format!("save failed: {e}"));
+        return Err(e);
+    }
+    if let Some(session) = lock(&live.session).as_mut() {
+        session.commit(&committed);
+    }
+    notify(live);
+    Ok(())
+}
+
 /// Puts the session's committed settings back live (the window closed without saving).
 pub fn revert() {
     let Some(live) = LIVE.get() else {
@@ -262,7 +311,9 @@ fn apply_effects(before: &NotchSettings, next: &NotchSettings) {
 
 /// Applies the accent swatch `id` to the notch pages; the default swatch keeps the Island periwinkle.
 fn apply_accent(id: &str) {
-    let rgb = (id != "default").then(|| super::edit::ACCENTS[super::edit::accent_index(id)].1);
+    // An id that is no swatch (hand-edited file) is the default, as `accent_index` reads it.
+    let index = super::edit::accent_index(id);
+    let rgb = (index != 0).then(|| super::edit::ACCENTS[index].1);
     crate::theme::set_accent(rgb);
 }
 

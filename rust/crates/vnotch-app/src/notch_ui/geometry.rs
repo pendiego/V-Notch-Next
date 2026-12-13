@@ -4,9 +4,9 @@
 
 use std::fmt::Write as _;
 
-use crate::gfx::{EAR_HEIGHT_DIP, EAR_WIDTH_DIP, EDGE_ROOM_DIP, PillEdge, PillMotion};
+use crate::pill_motion::{EAR_HEIGHT_DIP, EAR_WIDTH_DIP, EDGE_ROOM_DIP, PillEdge, PillMotion};
 use crate::runtime::{Metrics, Outline};
-use crate::widgets::MAX_PAGE_SIZE;
+use crate::widgets::notch_chrome::MAX_PAGE_SIZE;
 
 /// A window region rectangle as `(left, top, right, bottom)` in pixels.
 pub(crate) type Quad = (i32, i32, i32, i32);
@@ -79,7 +79,7 @@ pub(crate) enum Flares {
 }
 
 /// The region of the notch drawn at `rect` (DIPs) in a window `window.0` pixels wide at scale `window.1`, as the
-/// `DirectComposition` notch clips it (`notch::apply_region`/`flared_region`): the transparent remainder neither draws
+/// `layered-window` notch clips it (`notch::apply_region`/`flared_region`): the transparent remainder neither draws
 /// nor receives clicks. While folded with flares, the round rectangle reaches [`EDGE_ROOM_DIP`] lower, the room the
 /// liquid edge reaches toward the cursor.
 #[must_use]

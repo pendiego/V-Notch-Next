@@ -194,7 +194,8 @@ pub fn file_name(date: (u16, u16, u16), time: (u16, u16, u16)) -> String {
 /// `Videos\V-Notch`) is taken under the user profile folder `profile`.
 #[must_use]
 pub fn resolve_dir(setting: &str, profile: &Path) -> PathBuf {
-    let text = setting.trim();
+    // "Copy as path" in Explorer wraps the path in quotes.
+    let text = setting.trim().trim_matches('"').trim();
     if text.is_empty() {
         return profile.join("Videos").join("V-Notch");
     }
@@ -368,6 +369,14 @@ mod tests {
         assert_eq!(
             resolve_dir(r"\\nas\share\rec", profile),
             PathBuf::from(r"\\nas\share\rec")
+        );
+    }
+
+    #[test]
+    fn a_quoted_folder_is_the_folder_inside_the_quotes() {
+        assert_eq!(
+            resolve_dir("\"D:\\Clips\"", Path::new(r"C:\Users\me")),
+            PathBuf::from(r"D:\Clips")
         );
     }
 

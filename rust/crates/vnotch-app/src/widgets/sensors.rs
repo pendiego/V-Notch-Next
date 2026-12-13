@@ -1,36 +1,23 @@
-//! The shell's device-backed state: camera page, privacy dot, battery indicator, Bluetooth and weather,
+//! The shell's device-backed state: privacy dot, battery indicator, Bluetooth and weather,
 //! with their live settings.
 
 use std::cell::{Cell, RefCell};
-use std::time::Duration;
 
+use super::canvas::shim::Result;
 use vnotch_core::power::battery::{
-    BatterySnapshot, BluetoothBatteryDevice, BluetoothDeviceType, detect_bluetooth_device_type,
-    select_battery_source,
+    BatterySnapshot, BluetoothDeviceType, detect_bluetooth_device_type, select_battery_source,
 };
 use vnotch_core::privacy::PrivacyIndicatorState;
 use vnotch_core::settings::model::NotchSettings;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
-#[cfg(not(windows))]
-use super::canvas::shim::Result;
 
 use super::battery_status::{self, BatteryIndicator};
-use super::camera_page::CameraPage;
 use super::canvas::Canvas;
-#[cfg(not(windows))]
-use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::RectF;
 use super::charging_glance::ChargingGlance;
+use super::notch_chrome::NotchSpace;
 use super::privacy_dot::DotAnimation;
-use super::shell::NotchSpace;
-use super::tooltip::Tip;
-use super::weather_widget::WeatherWidget;
-use crate::batteryhub_feed::{BatteryHubFeed, WirelessDevice};
+use crate::batteryhub_feed::BatteryHubFeed;
 use crate::bluetooth_feed::BluetoothFeed;
-#[cfg(windows)]
-use crate::draw::DrawCx;
 use crate::power;
 use crate::privacy_feed::PrivacyFeed;
 use crate::ticks::now_ticks;
@@ -39,10 +26,6 @@ use crate::weather_feed::{WeatherFeed, WeatherSettings, WeatherState};
 /// How often the battery is re-read; the C# module ticks every 15 s and on power events, which a
 /// one-second poll covers.
 const BATTERY_POLL_MS: f64 = 1_000.0;
-/// How long an offscreen snapshot waits for the camera's first frame or failure.
-const SNAPSHOT_CAMERA_WAIT: Duration = Duration::from_secs(6);
-/// How long an offscreen snapshot waits for the first privacy report and weather fetch.
-const SNAPSHOT_DATA_WAIT: Duration = Duration::from_secs(20);
 
 fn now_ms() -> f64 {
     now_ticks() as f64 / 10_000.0
@@ -64,8 +47,6 @@ fn wants_weather(cfg: &NotchSettings) -> bool {
 
 /// Device feeds and their widgets.
 pub struct Sensors {
-    /// The Camera page.
-    pub camera: CameraPage,
     privacy: PrivacyFeed,
     privacy_dot: DotAnimation,
     bluetooth: BluetoothFeed,
@@ -85,7 +66,6 @@ pub struct Sensors {
     battery_device_id: RefCell<String>,
     show_battery: Cell<bool>,
     weather: RefCell<Option<WeatherFeed>>,
-    weather_view: WeatherWidget,
 }
 
 impl Sensors {
@@ -94,7 +74,6 @@ impl Sensors {
     pub fn new(cfg: &NotchSettings) -> Self {
         let battery_source_set = !cfg.battery_device_id.is_empty();
         let sensors = Self {
-            camera: CameraPage::new(&cfg.camera_device_id, cfg.enable_blur_effects),
             privacy: PrivacyFeed::start(cfg.enable_privacy_indicators),
             privacy_dot: DotAnimation::new(),
             bluetooth: BluetoothFeed::start(battery_source_set),
@@ -112,7 +91,6 @@ impl Sensors {
             weather: RefCell::new(
                 wants_weather(cfg).then(|| WeatherFeed::start(weather_settings(cfg))),
             ),
-            weather_view: WeatherWidget::default(),
         };
         sensors.poll_battery(now_ms());
         sensors
@@ -122,8 +100,6 @@ impl Sensors {
     /// (`SettingsApplicationService.ApplyRuntimeSettings`). The island mode stays as started, like the
     /// window's composition.
     pub fn apply_settings(&self, cfg: &NotchSettings) {
-        self.camera
-            .apply_settings(&cfg.camera_device_id, cfg.enable_blur_effects);
         self.privacy.set_enabled(cfg.enable_privacy_indicators);
         self.battery_source_set
             .set(!cfg.battery_device_id.is_empty());
@@ -154,31 +130,6 @@ impl Sensors {
         self.battery_now.borrow().clone()
     }
 
-    /// This PC's own battery reading of the last poll, for the Battery Hub; the battery source does not change it.
-    #[must_use]
-    pub fn system_battery_snapshot(&self) -> BatterySnapshot {
-        self.system_battery.borrow().clone()
-    }
-
-    /// The Bluetooth devices with a battery reading, for the Battery Hub.
-    #[must_use]
-    pub fn bluetooth_battery_devices(&self) -> Vec<BluetoothBatteryDevice> {
-        self.bluetooth.devices()
-    }
-
-    /// The wireless devices `BatteryHub` reports, for the Battery Hub.
-    #[must_use]
-    pub fn wireless_devices(&self) -> Vec<WirelessDevice> {
-        self.batteryhub.devices()
-    }
-
-    /// Tells the Sensors whether the Battery Hub page is shown on an expanded notch; that page's feeds run only then.
-    pub fn set_battery_page(&self, shown: bool) {
-        self.battery_page.set(shown);
-        self.sync_bluetooth();
-        self.batteryhub.set_wanted(shown);
-    }
-
     /// Keeps the Bluetooth refresh loop running while a battery source or the Battery Hub needs it.
     fn sync_bluetooth(&self) {
         self.bluetooth
@@ -207,7 +158,7 @@ impl Sensors {
         *self.battery_now.borrow_mut() = snapshot;
     }
 
-    /// The privacy state for the dot. While the camera preview runs its own use is not shown (C# `UpdatePrivacyIndicators`).
+    /// The privacy state for the dot.
     #[must_use]
     pub fn privacy_state(&self) -> Option<PrivacyIndicatorState> {
         // The Sensors sample also carries the microphone and camera dots, to check the row keeps clear of them.
@@ -222,12 +173,7 @@ impl Sensors {
             };
             return Some(in_use);
         }
-        let mut state = self.privacy.latest()?;
-        if self.camera.is_running() {
-            state.camera_in_use = false;
-            state.camera_consumers.clear();
-        }
-        Some(state)
+        self.privacy.latest()
     }
 
     /// Whether the notch rests collapsed with no animation; the privacy dot shows only then.
@@ -255,8 +201,8 @@ impl Sensors {
     /// Draws the charging glance in the collapsed notch `area`.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_glance(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
+    /// Returns the failing painter call.
+    pub fn draw_glance(&self, cx: &dyn Canvas, area: RectF) -> Result<()> {
         self.glance.draw(cx, area)
     }
 
@@ -265,13 +211,13 @@ impl Sensors {
     pub fn wants_frames(&self) -> bool {
         let state = self.privacy_state().unwrap_or_default();
         let dot_busy = self.privacy_dot.update(&state);
-        dot_busy || self.camera.wants_frames() || self.pill_weather_loading()
+        dot_busy || self.pill_weather_loading()
     }
 
     /// Draws the status-row battery at the top right of the expanded notch `space`.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
+    /// Returns the failing painter call.
     pub fn draw_battery(&self, cx: &dyn Canvas, space: &NotchSpace) -> Result<()> {
         self.battery.draw(cx, space, &self.battery_now.borrow())
     }
@@ -287,40 +233,10 @@ impl Sensors {
         true
     }
 
-    /// The tooltip of the battery indicator under `(x, y)` on a notch `width` DIPs wide.
-    #[must_use]
-    pub fn battery_tip(&self, x: f32, y: f32, width: f32) -> Option<Tip> {
-        self.battery.tip((x, y), width, &self.battery_now.borrow())
-    }
-
     /// Whether the battery saver is on: C# drives its reduced motion from it (`MainWindow.HandleBatteryUpdate`).
     #[must_use]
     pub fn battery_saver(&self) -> bool {
         self.battery_now.borrow().is_battery_saver
-    }
-
-    /// Retries the weather while no forecast shows (C# `WeatherWidget.RetryIfUnavailable`); `false` when there is
-    /// nothing to retry.
-    pub fn retry_weather(&self) -> bool {
-        self.weather
-            .borrow()
-            .as_ref()
-            .is_some_and(WeatherFeed::retry_if_unavailable)
-    }
-
-    /// Draws the weather widget into the clock slot `area`; returns `false` when the expanded widget
-    /// is not the weather, so the clock draws instead.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    #[cfg(windows)]
-    pub fn draw_weather(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<bool> {
-        let weather = self.weather.borrow();
-        let Some(feed) = weather.as_ref() else {
-            return Ok(false);
-        };
-        self.weather_view.draw(cx, area, feed)?;
-        Ok(true)
     }
 
     /// The weather feed's state; `None` while no feed runs (the weather is neither on nor the expanded widget).
@@ -364,7 +280,7 @@ impl Sensors {
     ///
     /// # Errors
     /// Returns the failing `DirectWrite` call.
-    pub fn weather_temp_left(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<Option<f32>> {
+    pub fn weather_temp_left(&self, cx: &dyn Canvas, area: RectF) -> Result<Option<f32>> {
         let Some(forecast) = self.pill_forecast() else {
             return Ok(None);
         };
@@ -376,8 +292,8 @@ impl Sensors {
     /// out when it would touch the centred clock. Returns whether the weather is loaded.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_weather_glance(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<bool> {
+    /// Returns the failing painter call.
+    pub fn draw_weather_glance(&self, cx: &dyn Canvas, area: RectF) -> Result<bool> {
         let loading = self.pill_weather_loading();
         let forecast = self.pill_forecast();
         if forecast.is_none() && !loading {
@@ -411,8 +327,8 @@ impl Sensors {
     /// at the right. Nothing is drawn until the weather is loaded.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw_music_weather(&self, cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
+    /// Returns the failing painter call.
+    pub fn draw_music_weather(&self, cx: &dyn Canvas, area: RectF) -> Result<()> {
         let Some(forecast) = self.pill_forecast() else {
             if self.pill_weather_loading() {
                 let (glyph, temp) = super::music_pill::weather_areas(area, cx.scale());
@@ -435,31 +351,14 @@ impl Sensors {
     /// Draws the privacy dot in the collapsed notch `area`; `keep_left_of` is the temperature's left edge, if shown.
     ///
     /// # Errors
-    /// Returns the failing Direct2D call.
+    /// Returns the failing painter call.
     pub fn draw_collapsed(
         &self,
         cx: &dyn Canvas,
-        area: D2D_RECT_F,
+        area: RectF,
         keep_left_of: Option<f32>,
     ) -> Result<()> {
         let state = self.privacy_state().unwrap_or_default();
         self.privacy_dot.draw(cx, (area, keep_left_of), &state)
-    }
-
-    /// Loads what the offscreen snapshot draws: the privacy report, the weather and, when `camera` is
-    /// the page shown, the camera's first frame.
-    pub fn prepare_snapshot(&self, camera: bool) {
-        let privacy = self
-            .privacy
-            .wait_first(SNAPSHOT_DATA_WAIT)
-            .unwrap_or_default();
-        self.privacy_dot.settle(&privacy);
-        if let Some(weather) = self.weather.borrow().as_ref() {
-            weather.wait_settled(SNAPSHOT_DATA_WAIT);
-            self.weather_view.settle();
-        }
-        if camera {
-            self.camera.prepare_snapshot(SNAPSHOT_CAMERA_WAIT);
-        }
     }
 }

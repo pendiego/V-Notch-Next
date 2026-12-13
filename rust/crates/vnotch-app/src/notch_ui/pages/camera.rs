@@ -1,5 +1,5 @@
 //! The Camera page on Slint: the preview well, its camera glyph, the live preview with its morph and the "No camera
-//! detected" overlay. The capture worker ([`CameraFeed`]) and the morph timeline ([`PreviewMotion`]) are the Direct2D
+//! detected" overlay. The capture worker ([`CameraFeed`]) and the morph timeline ([`PreviewMotion`]) are the native
 //! page's own; only the drawing moved to `ui/notch/pages/camera.slint`.
 //!
 //! # How a frame reaches Slint
@@ -64,6 +64,8 @@ struct Core {
     devices: Arc<Mutex<Option<Vec<String>>>>,
     /// The camera the flip button chose; the setting is not changed.
     device_override: Option<String>,
+    /// The Camera setting as last seen, to notice a change made in Settings.
+    setting_seen: String,
     /// The capture flash ends at this time (`now_ms`).
     flash_until: Option<f64>,
     can_flip_pushed: Option<bool>,
@@ -168,6 +170,16 @@ impl Core {
         self.last_sync = None;
     }
 
+    /// Follows the Camera setting: a new choice replaces the flip button's and, while a camera runs, reopens on it.
+    fn follow_setting(&mut self) {
+        let now = live::current().camera_device_id.clone();
+        if setting_changed(&mut self.setting_seen, &now, &mut self.device_override)
+            && self.feed.is_running()
+        {
+            self.feed.request_start(&self.device_id());
+        }
+    }
+
     /// Whether a camera or a held frame is alive, i.e. whether hiding the page has something to stop.
     fn busy(&self) -> bool {
         self.feed.is_running() || self.motion.holds_frame() || self.motion.is_stopping()
@@ -214,6 +226,7 @@ impl Default for Camera {
                 last_sync: None,
                 devices: Arc::new(Mutex::new(Some(Vec::new()))),
                 device_override: None,
+                setting_seen: live::current().camera_device_id.clone(),
                 flash_until: None,
                 can_flip_pushed: None,
                 flash_pushed: 0.0,
@@ -296,6 +309,7 @@ impl NotchPage for Camera {
             return Wake::Idle;
         };
         core.last_sync = Some(Instant::now());
+        core.follow_setting();
         // The shell did not call `shown(true)` after a collapse the watchdog already handled.
         core.motion.finish_teardown();
         let view = core.view();
@@ -324,6 +338,17 @@ impl NotchPage for Camera {
         }
         push_extras(&mut core, cx, now)
     }
+}
+
+/// Records the camera setting `now`; when it differs from the one `seen`, the flip button's choice is dropped
+/// so the camera the user just picked in Settings wins. Returns whether it changed.
+fn setting_changed(seen: &mut String, now: &str, flipped: &mut Option<String>) -> bool {
+    if seen == now {
+        return false;
+    }
+    now.clone_into(seen);
+    *flipped = None;
+    true
 }
 
 /// The id of the camera after `active` in `ids`; an `active` that is not listed counts as the first camera. `None`
@@ -676,6 +701,19 @@ mod tests {
             bgra,
             seq: 1,
         }
+    }
+
+    #[test]
+    fn a_changed_camera_setting_drops_the_flip_choice_once() {
+        let mut seen = String::new();
+        let mut flipped = Some("b".to_owned());
+        assert!(!setting_changed(&mut seen, "", &mut flipped), "unchanged keeps the flip");
+        assert_eq!(flipped.as_deref(), Some("b"));
+        assert!(setting_changed(&mut seen, "c", &mut flipped));
+        assert_eq!(flipped, None);
+        flipped = Some("a".to_owned());
+        assert!(!setting_changed(&mut seen, "c", &mut flipped));
+        assert_eq!(flipped.as_deref(), Some("a"));
     }
 
     #[test]

@@ -163,6 +163,24 @@ fn normalize_extended_ranges(s: &mut NotchSettings, changed: &mut bool) {
     clamp_i32(&mut s.gpu_preference, 0, 2, changed);
 }
 
+fn normalize_translation_languages(s: &mut NotchSettings, changed: &mut bool) {
+    // The translation engine falls back to "auto"/"vi" for a code it does not know; keep the stored value equal to what it uses.
+    for (lang, is_source) in [
+        (&mut s.translation_source_language, true),
+        (&mut s.translation_target_language, false),
+    ] {
+        let wanted = crate::translation::normalize_language(
+            Some(&lang.trim().to_ascii_lowercase()),
+            is_source,
+        )
+        .to_owned();
+        if *lang != wanted {
+            *lang = wanted;
+            *changed = true;
+        }
+    }
+}
+
 fn normalize_text_policies(s: &mut NotchSettings, changed: &mut bool) {
     let norm_priority = normalize_process_priority(&s.process_priority);
     if s.process_priority != norm_priority {
@@ -176,6 +194,16 @@ fn normalize_text_policies(s: &mut NotchSettings, changed: &mut bool) {
     let clean_city = clean_manual_city(&s.manual_city);
     if s.manual_city != clean_city {
         s.manual_city = clean_city;
+        *changed = true;
+    }
+    normalize_translation_languages(s, changed);
+    // Every consumer (skin dropdown, GPU rule, notch look) reads one of two ids; the C# spellings and odd cases map onto them.
+    let glass = ["liquidglass", "liquid-glass"]
+        .iter()
+        .any(|id| s.notch_style.trim().eq_ignore_ascii_case(id));
+    let style = if glass { "liquidglass" } else { "default" };
+    if s.notch_style != style {
+        style.clone_into(&mut s.notch_style);
         *changed = true;
     }
 }
@@ -488,5 +516,44 @@ mod tests {
         assert_eq!(clean_manual_city(&with_spaces), "A".repeat(98));
         let no_spaces = "B".repeat(150);
         assert_eq!(clean_manual_city(&no_spaces), "B".repeat(100));
+    }
+
+    #[test]
+    fn notch_style_spellings_map_onto_the_two_known_skins() {
+        for (stored, expected) in [
+            ("liquid-glass", "liquidglass"),
+            (" LiquidGlass ", "liquidglass"),
+            ("liquidglass", "liquidglass"),
+            ("default", "default"),
+            ("Default", "default"),
+            ("bogus", "default"),
+            ("", "default"),
+        ] {
+            let mut s = NotchSettings {
+                notch_style: stored.to_owned(),
+                ..NotchSettings::default()
+            };
+            normalize_settings(&mut s);
+            assert_eq!(s.notch_style, expected, "stored {stored:?}");
+        }
+    }
+
+    #[test]
+    fn translation_languages_become_the_codes_the_engine_uses() {
+        for (source, target, want_source, want_target) in [
+            (" PT ", "Ja", "pt", "ja"),
+            ("xx", "xx", "auto", "vi"),
+            ("", "auto", "auto", "vi"),
+            ("auto", "pt", "auto", "pt"),
+        ] {
+            let mut s = NotchSettings {
+                translation_source_language: source.to_owned(),
+                translation_target_language: target.to_owned(),
+                ..NotchSettings::default()
+            };
+            normalize_settings(&mut s);
+            assert_eq!(s.translation_source_language, want_source, "{source:?}");
+            assert_eq!(s.translation_target_language, want_target, "{target:?}");
+        }
     }
 }

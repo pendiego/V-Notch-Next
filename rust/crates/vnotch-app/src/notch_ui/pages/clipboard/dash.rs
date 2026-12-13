@@ -1,5 +1,5 @@
 //! The dashed outline of the drop tile as path commands. Slint strokes have no dash pattern, so the dashes of the old
-//! Direct2D stroke (6 on and 4 off, as the board's dashed outline) are cut out of the rounded rectangle here.
+//! native stroke (6 on and 4 off, as the board's dashed outline) are cut out of the rounded rectangle here.
 
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::Write;

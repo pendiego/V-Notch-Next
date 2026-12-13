@@ -1,11 +1,10 @@
-//! Command-line routing and hand-off: which window a launch opens, the sibling uninstaller, and how
+//! Command-line routing and hand-off: which window a launch opens, and how
 //! a second launch passes its arguments to the shell that is already running.
 
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 #[cfg(windows)]
 use std::ptr::null;
 
-use vnotch_core::setup::UNINSTALLER_EXE_NAME;
 use vnotch_core::setup::cli::{CliMode, CliParsedArgs, parse_cli_full};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
@@ -13,17 +12,15 @@ use windows_sys::Win32::Foundation::{LPARAM, WPARAM};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, HWND_MESSAGE, SendMessageW, WM_COPYDATA,
+    FindWindowExW, HWND_MESSAGE, SendMessageW, WM_COPYDATA,
 };
 
 #[cfg(windows)]
-use crate::notch::CLASS_NAME;
-#[cfg(windows)]
-use crate::wide::wide;
+use crate::changelog_window;
 #[cfg(windows)]
 use crate::log;
 #[cfg(windows)]
-use crate::changelog_window;
+use crate::wide::wide;
 
 /// Flag that opens the What's new window; honoured on a fresh launch and in a forwarded one.
 pub const WHATS_NEW_FLAG: &str = "--whats-new";
@@ -45,7 +42,7 @@ pub enum Launch {
     Shell(ShellLaunch),
     /// Setup wizard or silent auto-update, with the parsed options.
     Setup(CliParsedArgs),
-    /// Hand off to the standalone uninstaller.
+    /// Run the uninstaller in this process.
     Uninstall,
     /// A legacy helper that the native shell does not provide; the message says why.
     Unsupported(&'static str),
@@ -76,36 +73,14 @@ pub fn route(args: &[String]) -> Launch {
     }
 }
 
-/// Starts the standalone uninstaller next to this executable with the same arguments.
-pub fn run_uninstaller(args: &[String]) -> ExitCode {
-    let Ok(exe) = std::env::current_exe() else {
-        return ExitCode::from(1);
-    };
-    match Command::new(exe.with_file_name(UNINSTALLER_EXE_NAME))
-        .args(args)
-        .spawn()
-    {
-        Ok(_) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::from(1),
-    }
-}
-
-/// Sends `args` to the running shell: the legacy notch window, else the settings host message window the Slint notch's
-/// shell runs; returns whether a shell accepted them.
+/// Sends `args` to the running shell: the settings host message window the Slint notch's shell runs; returns whether a
+/// shell accepted them.
 #[must_use]
 #[cfg(windows)]
 pub fn forward_to_running_shell(args: &[String]) -> bool {
-    let class = wide(CLASS_NAME);
     let host = wide(crate::settings_ui::HOST_CLASS);
-    // SAFETY: both class names are NUL-terminated and outlive the calls; a null window name matches any title.
-    let hwnd = unsafe {
-        let notch = FindWindowW(class.as_ptr(), null());
-        if notch.is_null() {
-            FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), host.as_ptr(), null())
-        } else {
-            notch
-        }
-    };
+    // SAFETY: the class name is NUL-terminated and outlives the call; a null window name matches any title.
+    let hwnd = unsafe { FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), host.as_ptr(), null()) };
     if hwnd.is_null() {
         return false;
     }

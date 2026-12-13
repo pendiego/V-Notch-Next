@@ -6,30 +6,14 @@
 
 use std::cell::{Cell, RefCell};
 
+#[cfg(not(windows))]
+use platform_stub::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
 use vnotch_core::perf::SystemMonitorState;
 #[cfg(windows)]
 use vnotch_rust::sys::m03::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
-#[cfg(not(windows))]
-use platform_stub::{sysmon_read_memory, sysmon_sample_cpu, sysmon_sample_network};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
 
-#[cfg(windows)]
-use super::shell::text;
-use crate::draw::{Color};
-#[cfg(windows)]
-use crate::draw::{Anchor};
-#[cfg(windows)]
-use crate::draw::DrawCx;
 use crate::easing::{Ease, Motion, now_ms};
-use crate::flow::{FlowText};
-#[cfg(windows)]
-use crate::flow::{Place};
-#[cfg(windows)]
-use crate::icons::Viewbox;
-use crate::theme;
+use crate::flow::FlowText;
 
 /// Linux stand-in for the Windows perf counters: no samples are available, so every read is unavailable.
 #[cfg(not(windows))]
@@ -55,32 +39,7 @@ const SAMPLE_MS: f64 = 1000.0;
 const BAR_MS: f64 = 550.0;
 /// Smallest bar change, in percent, that animates.
 const BAR_EPSILON: f64 = 0.05;
-/// Column width in DIPs (C# `Grid Width="130"`).
-const COLUMN: f32 = 130.0;
-/// Height of a value row (13 pt value line) in DIPs.
-const VALUE_LINE: f32 = 16.0;
-/// Gap from the value row to the bar, and the bar's height.
-const BAR_GAP: f32 = 5.0;
-const BAR_HEIGHT: f32 = 4.0;
-/// Gap under a value block (C# `StackPanel Margin="0,0,0,13"`).
-const BLOCK_GAP: f32 = 13.0;
-/// One value block: its row, bar and gap.
-const BLOCK: f32 = VALUE_LINE + BAR_GAP + BAR_HEIGHT + BLOCK_GAP;
-/// Height of the rate row.
-const RATE_LINE: f32 = 13.0;
-/// The whole column: two value blocks and the rate row.
-const TOTAL: f32 = 2.0 * BLOCK + RATE_LINE;
-/// Arrow side and the gap after it, in DIPs.
-const ARROW: f32 = 11.0;
-const ARROW_GAP: f32 = 4.0;
-/// The download and upload arrows, on a 24 x 24 canvas (C# `Path` data).
-const DOWN_ARROW: &str = "M12 21l-7-7h4V3h6v11h4z";
-const UP_ARROW: &str = "M12 3l7 7h-4v11H9V10H5z";
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
-
-const LABEL: Color = theme::INK_DIM;
-const TRACK: Color = Color(255, 255, 255, 0x33);
-const RATE: Color = Color(255, 255, 255, 0xE6);
 
 /// What the Media page's widget slot tells its stats each tick: whether they are on screen, and whether motion is
 /// reduced.
@@ -230,133 +189,10 @@ impl SystemMonitor {
         }
     }
 
-    /// Whether a bar or a rolling value is still moving at `now` (ms), so the owner keeps drawing frames.
-    #[must_use]
-    pub fn busy(&self, now: f64) -> bool {
-        self.bars.iter().any(|bar| !bar.get().done(now)) || self.values.iter().any(FlowText::busy)
-    }
-
     /// The texts `[cpu, ram, down, up]` and the CPU and RAM bar fills (0 to 1) at `now` (ms), for the Slint Media page.
     pub(crate) fn readout(&self, now: f64) -> ([String; 4], [f32; 2]) {
         let fill = |i: usize| narrow(self.bars[i].get().value(now).clamp(0.0, 100.0) / 100.0);
         (texts(self.stats.get()), [fill(0), fill(1)])
-    }
-
-    /// Draws the widget into `column` (window pixels), centred vertically.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    #[cfg(windows)]
-    pub fn draw(&self, cx: &DrawCx<'_>, column: D2D_RECT_F) -> Result<()> {
-        let frame = Frame::centered(cx, column, TOTAL);
-        let [cpu, ram, down, up] = texts(self.stats.get());
-        self.value_block(
-            cx,
-            frame,
-            &Block {
-                top: 0.0,
-                index: 0,
-                label: "CPU",
-                value: &cpu,
-            },
-        )?;
-        self.value_block(
-            cx,
-            frame,
-            &Block {
-                top: BLOCK,
-                index: 1,
-                label: "RAM",
-                value: &ram,
-            },
-        )?;
-        self.draw_rates(cx, frame, (&down, &up))
-    }
-
-    /// The two rates on the bottom row: download under the left column, upload under the right.
-    #[cfg(windows)]
-    fn draw_rates(&self, cx: &DrawCx<'_>, frame: Frame, (down, up): (&str, &str)) -> Result<()> {
-        let y = 2.0 * BLOCK + RATE_LINE / 2.0;
-        self.rate(
-            cx,
-            frame,
-            &Rate {
-                x: 0.0,
-                y,
-                arrow: DOWN_ARROW,
-                index: 2,
-                text: down,
-            },
-        )?;
-        self.rate(
-            cx,
-            frame,
-            &Rate {
-                x: COLUMN / 2.0,
-                y,
-                arrow: UP_ARROW,
-                index: 3,
-                text: up,
-            },
-        )
-    }
-
-    /// One value block: the label and value on the top row, and the bar under them.
-    #[cfg(windows)]
-    fn value_block(&self, cx: &DrawCx<'_>, frame: Frame, block: &Block<'_>) -> Result<()> {
-        let label = text(block.label, 10.5, LABEL, cx);
-        cx.text_anchored(
-            &label,
-            frame.px(0.0, block.top + VALUE_LINE - 6.3),
-            Anchor::Left,
-        )?;
-        let value = text(block.value, 13.0, Color::WHITE, cx);
-        let at = frame.px(COLUMN, block.top + VALUE_LINE - 8.0);
-        self.values[block.index].show(
-            cx,
-            &value,
-            Place {
-                at,
-                anchor: Anchor::Right,
-            },
-        )?;
-        let bar_top = block.top + VALUE_LINE + BAR_GAP;
-        let radius = frame.dip(BAR_HEIGHT / 2.0);
-        cx.rounded_rect(
-            frame.rect(0.0, bar_top, (COLUMN, BAR_HEIGHT)),
-            radius,
-            TRACK,
-        )?;
-        let shown = self.bars[block.index]
-            .get()
-            .value(now_ms())
-            .clamp(0.0, 100.0);
-        let width = narrow(f64::from(COLUMN) * shown / 100.0);
-        if width > 0.0 {
-            let fill = frame.rect(0.0, bar_top, (width, BAR_HEIGHT));
-            cx.rounded_rect(fill, radius, theme::accent())?;
-        }
-        Ok(())
-    }
-
-    /// One rate: its arrow, then its value.
-    #[cfg(windows)]
-    fn rate(&self, cx: &DrawCx<'_>, frame: Frame, rate: &Rate<'_>) -> Result<()> {
-        let arrow = Viewbox {
-            canvas: (24.0, 24.0),
-            dest: frame.rect(rate.x, rate.y - ARROW / 2.0, (ARROW, ARROW)),
-        };
-        cx.icon_canvas(rate.arrow, &arrow, RATE)?;
-        let value = text(rate.text, 10.5, RATE, cx);
-        let at = frame.px(rate.x + ARROW + ARROW_GAP, rate.y);
-        self.values[rate.index].show(
-            cx,
-            &value,
-            Place {
-                at,
-                anchor: Anchor::Left,
-            },
-        )
     }
 }
 
@@ -377,60 +213,6 @@ fn texts(stats: Stats) -> [String; 4] {
         rate_text(stats.down),
         rate_text(stats.up),
     ]
-}
-
-/// One value block: `top` DIPs down the column, showing `value` under `label`; `index` picks its bar and value.
-struct Block<'a> {
-    top: f32,
-    index: usize,
-    label: &'static str,
-    value: &'a str,
-}
-
-/// One rate, centred at `(x, y)` DIPs with its arrow before the text.
-struct Rate<'a> {
-    x: f32,
-    y: f32,
-    arrow: &'static str,
-    index: usize,
-    text: &'a str,
-}
-
-/// Top-left and scale of the widget's content, in window pixels.
-#[derive(Clone, Copy)]
-struct Frame {
-    x: f32,
-    y: f32,
-    scale: f32,
-}
-
-impl Frame {
-    /// The frame whose `height` DIPs of content are centred vertically in `column`.
-    #[cfg(windows)]
-    fn centered(cx: &DrawCx<'_>, column: D2D_RECT_F, height: f32) -> Self {
-        let y = column.top + (column.bottom - column.top - height * cx.scale) / 2.0;
-        Self {
-            x: column.left,
-            y,
-            scale: cx.scale,
-        }
-    }
-
-    /// Window pixels of the DIP point `(x, y)`.
-    fn px(self, x: f32, y: f32) -> (f32, f32) {
-        (self.x + x * self.scale, self.y + y * self.scale)
-    }
-
-    /// Window pixels of the DIP rectangle `(x, y, width, height)`, as `(left, top, width, height)`.
-    fn rect(self, x: f32, y: f32, (width, height): (f32, f32)) -> (f32, f32, f32, f32) {
-        let (left, top) = self.px(x, y);
-        (left, top, width * self.scale, height * self.scale)
-    }
-
-    /// A DIP length in window pixels.
-    fn dip(self, value: f32) -> f32 {
-        value * self.scale
-    }
 }
 
 /// Narrows a computed geometry value to `f32`; widths here are bounded by the column.

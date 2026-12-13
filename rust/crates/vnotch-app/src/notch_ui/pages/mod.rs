@@ -15,6 +15,7 @@ mod battery;
 mod camera;
 pub(crate) mod clipboard;
 mod controls;
+mod localsend;
 pub(crate) mod media;
 mod notes;
 pub(crate) mod svg;
@@ -37,9 +38,9 @@ pub(crate) trait NotchPage {
     /// The navigation tab this page serves.
     fn view(&self) -> NotchView;
 
-    /// The page box in DIPs. Defaults to the size the Direct2D shell gives the view.
+    /// The page box in DIPs. Defaults to the size the former shell gives the view.
     fn size(&self, island: bool) -> (f64, f64) {
-        crate::widgets::page_size(self.view(), island)
+        crate::widgets::notch_chrome::page_size(self.view(), island)
     }
 
     /// Wires the page's `<Name>Bridge` callbacks once, after the window exists. Callbacks that change the model keep
@@ -94,6 +95,7 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(timer::Timer::default()),
         Box::new(controls::Controls::default()),
         Box::new(battery::Battery::default()),
+        Box::new(localsend::LocalSend::default()),
         Box::new(ai_usage::AiUsage::default()),
         Box::new(audio::Audio::default()),
         Box::new(camera::Camera::default()),

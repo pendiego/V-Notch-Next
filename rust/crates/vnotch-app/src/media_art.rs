@@ -1,5 +1,5 @@
 //! Album art decoded from the SMTC thumbnail stream, square-cropped like the C# `MediaArtworkService`
-//! (`CropToSquare`), as premultiplied BGRA ready for Direct2D.
+//! (`CropToSquare`), as premultiplied BGRA ready for native.
 
 use image::imageops::FilterType;
 use image::{DynamicImage, RgbaImage};

@@ -122,6 +122,34 @@ fn key_down(vk: u16) -> bool {
     unsafe { GetKeyState(i32::from(vk)) < 0 }
 }
 
+/// Shortcuts the notch registers itself, whatever the settings say: `(label key, gesture)`.
+pub const FIXED: [(&str, &str); 2] = [
+    ("settings.privacy.invisible", "Ctrl+Alt+Shift+I"),
+    ("nav.notes", "Ctrl+Alt+Shift+N"),
+];
+
+/// Why a captured shortcut cannot be registered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unusable {
+    /// Windows keeps the combination for itself.
+    Reserved,
+    /// Another shortcut of the notch already has it; carries that shortcut's label key.
+    Taken(&'static str),
+}
+
+/// Whether `gesture` cannot be used next to `others` (`(label key, gesture)` of the notch's other shortcuts).
+/// A second `RegisterHotKey` of the same combination fails silently, so the editor refuses it up front.
+#[must_use]
+pub fn unusable(gesture: &str, others: &[(&'static str, String)]) -> Option<Unusable> {
+    let Ok(keys) = crate::notch::hotkey::parse(gesture) else {
+        return Some(Unusable::Reserved);
+    };
+    others
+        .iter()
+        .find(|(_, other)| crate::notch::hotkey::parse(other) == Ok(keys))
+        .map(|(label, _)| Unusable::Taken(label))
+}
+
 /// Interprets a key press `vk` with `mods` held while the shortcut box has focus.
 #[must_use]
 pub fn capture(vk: u32, mods: Mods) -> Capture {
@@ -210,5 +238,23 @@ mod tests {
             capture(0x2E, CTRL_ALT),
             Capture::Shortcut("Ctrl+Alt+Delete".to_owned())
         );
+    }
+
+    #[test]
+    fn a_shortcut_already_in_use_or_reserved_is_refused() {
+        let others = [
+            ("a.label", "Ctrl+Alt+V".to_owned()),
+            ("b.label", String::new()),
+        ];
+        assert_eq!(
+            unusable("ctrl+alt+v", &others),
+            Some(Unusable::Taken("a.label"))
+        );
+        assert_eq!(
+            unusable("Alt+Ctrl+V", &others),
+            Some(Unusable::Taken("a.label"))
+        );
+        assert_eq!(unusable("Ctrl+Alt+B", &others), None);
+        assert_eq!(unusable("Win+V", &others), Some(Unusable::Reserved));
     }
 }

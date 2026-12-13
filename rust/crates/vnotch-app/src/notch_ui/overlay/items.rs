@@ -1,6 +1,6 @@
 //! Constructors for the display-list primitives of `ui/notch/overlay.slint` ([`OverlayItem`]). Rust lays an overlay
 //! out in notch DIPs with these and Slint only paints them. A text is placed by the point it is anchored to, as the
-//! Direct2D painters' `text_anchored` places it: vertically centred on `y`.
+//! native painters' `text_anchored` places it: vertically centred on `y`.
 
 use slint::{Color, Image, SharedPixelBuffer};
 

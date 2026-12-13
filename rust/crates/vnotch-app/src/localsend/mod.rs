@@ -2,14 +2,16 @@
 //! multicast discovery, the small HTTP server phones answer an announcement with (`register`), and the upload in
 //! [`send`]. Receiving is out of scope: `prepare-upload` from a phone is declined.
 
+mod cert;
 mod dto;
+pub mod hub;
 pub mod send;
 mod server;
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -18,6 +20,8 @@ use std::time::{Duration, Instant};
 
 pub use dto::DeviceInfo;
 use vnotch_core::agents::endpoint::token_hex;
+
+use socket2::{Domain, Protocol, SockRef, Socket, Type};
 
 use crate::log;
 
@@ -51,6 +55,35 @@ pub struct Phone {
     pub port: u16,
     /// Whether it speaks HTTPS (the LocalSend default).
     pub https: bool,
+    /// What kind of device it says it is.
+    pub kind: DeviceKind,
+    /// Its model name, when it tells.
+    pub model: Option<String>,
+}
+
+/// The kind of device, from LocalSend's `deviceType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Mobile,
+    Desktop,
+    Web,
+    Headless,
+    Server,
+    Unknown,
+}
+
+impl DeviceKind {
+    /// The kind a `deviceType` names; anything else (or nothing) is [`Self::Unknown`].
+    fn parse(device_type: Option<&str>) -> Self {
+        match device_type {
+            Some("mobile") => Self::Mobile,
+            Some("desktop") => Self::Desktop,
+            Some("web") => Self::Web,
+            Some("headless") => Self::Headless,
+            Some("server") => Self::Server,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 /// Devices heard, by fingerprint, with when they were last heard.
@@ -76,6 +109,8 @@ impl Store {
             ip,
             port: if info.port == 0 { PORT } else { info.port },
             https: info.protocol != "http",
+            kind: DeviceKind::parse(info.device_type.as_deref()),
+            model: info.device_model.clone().filter(|m| !m.trim().is_empty()),
         };
         self.seen
             .insert(info.fingerprint.clone(), (phone, Instant::now()));
@@ -105,6 +140,8 @@ fn lock(store: &Mutex<Store>) -> MutexGuard<'_, Store> {
 pub struct Discovery {
     me: DeviceInfo,
     socket: UdpSocket,
+    /// The private IPv4 addresses the group was joined on and announcements leave from.
+    lans: Vec<Ipv4Addr>,
     store: Arc<Mutex<Store>>,
     stop: Arc<AtomicBool>,
 }
@@ -115,28 +152,25 @@ impl Discovery {
     /// # Errors
     /// An `i18n` key: `clipboard.sendNoNetwork` or `clipboard.sendPortBusy`.
     pub fn start() -> Result<Self, &'static str> {
-        let lan = lan_ip().ok_or(NO_NETWORK)?;
-        // shortcut: no SO_REUSEADDR (std has none); fails when another LocalSend app on this PC holds 53317.
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, PORT)).map_err(|_| PORT_BUSY)?;
-        socket
-            .join_multicast_v4(&GROUP, &lan)
-            .map_err(|_| NO_NETWORK)?;
-        socket
-            .set_read_timeout(Some(READ_TIMEOUT))
-            .map_err(|_| NO_NETWORK)?;
-        let listener = TcpListener::bind((lan, 0)).map_err(|_| NO_NETWORK)?;
+        let lans = lan_ips();
+        if lans.is_empty() {
+            return Err(NO_NETWORK);
+        }
+        let socket = bind_group(&lans)?;
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|_| NO_NETWORK)?;
         listener.set_nonblocking(true).map_err(|_| NO_NETWORK)?;
         let port = listener.local_addr().map_err(|_| NO_NETWORK)?.port();
         let discovery = Self {
             me: identity(port).ok_or(NO_NETWORK)?,
             socket,
+            lans,
             store: Arc::default(),
             stop: Arc::default(),
         };
         discovery.spawn_threads(listener)?;
         log::info(
             "LOCALSEND",
-            &format!("discovery on {lan}, http port {port}"),
+            &format!("discovery on {:?}, http port {port}", discovery.lans),
         );
         Ok(discovery)
     }
@@ -168,12 +202,20 @@ impl Discovery {
             log::info("LOCALSEND", "announce skipped: socket unavailable");
             return;
         };
+        let lans = self.lans.clone();
         let spawned = thread::Builder::new()
             .name("vnotch-localsend-announce".to_owned())
             .spawn(move || {
+                let sock = SockRef::from(&socket);
                 for pause in [100, 400, 0] {
-                    if let Err(e) = socket.send_to(&json, (GROUP, PORT)) {
-                        log::info("LOCALSEND", &format!("announce failed: {e}"));
+                    // One copy per network: a copy leaves from the interface chosen, wherever the default route points.
+                    for lan in &lans {
+                        let sent = sock
+                            .set_multicast_if_v4(lan)
+                            .and_then(|()| socket.send_to(&json, (GROUP, PORT)).map(|_| ()));
+                        if let Err(e) = sent {
+                            log::info("LOCALSEND", &format!("announce on {lan} failed: {e}"));
+                        }
                     }
                     thread::sleep(Duration::from_millis(pause));
                 }
@@ -202,8 +244,31 @@ impl Drop for Discovery {
     }
 }
 
+/// The private IPv4 addresses of this PC. A VPN adapter (Radmin, Hamachi) can own the default multicast route, so the
+/// route alone would pick a network no phone is on; the route's address is only the fallback.
+fn lan_ips() -> Vec<Ipv4Addr> {
+    let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let mut ips: Vec<Ipv4Addr> = (host.as_str(), 0)
+        .to_socket_addrs()
+        .map(|found| {
+            found
+                .filter_map(|a| match a.ip() {
+                    IpAddr::V4(ip) if ip.is_private() => Some(ip),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    ips.sort_unstable();
+    ips.dedup();
+    if ips.is_empty() {
+        ips.extend(route_ip());
+    }
+    ips
+}
+
 /// The IPv4 address the route to the multicast group leaves from; connecting a UDP socket sends nothing.
-fn lan_ip() -> Option<Ipv4Addr> {
+fn route_ip() -> Option<Ipv4Addr> {
     let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     probe.connect((GROUP, PORT)).ok()?;
     match probe.local_addr().ok()?.ip() {
@@ -214,10 +279,42 @@ fn lan_ip() -> Option<Ipv4Addr> {
     }
 }
 
-/// This PC's device info on `port`, with a fresh random fingerprint.
+/// The multicast socket on the LocalSend port, joined on every address in `lans` (a failed join is skipped).
+/// The address is shared, so another LocalSend app on this PC does not block it.
+fn bind_group(lans: &[Ipv4Addr]) -> Result<UdpSocket, &'static str> {
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)).map_err(|_| NO_NETWORK)?;
+    socket.set_reuse_address(true).map_err(|_| PORT_BUSY)?;
+    socket
+        .bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)).into())
+        .map_err(|_| PORT_BUSY)?;
+    let joined = lans
+        .iter()
+        .filter(|lan| socket.join_multicast_v4(&GROUP, lan).is_ok())
+        .count();
+    if joined == 0 {
+        return Err(NO_NETWORK);
+    }
+    let socket: UdpSocket = socket.into();
+    socket
+        .set_read_timeout(Some(READ_TIMEOUT))
+        .map_err(|_| NO_NETWORK)?;
+    Ok(socket)
+}
+
+/// This PC's device info on `port`; its fingerprint is the client certificate's SHA-256 once that exists.
 fn identity(port: u16) -> Option<DeviceInfo> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).ok()?;
+    let fingerprint = match cert::load() {
+        Some(cert) => cert.fingerprint,
+        None => {
+            // First use: make the certificate off this thread so the first send finds it.
+            let _ = thread::Builder::new()
+                .name("vnotch-localsend-cert".to_owned())
+                .spawn(|| drop(cert::load_or_create()));
+            let mut bytes = [0u8; 16];
+            getrandom::fill(&mut bytes).ok()?;
+            token_hex(&bytes)
+        }
+    };
     let alias = std::env::var("COMPUTERNAME")
         .ok()
         .filter(|a| !a.trim().is_empty())
@@ -227,7 +324,7 @@ fn identity(port: u16) -> Option<DeviceInfo> {
         version: "2.1".to_owned(),
         device_model: Some("Windows".to_owned()),
         device_type: Some("desktop".to_owned()),
-        fingerprint: token_hex(&bytes),
+        fingerprint,
         port,
         protocol: "http".to_owned(),
         download: false,
@@ -330,6 +427,23 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<Item>) {
     }
 }
 
+/// The files among `paths` as items, named by their file name; folders and unreadable paths are skipped.
+#[must_use]
+pub fn items_from_paths(paths: &[PathBuf]) -> Vec<Item> {
+    paths
+        .iter()
+        .filter_map(|path| {
+            let meta = fs::metadata(path).ok().filter(fs::Metadata::is_file)?;
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            Some(Item::File {
+                path: path.clone(),
+                name,
+                size: meta.len(),
+            })
+        })
+        .collect()
+}
+
 /// What the folded pill shows of a send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendPill {
@@ -355,8 +469,8 @@ pub enum SendState {
 /// The send the folded pill shows, and when it was set.
 static PILL: Mutex<Option<(SendPill, Instant)>> = Mutex::new(None);
 
-/// The tray publishes its send for the folded pill (`None` clears it).
-pub fn set_pill(pill: Option<SendPill>) {
+/// The hub publishes its send for the folded pill (`None` clears it).
+fn set_pill(pill: Option<SendPill>) {
     *PILL.lock().unwrap_or_else(PoisonError::into_inner) = pill.map(|p| (p, Instant::now()));
 }
 

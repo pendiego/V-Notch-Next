@@ -1,0 +1,682 @@
+import { Midnight } from "../../theme/midnight.slint";
+// The LocalSend page (`src/notch_ui/pages/localsend.rs`): the devices heard on the network and what can be sent to the
+// selected one. Rust decides the state and every text; this file only draws them.
+// state: 0 off, 1 searching, 2 problem (no network / port busy), 3 ready.
+//
+// Look: the designs.here dark system (designs.here, MIT/designs licence) on the notch's black: raised surfaces with a
+// hairline edge and a faint top light instead of filled blocks, medium weights with tight tracking, status dots for
+// state, a thin progress track and a ghost Cancel.
+
+export struct LsDevice {
+    alias: string,
+    model: string,
+    icon: string,
+    selected: bool,
+}
+
+export global LocalSendBridge {
+    in property <int> state;
+    in property <string> me-text;
+    in property <[LsDevice]> devices;
+    // The `n/N` mark; empty when the devices fit one page.
+    in property <string> mark;
+    // Off, searching and problem states: the headline text and the hint under it.
+    in property <string> message;
+    in property <string> hint;
+    in property <string> button-label;
+    in property <string> send-label;
+    in property <string> files-label;
+    in property <string> cancel-label;
+    // Under the action buttons: what is missing (a device to pick) or how to drop files.
+    in property <string> action-hint;
+    in property <bool> can-send;
+    // The searching ring's pulse, 0..1.
+    in property <float> phase;
+    in property <bool> has-transfer;
+    in property <string> transfer-text;
+    in property <string> transfer-label;
+    // 0..1, or below 0 while there is no progress to show.
+    in property <float> transfer-progress: -1;
+    // 0 plain, 1 done, 2 failed.
+    in property <int> transfer-tone;
+    // The Cancel button shows (waiting or sending); otherwise a click on the card dismisses it.
+    in property <bool> transfer-cancelable;
+    in property <string> logo;
+    in property <string> refresh-icon;
+    // The wheel moved: positive is up (previous page).
+    callback wheel(float);
+    callback refresh();
+    callback primary();
+    callback device-clicked(int);
+    callback send-clipboard();
+    callback choose-files();
+    callback cancel();
+    callback dismiss();
+}
+
+// The page's own roles, after designs.here's dark theme.
+global Ls {
+    out property <color> raised: #1a1a1c;
+    out property <color> raised-hot: #222225;
+    out property <color> well: #0c0c0d;
+    out property <color> edge: #ffffff1a;
+    out property <color> light: #ffffff0d;
+    out property <color> ink2: #a3a3a3;
+    out property <color> ink3: #737373;
+    out property <color> teal: #26a69a;
+    out property <color> green: #1fa750;
+    out property <color> green-ink: #74dc90;
+    out property <color> green-tint: #17301f;
+    out property <color> amber: #e39b0b;
+    out property <color> red: #d92d20;
+    out property <color> red-ink: #ff8a80;
+    out property <length> r-control: 8px;
+    out property <length> r-card: 11px;
+    out property <length> meta: 11px;
+    out property <length> body: 12.5px;
+    out property <length> title: 14px;
+    out property <int> medium: 500;
+    out property <int> semibold: 600;
+}
+
+component Glyph inherits Path {
+    in property <string> d;
+    viewbox-width: 256;
+    viewbox-height: 256;
+    commands: d;
+}
+
+// A stroked mark on a 16 unit canvas (tick, cross).
+component Mark inherits Path {
+    in property <string> d;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    commands: d;
+    fill: transparent;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// A raised surface: a hairline edge and a faint light along the top.
+component Raised inherits Rectangle {
+    in property <bool> hot;
+    border-radius: Ls.r-card;
+    background: root.hot ? Ls.raised-hot : Ls.raised;
+    border-width: 1px;
+    border-color: Ls.edge;
+    Rectangle {
+        x: root.border-radius;
+        y: 1px;
+        width: root.width - 2 * root.border-radius;
+        height: 1px;
+        background: Ls.light;
+    }
+    @children
+}
+
+// 0 primary (accent, lit rim), 1 secondary (raised), 2 ghost (edge only).
+component LsButton inherits Rectangle {
+    in property <string> label;
+    in property <int> kind: 1;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    private property <bool> hot: ta.has-hover && root.enabled;
+    private property <bool> down: ta.pressed && root.enabled;
+    private property <bool> live-primary: root.kind == 0 && root.enabled;
+
+    border-radius: Ls.r-control;
+    border-width: 1px;
+    border-color: root.live-primary ? Midnight.accent.mix(#ffffff, 0.55) : Ls.edge;
+    background: root.live-primary ? (root.down ? Midnight.accent.darker(0.12) : root.hot ? Midnight.accent.brighter(0.08) : Midnight.accent)
+        : root.kind == 2 ? (root.hot ? Ls.raised : transparent)
+        : (root.down ? Ls.well : root.hot ? Ls.raised-hot : Ls.raised);
+    drop-shadow-color: root.live-primary ? Midnight.accent.transparentize(0.75) : #00000080;
+    drop-shadow-blur: root.live-primary ? 6px : 2px;
+    drop-shadow-offset-y: root.live-primary ? 2px : 1px;
+    // The lit top edge of the primary, the faint one of the others.
+    Rectangle {
+        x: root.border-radius;
+        y: 1px;
+        width: root.width - 2 * root.border-radius;
+        height: 1px;
+        background: root.live-primary ? #ffffff4d : Ls.light;
+    }
+    Text {
+        text: root.label;
+        color: root.live-primary ? Midnight.on-accent : root.enabled ? Midnight.ink : Ls.ink3;
+        font-size: Ls.body;
+        font-weight: root.live-primary ? Ls.semibold : Ls.medium;
+        letter-spacing: -0.1px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A square icon button (no label): a stroked mark, a hairline edge, focusable like the others.
+component LsIconButton inherits Rectangle {
+    in property <string> mark;
+    callback clicked();
+
+    border-radius: Ls.r-control;
+    border-width: 1px;
+    border-color: fs.has-focus ? Midnight.accent : Ls.edge;
+    background: ta.pressed ? Ls.well : ta.has-hover ? Ls.raised-hot : transparent;
+    Mark {
+        x: (parent.width - 10px) / 2;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        d: root.mark;
+        stroke: ta.has-hover || fs.has-focus ? Midnight.ink : Ls.ink2;
+        stroke-width: 1.6px;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A status dot, optionally with a soft halo.
+component Dot inherits Rectangle {
+    in property <color> hue;
+    width: 7px;
+    height: 7px;
+    border-radius: 3.5px;
+    background: root.hue;
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: 13px;
+        height: 13px;
+        border-radius: 6.5px;
+        background: root.hue.transparentize(0.8);
+    }
+}
+
+component Tile inherits Raised {
+    in property <LsDevice> data;
+    callback clicked();
+
+    hot: ta.has-hover;
+    border-color: root.data.selected ? Midnight.accent : Ls.edge;
+    border-width: root.data.selected ? 1.5px : 1px;
+
+    // The device's avatar: a round well tinted with the accent.
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.data.selected ? Midnight.accent.transparentize(0.78) : Ls.well;
+        border-width: 1px;
+        border-color: root.data.selected ? Midnight.accent.transparentize(0.5) : Ls.edge;
+        Glyph {
+            x: 7px;
+            y: 7px;
+            width: 14px;
+            height: 14px;
+            d: root.data.icon;
+            fill: root.data.selected ? Midnight.accent-ink : Ls.ink2;
+        }
+    }
+    // The pick: an accent tick in the corner.
+    if root.data.selected: Rectangle {
+        x: parent.width - 26px;
+        y: 10px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Midnight.accent;
+        Mark {
+            x: 3px;
+            y: 3px;
+            width: 10px;
+            height: 10px;
+            d: "M3.5 8.5 L6.5 11.5 L12.5 4.5";
+            stroke: Midnight.on-accent;
+            stroke-width: 2px;
+        }
+    }
+    Text {
+        x: 10px;
+        y: 44px;
+        width: parent.width - 20px;
+        height: 16px;
+        text: root.data.alias;
+        font-size: Ls.body;
+        font-weight: Ls.semibold;
+        letter-spacing: -0.15px;
+        color: Midnight.ink;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if root.data.model != "": Text {
+        x: 10px;
+        y: 60px;
+        width: parent.width - 20px;
+        height: 14px;
+        text: root.data.model;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LocalSendPage {
+    private property <bool> ready: LocalSendBridge.state == 3;
+    private property <length> inner: root.width - 2 * Midnight.pad;
+
+    // The wheel anywhere on the page pages the devices; presses fall through to the shell (window drag).
+    Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: root.height * 3;
+        content-y: -root.height;
+        changed content-y => {
+            if self.content-y != -root.height {
+                LocalSendBridge.wheel(self.content-y > -root.height ? 1 : -1);
+                self.content-y = -root.height;
+            }
+        }
+    }
+
+    // Header: the mark in its teal, the name, the page mark, who we are to the others and a rescan button.
+    Glyph {
+        x: Midnight.pad;
+        y: 41px;
+        width: 18px;
+        height: 18px;
+        d: LocalSendBridge.logo;
+        fill: Ls.teal;
+    }
+    name := Text {
+        x: Midnight.pad + 26px;
+        y: 40px;
+        height: 20px;
+        text: "LocalSend";
+        font-size: Ls.title;
+        font-weight: Ls.semibold;
+        letter-spacing: -0.2px;
+        color: Midnight.ink;
+        vertical-alignment: center;
+    }
+    if LocalSendBridge.mark != "": Rectangle {
+        x: name.x + name.preferred-width + 8px;
+        y: 42px;
+        width: mark.preferred-width + 12px;
+        height: 16px;
+        border-radius: 8px;
+        background: Ls.raised;
+        border-width: 1px;
+        border-color: Ls.edge;
+        mark := Text {
+            text: LocalSendBridge.mark;
+            font-size: Ls.meta - 1px;
+            font-weight: Ls.medium;
+            color: Ls.ink2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if LocalSendBridge.state != 0: Rectangle {
+        x: root.width - Midnight.pad - 26px;
+        y: 37px;
+        width: 26px;
+        height: 26px;
+        border-radius: Ls.r-control;
+        background: rt.pressed ? Ls.well : rt.has-hover ? Ls.raised-hot : Ls.raised;
+        border-width: 1px;
+        border-color: Ls.edge;
+        Glyph {
+            x: 6px;
+            y: 6px;
+            width: 14px;
+            height: 14px;
+            d: LocalSendBridge.refresh-icon;
+            fill: rt.has-hover ? Midnight.ink : Ls.ink2;
+        }
+        rt := TouchArea {
+            clicked => {
+                LocalSendBridge.refresh();
+            }
+        }
+    }
+    // Who we are, behind a status dot: green while we can be found, amber while that is broken.
+    if LocalSendBridge.state != 0: Rectangle {
+        private property <length> w: min(me.preferred-width, 200px) + 36px;
+        x: root.width - Midnight.pad - 26px - 8px - self.w;
+        y: 37px;
+        width: self.w;
+        height: 26px;
+        border-radius: 13px;
+        background: Ls.raised;
+        border-width: 1px;
+        border-color: Ls.edge;
+        Dot {
+            x: 11px;
+            y: 9.5px;
+            hue: LocalSendBridge.state == 2 ? Ls.amber : Ls.green;
+        }
+        me := Text {
+            x: 24px;
+            width: parent.width - 24px - 10px;
+            text: LocalSendBridge.me-text;
+            font-size: Ls.meta;
+            font-weight: Ls.medium;
+            color: Ls.ink2;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    // Off: the mark large in a quiet well, what LocalSend does, and Turn on.
+    if LocalSendBridge.state == 0: Rectangle {
+        x: Midnight.pad;
+        y: 72px;
+        width: root.inner;
+        height: 100px;
+        Text {
+            x: 0px;
+            y: 2px;
+            width: parent.width;
+            height: 40px;
+            text: LocalSendBridge.message;
+            font-size: Ls.body;
+            font-weight: Midnight.regular;
+            color: Ls.ink2;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        LsButton {
+            x: parent.width / 2 - 64px;
+            y: 56px;
+            width: 128px;
+            height: 32px;
+            kind: 0;
+            label: LocalSendBridge.button-label;
+            clicked => {
+                LocalSendBridge.primary();
+            }
+        }
+    }
+
+    // Problem: a notice with an amber dot and Try again.
+    if LocalSendBridge.state == 2: Raised {
+        x: Midnight.pad;
+        y: 76px;
+        width: root.inner;
+        height: 56px;
+        Dot {
+            x: 16px;
+            y: 24.5px;
+            hue: Ls.amber;
+        }
+        Text {
+            x: 34px;
+            width: parent.width - 34px - 124px;
+            text: LocalSendBridge.message;
+            font-size: Ls.body;
+            font-weight: Ls.medium;
+            color: Midnight.ink;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        LsButton {
+            x: parent.width - 112px - 12px;
+            y: 12px;
+            width: 112px;
+            height: 32px;
+            kind: 1;
+            label: LocalSendBridge.button-label;
+            clicked => {
+                LocalSendBridge.primary();
+            }
+        }
+    }
+
+    // Searching: the mark in a teal well with a ring spreading from it, the headline and the hint.
+    if LocalSendBridge.state == 1: Rectangle {
+        property <length> grow: LocalSendBridge.phase * 14px;
+        x: root.width / 2 - 24px - self.grow;
+        y: 72px - self.grow;
+        width: 48px + self.grow * 2;
+        height: 48px + self.grow * 2;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Ls.teal.transparentize(0.3 + 0.7 * LocalSendBridge.phase);
+    }
+    if LocalSendBridge.state == 1: Rectangle {
+        x: root.width / 2 - 24px;
+        y: 72px;
+        width: 48px;
+        height: 48px;
+        border-radius: 24px;
+        background: Ls.teal.transparentize(0.88);
+        border-width: 1px;
+        border-color: Ls.teal.transparentize(0.6);
+        Glyph {
+            x: 12px;
+            y: 12px;
+            width: 24px;
+            height: 24px;
+            d: LocalSendBridge.logo;
+            fill: Ls.teal;
+        }
+    }
+    if LocalSendBridge.state == 1: Text {
+        y: 132px;
+        width: root.width;
+        height: 18px;
+        text: LocalSendBridge.message;
+        font-size: Ls.body + 0.5px;
+        font-weight: Ls.semibold;
+        letter-spacing: -0.15px;
+        color: Midnight.ink;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+    if LocalSendBridge.state == 1: Text {
+        y: 151px;
+        width: root.width;
+        height: 16px;
+        text: LocalSendBridge.hint;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    // Ready: the device tiles, four to a page.
+    for d[i] in LocalSendBridge.devices: Tile {
+        x: Midnight.pad + i * (root.inner + 8px) / 4;
+        y: 72px;
+        width: (root.inner + 8px) / 4 - 8px;
+        height: 82px;
+        data: d;
+        clicked => {
+            LocalSendBridge.device-clicked(i);
+        }
+    }
+    if root.ready && !LocalSendBridge.has-transfer: LsButton {
+        x: Midnight.pad;
+        y: 162px;
+        width: 148px;
+        height: 32px;
+        kind: 0;
+        enabled: LocalSendBridge.can-send;
+        label: LocalSendBridge.send-label;
+        clicked => {
+            LocalSendBridge.send-clipboard();
+        }
+    }
+    if root.ready && !LocalSendBridge.has-transfer: LsButton {
+        x: Midnight.pad + 156px;
+        y: 162px;
+        width: 140px;
+        height: 32px;
+        kind: 1;
+        enabled: LocalSendBridge.can-send;
+        label: LocalSendBridge.files-label;
+        clicked => {
+            LocalSendBridge.choose-files();
+        }
+    }
+    if root.ready && !LocalSendBridge.has-transfer: Text {
+        x: Midnight.pad + 308px;
+        y: 162px;
+        width: root.inner - 308px;
+        height: 32px;
+        text: LocalSendBridge.action-hint;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        wrap: word-wrap;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    // The transfer card replaces the action row while a send is shown: a status dot (or the outcome's mark), what is
+    // happening, the file and either a thin progress track or the Cancel.
+    if root.ready && LocalSendBridge.has-transfer: card := Raised {
+        property <int> tone: LocalSendBridge.transfer-tone;
+        property <bool> sending: LocalSendBridge.transfer-progress >= 0;
+        property <length> side: LocalSendBridge.transfer-cancelable ? 92px : 44px;
+        x: Midnight.pad;
+        y: 160px;
+        width: root.inner;
+        height: 38px;
+        border-radius: Ls.r-control + 2px;
+        border-color: self.tone == 1 ? Ls.green.transparentize(0.55) : self.tone == 2 ? Ls.red.transparentize(0.5) : Ls.edge;
+
+        if card.tone == 0: Dot {
+            x: 14px;
+            y: 15.5px;
+            hue: card.sending ? Midnight.accent : Ls.amber;
+        }
+        if card.tone != 0: Rectangle {
+            x: 10px;
+            y: 10px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: card.tone == 1 ? Ls.green-tint : Ls.red.transparentize(0.8);
+            Mark {
+                x: 4px;
+                y: 4px;
+                width: 10px;
+                height: 10px;
+                d: card.tone == 1 ? "M3.5 8.5 L6.5 11.5 L12.5 4.5" : "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
+                stroke: card.tone == 1 ? Ls.green-ink : Ls.red-ink;
+            }
+        }
+        // What is happening, then the file in the quieter ink on the same line.
+        title := Text {
+            x: 34px;
+            y: card.sending ? 4px : 0px;
+            height: card.sending ? 18px : parent.height;
+            width: min(self.preferred-width, parent.width - 34px - card.side - 50px);
+            text: LocalSendBridge.transfer-text;
+            font-size: Ls.body;
+            font-weight: Ls.medium;
+            letter-spacing: -0.1px;
+            color: card.tone == 1 ? Ls.green-ink : card.tone == 2 ? Ls.red-ink : Midnight.ink;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if LocalSendBridge.transfer-label != "": Text {
+            x: title.x + title.width + 8px;
+            y: title.y;
+            height: title.height;
+            width: parent.width - self.x - card.side;
+            text: LocalSendBridge.transfer-label;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: Ls.ink3;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if card.sending: Rectangle {
+            x: 34px;
+            y: 26px;
+            width: parent.width - 34px - card.side - 4px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: Ls.well;
+            Rectangle {
+                x: 0px;
+                width: max(3px, parent.width * clamp(LocalSendBridge.transfer-progress, 0, 1));
+                border-radius: 1.5px;
+                background: Midnight.accent;
+                animate width { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+            }
+        }
+        // An ended send (sent, declined, failed, cancelled) closes with a visible ×; the whole card also does.
+        if !LocalSendBridge.transfer-cancelable: TouchArea {
+            clicked => {
+                LocalSendBridge.dismiss();
+            }
+        }
+        if !LocalSendBridge.transfer-cancelable: LsIconButton {
+            x: parent.width - 28px - 5px;
+            y: 5px;
+            width: 28px;
+            height: 28px;
+            mark: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
+            clicked => {
+                LocalSendBridge.dismiss();
+            }
+        }
+        if LocalSendBridge.transfer-cancelable: LsButton {
+            x: parent.width - 80px - 6px;
+            y: 5px;
+            width: 80px;
+            height: 28px;
+            kind: 2;
+            label: LocalSendBridge.cancel-label;
+            clicked => {
+                LocalSendBridge.cancel();
+            }
+        }
+    }
+}

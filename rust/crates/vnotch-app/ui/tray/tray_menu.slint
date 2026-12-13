@@ -1,0 +1,129 @@
+import { Midnight } from "../theme/midnight.slint";
+import { Icon } from "../settings/icons.slint";
+
+// The notification-area context menu in the Midnight language. Geometry in DIPs from the window's top-left; the window
+// is sized from Rust (`tray_menu/model.rs` holds the same numbers). Items, ticks and separators come from Rust.
+
+export struct TrayMenuRow {
+    label: string,
+    // A hairline between groups; it has no label and takes no pointer.
+    separator: bool,
+    // Ticked, as Invisible mode is while it is on.
+    checked: bool,
+}
+
+export global TrayMenuBridge {
+    // Pointer released on / entered the row in this slot.
+    callback press(int);
+    callback hover(int);
+    // Key codes: 1 Esc, 2 Enter, 3 Up, 4 Down. Returns whether the menu took it.
+    callback key(int) -> bool;
+    // The menu gained or lost the window's focus.
+    callback focus-changed(bool);
+}
+
+export component TrayMenuWindow inherits Window {
+    in property <[TrayMenuRow]> rows;
+    // The highlighted row's slot; -1 for none.
+    in property <int> selected-slot: -1;
+    // Behind the panel; transparent in the app, a flat colour in offscreen snapshots.
+    in property <color> backdrop: transparent;
+    out property <length> corner: Midnight.r-md;
+
+    public function focus-menu() {
+        keys.focus();
+    }
+
+    // Keyboard code of a key the menu owns, 0 for the rest.
+    pure function key-code(text: string) -> int {
+        return text == Key.Escape ? 1 : text == Key.Return ? 2 : text == Key.UpArrow ? 3 : text == Key.DownArrow ? 4 : 0;
+    }
+
+    title: "V-Notch Menu";
+    no-frame: true;
+    always-on-top: true;
+    background: root.backdrop;
+    default-font-family: Midnight.font;
+    preferred-width: 264px;
+    min-width: 264px;
+    max-width: 264px;
+
+    panel := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Midnight.s2;
+        border-radius: root.corner;
+        border-width: 1px;
+        border-color: Midnight.hair-strong;
+        clip: true;
+
+        keys := FocusScope {
+            key-pressed(event) => {
+                if (TrayMenuBridge.key(root.key-code(event.text))) {
+                    return accept;
+                }
+                return reject;
+            }
+
+            changed has-focus => {
+                TrayMenuBridge.focus-changed(self.has-focus);
+            }
+        }
+
+        VerticalLayout {
+            padding: 6px;
+            alignment: start;
+
+            for row[slot] in root.rows: Rectangle {
+                height: row.separator ? 9px : 28px;
+                border-radius: Midnight.r-xs;
+                background: !row.separator && root.selected-slot == slot ? Midnight.accent-soft : transparent;
+
+                if row.separator: Rectangle {
+                    x: 10px;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width - 20px;
+                    height: 1px;
+                    background: Midnight.hair;
+                }
+
+                if !row.separator: Icon {
+                    x: 10px;
+                    y: (parent.height - self.height) / 2;
+                    width: 12px;
+                    height: 12px;
+                    visible: row.checked;
+                    d: "M5,12.5 L10,17 L19,7";
+                    stroke: Midnight.ink;
+                    stroke-width: 2.4px;
+                }
+
+                if !row.separator: Text {
+                    x: 30px;
+                    width: parent.width - 42px;
+                    height: parent.height;
+                    text: row.label;
+                    color: Midnight.ink;
+                    font-size: Midnight.body;
+                    font-weight: Midnight.regular;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                ta := TouchArea {
+                    enabled: !row.separator;
+                    clicked => {
+                        TrayMenuBridge.press(slot);
+                    }
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            TrayMenuBridge.hover(slot);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

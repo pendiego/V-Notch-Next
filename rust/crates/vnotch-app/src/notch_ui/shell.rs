@@ -1,5 +1,5 @@
 //! The notch shell's state on Slint: the expansion and page-size tweens ([`Runtime`], the same timing source as the
-//! `DirectComposition` notch), the navigation tabs and their reorder, the folded pill's liquid motion, and the pages.
+//! `layered-window` notch), the navigation tabs and their reorder, the folded pill's liquid motion, and the pages.
 //! Every tick it pushes the frame to [`NotchBridge`] and asks the active page to sync. It never touches the window:
 //! `host.rs` owns the HWND, the region, input routing and the timers.
 
@@ -16,21 +16,21 @@ use super::overlay::{Overlays, PushIn, StepIn};
 use super::pages::{self, NotchPage, PageCx};
 use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
-use crate::gfx::PillMotion;
 use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
 use crate::notch::pin;
+use crate::pill_motion::PillMotion;
 use crate::runtime::{Metrics, Runtime};
 use crate::slint_ui::generated::{NotchBridge, NotchTab, NotchWindow, PillBridge, PillItem};
 use crate::widgets::canvas::Canvas;
-use crate::widgets::pill_look::PillLook;
-use crate::widgets::shell::{
+use crate::widgets::notch_chrome::{
     GEAR_RIGHT, PIN_RIGHT, icon_for, initial_tabs, persist_tab_order, status_target_hit,
 };
-use crate::widgets::shell::{
+use crate::widgets::notch_chrome::{
     NotchSpace, PIN_RIGHT_BATTERY, PIN_RIGHT_TRAY, STATUS_TOP, UPDATE_GREEN, UPDATE_RIGHT,
     update_offered, update_progress_label,
 };
+use crate::widgets::pill_look::PillLook;
 use crate::{i18n, icon_data, log, theme};
 
 /// The pet's body: taller and rounder than the notch, and the garland's capsule drop, in DIPs (`pill_pet`, `pill_garland`).
@@ -107,6 +107,8 @@ pub(crate) struct Shell {
     /// Pixels per DIP of the monitor the notch is on; the pill's painters draw in pixels.
     scale: f32,
     last_accent: Option<(u8, u8, u8)>,
+    /// The glass look last pushed (`Some(None)`: pushed as off), so a settings change re-pushes it once.
+    last_glass: Option<Option<crate::glass::GlassLook>>,
 }
 
 impl Shell {
@@ -144,6 +146,7 @@ impl Shell {
             look: PillLook::Notch,
             scale: 1.0,
             last_accent: None,
+            last_glass: None,
         }
     }
 
@@ -237,14 +240,19 @@ impl Shell {
         page_size(&self.pages, self.view, self.metrics.island)
     }
 
-    /// Starts expanding or collapsing; returns whether anything changed. Opening shows the Media page unless the
-    /// settings reopen the last page.
+    /// Starts expanding or collapsing; returns whether anything changed. Opening shows the Media page (the first tab
+    /// when Media is hidden) unless the settings reopen the last page.
     pub(crate) fn set_expanded(&mut self, expanded: bool, cfg: &NotchSettings) -> bool {
         if self.rt.is_expanded() == expanded {
             return false;
         }
         if expanded && !cfg.reopen_last_view_on_expand {
-            self.set_view(NotchView::Media);
+            let home = if self.tabs.contains(&NotchView::Media) {
+                NotchView::Media
+            } else {
+                self.tabs.first().copied().unwrap_or(NotchView::Media)
+            };
+            self.set_view(home);
         }
         if expanded {
             // Opening the notch another way removes the completion overlay.
@@ -271,7 +279,7 @@ impl Shell {
 
     /// Re-reads the live settings: geometry, speed, hover margin and the tab bar. `scale` is the monitor's DPI scale.
     pub(crate) fn apply_settings(&mut self, cfg: &NotchSettings, scale: f64) {
-        self.metrics = crate::metrics_from(cfg, scale);
+        self.metrics = crate::metrics_from(cfg);
         #[allow(clippy::cast_possible_truncation, reason = "a DPI scale fits in f32")]
         self.set_scale(scale as f32);
         self.tabs = initial_tabs(cfg);
@@ -454,6 +462,11 @@ impl Shell {
             self.last_accent = Some(accent);
             crate::slint_ui::sync_accent(cx.ui);
         }
+        let glass = crate::glass::look(cfg, accent);
+        if self.last_glass != Some(glass) {
+            self.last_glass = Some(glass);
+            push_glass(&cx.ui.global::<NotchBridge<'_>>(), glass);
+        }
         let saver = self.pill.battery_saver();
         if saver != self.saver_seen {
             self.saver_seen = saver;
@@ -611,7 +624,7 @@ impl Shell {
             return Some(LIQUID_PERIOD);
         }
         // The fastest the wave's edge moves vertically: amplitude times angular speed, in pixels per second.
-        let speed = f64::from(crate::gfx::WAVE_DEPTH_DIP)
+        let speed = f64::from(crate::pill_motion::WAVE_DEPTH_DIP)
             * cfg.pill_wave_depth
             * std::f64::consts::TAU
             * 1000.0
@@ -862,12 +875,28 @@ fn pointer_pulls(rect: &NotchRect, (x, y): (f64, f64), motion: PillMotion, reach
     near || motion.reach > 0.001 || motion.ripple.is_some()
 }
 
-/// The page box of `view`: its Slint page's size, or the Direct2D page's size while it has none.
+/// The page box of `view`: its Slint page's size, or the former page's size while it has none.
 fn page_size(pages: &[Box<dyn NotchPage>], view: NotchView, island: bool) -> (f64, f64) {
     pages.iter().find(|p| p.view() == view).map_or_else(
-        || crate::widgets::page_size(view, island),
+        || crate::widgets::notch_chrome::page_size(view, island),
         |p| p.size(island),
     )
+}
+
+/// Pushes the glass skin's look to the notch body, or switches the skin off.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "an outline width in tenths of a DIP is far below f32's exact integers"
+)]
+fn push_glass(bridge: &NotchBridge<'_>, look: Option<crate::glass::GlassLook>) {
+    let color = |(r, g, b, a): crate::glass::Rgba| slint::Color::from_argb_u8(a, r, g, b);
+    bridge.set_glass(look.is_some());
+    if let Some(look) = look {
+        bridge.set_glass_fill(color(look.fill));
+        bridge.set_glass_edge(color(look.edge));
+        bridge.set_glass_edge_width(look.edge_tenths as f32 / 10.0);
+        bridge.set_glass_sheen(color(look.sheen));
+    }
 }
 
 /// Replaces the tab model's rows with `shown`.

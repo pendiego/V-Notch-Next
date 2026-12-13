@@ -36,7 +36,7 @@ use crate::widgets::volume_hud::{Pill, VolumeHud, Wheel};
 use crate::{agents, local_time, notification_feed, reminders};
 use vnotch_core::ai_usage::AiQuotaAlert;
 
-/// How often an idle notch looks for a notification, an alert or a due reminder (the Direct2D notch's idle clock).
+/// How often an idle notch looks for a notification, an alert or a due reminder (the former notch's idle clock).
 const POLL: Duration = Duration::from_millis(100);
 /// The debug panel's repaint and resampling period (`debug_hud::PANEL_PERIOD_MS`).
 const PANEL_PERIOD: Duration = Duration::from_millis(200);
@@ -253,7 +253,7 @@ impl Overlays {
         self.greeting = Some(Greeting::start(self.now(), &self.language, collapsed, open));
     }
 
-    /// Applies the live settings (`Shell::apply_settings` of the Direct2D notch).
+    /// Applies the live settings (`Shell::apply_settings` of the former notch).
     pub(super) fn apply_settings(&mut self, cfg: &NotchSettings) {
         self.debug.set_enabled(cfg.enable_debug_mode);
         agents::apply_settings(cfg);

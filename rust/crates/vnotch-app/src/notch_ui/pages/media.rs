@@ -1,6 +1,6 @@
 //! The Media page on Slint (`ui/notch/pages/media.slint`): album art with its backdrop and halo, the title (or the lyric
 //! line sung now) and artist rows, the progress bar with seek, the transport buttons, the volume row and the widget slot
-//! (calendar strip or a clock face). The behaviour is the Direct2D page's (`widgets/media_page.rs` and its parts): the
+//! (calendar strip or a clock face). The behaviour is the former page's (`widgets/media_page.rs` and its parts): the
 //! models, curves and timings are the ones those files use, and `sync` pushes their values to [`MediaBridge`] on every
 //! tick the shell gives the page.
 //!
@@ -881,7 +881,7 @@ impl State {
         press.moved |= dx.abs() >= WIDGET_TAP_DIP || dy.abs() >= WIDGET_TAP_DIP;
         if !press.switched && dx.abs() >= WIDGET_SWIPE_DIP {
             press.switched = true;
-            crate::widgets::shell::cycle_expanded_widget(dx < 0.0);
+            crate::widgets::notch_chrome::cycle_expanded_widget(dx < 0.0);
         }
     }
 
@@ -906,7 +906,7 @@ impl State {
         }
     }
 
-    /// Hands a press nothing on the page took to the notch, as the Direct2D shell's fall-through did.
+    /// Hands a press nothing on the page took to the notch, as the former shell's fall-through did.
     fn forward_to_shell(&self, forward: &Forward) {
         let Some(ui) = self.ui.as_ref().and_then(SlintWeak::upgrade) else {
             return;
@@ -953,7 +953,7 @@ fn wheel_raw(delta_y: f32) -> i32 {
     (delta_y * WHEEL_RAW_PER_PIXEL).round() as i32
 }
 
-/// A Direct2D page colour as a Slint colour.
+/// A native page colour as a Slint colour.
 fn color(c: Color) -> slint::Color {
     slint::Color::from_argb_u8(c.3, c.0, c.1, c.2)
 }
@@ -961,7 +961,7 @@ fn color(c: Color) -> slint::Color {
 /// The centre of the Timer tab's cell in the navigation row, in page DIPs: where the shell hit-tests a tab press.
 fn timer_tab_center(bridge: &NotchBridge<'_>) -> Option<(f32, f32)> {
     let cfg = live::current();
-    let tabs = crate::widgets::shell::initial_tabs(&cfg);
+    let tabs = crate::widgets::notch_chrome::initial_tabs(&cfg);
     let timer = tabs.iter().position(|t| *t == NotchView::Timer)?;
     let active = tabs.iter().position(|t| *t == NotchView::Media);
     let extra = bridge.get_label_extra();

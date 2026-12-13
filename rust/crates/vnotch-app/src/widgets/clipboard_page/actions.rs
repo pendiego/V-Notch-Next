@@ -1,8 +1,6 @@
 //! What presses on the page do: header buttons, chips, cards and their menu, dialogs, panels, the
 //! Private lock and approvals.
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::Result;
 use std::time::Instant;
 
 use vnotch_core::clipboard::model::{
@@ -13,7 +11,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeySt
 
 use super::super::input::KeyboardRequest;
 use super::field::Field;
-use super::layout::{self, Button, Hit, MenuAction};
+use super::layout::{Button, Hit, MenuAction};
 use super::selection::Mods;
 use super::{ClipboardPage, Dialog, Focus, Panel, State};
 use crate::clipboard_bitmaps::Bgra;
@@ -72,23 +70,6 @@ fn is_six_digits(pin: &[u8]) -> bool {
 }
 
 impl ClipboardPage {
-    /// Handles a press at `(x, y)` DIPs from the notch's top-left; returns whether the page used it.
-    pub fn click(&self, x: f32, y: f32) -> bool {
-        if self.menu_popup.borrow().is_open() {
-            self.menu_popup.borrow().close();
-            return true;
-        }
-        let hit = self.hit_at(x, y);
-        let editing = self.state.borrow().focus;
-        if editing == Focus::Search && hit != Some(Hit::Search) {
-            self.state.borrow_mut().focus = Focus::None;
-        }
-        if let Some(hit) = hit {
-            self.act(hit);
-        }
-        hit.is_some() || covers(x, y)
-    }
-
     pub(super) fn act(&self, hit: Hit) {
         match hit {
             Hit::Search => self.focus(Focus::Search),
@@ -110,10 +91,7 @@ impl ClipboardPage {
             Hit::Chip(index) => self.select_chip_at(index),
             Hit::Card(id) => self.click_card(id),
             Hit::Pin(id) => self.toggle_pin(id),
-            #[cfg(windows)]
-            Hit::More(id) => self.toggle_menu(id),
             // The Slint notch opens card menus through `slint_open_menu`; `More` is never pressed there.
-            #[cfg(not(windows))]
             Hit::More(_) => {}
             Hit::Group(index) => self.toggle_group(index),
             Hit::Button(button) => self.press_button(button),
@@ -288,38 +266,6 @@ impl ClipboardPage {
         self.feed.send(Job::Pin(vec![id], !pinned));
     }
 
-    #[cfg(windows)]
-    /// Opens or closes the popup menu of card `id`; it acts on the selection when the card is part
-    /// of it (`PopulateCardMenu`).
-    fn toggle_menu(&self, id: EntryId) {
-        if self.menu_popup.borrow().is_open() {
-            self.menu_popup.borrow().close();
-            return;
-        }
-        let (ids, rows, local_pos) = {
-            let mut st = self.state.borrow_mut();
-            if !st.sel.contains(id) {
-                st.sel.set_single(id);
-            }
-            let ids = st.sel.ordered(&st.card_ids());
-            let Some(index) = st.cards.iter().position(|c| c.entry.id == id) else {
-                return;
-            };
-            let card_left = layout::card_left(index, st.card_scroll.pos);
-            let right = card_left + layout::CARD_WIDTH + 6.0;
-            let left = if right + MENU_WIDTH <= layout::PAGE_WIDTH - 4.0 {
-                right
-            } else {
-                card_left - MENU_WIDTH - 6.0
-            };
-            let rows = super::menu::build_rows(&st, &ids);
-            (ids, rows, (left.max(4.0), layout::CARD_TOP))
-        };
-        let origin = self.screen_origin.get();
-        let screen_dip = (origin.0 + local_pos.0, origin.1 + local_pos.1);
-        self.menu_popup.borrow_mut().open(screen_dip, ids, rows);
-    }
-
     pub(super) fn menu_action(&self, action: MenuAction, ids: Vec<EntryId>) {
         let Some(&first) = ids.first() else {
             return;
@@ -408,7 +354,6 @@ impl ClipboardPage {
             text: String::new(),
             image: None,
             #[cfg(windows)]
-            bitmap: None,
             sensitive,
             scroll: 0.0,
             qr,
@@ -735,11 +680,4 @@ fn unlock_failure(result: ClipboardUnlockResult) -> String {
     let remaining = (result.retry_after_utc.0 - crate::ticks::now_ticks()).max(0);
     let seconds = (remaining + 9_999_999) / 10_000_000;
     i18n::tr("clipboard.pinRetryAfter").replace("{0}", &seconds.max(1).to_string())
-}
-
-/// Whether a press at `(x, y)` lands on the page's own surface, so it must not collapse the notch.
-fn covers(x: f32, y: f32) -> bool {
-    ((layout::NAV_STRIP_RIGHT..layout::PAGE_WIDTH).contains(&x)
-        && y <= layout::CHIP_TOP + layout::CHIP_HEIGHT)
-        || layout::inside(layout::ZONE, x, y)
 }

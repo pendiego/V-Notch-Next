@@ -18,10 +18,12 @@ use std::process::Command;
 #[cfg(windows)]
 use std::ptr::{null, null_mut};
 
+#[cfg(not(windows))]
+use super::store::{INSPECTOR, PROTECTOR};
 use vnotch_core::security::launcher::{UrlPrefixClass, validate_url};
-use vnotch_core::security::paths::{SafeDeleteMode, safe_delete_path, validate_delete_path};
 #[cfg(windows)]
 use vnotch_core::security::paths::is_reparse_point_attr;
+use vnotch_core::security::paths::{SafeDeleteMode, safe_delete_path, validate_delete_path};
 use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::{NetworkPrivacyFlags, network_privacy_allows};
 use vnotch_core::settings::store::{
@@ -33,8 +35,6 @@ use vnotch_rust::sys::dpapi::Win32DpapiProtector;
 use vnotch_rust::sys::fs::Win32ReparseInspector;
 #[cfg(windows)]
 use vnotch_rust::sys::m04::process_startup::{startup_is_enabled, startup_set_enabled_u16};
-#[cfg(not(windows))]
-use super::store::{INSPECTOR, PROTECTOR};
 #[cfg(windows)]
 use windows::Win32::Foundation::{HWND as ComHwnd, RPC_E_CHANGED_MODE};
 #[cfg(windows)]
@@ -71,9 +71,9 @@ use super::live;
 use super::schema::{ActionCx, Confirm, Notice, Tone};
 use super::tr_fmt;
 use crate::i18n::tr;
+use crate::local_time::SYSTEMTIME;
 #[cfg(windows)]
 use crate::wide::wide;
-use crate::local_time::SYSTEMTIME;
 use crate::{log, settings};
 
 #[cfg(windows)]
@@ -158,18 +158,19 @@ pub fn import(cx: &mut ActionCx<'_>) -> Option<Notice> {
 }
 
 /// Deletes the cache folders and the cache files under `%APPDATA%\V-Notch` and the executable folder
-/// (C# `ClearCache_Click`, `DeleteCacheDirectories`, `DeleteExplicitCacheFiles`).
+/// (C# `ClearCache_Click`, `DeleteCacheDirectories`, `DeleteExplicitCacheFiles`), and what this shell
+/// caches under `%LOCALAPPDATA%\V-Notch`.
 pub fn clear_cache(_cx: &mut ActionCx<'_>) -> Option<Notice> {
-    let Some(app_data) = app_data_dir() else {
-        return Some(cache_notice(0));
-    };
     let roots = delete_roots();
-    let dirs: usize = cache_dirs(&app_data)
-        .iter()
-        .map(|dir| delete_cache_dir(dir, &roots))
-        .sum();
-    let files = exe_dir().map_or(0, |exe| delete_cache_files(&app_data, &exe, &roots));
-    Some(cache_notice(dirs + files))
+    let mut count = settings::local_dir().map_or(0, |local| delete_local_cache(&local, &roots));
+    if let Some(app_data) = app_data_dir() {
+        count += cache_dirs(&app_data)
+            .iter()
+            .map(|dir| delete_cache_dir(dir, &roots))
+            .sum::<usize>();
+        count += exe_dir().map_or(0, |exe| delete_cache_files(&app_data, &exe, &roots));
+    }
+    Some(cache_notice(count))
 }
 
 /// Deletes the diagnostic log, its `.old` backup and every crash log (C# `RuntimeLog.ClearLogAsync`
@@ -290,14 +291,7 @@ pub fn restart_with_notice() -> Option<Notice> {
         Err(e) => return Some(unexpected(&e.to_string())),
     };
     let dir = exe.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    // The new shell keeps the notch this one runs.
-    let legacy = std::env::args().filter(|a| a == "--legacy-notch");
-    if let Err(e) = Command::new(&exe)
-        .arg("--restart")
-        .args(legacy)
-        .current_dir(dir)
-        .spawn()
-    {
+    if let Err(e) = Command::new(&exe).arg("--restart").current_dir(dir).spawn() {
         log::error("APP", &format!("Restart failed: {e}"));
         return Some(unexpected(&e.to_string()));
     }
@@ -357,7 +351,10 @@ pub fn open_url(url: &str) {
         return;
     }
     if let Err(e) = Command::new("xdg-open").arg(url).spawn() {
-        log::error("SAFE-LAUNCHER", &format!("Failed to launch URL: {url} ({e})"));
+        log::error(
+            "SAFE-LAUNCHER",
+            &format!("Failed to launch URL: {url} ({e})"),
+        );
     }
 }
 
@@ -491,6 +488,24 @@ fn cache_dirs(app_data: &Path) -> Vec<PathBuf> {
     CACHE_SUBDIRS.iter().map(|sub| app_data.join(sub)).collect()
 }
 
+/// The forecast and the update feed this shell caches under `%LOCALAPPDATA%\V-Notch`.
+const LOCAL_CACHE_FILES: [&str; 2] = ["weather-cache.json", "update-cache.json"];
+/// The currency rates the translation window caches under `%LOCALAPPDATA%\V-Notch`.
+const LOCAL_CACHE_DIR: &str = "currency-rates";
+
+/// Deletes the shell's own caches under `local`; notes, clipboard history, models and usage stay.
+fn delete_local_cache(local: &Path, roots: &[String]) -> usize {
+    let files = LOCAL_CACHE_FILES
+        .iter()
+        .map(|name| local.join(name))
+        .filter(|file| {
+            file.is_file()
+                && safe_delete_path(file, SafeDeleteMode::File, roots, &INSPECTOR).is_ok()
+        })
+        .count();
+    files + delete_cache_dir(&local.join(LOCAL_CACHE_DIR), roots)
+}
+
 fn cache_files(app_data: &Path, exe_dir: &Path) -> [PathBuf; 2] {
     [
         app_data.join("source_cache.json"),
@@ -517,7 +532,7 @@ fn delete_files_under(dir: &Path, roots: &[String]) -> usize {
             let Ok(meta) = entry.metadata() else {
                 return 0;
             };
-#[cfg(windows)]
+            #[cfg(windows)]
             if is_reparse_point_attr(meta.file_attributes()) {
                 return 0;
             }
@@ -971,6 +986,35 @@ mod tests {
                 "temp"
             ]
         );
+    }
+
+    #[test]
+    fn local_cache_clearing_keeps_the_users_own_files() {
+        let local = std::env::temp_dir().join(format!("vnotch-cache-test-{}", std::process::id()));
+        let rates = local.join(LOCAL_CACHE_DIR);
+        fs::create_dir_all(&rates).expect("scratch folders");
+        for name in [
+            "weather-cache.json",
+            "update-cache.json",
+            "notes.json",
+            "spotlight-usage.json",
+        ] {
+            fs::write(local.join(name), "{}").expect("scratch file");
+        }
+        fs::write(rates.join("usd.json"), "{}").expect("scratch file");
+        let roots = [local.to_string_lossy().into_owned()];
+        let deleted = delete_local_cache(&local, &roots);
+        let kept: Vec<bool> = ["notes.json", "spotlight-usage.json"]
+            .iter()
+            .map(|name| local.join(name).is_file())
+            .collect();
+        let gone = !local.join("weather-cache.json").exists()
+            && !local.join("update-cache.json").exists()
+            && !rates.join("usd.json").exists();
+        let _ = fs::remove_dir_all(&local);
+        assert_eq!(deleted, 3);
+        assert!(gone);
+        assert_eq!(kept, [true, true]);
     }
 
     #[test]

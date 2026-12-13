@@ -2,12 +2,12 @@
 //! instead of drawing them. The painters of `widgets/` run unchanged against it; [`PillCx::rows`] turns the recording
 //! into `PillItem` rows that `ui/notch/pill.slint` draws. Everything is in DIPs (`scale` 1).
 
-use std::cell::RefCell;
 #[cfg(windows)]
 use std::cell::OnceCell;
+use std::cell::RefCell;
 
+use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result};
 use slint::{Color as SlintColor, SharedString};
-use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
 #[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
@@ -82,7 +82,7 @@ struct Item {
 pub(crate) struct PillCx {
     items: RefCell<Vec<Item>>,
     clip: RefCell<Option<(f32, f32, f32, f32)>>,
-    /// Pixels per DIP: painters draw in pixels as they did on Direct2D; the rows hold DIPs.
+    /// Pixels per DIP: painters draw in pixels as they did on native; the rows hold DIPs.
     scale: f32,
 }
 
@@ -186,7 +186,7 @@ fn color_of([r, g, b, a]: [u8; 4]) -> SlintColor {
 }
 
 /// A soft halo as concentric discs: `rgb` at `alpha` in the middle, 70% of it at 40% of `radius`, clear at `radius`
-/// (the Direct2D notch's radial gradient). Each disc's alpha is chosen so the stack composes to that profile.
+/// (the former notch's radial gradient). Each disc's alpha is chosen so the stack composes to that profile.
 fn glow_rows(center: (f32, f32), radius: f32, rgb: [u8; 3], alpha: f32) -> Vec<PillItem> {
     const DISCS: u8 = 6;
     let profile = |t: f32| {
@@ -310,7 +310,7 @@ fn row(item: &Item) -> PillItem {
 }
 
 #[cfg(windows)]
-/// Text measurement with the notch's DirectWrite faces, so rows lay out as the Direct2D notch's did.
+/// Text measurement with the notch's DirectWrite faces, so rows lay out as the former notch's did.
 struct Meter {
     factory: IDWriteFactory,
     fonts: Fonts,
@@ -665,7 +665,7 @@ impl Canvas for PillCx {
         meter_width(block)
     }
 
-    fn clipped(&self, rect: D2D_RECT_F, f: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    fn clipped(&self, rect: RectF, f: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         let previous = self.clip.replace(Some(self.dip4((
             rect.left,
             rect.top,
@@ -678,7 +678,7 @@ impl Canvas for PillCx {
     }
 
     fn path(&self, data: &str, transform: Matrix3x2, paint: &PathPaint) -> Result<()> {
-        // Stroke widths are in path units and scale with the transform, as in Direct2D.
+        // Stroke widths are in path units and scale with the transform, as in native.
         let Some((commands, non_zero, _)) = map_path(data, &self.to_dip(&transform)) else {
             return Ok(());
         };
@@ -818,7 +818,7 @@ mod tests {
     #[test]
     fn clipped_text_carries_its_clip() {
         let cx = PillCx::new(1.0);
-        let clip = D2D_RECT_F {
+        let clip = RectF {
             left: 1.0,
             top: 2.0,
             right: 11.0,
@@ -842,7 +842,7 @@ mod tests {
     #[test]
     fn the_status_battery_draws_its_percentage_at_the_dpi_scale() {
         use crate::widgets::battery_status::BatteryIndicator;
-        use crate::widgets::shell::NotchSpace;
+        use crate::widgets::notch_chrome::NotchSpace;
         use vnotch_core::power::battery::BatterySnapshot;
         let battery = BatterySnapshot {
             has_battery: true,

@@ -221,25 +221,6 @@ impl WeatherFeed {
         }
         self.worker.unpark();
     }
-
-    /// Fetches again while no forecast is shown (C# `WeatherWidget.RetryIfUnavailable`). Returns false when weather
-    /// is off or a forecast is shown, so there is nothing to retry.
-    pub fn retry_if_unavailable(&self) -> bool {
-        if matches!(self.state(), WeatherState::Off | WeatherState::Ready(_)) {
-            return false;
-        }
-        self.shared.retry.store(true, Ordering::Release);
-        self.worker.unpark();
-        true
-    }
-
-    /// Waits up to `timeout` for the start-up fetch to settle; used by the offscreen snapshot.
-    pub fn wait_settled(&self, timeout: Duration) {
-        let deadline = Instant::now() + timeout;
-        while matches!(self.state(), WeatherState::Loading) && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
 }
 
 #[cfg(windows)]

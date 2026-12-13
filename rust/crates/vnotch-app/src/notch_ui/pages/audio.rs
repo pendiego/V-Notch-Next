@@ -1,6 +1,6 @@
 //! The Audio mixer page on Slint: output and input devices, per-application volumes, device pickers and app icons.
 //!
-//! Layout and motion are those of the Direct2D page (`widgets/audio_page.rs`, C# `AudioMixerView`): both sections
+//! Layout and motion are those of the former page (`widgets/audio_page.rs`, C# `AudioMixerView`): both sections
 //! scroll together in one viewport with fading edges, the notch fits its height to the content, rows fade up in a
 //! stagger when the page appears, sections fold with an animated chevron, sliders swell under the pointer and the
 //! device menu drops in. [`Mixer`] keeps that state and lays every element out in page DIPs; `ui/notch/pages/audio.slint`
@@ -1425,7 +1425,7 @@ impl NotchPage for Audio {
     }
 
     fn size(&self, island: bool) -> (f64, f64) {
-        let (width, _) = crate::widgets::page_size(NotchView::AudioMixer, island);
+        let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::AudioMixer, island);
         (width, f64::from(self.fitted.get()))
     }
 

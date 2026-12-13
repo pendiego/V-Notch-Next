@@ -10,17 +10,29 @@
 use vnotch_core::lyrics::provider::normalize_provider_order;
 use vnotch_core::settings::model::NotchSettings;
 
+use super::edit::{NAV_TABS, nav_tab_visible};
 use super::schema::{
     ActionCx, Button, Choice, Confirm, Control, Hint, Notice, Num, Options, OrderList, Page, Range,
     Row, Store, TextKind, Tone,
 };
-use super::{actions, ai_usage_page, devices, glass, tr_fmt, translation_page};
+use super::{actions, ai_usage_page, devices, glass, has_tr, translation_page};
 use crate::i18n::tr;
 
 const EXPERIMENTAL: &str = "settings.badge.experimental";
 
 const fn whole(min: f64, max: f64, step: f64) -> Range {
     Range::new(min, max, step, "")
+}
+
+const RESET_APPEARANCE_CONFIRM: Confirm = Confirm {
+    title: "settings.resetAppearance.title",
+    message: "settings.resetAppearance.confirm",
+    detail: None,
+    danger: false,
+};
+
+const fn px(min: f64, max: f64, step: f64) -> Range {
+    Range::new(min, max, step, " px")
 }
 
 const fn percent(min: f64, max: f64, step: f64) -> Range {
@@ -63,6 +75,10 @@ fn auto_dismiss(s: &NotchSettings) -> bool {
 fn weather(s: &NotchSettings) -> bool {
     s.enable_weather
 }
+/// The weather feed runs: weather is enabled, or the expanded widget shows it (`Sensors::wants_weather`).
+fn weather_feed(s: &NotchSettings) -> bool {
+    s.enable_weather || s.expanded_widget.eq_ignore_ascii_case("weather")
+}
 fn online(s: &NotchSettings) -> bool {
     !s.enable_local_only_mode
 }
@@ -75,14 +91,34 @@ fn lyrics(s: &NotchSettings) -> bool {
 fn subtitles(s: &NotchSettings) -> bool {
     s.enable_you_tube_subtitles
 }
+/// Lyrics are fetched only while the privacy settings allow online lyrics (`LyricsConfig::spotify`).
+fn lyrics_online(s: &NotchSettings) -> bool {
+    !s.enable_local_only_mode && s.enable_online_lyrics
+}
+/// Subtitles are fetched only while the privacy settings allow them (`LyricsConfig::subtitles`).
+fn subtitles_online(s: &NotchSettings) -> bool {
+    crate::media_lyrics::subtitles_allowed(s)
+}
 fn manual_fps(s: &NotchSettings) -> bool {
     !s.auto_animation_fps
 }
+/// The folded pill has a liquid edge only on the docked notch: the island and the glass skin have none, so the
+/// edge's animation rows do nothing there.
+fn liquid_edge(s: &NotchSettings) -> bool {
+    !s.enable_dynamic_island_mode && !glass::is_glass(s)
+}
 fn pill_animated(s: &NotchSettings) -> bool {
-    s.pill_animate
+    liquid_edge(s) && s.pill_animate
+}
+/// The "clock" widget is the only one that follows the Clock page style.
+fn clock_widget(s: &NotchSettings) -> bool {
+    s.expanded_widget.eq_ignore_ascii_case("clock")
 }
 fn obs_chip(s: &NotchSettings) -> bool {
     s.pill_status_obs
+}
+fn spotlight(s: &NotchSettings) -> bool {
+    s.spotlight_enabled
 }
 fn any_capture(s: &NotchSettings) -> bool {
     s.clipboard_capture_text || s.clipboard_capture_images || s.clipboard_capture_files
@@ -102,6 +138,95 @@ const SKINS: &[(&str, &str)] = &[
     ("liquidglass", "settings.skin.liquidglass"),
 ];
 
+const LAYOUT_PRESETS: [(&str, &str); 4] = [
+    ("minimal", "settings.layoutPreset.minimal"),
+    ("balanced", "settings.layoutPreset.balanced"),
+    ("full", "settings.layoutPreset.full"),
+    ("custom", "settings.layoutPreset.custom"),
+];
+
+/// What a content preset decides: the tabs (Media always stays), the home widget and what the folded pill shows.
+struct Content {
+    tabs: String,
+    widget: String,
+    weather: bool,
+    sensors: bool,
+    chips: [bool; 4],
+}
+
+fn content_of(s: &NotchSettings) -> Content {
+    let mut tokens: Vec<_> = NAV_TABS
+        .iter()
+        .map(|(t, _)| *t)
+        .filter(|t| nav_tab_visible(s, t))
+        .collect();
+    tokens.sort_unstable();
+    Content {
+        tabs: tokens.join(","),
+        widget: s.expanded_widget.clone(),
+        weather: s.pill_show_weather,
+        sensors: s.pill_show_sensors,
+        chips: [
+            s.pill_status_steam,
+            s.pill_status_downloads,
+            s.pill_status_obs,
+            s.pill_status_vpn,
+        ],
+    }
+}
+
+fn set_content(s: &mut NotchSettings, tabs: &str, widget: &str, pill: (bool, bool, bool)) {
+    tabs.clone_into(&mut s.visible_nav_tabs);
+    s.hide_camera = false;
+    s.module_controls = true;
+    widget.clone_into(&mut s.expanded_widget);
+    (s.pill_show_weather, s.pill_show_sensors) = (pill.0, pill.1);
+    (
+        s.pill_status_steam,
+        s.pill_status_downloads,
+        s.pill_status_obs,
+        s.pill_status_vpn,
+    ) = (pill.2, pill.2, pill.2, pill.2);
+}
+
+/// Applies a content preset to `s`; "custom" leaves the settings as they are.
+fn apply_layout_preset(s: &mut NotchSettings, id: &str) {
+    const ALL: &str =
+        "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend";
+    match id {
+        "minimal" => set_content(s, "Media,Secondary,Timer", "clock", (false, false, false)),
+        "balanced" => set_content(s, ALL, "clock", (true, false, false)),
+        "full" => set_content(s, ALL, "clock", (true, true, true)),
+        _ => {}
+    }
+}
+
+/// The preset whose content `s` shows, or "custom" after any hand edit.
+fn layout_preset(s: &NotchSettings) -> String {
+    let now = content_of(s);
+    for id in ["minimal", "balanced", "full"] {
+        let mut probe = s.clone();
+        apply_layout_preset(&mut probe, id);
+        let want = content_of(&probe);
+        if want.tabs == now.tabs
+            && want.weather == now.weather
+            && want.sensors == now.sensors
+            && want.chips == now.chips
+            && want.widget == now.widget
+        {
+            return id.to_owned();
+        }
+    }
+    "custom".to_owned()
+}
+
+fn layout_preset_options(_: &NotchSettings) -> Vec<Choice> {
+    LAYOUT_PRESETS
+        .iter()
+        .map(|(id, key)| Choice::new(*id, tr(key)))
+        .collect()
+}
+
 fn glass_preset_options(_: &NotchSettings) -> Vec<Choice> {
     glass::PRESETS
         .iter()
@@ -116,16 +241,35 @@ const ULTIMATE_CONFIRM: Confirm = Confirm {
     danger: false,
 };
 
+/// A shortcut row: its hint warns when the system refused the shortcut (`id` is its registration id).
+macro_rules! hotkey_row {
+    ($label:literal, $field:ident, $id:expr) => {{
+        fn hint(s: &NotchSettings) -> String {
+            hotkey_hint($label, $id, &s.$field)
+        }
+        Row::text($label, |s| &mut s.$field, TextKind::Hotkey).hint(Hint::Dynamic(hint))
+    }};
+}
+
+/// The usual hint of shortcut row `label`, followed by a warning while the shortcut is set but not registered.
+fn hotkey_hint(label: &str, id: i32, gesture: &str) -> String {
+    let key = format!("{label}.hint");
+    let base = if has_tr(&key) {
+        tr(&key)
+    } else {
+        String::new()
+    };
+    if gesture.trim().is_empty() || !crate::notch::hotkey::registration_refused(id) {
+        return base;
+    }
+    format!("{base} {}", tr("settings.hotkey.refused"))
+        .trim()
+        .to_owned()
+}
+
 macro_rules! glass_slider {
     ($label:literal, $field:ident, $range:expr) => {
         Row::slider($label, Num::Float(|s| &mut s.liquid_glass.$field), $range)
-            .hint(Hint::None)
-            .shown(glass::is_glass)
-            .then(glass::tuned)
-            .child()
-    };
-    ($label:literal, int $field:ident, $range:expr) => {
-        Row::slider($label, Num::Int(|s| &mut s.liquid_glass.$field), $range)
             .hint(Hint::None)
             .shown(glass::is_glass)
             .then(glass::tuned)
@@ -152,61 +296,198 @@ const CLOCK_STYLES: &[(&str, &str)] = &[
     ("wordclock", "settings.clockPageStyle.wordclock"),
 ];
 
+/// Puts the look of the notch (colour, mode, size, shape, line and skin) back to its defaults, leaving the rest.
+fn reset_appearance(cx: &mut ActionCx<'_>) -> Option<Notice> {
+    let d = NotchSettings::default();
+    let s = &mut *cx.draft;
+    s.accent_color = d.accent_color;
+    s.enable_dynamic_island_mode = d.enable_dynamic_island_mode;
+    s.dynamic_island_width = d.dynamic_island_width;
+    s.dynamic_island_height = d.dynamic_island_height;
+    s.width = d.width;
+    s.height = d.height;
+    s.pill_radius_percent = d.pill_radius_percent;
+    s.pill_show_line = d.pill_show_line;
+    s.notch_style = d.notch_style;
+    None
+}
+
 /// C# `ResetTabOrderButton_Click`: default order, every tab visible.
 fn reset_tabs(cx: &mut ActionCx<'_>) -> Option<Notice> {
     const DEFAULT_NAV_TABS: &str =
-        "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery";
+        "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend";
     DEFAULT_NAV_TABS.clone_into(&mut cx.draft.nav_tab_order);
     DEFAULT_NAV_TABS.clone_into(&mut cx.draft.visible_nav_tabs);
+    cx.draft.hide_camera = false;
     None
+}
+
+/// The Camera tab shows only while `HideCamera` is off and `VisibleNavTabs` lists it: the "Hide camera" row keeps
+/// both in step, as the tab list's own Camera checkbox does.
+fn sync_camera_tab(s: &mut NotchSettings) {
+    s.visible_nav_tabs =
+        super::value::csv_with_token(&s.visible_nav_tabs, "Camera", !s.hide_camera);
+}
+
+/// The Controls tab shows only while `ModuleControls` is on and `VisibleNavTabs` lists it: the "Controls module" row
+/// keeps both in step, so turning the module back on brings a tab the list had dropped back too.
+fn sync_controls_tab(s: &mut NotchSettings) {
+    s.visible_nav_tabs =
+        super::value::csv_with_token(&s.visible_nav_tabs, "Controls", s.module_controls);
 }
 
 const APPEARANCE: &[Row] = &[
     Row::section("settings.appearance"),
     Row::custom("settings.accentColor", Control::Accent),
+    Row::choice(
+        "settings.layoutPreset",
+        Store::Custom(layout_preset, apply_layout_preset),
+        Options::Dynamic(layout_preset_options),
+    ),
+    Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line),
     Row::toggle("settings.dynamicIslandMode", |s| {
         &mut s.enable_dynamic_island_mode
     }),
     Row::slider(
         "settings.dynamicIslandWidth",
         Num::Int(|s| &mut s.dynamic_island_width),
-        whole(100.0, 520.0, 10.0),
+        px(100.0, 520.0, 10.0),
     )
     .when(island)
     .child(),
     Row::slider(
         "settings.dynamicIslandHeight",
         Num::Int(|s| &mut s.dynamic_island_height),
-        whole(24.0, 80.0, 2.0),
+        px(24.0, 80.0, 2.0),
     )
     .when(island)
     .child(),
+    Row::section("settings.secTabs").open(),
+    Row::custom("settings.navTabs", Control::NavTabs),
+    Row::button(
+        "settings.tab.reset",
+        Button::new("settings.tab.reset", reset_tabs),
+    )
+    .hint(Hint::None)
+    .child(),
+    Row::section("settings.secSize").open(),
     Row::slider(
         "settings.width",
         Num::Int(|s| &mut s.width),
-        whole(100.0, 400.0, 10.0),
+        px(100.0, 400.0, 10.0),
     )
-    .when(docked),
+    .when(docked)
+    .why_off("settings.why.docked"),
     Row::slider(
         "settings.height",
         Num::Int(|s| &mut s.height),
-        whole(20.0, 50.0, 2.0),
+        px(20.0, 50.0, 2.0),
     )
-    .when(docked),
+    .when(docked)
+    .why_off("settings.why.docked"),
     Row::slider(
         "settings.pillRadius",
         Num::Int(|s| &mut s.pill_radius_percent),
-        whole(20.0, 50.0, 1.0),
+        Range::new(20.0, 50.0, 1.0, "%"),
+    )
+    .when(docked)
+    .why_off("settings.why.docked"),
+    Row::button(
+        "settings.resetAppearance",
+        Button::new("settings.resetAppearance", reset_appearance).confirm(RESET_APPEARANCE_CONFIRM),
+    )
+    .hint(Hint::None),
+    Row::section("settings.skins").open(),
+    Row::choice(
+        "settings.skin",
+        Store::Str(|s| &mut s.notch_style),
+        Options::Fixed(SKINS),
+    )
+    .badge(EXPERIMENTAL)
+    .then(glass::ensure_custom),
+    Row::warning("settings.skin.warning"),
+    Row::choice(
+        "settings.glass.preset",
+        Store::Custom(glass::selected, glass::select),
+        Options::Dynamic(glass_preset_options),
+    )
+    .hint(Hint::None)
+    .shown(glass::is_glass),
+    Row::warning("settings.glass.advancedWarning").shown(glass::is_glass),
+    Row::toggle_with(
+        "settings.glass.ultimateGpu",
+        |s| &mut s.liquid_glass.use_ultimate_gpu,
+        None,
+        Some(ULTIMATE_CONFIRM),
+    )
+    .shown(glass::is_glass)
+    .child(),
+    Row::warning("settings.glass.ultimateGpu.warning")
+        .shown(ultimate)
+        .child(),
+    glass_slider!(
+        "settings.glass.edgeHighlight",
+        edge_highlight,
+        glass_percent(0.0, 100.0, 2.0)
     ),
-    Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line),
+    glass_slider!(
+        "settings.glass.specular",
+        specular,
+        glass_percent(0.0, 100.0, 2.0)
+    ),
+    glass_slider!(
+        "settings.glass.fresnel",
+        fresnel,
+        glass_percent(0.0, 100.0, 2.0)
+    ),
+    glass_slider!(
+        "settings.glass.zRadius",
+        z_radius,
+        glass_percent(5.0, 60.0, 1.0)
+    ),
+    glass_slider!(
+        "settings.glass.opacity",
+        opacity,
+        glass_percent(crate::glass::MIN_BODY_ALPHA * 100.0, 100.0, 5.0)
+    ),
+    glass_slider!(
+        "settings.glass.saturation",
+        saturation,
+        glass_percent(-100.0, 100.0, 5.0)
+    ),
+    glass_slider!(
+        "settings.glass.brightness",
+        brightness,
+        glass_percent(-50.0, 50.0, 5.0)
+    ),
     Row::section("settings.secPill"),
-    Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather),
-    Row::toggle("settings.pillShowSensors", |s| &mut s.pill_show_sensors).when(no_character),
-    Row::toggle("settings.pillPet", |s| &mut s.pill_pet),
-    Row::toggle("settings.pillGarland", |s| &mut s.pill_garland),
+    Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather).when(weather_feed),
+    Row::toggle("settings.pillShowSensors", |s| &mut s.pill_show_sensors)
+        .when(no_character)
+        .why_off("settings.why.character"),
+    Row::toggle_with(
+        "settings.pillPet",
+        |s| &mut s.pill_pet,
+        Some(|s, on| {
+            s.pill_pet = on;
+            s.pill_garland &= !on;
+        }),
+        None,
+    ),
+    Row::toggle_with(
+        "settings.pillGarland",
+        |s| &mut s.pill_garland,
+        Some(|s, on| {
+            s.pill_garland = on;
+            s.pill_pet &= !on;
+        }),
+        None,
+    ),
     Row::toggle("settings.pillClockSeconds", |s| &mut s.pill_clock_seconds),
     Row::toggle("settings.pillClock24h", |s| &mut s.pill_clock_24h),
-    Row::toggle("settings.pillAnimate", |s| &mut s.pill_animate),
+    Row::toggle("settings.pillAnimate", |s| &mut s.pill_animate)
+        .when(liquid_edge)
+        .why_off("settings.why.liquidEdge"),
     Row::slider(
         "settings.pillWaveSpeed",
         Num::Float(|s| &mut s.pill_wave_speed),
@@ -242,13 +523,6 @@ const APPEARANCE: &[Row] = &[
         .child(),
     Row::toggle("settings.pillStatusVpn", |s| &mut s.pill_status_vpn),
     Row::section("settings.secExpanded"),
-    Row::custom("settings.navTabs", Control::NavTabs),
-    Row::button(
-        "settings.tab.reset",
-        Button::new("settings.tab.reset", reset_tabs),
-    )
-    .hint(Hint::None)
-    .child(),
     Row::choice(
         "settings.expandedWidget",
         Store::Str(|s| &mut s.expanded_widget),
@@ -258,7 +532,9 @@ const APPEARANCE: &[Row] = &[
         "settings.clockPageStyle",
         Store::Str(|s| &mut s.clock_page_style),
         Options::Fixed(CLOCK_STYLES),
-    ),
+    )
+    .when(clock_widget)
+    .child(),
     Row::toggle("settings.mediaArtBackground", |s| {
         &mut s.show_media_art_background
     }),
@@ -266,106 +542,6 @@ const APPEARANCE: &[Row] = &[
         .when(blur)
         .child(),
     Row::toggle("settings.enableSmartCrop", |s| &mut s.enable_smart_crop),
-    Row::section("settings.skins"),
-    Row::choice(
-        "settings.skin",
-        Store::Str(|s| &mut s.notch_style),
-        Options::Fixed(SKINS),
-    )
-    .badge(EXPERIMENTAL)
-    .then(glass::ensure_custom),
-    Row::warning("settings.skin.warning"),
-    Row::choice(
-        "settings.glass.preset",
-        Store::Custom(glass::selected, glass::select),
-        Options::Dynamic(glass_preset_options),
-    )
-    .hint(Hint::None)
-    .shown(glass::is_glass),
-    Row::warning("settings.glass.advancedWarning").shown(glass::is_glass),
-    Row::toggle_with(
-        "settings.glass.ultimateGpu",
-        |s| &mut s.liquid_glass.use_ultimate_gpu,
-        None,
-        Some(ULTIMATE_CONFIRM),
-    )
-    .shown(glass::is_glass)
-    .child(),
-    Row::warning("settings.glass.ultimateGpu.warning")
-        .shown(ultimate)
-        .child(),
-    glass_slider!(
-        "settings.glass.blur",
-        blur_amount,
-        glass_percent(0.0, 100.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.refraction",
-        refraction,
-        glass_percent(0.0, 150.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.edgeBend",
-        edge_bend,
-        glass_percent(0.0, 1000.0, 10.0)
-    ),
-    glass_slider!(
-        "settings.glass.chrom",
-        chromatic_aberration,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.edgeHighlight",
-        edge_highlight,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.touchLight",
-        touch_light,
-        glass_percent(0.0, 300.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.specular",
-        specular,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.fresnel",
-        fresnel,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.distortion",
-        distortion,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.grain",
-        noise,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.zRadius",
-        z_radius,
-        glass_percent(5.0, 60.0, 1.0)
-    ),
-    glass_slider!(
-        "settings.glass.opacity",
-        opacity,
-        glass_percent(0.0, 100.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.saturation",
-        saturation,
-        glass_percent(-100.0, 100.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.brightness",
-        brightness,
-        glass_percent(-50.0, 50.0, 5.0)
-    ),
-    glass_slider!("settings.glass.bevelMode", int bevel_mode, whole(0.0, 1.0, 1.0)),
-    glass_slider!("settings.glass.targetFps", int target_fps, Range::new(0.0, 240.0, 1.0, " fps")),
 ];
 
 const RECORDING_FPS: &[(&str, &str)] = &[
@@ -439,25 +615,29 @@ const BEHAVIOR: &[Row] = &[
     .when(auto_dismiss)
     .child(),
     Row::section("settings.secModules"),
-    Row::toggle("settings.hideCamera", |s| &mut s.hide_camera),
-    Row::toggle("settings.moduleControls", |s| &mut s.module_controls),
-    Row::text(
+    Row::toggle("settings.hideCamera", |s| &mut s.hide_camera).then(sync_camera_tab),
+    Row::toggle("settings.moduleControls", |s| &mut s.module_controls).then(sync_controls_tab),
+    hotkey_row!(
         "settings.clipboardHotkey",
-        |s| &mut s.clipboard_hotkey,
-        TextKind::Hotkey,
+        clipboard_hotkey,
+        crate::notch::hotkey::CLIPBOARD_ID
     ),
-    Row::text("settings.searchUrl", |s| &mut s.search_url, TextKind::Plain)
-        .badge("settings.badge.new"),
     Row::toggle("settings.spotlight.enabled", |s| &mut s.spotlight_enabled),
-    Row::text(
+    Row::text("settings.searchUrl", |s| &mut s.search_url, TextKind::Plain)
+        .badge("settings.badge.new")
+        .when(spotlight)
+        .child(),
+    hotkey_row!(
         "settings.spotlight.hotkey",
-        |s| &mut s.spotlight_hotkey,
-        TextKind::Hotkey,
-    ),
-    Row::text(
+        spotlight_hotkey,
+        crate::notch::hotkey::SPOTLIGHT_ID
+    )
+    .when(spotlight)
+    .child(),
+    hotkey_row!(
         "settings.plainPasteHotkey",
-        |s| &mut s.clipboard_plain_paste_hotkey,
-        TextKind::Hotkey,
+        clipboard_plain_paste_hotkey,
+        crate::notch::hotkey::PLAIN_PASTE_ID
     ),
     Row::toggle("settings.showBattery", |s| &mut s.show_battery_indicator),
     Row::section("settings.capture"),
@@ -487,30 +667,30 @@ const BEHAVIOR: &[Row] = &[
             crate::capture::ocr_file_action,
         ),
     ),
-    Row::text(
+    hotkey_row!(
         "settings.capture.areaHotkey",
-        |s| &mut s.capture_area_hotkey,
-        TextKind::Hotkey,
+        capture_area_hotkey,
+        crate::capture::hotkeys::Command::Area.id()
     ),
-    Row::text(
+    hotkey_row!(
         "settings.capture.fullHotkey",
-        |s| &mut s.capture_full_hotkey,
-        TextKind::Hotkey,
+        capture_full_hotkey,
+        crate::capture::hotkeys::Command::Full.id()
     ),
-    Row::text(
+    hotkey_row!(
         "settings.capture.ocrHotkey",
-        |s| &mut s.capture_ocr_hotkey,
-        TextKind::Hotkey,
+        capture_ocr_hotkey,
+        crate::capture::hotkeys::Command::Ocr.id()
     ),
-    Row::text(
+    hotkey_row!(
         "settings.capture.colorHotkey",
-        |s| &mut s.capture_color_hotkey,
-        TextKind::Hotkey,
+        capture_color_hotkey,
+        crate::capture::hotkeys::Command::Color.id()
     ),
-    Row::text(
+    hotkey_row!(
         "settings.capture.qrHotkey",
-        |s| &mut s.capture_qr_hotkey,
-        TextKind::Hotkey,
+        capture_qr_hotkey,
+        crate::capture::hotkeys::Command::Qr.id()
     ),
     Row::text(
         "settings.capture.ocrLanguage",
@@ -539,10 +719,10 @@ const BEHAVIOR: &[Row] = &[
         |s| &mut s.recording_dir,
         TextKind::Plain,
     ),
-    Row::text(
+    hotkey_row!(
         "settings.recording.hotkey",
-        |s| &mut s.recording_hotkey,
-        TextKind::Hotkey,
+        recording_hotkey,
+        crate::notch::hotkey::RECORDING_ID
     ),
 ];
 
@@ -578,11 +758,12 @@ const SYSTEM: &[Row] = &[
 // ---- Privacy ------------------------------------------------------------------------------------
 
 fn invisible_hint(_: &NotchSettings) -> String {
-    format!(
-        "{} {}",
-        tr("settings.privacy.invisible.hint"),
-        tr("settings.privacy.invisible.shortcutUnavailable")
-    )
+    let shortcut = if crate::notch::hotkey::invisible_shortcut_failed() {
+        "settings.privacy.invisible.shortcutUnavailable"
+    } else {
+        "settings.privacy.invisible.shortcut"
+    };
+    format!("{} {}", tr("settings.privacy.invisible.hint"), tr(shortcut))
 }
 
 const PRIVACY: &[Row] = &[
@@ -592,10 +773,6 @@ const PRIVACY: &[Row] = &[
     }),
     Row::section("settings.privacy.section.network")
         .badge_if("settings.privacy.localOnly.badge", local_only),
-    Row::toggle("settings.privacy.onlineArtwork", |s| {
-        &mut s.enable_online_artwork_lookup
-    })
-    .when(online),
     Row::toggle("settings.privacy.onlineLyrics", |s| {
         &mut s.enable_online_lyrics
     })
@@ -641,7 +818,6 @@ const FILE_TRAY: &[Row] = &[
         &mut s.clipboard_auto_delete_sensitive
     }),
     Row::toggle("settings.trayLocalSend", |s| &mut s.clipboard_localsend),
-    Row::note("settings.trayLocalSend.hint"),
     Row::note("settings.trayLocalSend.applied")
         .shown(localsend_applied)
         .child(),
@@ -670,7 +846,7 @@ const FILE_TRAY: &[Row] = &[
     Row::slider(
         "settings.trayRetentionDays",
         Num::Int(|s| &mut s.clipboard_retention_days),
-        Range::new(1.0, 3650.0, 1.0, " days"),
+        Range::new(1.0, 3650.0, 1.0, "settings.unit.days"),
     ),
 ];
 
@@ -757,7 +933,8 @@ const ADVANCED: &[Row] = &[
     Row::section("settings.advanced"),
     Row::toggle("settings.enableSpotifyLyrics", |s| {
         &mut s.enable_spotify_lyrics
-    }),
+    })
+    .when(lyrics_online),
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
         .when(lyrics)
         .child(),
@@ -765,7 +942,8 @@ const ADVANCED: &[Row] = &[
     Row::toggle("settings.enableYouTubeSubtitles", |s| {
         &mut s.enable_you_tube_subtitles
     })
-    .badge(EXPERIMENTAL),
+    .badge(EXPERIMENTAL)
+    .when(subtitles_online),
     Row::toggle("settings.ignoreYouTubeAutoSubtitles", |s| {
         &mut s.ignore_you_tube_auto_subtitles
     })
@@ -813,7 +991,6 @@ const PERFORMANCE: &[Row] = &[
     .child(),
     Row::section("settings.secEffects"),
     Row::toggle("settings.enableBlurEffects", |s| &mut s.enable_blur_effects),
-    Row::toggle("settings.enableShadow", |s| &mut s.enable_shadow),
     Row::section("settings.secHardware"),
     Row::choice(
         "settings.gpuPreference",
@@ -831,26 +1008,29 @@ const PERFORMANCE: &[Row] = &[
 
 // ---- Updates ------------------------------------------------------------------------------------
 
-const UPSTREAM_URL: &str = "https://github.com/pendiego/V-Notch-Next/releases";
-fn open_upstream(_: &mut ActionCx<'_>) -> Option<Notice> {
-    actions::open_url(UPSTREAM_URL);
-    None
-}
-
-fn current_version(_: &NotchSettings) -> Option<Notice> {
-    Some(Notice::new(
-        tr_fmt("settings.currentVersion", &[env!("VNOTCH_APP_VERSION")]),
-        Tone::Muted,
-    ))
+fn check_updates(_: &mut ActionCx<'_>) -> Option<Notice> {
+    crate::notch::check_for_updates();
+    Some(Notice::new(tr("settings.checkingUpdates"), Tone::Muted))
 }
 
 const UPDATES: &[Row] = &[
     Row::section("settings.updates"),
-    Row::status("settings.about.version", current_version),
+    Row::toggle("settings.privacy.autoUpdates", |s| {
+        &mut s.auto_check_updates
+    })
+    .hint(Hint::Key("settings.privacy.autoUpdates.hint"))
+    .when(online),
+    Row::toggle("settings.updates.prerelease", |s| {
+        &mut s.include_prerelease_updates
+    })
+    .hint(Hint::Key("settings.updates.prerelease.hint"))
+    .when(online),
     Row::button(
-        "settings.credit.fork",
-        Button::new("GitHub ↗", open_upstream),
-    ),
+        "tooltip.checkUpdates",
+        Button::new("settings.checkUpdate", check_updates),
+    )
+    .when(online),
+    Row::note("update.localOnly").shown(local_only),
     Row::button(
         "settings.clearCache",
         Button::new("settings.clearCache", actions::clear_cache)
@@ -971,5 +1151,194 @@ mod tests {
             ..NotchSettings::default()
         };
         assert_eq!(subtitle_items(&s), ["auto", "native", "english"]);
+    }
+
+    #[test]
+    fn lyrics_and_subtitle_toggles_follow_the_privacy_switches() {
+        let mut s = NotchSettings::default();
+        assert!(lyrics_online(&s) && subtitles_online(&s));
+        s.enable_online_lyrics = false;
+        s.allow_online_subtitles = false;
+        assert!(!lyrics_online(&s) && !subtitles_online(&s));
+        s.enable_online_lyrics = true;
+        s.allow_online_subtitles = true;
+        s.enable_local_only_mode = true;
+        assert!(!lyrics_online(&s) && !subtitles_online(&s));
+    }
+
+    #[test]
+    fn reset_look_touches_only_the_look() {
+        let mut s = NotchSettings {
+            accent_color: "Teal".to_owned(),
+            enable_dynamic_island_mode: true,
+            width: 300,
+            pill_radius_percent: 20,
+            pill_show_line: false,
+            notch_style: "liquidglass".to_owned(),
+            enable_weather: true,
+            ..NotchSettings::default()
+        };
+        let mut cx = ActionCx {
+            hwnd: std::ptr::null_mut(),
+            draft: &mut s,
+            commit: false,
+            restart: false,
+        };
+        assert!(reset_appearance(&mut cx).is_none());
+        let d = NotchSettings::default();
+        assert_eq!(
+            (
+                s.accent_color.as_str(),
+                s.width,
+                s.pill_radius_percent,
+                s.pill_show_line
+            ),
+            (
+                d.accent_color.as_str(),
+                d.width,
+                d.pill_radius_percent,
+                d.pill_show_line
+            )
+        );
+        assert!(!s.enable_dynamic_island_mode && s.notch_style == d.notch_style);
+        assert!(s.enable_weather, "settings outside the look stay");
+    }
+
+    #[test]
+    fn a_dimmed_row_says_why_and_an_enabled_one_does_not() {
+        let r = row("settings.width");
+        let mut s = NotchSettings::default();
+        assert!(
+            super::super::rowtext::hint_text(r, &s).is_none_or(|t| t != tr("settings.why.docked"))
+        );
+        s.enable_dynamic_island_mode = true;
+        assert_eq!(
+            super::super::rowtext::hint_text(r, &s).as_deref(),
+            Some(tr("settings.why.docked").as_str())
+        );
+    }
+
+    #[test]
+    fn content_presets_round_trip_and_leave_the_rest_alone() {
+        let mut s = NotchSettings {
+            accent_color: "Teal".to_owned(),
+            ..NotchSettings::default()
+        };
+        for id in ["minimal", "balanced", "full"] {
+            apply_layout_preset(&mut s, id);
+            assert_eq!(layout_preset(&s), id);
+            assert_eq!(s.accent_color, "Teal");
+        }
+        apply_layout_preset(&mut s, "minimal");
+        assert!(nav_tab_visible(&s, "Media") && nav_tab_visible(&s, "Timer"));
+        assert!(!nav_tab_visible(&s, "Camera") && !nav_tab_visible(&s, "Controls"));
+        s.pill_status_vpn = true;
+        assert_eq!(layout_preset(&s), "custom");
+        apply_layout_preset(&mut s, "custom");
+        assert!(s.pill_status_vpn, "custom changes nothing");
+    }
+
+    fn row(label: &str) -> &'static Row {
+        PAGES
+            .iter()
+            .flat_map(|p| p.rows.iter())
+            .find(|r| r.label == label)
+            .expect("row exists")
+    }
+
+    #[test]
+    fn pet_and_garland_exclude_each_other() {
+        use crate::settings_ui::edit::set_toggle;
+        let mut s = NotchSettings::default();
+        set_toggle(row("settings.pillPet"), &mut s, true);
+        set_toggle(row("settings.pillGarland"), &mut s, true);
+        assert!(s.pill_garland && !s.pill_pet);
+        set_toggle(row("settings.pillPet"), &mut s, true);
+        assert!(s.pill_pet && !s.pill_garland);
+        set_toggle(row("settings.pillPet"), &mut s, false);
+        assert!(!s.pill_pet && !s.pill_garland);
+    }
+
+    #[test]
+    fn module_controls_row_brings_the_controls_tab_back() {
+        use crate::settings_ui::edit::{nav_tab_visible, set_toggle};
+        let mut s = NotchSettings::default();
+        set_toggle(row("settings.moduleControls"), &mut s, false);
+        assert!(!nav_tab_visible(&s, "Controls"));
+        // The tab list had dropped Controls while the module was on; turning the module on again must show it.
+        s.visible_nav_tabs = "Media,Timer".to_owned();
+        set_toggle(row("settings.moduleControls"), &mut s, true);
+        assert!(nav_tab_visible(&s, "Controls"));
+    }
+
+    #[test]
+    fn liquid_edge_rows_are_inert_on_the_island_and_the_glass_skin() {
+        let enabled = |label: &str, s: &NotchSettings| (row(label).enabled.expect("gated"))(s);
+        let mut s = NotchSettings::default();
+        for label in [
+            "settings.pillAnimate",
+            "settings.pillWaveSpeed",
+            "settings.pillCursorReach",
+        ] {
+            assert!(enabled(label, &s), "{label} docked");
+        }
+        s.enable_dynamic_island_mode = true;
+        for label in [
+            "settings.pillAnimate",
+            "settings.pillWaveSpeed",
+            "settings.pillCursorReach",
+        ] {
+            assert!(!enabled(label, &s), "{label} island");
+        }
+        s.enable_dynamic_island_mode = false;
+        "liquidglass".clone_into(&mut s.notch_style);
+        assert!(!enabled("settings.pillAnimate", &s));
+        assert!(!enabled("settings.pillWaveDepth", &s));
+    }
+
+    #[test]
+    fn clock_page_style_applies_to_the_clock_widget_only() {
+        let mut s = NotchSettings::default();
+        assert!(s.expanded_widget.eq_ignore_ascii_case("clock"));
+        assert!((row("settings.clockPageStyle").enabled.expect("gated"))(&s));
+        "calendar".clone_into(&mut s.expanded_widget);
+        assert!(!(row("settings.clockPageStyle").enabled.expect("gated"))(
+            &s
+        ));
+    }
+
+    #[test]
+    fn hide_camera_row_brings_the_camera_tab_back() {
+        use crate::settings_ui::edit::{nav_tab_visible, set_toggle};
+        let mut s = NotchSettings::default();
+        set_toggle(row("settings.hideCamera"), &mut s, true);
+        assert!(!nav_tab_visible(&s, "Camera"));
+        set_toggle(row("settings.hideCamera"), &mut s, false);
+        assert!(nav_tab_visible(&s, "Camera"));
+        // The tab list's own checkbox hid Camera; unticking "Hide camera" must not leave it hidden.
+        s.hide_camera = true;
+        s.visible_nav_tabs = "Media,Timer".to_owned();
+        set_toggle(row("settings.hideCamera"), &mut s, false);
+        assert!(nav_tab_visible(&s, "Camera"));
+    }
+
+    #[test]
+    fn reset_order_shows_every_tab_even_after_hide_camera() {
+        use crate::settings_ui::edit::nav_tab_visible;
+        let mut s = NotchSettings {
+            hide_camera: true,
+            visible_nav_tabs: "Media".to_owned(),
+            ..NotchSettings::default()
+        };
+        // `reset_tabs` is the "Reset Order" button; run it on a draft the way the action does.
+        let mut cx = ActionCx {
+            hwnd: std::ptr::null_mut(),
+            draft: &mut s,
+            commit: false,
+            restart: false,
+        };
+        let notice = reset_tabs(&mut cx);
+        assert!(notice.is_none());
+        assert!(nav_tab_visible(&s, "Camera") && nav_tab_visible(&s, "Notes"));
     }
 }

@@ -1,17 +1,17 @@
 //! Draws one status chip in the folded pill: a small glyph at the left end and its label beside it (the same place the
 //! weather glance uses, which the chip takes over while it shows).
 
+use crate::widgets::canvas::shim::{RectF, Result};
 use vnotch_core::pill_status::{Chip, format_elapsed};
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
 
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
-use crate::widgets::canvas::Canvas;
+use crate::i18n;
 use crate::icons::Viewbox;
+use crate::theme;
+use crate::widgets::canvas::Canvas;
 use crate::widgets::pill_layout::{
     GAP_DIP, SECONDARY_DIP, clock_chars, left_edge, mid_y, room_before_clock,
 };
-use crate::i18n;
-use crate::theme;
 
 /// Side of the icon glyph, in DIPs.
 const ICON_DIP: f32 = 14.0;
@@ -39,8 +39,8 @@ pub fn label(chip: &Chip) -> String {
 /// Draws `chip` inside the folded pill `area` (window pixels); the label is trimmed so it stops short of the clock.
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
-pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, chip: &Chip) -> Result<()> {
+/// Returns the failing painter call.
+pub fn draw(cx: &dyn Canvas, area: RectF, chip: &Chip) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     let glyph_x = left_edge(area, s) + ICON_DIP / 2.0 * s;

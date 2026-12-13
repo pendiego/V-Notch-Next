@@ -232,6 +232,12 @@ impl ClipboardFeed {
         let _ = self.jobs.send(job);
     }
 
+    /// A handle that queues work for the store worker from any thread.
+    #[must_use]
+    pub fn job_sender(&self) -> Sender<Job> {
+        self.jobs.clone()
+    }
+
     /// Replies of the workers since the last call, followed by the outcome of a clipboard write
     /// that became due.
     #[must_use]

@@ -283,10 +283,12 @@ pub(crate) fn msg_hook(msg: *const MSG) -> bool {
         if s.closed || msg.hwnd != s.hwnd || !hotkey_focused {
             return false;
         }
-        let reaction = s.ui.key(Key {
-            vk,
-            mods: hotkey::held_mods(),
-        });
+        let mods = hotkey::held_mods();
+        // A bare Tab or Shift+Tab leaves the field (Slint moves the focus); it is no shortcut.
+        if vk == keys::vk::TAB && !(mods.ctrl || mods.alt || mods.win) {
+            return false;
+        }
+        let reaction = s.ui.key(Key { vk, mods });
         react(s, reaction);
         true
     })

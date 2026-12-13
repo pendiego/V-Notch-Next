@@ -4,9 +4,9 @@
 //! notch window, released with it.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
-#[cfg(windows)]
-use vnotch_core::platform::NotchView;
 use vnotch_core::platform::{is_os_reserved_hotkey, parse_hotkey_modifiers_utf16};
 #[cfg(windows)]
 use vnotch_core::settings::model::NotchSettings;
@@ -18,25 +18,67 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 #[cfg(windows)]
-use super::{State, commands, set_expanded, set_keyboard};
-#[cfg(windows)]
 use crate::log;
 
+/// Whether the system refused the Invisible-mode shortcut (another program owns it), so settings can say so.
+static INVISIBLE_SHORTCUT_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Whether Ctrl+Alt+Shift+I could not be registered.
+#[must_use]
+pub(crate) fn invisible_shortcut_failed() -> bool {
+    INVISIBLE_SHORTCUT_FAILED.load(Ordering::Relaxed)
+}
+
+/// Ids of the shortcuts the system refused (another program owns the combination, or Windows reserves it), so that
+/// settings can say so.
+static REFUSED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+/// Whether shortcut `id` is set but the system refused to register it.
+#[must_use]
+pub(crate) fn registration_refused(id: i32) -> bool {
+    REFUSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&id)
+}
+
+/// Whether any shortcut is set but refused.
+#[must_use]
+pub(crate) fn any_refused() -> bool {
+    !REFUSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty()
+}
+
+/// Records whether shortcut `id` was refused and repaints the settings window when that changed.
+pub(crate) fn note_registration(id: i32, refused: bool) {
+    let changed = {
+        let mut ids = REFUSED.lock().unwrap_or_else(PoisonError::into_inner);
+        let was = ids.contains(&id);
+        if refused && !was {
+            ids.push(id);
+        } else if !refused && was {
+            ids.retain(|known| *known != id);
+        }
+        refused != was
+    };
+    if changed {
+        crate::settings_ui::request_repaint();
+    }
+}
+
 /// Hotkey id of the Clipboard shortcut (C# `ClipboardHotkeyController.HotkeyId`).
-#[cfg(windows)]
-const CLIPBOARD_ID: i32 = 0x564F;
+pub(crate) const CLIPBOARD_ID: i32 = 0x564F;
 /// Hotkey id of the Invisible-mode shortcut (C# `InvisibleHotkeyController.HotkeyId`).
 #[cfg(windows)]
 const INVISIBLE_ID: i32 = 0x5650;
 /// Hotkey id of the plain-text paste shortcut (Ctrl+Alt+Shift+V by default).
-#[cfg(windows)]
-const PLAIN_PASTE_ID: i32 = 0x5651;
+pub(crate) const PLAIN_PASTE_ID: i32 = 0x5651;
 /// Hotkey id of the screen-recording shortcut (Ctrl+Alt+Shift+R by default).
-#[cfg(windows)]
-const RECORDING_ID: i32 = 0x5652;
+pub(crate) const RECORDING_ID: i32 = 0x5652;
 /// Hotkey id of the Spotlight search bar shortcut (Alt+Space by default).
-#[cfg(windows)]
-const SPOTLIGHT_ID: i32 = 0x5670;
+pub(crate) const SPOTLIGHT_ID: i32 = 0x5670;
 /// The virtual key of `I`.
 #[cfg(windows)]
 const VK_I: u32 = 0x49;
@@ -65,7 +107,9 @@ pub struct Hotkeys {
 pub(crate) unsafe fn register_invisible(hwnd: HWND) {
     let mods = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
     // SAFETY: registers a hotkey on the live window; released in `release`.
-    if unsafe { RegisterHotKey(hwnd, INVISIBLE_ID, mods, VK_I) } == 0 {
+    let registered = unsafe { RegisterHotKey(hwnd, INVISIBLE_ID, mods, VK_I) } != 0;
+    INVISIBLE_SHORTCUT_FAILED.store(!registered, Ordering::Relaxed);
+    if !registered {
         log::error(
             "HOTKEY",
             "Ctrl+Alt+Shift+I is unavailable; open settings from the notch to change Invisible mode",
@@ -81,6 +125,22 @@ impl Hotkeys {
     /// # Safety
     /// `hwnd` must be the live notch window, called on its UI thread.
     pub(crate) unsafe fn apply(&self, hwnd: HWND, cfg: &NotchSettings) {
+        // A refused shortcut is retried: the program or the other row that held the combination may have let go.
+        // A second pass lets one that was cleared later in the first pass free its combination for an earlier one.
+        // SAFETY: forwarded caller contract.
+        unsafe {
+            self.apply_pass(hwnd, cfg);
+            if any_refused() {
+                self.apply_pass(hwnd, cfg);
+            }
+        }
+    }
+
+    /// One registration pass over every settings shortcut.
+    ///
+    /// # Safety
+    /// `hwnd` must be the live notch window, called on its UI thread.
+    unsafe fn apply_pass(&self, hwnd: HWND, cfg: &NotchSettings) {
         // SAFETY: forwarded caller contract.
         unsafe {
             apply_gesture(hwnd, CLIPBOARD_ID, &self.clipboard, &cfg.clipboard_hotkey);
@@ -142,29 +202,36 @@ pub(crate) const fn action(id: i32) -> Action {
 /// `hwnd` must be the live notch window, called on its UI thread.
 #[cfg(windows)]
 unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &str) {
-    if cache.borrow().as_str() == gesture {
+    let was_refused = registration_refused(id);
+    if cache.borrow().as_str() == gesture && !was_refused {
         return;
     }
     gesture.clone_into(&mut cache.borrow_mut());
     // SAFETY: releases our own registration; a no-op when none exists.
     unsafe { UnregisterHotKey(hwnd, id) };
     if gesture.trim().is_empty() {
+        note_registration(id, false);
         return;
     }
     let (mods, vk) = match parse(gesture) {
         Ok(keys) => keys,
         Err(reason) => {
-            log::error("HOTKEY", &format!("shortcut {reason}: {gesture}"));
+            if !was_refused {
+                log::error("HOTKEY", &format!("shortcut {reason}: {gesture}"));
+            }
+            note_registration(id, true);
             return;
         }
     };
     // SAFETY: registers a hotkey on the live window; released in `release`.
-    if unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk) } == 0 {
+    let refused = unsafe { RegisterHotKey(hwnd, id, mods | MOD_NOREPEAT, vk) } == 0;
+    if refused && !was_refused {
         log::error(
             "HOTKEY",
             &format!("shortcut {gesture} is taken by another application"),
         );
     }
+    note_registration(id, refused);
 }
 
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
@@ -262,64 +329,6 @@ fn named_oem_vk(name: &str) -> Option<u32> {
     })
 }
 
-/// Runs the shortcut `id` that fired (`WM_HOTKEY`).
-///
-/// # Safety
-/// `hwnd` must be the live notch window, called on its UI thread.
-#[cfg(windows)]
-pub(super) unsafe fn on_hotkey(hwnd: HWND, id: usize) {
-    // SAFETY: forwarded caller contract.
-    let Some(st) = (unsafe { super::state_ref(hwnd) }) else {
-        return;
-    };
-    match action(i32::try_from(id).unwrap_or(0)) {
-        Action::Clipboard => {
-            // SAFETY: forwarded caller contract.
-            unsafe { toggle_clipboard(hwnd, st) };
-        }
-        Action::Invisible => commands::toggle_invisible(),
-        Action::PlainPaste => crate::clipboard_feed::paste_plain_clipboard(),
-        Action::Recording => crate::recorder::toggle(&crate::settings_ui::live::current()),
-        Action::Notes => {
-            // SAFETY: forwarded caller contract.
-            unsafe { toggle_notes(hwnd, st) };
-        }
-        Action::Spotlight => crate::spotlight_ui::toggle(),
-        Action::Capture(other) => crate::capture::hotkeys::on_hotkey(other),
-    }
-}
-
-/// The Clipboard shortcut: shows the notch if hidden, then opens the Clipboard page, or collapses the notch
-/// when that page is already open (C# `MainWindow.InitializeClipboardHistory` callback).
-///
-/// # Safety
-/// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
-#[cfg(windows)]
-unsafe fn toggle_clipboard(hwnd: HWND, st: &State) {
-    let now = st.rt.borrow().now_ms();
-    if st.shell.greeting_active(now) || st.rt.borrow().animating() {
-        return;
-    }
-    if !st.visible.get() {
-        // SAFETY: forwarded caller contract.
-        unsafe { commands::toggle_visible(hwnd, st) };
-    }
-    if !st.shown.get() {
-        return;
-    }
-    let open = st.rt.borrow().is_expanded() && st.shell.view() == NotchView::Secondary;
-    // SAFETY: forwarded caller contract.
-    unsafe {
-        if open {
-            set_expanded(hwnd, false);
-        } else {
-            set_expanded(hwnd, true);
-            st.shell.set_view(NotchView::Secondary);
-            set_keyboard(hwnd, true);
-        }
-    }
-}
-
 /// Releases every shortcut (`WM_DESTROY`).
 ///
 /// # Safety
@@ -354,30 +363,32 @@ pub(crate) unsafe fn register_notes(hwnd: HWND) {
     }
 }
 
-/// The Notes shortcut: shows the notch if hidden, then opens the Notes page, or collapses the notch when that page is
-/// already open.
-///
-/// # Safety
-/// `hwnd` must be the live notch window and `st` its state, called on its UI thread.
-#[cfg(windows)]
-unsafe fn toggle_notes(hwnd: HWND, st: &State) {
-    let now = st.rt.borrow().now_ms();
-    if st.shell.greeting_active(now) || st.rt.borrow().animating() {
-        return;
-    }
-    if !st.visible.get() {
-        // SAFETY: forwarded caller contract.
-        unsafe { commands::toggle_visible(hwnd, st) };
-    }
-    if !st.shown.get() {
-        return;
-    }
-    let open = st.rt.borrow().is_expanded() && st.shell.view() == NotchView::Notes;
-    // SAFETY: forwarded caller contract.
-    unsafe {
-        set_expanded(hwnd, !open);
-        if !open {
-            st.shell.set_view(NotchView::Notes);
-        }
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// A shortcut another row held is registered once that row lets go, with no restart.
+    #[test]
+    fn a_refused_shortcut_is_registered_when_its_rival_is_cleared() {
+        let hwnd: HWND = std::ptr::null_mut();
+        let keys = Hotkeys::default();
+        let mut cfg = NotchSettings::default();
+        cfg.clipboard_hotkey = "Ctrl+Alt+Shift+F23".to_owned();
+        cfg.clipboard_plain_paste_hotkey = "Ctrl+Alt+Shift+F23".to_owned();
+        cfg.recording_hotkey = String::new();
+        cfg.spotlight_enabled = false;
+        // SAFETY: a null window registers thread hotkeys, released below.
+        unsafe { keys.apply(hwnd, &cfg) };
+        assert!(!registration_refused(CLIPBOARD_ID));
+        assert!(registration_refused(PLAIN_PASTE_ID));
+
+        cfg.clipboard_hotkey.clear();
+        // SAFETY: as above.
+        unsafe { keys.apply(hwnd, &cfg) };
+        assert!(!registration_refused(PLAIN_PASTE_ID));
+
+        // SAFETY: as above.
+        unsafe { UnregisterHotKey(hwnd, PLAIN_PASTE_ID) };
+        note_registration(PLAIN_PASTE_ID, false);
     }
 }

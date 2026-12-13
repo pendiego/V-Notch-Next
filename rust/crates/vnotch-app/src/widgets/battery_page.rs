@@ -4,26 +4,15 @@
 //! Display only apart from the wheel. The PC row leads, then the other devices lowest level first. Two columns
 //! of `PER_COLUMN` rows fit a page; the wheel turns to the next page and an `n/N` mark shows it.
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::Result;
 use std::collections::HashSet;
 
 use vnotch_core::power::battery::{BatterySnapshot, BluetoothBatteryDevice};
-#[cfg(windows)]
-use windows::core::Result;
 
-#[cfg(windows)]
-use super::shell::{NotchSpace, text};
 use crate::batteryhub_feed::WirelessDevice;
-use crate::draw::{Anchor, Color, TextOptions};
-#[cfg(windows)]
-use crate::draw::DrawCx;
+use crate::draw::Color;
 use crate::icon_data;
-use crate::icons::Viewbox;
 use crate::{i18n, theme};
 
-const PAGE_WIDTH: f32 = 480.0;
-const PAGE_HEIGHT: f32 = 188.0;
 /// Expanded page size in DIPs.
 pub(crate) const PAGE_SIZE: (f64, f64) = (480.0, 188.0);
 
@@ -31,38 +20,9 @@ const MARGIN_X: f32 = 24.0;
 const COLUMN_GAP: f32 = 16.0;
 const COLUMN_WIDTH: f32 = 208.0;
 const COLUMN_LEFTS: [f32; 2] = [MARGIN_X, MARGIN_X + COLUMN_WIDTH + COLUMN_GAP];
-/// Width of the one column a short list uses: the whole page between its margins.
-const WIDE_WIDTH: f32 = PAGE_WIDTH - 2.0 * MARGIN_X;
-const FIRST_TOP: f32 = 38.0;
-/// Height of one row's content (name line, bar and caption), for centring a short list.
-const ROW_CONTENT: f32 = BAR_TOP + BAR_HEIGHT;
-const ROW_HEIGHT: f32 = 46.0;
 pub(crate) const PER_COLUMN: usize = 3;
-const LINE: f32 = 16.0;
-const BAR_TOP: f32 = 22.0;
-const BAR_HEIGHT: f32 = 6.0;
-/// Gap between a device name and its state word, and the room kept before the percentage, in DIPs.
-const STATE_GAP: f32 = 8.0;
-const STATE_CLEARANCE: f32 = 8.0;
-const NAME_SIZE: f32 = 13.0;
-const CAPTION_SIZE: f32 = 11.0;
-/// Column width kept free on the right for the percentage and the bolt, in DIPs.
-const NAME_RESERVE: f32 = 88.0;
-/// The device tile at a row's left (diameter and glyph), and the text's inset from the row's left, in DIPs.
-const TILE: f32 = 30.0;
-const TILE_GLYPH: f32 = 17.0;
-const TEXT_INSET: f32 = 40.0;
-const TILE_FILL: Color = Color(255, 255, 255, 0x14);
-/// The level battery glyph left of the percentage and its gap to it, in DIPs.
-const LEVEL_GLYPH: f32 = 16.0;
-const GLYPH_GAP: f32 = 5.0;
 pub(crate) const LOW_PERCENT: u8 = 20;
-/// The empty state: its icon's size and how far it sits above the page's middle, and the text below it, in DIPs.
-const EMPTY_ICON: f32 = 30.0;
-const EMPTY_ICON_RISE: f32 = 14.0;
-const EMPTY_TEXT_DROP: f32 = 20.0;
 
-const TRACK: Color = Color(255, 255, 255, 0x1C);
 const LOW_RED: Color = Color(255, 59, 48, 255);
 const CHARGING_GREEN: Color = Color(48, 209, 88, 255);
 
@@ -155,69 +115,6 @@ fn reading(percentage: i32) -> Option<u8> {
     u8::try_from(percentage.min(100)).ok()
 }
 
-#[cfg(windows)]
-/// The empty state: a warning battery with the "no devices" text below it.
-fn draw_empty(cx: &DrawCx<'_>, space: &NotchSpace) -> Result<()> {
-    let message_text = i18n::tr("batteryHub.empty");
-    let message = text(&message_text, NAME_SIZE, theme::INK_DIM, cx);
-    let center = (
-        space.x(PAGE_WIDTH / 2.0),
-        space.y(PAGE_HEIGHT / 2.0 + EMPTY_TEXT_DROP),
-    );
-    let icon = (
-        (center.0, space.y(PAGE_HEIGHT / 2.0 - EMPTY_ICON_RISE)),
-        EMPTY_ICON,
-    );
-    glyph(cx, icon_data::BAT_WARNING, icon, theme::INK_FAINT)?;
-    cx.text_anchored(&message, center, Anchor::Center)
-}
-
-#[cfg(windows)]
-/// Draws the rows in two columns; an empty list shows the empty-state text.
-pub(super) fn draw(
-    cx: &DrawCx<'_>,
-    space: &NotchSpace,
-    rows: &[BatteryRow],
-    page: usize,
-) -> Result<()> {
-    if rows.is_empty() {
-        return draw_empty(cx, space);
-    }
-    let page = page.min(page_count(rows.len()) - 1);
-    let wide = rows.len() <= PER_COLUMN;
-    let (width, first_top) = if wide {
-        (WIDE_WIDTH, centred_top(rows.len()))
-    } else {
-        (COLUMN_WIDTH, FIRST_TOP)
-    };
-    rows.iter()
-        .skip(page * PER_PAGE)
-        .take(PER_PAGE)
-        .enumerate()
-        .try_for_each(|(i, row)| {
-            let slot = (i % PER_COLUMN) as f32;
-            let left = if wide {
-                MARGIN_X
-            } else {
-                COLUMN_LEFTS[i / PER_COLUMN]
-            };
-            draw_row(
-                cx,
-                space,
-                row,
-                ((left, first_top + slot * ROW_HEIGHT), width),
-            )
-        })?;
-    draw_page_mark(cx, space, (page, page_count(rows.len())))
-}
-
-/// Top of a short list's single column: the rows centred between the first row's top and the page's bottom.
-#[allow(clippy::cast_precision_loss, reason = "at most PER_COLUMN rows")]
-pub(crate) fn centred_top(count: usize) -> f32 {
-    let block = (count.saturating_sub(1)) as f32 * ROW_HEIGHT + ROW_CONTENT;
-    FIRST_TOP + ((PAGE_HEIGHT - FIRST_TOP - 12.0) - block).max(0.0) / 2.0
-}
-
 /// Rows per page: two columns of `PER_COLUMN`.
 pub(crate) const PER_PAGE: usize = COLUMN_LEFTS.len() * PER_COLUMN;
 
@@ -240,22 +137,6 @@ pub(crate) fn wheel_page(page: usize, rows: usize, delta: f32) -> usize {
     } else {
         page.min(last)
     }
-}
-
-#[cfg(windows)]
-/// The `n/N` page mark at the bottom right, drawn only when the rows span several pages.
-fn draw_page_mark(
-    cx: &DrawCx<'_>,
-    space: &NotchSpace,
-    (page, count): (usize, usize),
-) -> Result<()> {
-    if count < 2 {
-        return Ok(());
-    }
-    let mark = format!("{}/{count}", page + 1);
-    let label = text(&mark, CAPTION_SIZE, theme::INK_DIM, cx);
-    let at = (space.x(PAGE_WIDTH - MARGIN_X), space.y(PAGE_HEIGHT - 10.0));
-    cx.text_anchored(&label, at, Anchor::Right)
 }
 
 /// Two devices for the snapshot tool (`--sample batteryfew`): the short list that gets one wide column.
@@ -317,71 +198,6 @@ pub(crate) fn status(row: &BatteryRow) -> Option<(&'static str, Color)> {
     } else {
         None
     }
-}
-
-/// The device name's ink: the PC's is brightest, a device's dims, and an asleep device's is faint.
-pub(crate) fn name_ink(row: &BatteryRow) -> Color {
-    match (row.kind, row.asleep) {
-        (BatteryKind::Pc, _) => theme::INK,
-        (_, true) => theme::INK_FAINT,
-        (_, false) => theme::INK_DIM,
-    }
-}
-
-#[cfg(windows)]
-fn draw_row(
-    cx: &DrawCx<'_>,
-    space: &NotchSpace,
-    row: &BatteryRow,
-    ((left, top), width): ((f32, f32), f32),
-) -> Result<()> {
-    let ink = status(row).map(|(_, ink)| ink);
-    draw_tile(cx, space, row, (left, top + ROW_CONTENT / 2.0))?;
-    let (left, width) = (left + TEXT_INSET, width - TEXT_INSET);
-    draw_name_line(cx, space, row, ((left, top), width))?;
-    let bar_top = top + BAR_TOP;
-    let track = space.rect((left, bar_top), (width, BAR_HEIGHT));
-    cx.rounded_rect(track, BAR_HEIGHT / 2.0 * cx.scale, TRACK)?;
-    if let Some(percent) = row.percent.filter(|p| *p > 0) {
-        let filled = width * f32::from(percent) / 100.0;
-        let fill = space.rect((left, bar_top), (filled, BAR_HEIGHT));
-        cx.rounded_rect(
-            fill,
-            BAR_HEIGHT / 2.0 * cx.scale,
-            ink.unwrap_or(Color::WHITE),
-        )?;
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
-/// A Phosphor glyph on its 256 unit canvas, `side` DIPs square, centred on `center` (pixels).
-fn glyph(
-    cx: &DrawCx<'_>,
-    path: &str,
-    (center, side): ((f32, f32), f32),
-    color: Color,
-) -> Result<()> {
-    let d = side * cx.scale;
-    let view = Viewbox {
-        canvas: (256.0, 256.0),
-        dest: (center.0 - d / 2.0, center.1 - d / 2.0, d, d),
-    };
-    cx.icon_canvas(path, &view, color)
-}
-
-#[cfg(windows)]
-/// The round tile at a row's left with the device's icon; `center_y` is in DIPs from the page top.
-fn draw_tile(
-    cx: &DrawCx<'_>,
-    space: &NotchSpace,
-    row: &BatteryRow,
-    (left, center_y): (f32, f32),
-) -> Result<()> {
-    let center = (space.x(left + TILE / 2.0), space.y(center_y));
-    cx.circle(center, TILE / 2.0 * cx.scale, TILE_FILL)?;
-    let ink = status(row).map_or_else(|| name_ink(row), |(_, ink)| ink);
-    glyph(cx, device_icon(row), (center, TILE_GLYPH), ink)
 }
 
 /// Device kinds by the words their names carry, first match wins.
@@ -457,80 +273,6 @@ pub(crate) fn level_icon(row: &BatteryRow) -> &'static str {
         (false, Some(p)) if p <= 90 => icon_data::BAT_HIGH,
         (false, Some(_)) => icon_data::BAT_FULL,
     }
-}
-
-#[cfg(windows)]
-/// The percentage right-aligned at `at` (pixels), in the state's ink; returns its width.
-fn draw_percent(cx: &DrawCx<'_>, row: &BatteryRow, at: (f32, f32)) -> Result<f32> {
-    let label = row
-        .percent
-        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"));
-    let ink = status(row).map_or(theme::INK, |(_, ink)| ink);
-    let percent = text(&label, NAME_SIZE, ink, cx);
-    let options = TextOptions {
-        anchor: Anchor::Right,
-        italic: false,
-        max_width: None,
-    };
-    cx.text_with(&percent, at, options)
-}
-
-#[cfg(windows)]
-/// The device name on the left; the percentage and, left of it, the level glyph on the right.
-fn draw_name_line(
-    cx: &DrawCx<'_>,
-    space: &NotchSpace,
-    row: &BatteryRow,
-    ((left, top), width): ((f32, f32), f32),
-) -> Result<()> {
-    let mid = top + LINE / 2.0;
-    let name = text(&row.name, NAME_SIZE, name_ink(row), cx);
-    let name_options = TextOptions {
-        anchor: Anchor::Left,
-        italic: false,
-        max_width: Some((width - NAME_RESERVE) * cx.scale),
-    };
-    let name_width = cx.text_with(&name, (space.x(left), space.y(mid)), name_options)?;
-
-    let right = space.x(left + width);
-    let ink = status(row).map(|(_, ink)| ink);
-    let percent_width = draw_percent(cx, row, (right, space.y(mid)))?;
-    let glyph_center = (
-        right - percent_width - (GLYPH_GAP + LEVEL_GLYPH / 2.0) * cx.scale,
-        space.y(mid),
-    );
-    glyph(
-        cx,
-        level_icon(row),
-        (glyph_center, LEVEL_GLYPH),
-        ink.unwrap_or(theme::INK_DIM),
-    )?;
-    let value_left = glyph_center.0 - LEVEL_GLYPH / 2.0 * cx.scale;
-    draw_state(
-        cx,
-        row,
-        (space.x(left) + name_width, value_left, space.y(mid)),
-    )
-}
-
-#[cfg(windows)]
-/// The state word after the device name, in the state's ink; left out when it would not fit before the percentage.
-/// `(name_end, value_left, mid)` are pixels.
-fn draw_state(
-    cx: &DrawCx<'_>,
-    row: &BatteryRow,
-    (name_end, value_left, mid): (f32, f32, f32),
-) -> Result<()> {
-    let Some((key, ink)) = status(row) else {
-        return Ok(());
-    };
-    let label_text = i18n::tr(key);
-    let label = text(&label_text, CAPTION_SIZE, ink, cx);
-    let x = name_end + STATE_GAP * cx.scale;
-    if x + cx.text_width(&label)? + STATE_CLEARANCE * cx.scale > value_left {
-        return Ok(());
-    }
-    cx.text_anchored(&label, (x, mid), Anchor::Left)
 }
 
 #[cfg(test)]

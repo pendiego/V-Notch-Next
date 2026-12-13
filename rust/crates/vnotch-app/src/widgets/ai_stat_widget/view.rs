@@ -1,6 +1,6 @@
 //! The AI usage stat on Slint (`ui/notch/pages/ai_stat.slint`): the layout, readings and motions of
 //! [`super::AiStatWidget`] (C# `AiUsageStatWidget` and `AiUsageMotion`) pushed as the primitives of a `StatData`. The
-//! readings, metrics and texts are the ones the Direct2D widget uses; this module adds the same easing of bars,
+//! readings, metrics and texts are the ones the former widget uses; this module adds the same easing of bars,
 //! flashes, reveal and rolling numbers as state it advances from a clock, and a Media page that mounts
 //! `AiStatView` calls [`AiStat::frame`] on its tick while [`AiStat::needs_frame`] says so.
 

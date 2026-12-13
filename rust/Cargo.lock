@@ -6077,9 +6077,11 @@ dependencies = [
  "slint",
  "slint-build",
  "smithay-client-toolkit 0.19.2",
+ "socket2",
  "tokio",
  "vnotch-core",
  "vnotch-ffi",
+ "vnotch-uninstall",
  "wayland-client",
  "windows",
  "windows-collections",
@@ -6160,7 +6162,10 @@ dependencies = [
 name = "vnotch-uninstall"
 version = "0.2.0"
 dependencies = [
+ "image",
  "serde_json",
+ "slint",
+ "slint-build",
  "vnotch-core",
  "vnotch-ffi",
 ]

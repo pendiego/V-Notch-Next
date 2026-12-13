@@ -1,0 +1,144 @@
+import { Midnight } from "../theme/midnight.slint";
+import { MButton } from "../theme/components.slint";
+
+// A message box in the Midnight language, shown in place of the native MessageBox. Rust fills the texts and picks the
+// buttons; the window is 380 DIPs wide and as tall as its text.
+
+export global MessageDialogBridge {
+    // A button was pressed: 1 OK, 2 Yes, 3 No.
+    callback answer(int);
+    // Key codes: 1 Esc, 2 Enter. Returns whether the dialog took it.
+    callback key(int) -> bool;
+}
+
+export component MessageDialogWindow inherits Window {
+    in property <string> title-text;
+    in property <string> body-text;
+    // Yes and No instead of OK.
+    in property <bool> yes-no: false;
+    in property <string> ok-label;
+    in property <string> yes-label;
+    in property <string> no-label;
+    // Behind the panel; transparent in the app, a flat colour in offscreen snapshots.
+    in property <color> backdrop: transparent;
+    out property <length> panel-height: frame.preferred-height;
+
+    public function focus-dialog() {
+        keys.focus();
+    }
+
+    // Keyboard code of a key the dialog owns, 0 for the rest.
+    pure function key-code(text: string) -> int {
+        return text == Key.Escape ? 1 : text == Key.Return ? 2 : 0;
+    }
+
+    title: root.title-text;
+    no-frame: true;
+    always-on-top: true;
+    background: root.backdrop;
+    default-font-family: Midnight.font;
+    preferred-width: 380px;
+    min-width: 380px;
+    max-width: 380px;
+    preferred-height: root.panel-height;
+    min-height: root.panel-height;
+    max-height: root.panel-height;
+
+    panel := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Midnight.s1;
+        border-radius: Midnight.r-lg;
+        border-width: 1px;
+        border-color: Midnight.hair-strong;
+
+        keys := FocusScope {
+            key-pressed(event) => {
+                if (MessageDialogBridge.key(root.key-code(event.text))) {
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
+        frame := VerticalLayout {
+            width: 380px;
+            y: 0px;
+            padding: 22px;
+            spacing: 18px;
+
+            HorizontalLayout {
+                spacing: 14px;
+
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: Midnight.warn-soft;
+
+                    Text {
+                        text: "!";
+                        color: Midnight.warn;
+                        font-size: 18px;
+                        font-weight: Midnight.bold;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                VerticalLayout {
+                    spacing: 6px;
+
+                    Text {
+                        text: root.title-text;
+                        color: Midnight.ink;
+                        font-size: Midnight.title;
+                        font-weight: Midnight.bold;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: root.body-text;
+                        color: Midnight.ink2;
+                        font-size: Midnight.body;
+                        font-weight: Midnight.regular;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                height: 32px;
+                spacing: 8px;
+
+                if root.yes-no: MButton {
+                    label: root.yes-label;
+                    kind: 0;
+                    width: 160px;
+                    clicked => {
+                        MessageDialogBridge.answer(2);
+                    }
+                }
+                if root.yes-no: MButton {
+                    label: root.no-label;
+                    kind: 1;
+                    width: 160px;
+                    clicked => {
+                        MessageDialogBridge.answer(3);
+                    }
+                }
+                if !root.yes-no: MButton {
+                    label: root.ok-label;
+                    kind: 0;
+                    width: 96px;
+                    clicked => {
+                        MessageDialogBridge.answer(1);
+                    }
+                }
+            }
+        }
+    }
+}

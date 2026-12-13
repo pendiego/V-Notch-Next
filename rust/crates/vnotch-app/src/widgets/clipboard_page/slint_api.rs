@@ -1,5 +1,5 @@
 //! The Clipboard page's model as the Slint notch page (`notch_ui/pages/clipboard`) uses it. The page's state, its
-//! search and store jobs, selection, Private lock, dialogs and panels stay here, exactly as the Direct2D painter used
+//! search and store jobs, selection, Private lock, dialogs and panels stay here, exactly as the former painter used
 //! them; this module only reads them into plain values ([`View`]) and exposes the actions a press, a key, the wheel or
 //! a text edit makes, without any drawing, region or native popup involved.
 
@@ -13,10 +13,11 @@ use vnotch_core::foundation::particles::DustParticle;
 
 pub(crate) use super::Focus;
 use super::dust::TINTS;
+use super::format::{
+    age_label, approval_text, argb, ext_color, kind_color, kind_glyph, label_text,
+};
 pub(crate) use super::layout::{Button, Hit, MenuAction};
 use super::layout::{CARD_LEFT, CARD_STEP, CARD_WIDTH, PAGE_WIDTH, STAGE_SIZE};
-use super::panels::approval_text;
-use super::view::{age_label, argb, ext_color, kind_color, kind_glyph, label_text};
 use super::{ClipboardPage, Dialog, Panel, SEARCH_DELAY, State, category_label, thumb_pixels};
 use crate::clipboard_bitmaps::Bgra;
 use crate::clipboard_feed::naming::MAX_LABEL_CHARS;
@@ -81,7 +82,10 @@ pub(crate) struct DotView {
 
 /// One card tile.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(clippy::struct_excessive_bools, reason = "one flag per card state the tile shows")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag per card state the tile shows"
+)]
 pub(crate) struct CardView {
     /// The entry.
     pub id: EntryId,

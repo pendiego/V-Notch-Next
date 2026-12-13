@@ -11,18 +11,18 @@ use std::mem::{size_of, zeroed};
 #[cfg(windows)]
 use std::ptr::null_mut;
 
-use vnotch_core::platform::geometry::{NotchPosition as Fraction, RectI32};
+#[cfg(not(windows))]
+use super::{POINT, RECT};
 #[cfg(windows)]
 use vnotch_core::platform::geometry::PointI32;
-use vnotch_core::settings::model::NotchSettings;
+use vnotch_core::platform::geometry::{NotchPosition as Fraction, RectI32};
 #[cfg(windows)]
 use vnotch_core::settings::model::NotchPosition;
+use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::monitor_get_device_id_utf8;
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
-#[cfg(not(windows))]
-use super::{POINT, RECT};
+use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
@@ -30,32 +30,14 @@ use windows_sys::Win32::Graphics::Gdi::{
 #[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 #[cfg(windows)]
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
-#[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, MONITORINFOF_PRIMARY, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, MONITORINFOF_PRIMARY};
 #[cfg(windows)]
 use windows_sys::core::BOOL;
 
 #[cfg(windows)]
-use super::State;
-#[cfg(windows)]
 use crate::log;
 #[cfg(windows)]
 use crate::settings_ui::live;
-
-/// A press on the notch that may still become a window drag.
-#[derive(Clone, Copy)]
-#[cfg(windows)]
-pub(super) struct WindowDrag {
-    /// Cursor position when the press began, in screen pixels.
-    start: POINT,
-    /// Window position when the press began, in screen pixels.
-    origin: (i32, i32),
-    /// Whether the window has moved past the drag threshold.
-    moved: bool,
-}
 
 /// A display: its enumeration index and stable id (`MonitorIndex` and `MonitorDeviceId`), whether it is the primary
 /// one, and its bounds and DPI.
@@ -132,11 +114,18 @@ fn display_from(monitor: HMONITOR, info: &MONITORINFOEXW, position: usize) -> Di
     let device = String::from_utf16_lossy(&info.szDevice[..len]);
     Display {
         index: i32::try_from(position).unwrap_or(i32::MAX),
-        id: monitor_get_device_id_utf8(&device),
+        id: monitor_id(&device),
         primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
         rect: info.monitorInfo.rcMonitor,
         dpi: dpi_x.max(96),
     }
+}
+
+/// The stable id of a display; its device name when Windows reports none (as the Devices page saves it).
+#[cfg(windows)]
+fn monitor_id(device: &str) -> String {
+    let id = monitor_get_device_id_utf8(device);
+    if id.is_empty() { device.to_owned() } else { id }
 }
 
 #[cfg(windows)]
@@ -161,15 +150,22 @@ pub(crate) fn cursor() -> Option<POINT> {
     (unsafe { GetCursorPos(&raw mut point) } != 0).then_some(point)
 }
 
-/// The bounds and DPI of the display a custom spot lives on, when the spot is set and its display is connected.
-/// `None` keeps placement on the primary display, as it is without a custom spot.
+/// The display of the saved monitor choice (`MonitorDeviceId`, else `MonitorIndex`), or `None` for the primary
+/// display: when nothing is chosen, or the chosen display is not connected.
 #[cfg(windows)]
 pub(crate) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
-    cfg.custom_notch_position.as_ref()?;
-    displays()
-        .into_iter()
-        .find(|display| display.id == cfg.monitor_device_id)
-        .map(|display| (display.rect, display.dpi))
+    let all = displays();
+    chosen_display(&all, cfg.monitor_index, &cfg.monitor_device_id).map(|d| (d.rect, d.dpi))
+}
+
+/// The display a saved choice names: by id when one is saved, else by index. Index 0 without an id is the default
+/// choice, which is the primary display, so it names none.
+#[cfg(windows)]
+fn chosen_display<'a>(all: &'a [Display], index: i32, saved_id: &str) -> Option<&'a Display> {
+    if saved_id.is_empty() {
+        return all.iter().find(|d| index != 0 && d.index == index);
+    }
+    all.iter().find(|d| d.id.eq_ignore_ascii_case(saved_id))
 }
 
 /// The display a saved spot resolves on: its bounds, DPI scale and the notch size in DIPs.
@@ -203,82 +199,6 @@ pub(crate) fn custom_origin(
     Some((anchor.x - window_width / 2, anchor.y))
 }
 
-/// Starts a window drag at the cursor when `AllowNotchDragging` is on (C# `BeginNotchDrag`).
-#[cfg(windows)]
-pub(super) fn begin(st: &State) -> bool {
-    if !live::current().allow_notch_dragging {
-        return false;
-    }
-    let Some(start) = cursor() else {
-        return false;
-    };
-    let rt = st.rt.borrow();
-    st.window_drag.set(Some(WindowDrag {
-        start,
-        origin: (rt.window_left, rt.window_top),
-        moved: false,
-    }));
-    true
-}
-
-/// Moves the window with the cursor once the press has passed 3 DIPs (C# `UpdateNotchDrag`). Returns whether a
-/// window drag is in progress.
-#[cfg(windows)]
-pub(super) fn step(hwnd: HWND, st: &State) -> bool {
-    let Some(mut drag) = st.window_drag.get() else {
-        return false;
-    };
-    let Some(now) = cursor() else {
-        return true;
-    };
-    let scale = st.rt.borrow().scale;
-    let dx = now.x - drag.start.x;
-    let dy = now.y - drag.start.y;
-    let slop = 3.0 * scale;
-    if !drag.moved && f64::from(dx).abs() <= slop && f64::from(dy).abs() <= slop {
-        return true;
-    }
-    drag.moved = true;
-    st.window_drag.set(Some(drag));
-    let (left, top) = (drag.origin.0 + dx, drag.origin.1 + dy);
-    // SAFETY: moves this window on its UI thread, leaving its size and z-order alone.
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            null_mut(),
-            left,
-            top,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
-    let mut rt = st.rt.borrow_mut();
-    rt.window_left = left;
-    rt.window_top = top;
-    true
-}
-
-/// Ends the window drag at release or when capture is lost, and stores the spot the window was left at. Returns
-/// whether the window moved, which makes the press a drag rather than a click (C# `NotchWrapper_MouseLeftButtonUp`).
-#[cfg(windows)]
-pub(super) fn finish(st: &State) -> bool {
-    let Some(drag) = st.window_drag.take() else {
-        return false;
-    };
-    // SAFETY: releases this window's own capture, taken when the press began.
-    unsafe { ReleaseCapture() };
-    if !drag.moved {
-        return false;
-    }
-    let (left, top, width) = {
-        let rt = st.rt.borrow();
-        (rt.window_left, rt.window_top, rt.window_width)
-    };
-    store_spot(left, top, width);
-    true
-}
-
 /// Stores the spot of a window `width` pixels wide left at (`left`, `top`) as the custom position, on the display
 /// under the notch's anchor (the primary one when none is).
 #[cfg(windows)]
@@ -306,12 +226,12 @@ pub(crate) fn store_spot(left: i32, top: i32, width: i32) {
 /// (C# `StoreNotchPosition`).
 #[cfg(windows)]
 fn save(spot: NotchPosition, display: &Display) {
-    let mut next = (*live::current()).clone();
-    next.custom_notch_position = Some(spot);
-    next.monitor_index = display.index;
-    next.monitor_device_id.clone_from(&display.id);
-    live::preview(&next);
-    if let Err(e) = live::apply() {
+    let result = live::apply_change(|s| {
+        s.custom_notch_position = Some(spot.clone());
+        s.monitor_index = display.index;
+        s.monitor_device_id.clone_from(&display.id);
+    });
+    if let Err(e) = result {
         log::error("NOTCH", &e);
     }
 }
@@ -331,3 +251,44 @@ pub(crate) fn placement_display(_cfg: &NotchSettings) -> Option<(RECT, u32)> {
 /// Custom-position store is Windows-only until the Linux placement backend exists.
 #[cfg(not(windows))]
 pub(crate) fn store_spot(_left: i32, _top: i32, _width: i32) {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn display(index: i32, id: &str) -> Display {
+        Display {
+            index,
+            id: id.to_owned(),
+            primary: index == 0,
+            rect: RECT {
+                left: index * 1920,
+                top: 0,
+                right: (index + 1) * 1920,
+                bottom: 1080,
+            },
+            dpi: 96,
+        }
+    }
+
+    #[test]
+    fn saved_id_picks_its_display_ignoring_case() {
+        let all = [display(0, "A"), display(1, r"\\?\DISPLAY#GSM")];
+        let found = chosen_display(&all, 0, r"\\?\display#gsm").expect("connected display");
+        assert_eq!(found.index, 1);
+    }
+
+    #[test]
+    fn unplugged_saved_display_falls_back_to_primary() {
+        let all = [display(0, "A")];
+        assert!(chosen_display(&all, 1, "gone").is_none());
+    }
+
+    #[test]
+    fn default_choice_stays_on_primary_and_legacy_index_is_honoured() {
+        let all = [display(0, "A"), display(1, "B")];
+        assert!(chosen_display(&all, 0, "").is_none());
+        assert_eq!(chosen_display(&all, 1, "").map(|d| d.index), Some(1));
+        assert!(chosen_display(&all, 5, "").is_none());
+    }
+}

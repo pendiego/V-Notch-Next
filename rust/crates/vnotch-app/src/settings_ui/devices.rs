@@ -501,15 +501,17 @@ mod mapping {
         Some((index.parse().ok()?, id))
     }
 
-    /// Position of the display the saved selection names, as C# `RefreshMonitorChoices`: by id when
-    /// one is saved, otherwise by index with the first display as fallback. `None` when a saved id
-    /// names no connected display.
+    /// Position of the display the saved selection names, as the notch places itself
+    /// (`notch::drag::chosen_display`): by id when one is saved; otherwise by a non-zero index, and
+    /// index 0 or an unknown index is the primary display. `None` when a saved id names no
+    /// connected display.
     #[must_use]
     pub fn select_monitor(monitors: &[MonitorInfo], index: i32, id: &str) -> Option<usize> {
         if id.is_empty() {
             return monitors
                 .iter()
-                .position(|m| m.index == index)
+                .position(|m| index != 0 && m.index == index)
+                .or_else(|| monitors.iter().position(|m| m.primary))
                 .or((!monitors.is_empty()).then_some(0));
         }
         monitors.iter().position(|m| m.id.eq_ignore_ascii_case(id))
@@ -584,11 +586,18 @@ mod mapping {
         }
 
         #[test]
-        fn empty_id_selects_by_index_then_falls_back_to_the_first_display() {
+        fn empty_id_selects_by_index_then_falls_back_to_the_primary_display() {
             let monitors = [monitor(0, "a"), monitor(1, "b")];
             assert_eq!(select_monitor(&monitors, 1, ""), Some(1));
             assert_eq!(select_monitor(&monitors, 7, ""), Some(0));
             assert_eq!(select_monitor(&[], 0, ""), None);
+            // The notch puts index 0 without an id (and an unplugged index) on the primary display,
+            // which is not always the first one enumerated.
+            let mut monitors = [monitor(0, "a"), monitor(1, "b")];
+            monitors[0].primary = false;
+            monitors[1].primary = true;
+            assert_eq!(select_monitor(&monitors, 0, ""), Some(1));
+            assert_eq!(select_monitor(&monitors, 7, ""), Some(1));
         }
 
         #[test]

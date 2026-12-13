@@ -50,6 +50,10 @@ const WINDOW_SIZE: (f32, f32) = (560.0, 400.0);
 /// Runs the wizard until it closes, or exits early when the user chooses the official download.
 pub fn run(parsed: &CliParsedArgs) -> ExitCode {
     let language = interface_language();
+    if let Err(e) = runtime::start() {
+        log::error("SETUP", &format!("window could not open: {e}"));
+        return ExitCode::FAILURE;
+    }
     if let Some(exit) = origin::check(parsed.installer_path.as_deref()) {
         return exit;
     }
@@ -59,10 +63,6 @@ pub fn run(parsed: &CliParsedArgs) -> ExitCode {
         "SETUP",
         &format!("open: mode={:?} dir={}", plan.mode, plan.install_dir),
     );
-    if let Err(e) = runtime::start() {
-        log::error("SETUP", &format!("window could not open: {e}"));
-        return ExitCode::FAILURE;
-    }
     let (tx, rx) = mpsc::channel::<bool>();
     runtime::post(move || session::open(plan, source, language, tx));
     let succeeded = rx.recv().unwrap_or(false);

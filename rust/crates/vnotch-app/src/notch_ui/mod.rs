@@ -3,9 +3,8 @@
 //!
 //! # Running it
 //!
-//! This is the default notch. The `DirectComposition` notch (`notch.rs`) is legacy and runs only with
-//! `vnotch.exe --legacy-notch` (or `VNOTCH_LEGACY_NOTCH=1`).
-//! `--notch-stats` logs frame gaps, CPU, the first frame after a show and the window region every 5 s;
+//! This is the notch the shell runs. `--notch-stats` logs frame gaps, CPU, the first frame after a show and the window
+//! region every 5 s;
 //! `--notch-bench` adds a scripted rest / hide-show / expand-collapse sequence. Offscreen:
 //! `vnotch.exe --snapshot-window notch out.png [--expanded] [--view <key>] [--scale <n>]`.
 //!
@@ -33,7 +32,7 @@
 //!    `impl NotchPage for <Name>` ([`pages::NotchPage`]):
 //!    - `id() -> &'static str`: the string the page's line in `pages.slint` matches;
 //!    - `view() -> NotchView`: the tab it serves;
-//!    - `size(island) -> (f64, f64)`: defaults to [`crate::widgets::page_size`];
+//!    - `size(island) -> (f64, f64)`: defaults to [`crate::widgets::notch_chrome::page_size`];
 //!    - `bind(&mut self, cx: &PageCx)`: wire `<Name>Bridge` callbacks once via `cx.ui.global::<<Name>Bridge<'_>>()`;
 //!      keep `cx.frames.clone()` and call `.request()` after a callback changed the model;
 //!    - `sync(&mut self, cx: &PageCx, now: Instant) -> Wake`: push changed properties only; return
@@ -158,17 +157,16 @@ mod host {
     /// wired. Placement is the compositor's (a window rule), and the input region is the whole window.
     pub(crate) fn open(_measure: Measure) -> Result<(), String> {
         let cfg = live::current();
-        let metrics = crate::metrics_from(&cfg, 1.0);
+        let metrics = crate::metrics_from(&cfg);
         let view = NotchWindow::new().map_err(|e| e.to_string())?;
         let (w, h) = geometry::window_size_dip(&metrics);
         #[allow(
             clippy::cast_possible_truncation,
             reason = "the window size in DIPs fits in f32"
         )]
-        view.window()
-            .set_size(LogicalSize::new(w as f32, h as f32));
+        view.window().set_size(LogicalSize::new(w as f32, h as f32));
         let shell = Shell::new(&metrics, &cfg);
-        let cap = frame_period(crate::widgets::animation_rate(&cfg));
+        let cap = frame_period(crate::widgets::notch_chrome::animation_rate(&cfg));
         let host = Rc::new(Host {
             view,
             shell: RefCell::new(shell),
@@ -240,7 +238,11 @@ mod host {
             clippy::cast_possible_truncation,
             reason = "the notch rectangle in DIPs fits in i32"
         )]
-        fn sync_surface(&self, rect: &NotchRect, cfg: &vnotch_core::settings::model::NotchSettings) {
+        fn sync_surface(
+            &self,
+            rect: &NotchRect,
+            cfg: &vnotch_core::settings::model::NotchSettings,
+        ) {
             let margin = f64::from(cfg.hover_zone_margin.max(0));
             let (x, y) = ((rect.x - margin).floor(), rect.y.floor());
             let (w, h) = ((rect.w + 2.0 * margin).ceil(), (rect.h + margin).ceil());
@@ -442,8 +444,12 @@ mod host {
                 let mut shell = self.shell.borrow_mut();
                 let top = shell.metrics().top_offset_dip();
                 let rt = shell.runtime_mut();
-                rt.hover
-                    .update_bounds((rect.x * scale, top * scale, rect.w * scale, rect.h * scale));
+                rt.hover.update_bounds((
+                    rect.x * scale,
+                    top * scale,
+                    rect.w * scale,
+                    rect.h * scale,
+                ));
                 let now = rt.now_ms();
                 let out = rt.hover.step(cx * scale, cy * scale, now as i64);
                 (out, now, rt.is_expanded(), rt.animating(), shell.view())
@@ -462,8 +468,8 @@ mod host {
                     due.collapse_at = Some(now + f64::from(cfg.hover_collapse_delay));
                 }
             }
-            let blocked = super::pages::timer::completion_active()
-                || self.shell.borrow().overlay_blocks();
+            let blocked =
+                super::pages::timer::completion_active() || self.shell.borrow().overlay_blocks();
             if due.expand_at.is_some_and(|at| now >= at) {
                 due.expand_at = None;
                 if !blocked && !expanded {
@@ -497,21 +503,14 @@ use crate::settings_ui::live;
 use crate::slint_ui::generated::NotchWindow;
 use crate::slint_ui::{offscreen, runtime};
 
-#[cfg(windows)]
-pub(crate) use host::window_attributes;
 pub(crate) use host::close_for_shutdown;
 #[cfg(not(windows))]
 pub(crate) use host::request_quit;
+#[cfg(windows)]
+pub(crate) use host::window_attributes;
 
 /// How long [`start`] waits for the Slint thread to create the window.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Whether this launch asked for the legacy `DirectComposition` notch: `--legacy-notch` or `VNOTCH_LEGACY_NOTCH=1`.
-#[must_use]
-pub(crate) fn legacy_requested(args: &[String]) -> bool {
-    args.iter().any(|a| a == "--legacy-notch")
-        || std::env::var("VNOTCH_LEGACY_NOTCH").is_ok_and(|v| v == "1")
-}
 
 /// Asks the notch for a frame from any thread (a coding agent's state changed).
 #[cfg(windows)]
@@ -566,7 +565,7 @@ pub(crate) fn write_snapshot(
     let window = offscreen::install()?;
     let ui = NotchWindow::new().map_err(|e| e.to_string())?;
     ui.set_snapshot(true);
-    let metrics = crate::metrics_from(&cfg, f64::from(scale));
+    let metrics = crate::metrics_from(&cfg);
     let mut shell = shell::Shell::new(&metrics, &cfg);
     shell.set_scale(scale);
     let frames = bridge::FrameRequest::new(|| {});

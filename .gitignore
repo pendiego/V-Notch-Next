@@ -7,3 +7,6 @@ SLINT_SETTINGS_WINDOW_PLAN.md
 
 # kache compiler cache (kept next to the checkout)
 rust/.kache-cache/
+
+# omp agent local state
+.omp/

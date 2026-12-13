@@ -238,13 +238,8 @@ impl LocaleService {
     /// Switches active language (falling back to `"en"` if unknown), evicting inactive locales,
     /// and returns the resolved culture string (e.g. `"vi-VN"`).
     pub fn set_language(&self, language: &str) -> String {
-        let lookup_key = language.to_ascii_lowercase();
         let mut guard = self.state.write();
-        let next = guard
-            .discovered
-            .canonical_codes
-            .get(&lookup_key)
-            .cloned()
+        let next = lookup_code(&guard.discovered.canonical_codes, language)
             .unwrap_or_else(|| FALLBACK_LANGUAGE.to_owned());
 
         if !guard.catalog.active_code.eq_ignore_ascii_case(&next) {
@@ -780,6 +775,16 @@ fn load_locale_strings(
     dict
 }
 
+/// The registered code for `language`, case-insensitively; a region-tagged code (`pt-BR`, `zh_CN`) that is not
+/// registered itself uses its base language.
+fn lookup_code(codes: &HashMap<String, String>, language: &str) -> Option<String> {
+    let lower = language.trim().to_ascii_lowercase();
+    codes
+        .get(&lower)
+        .or_else(|| lower.split(['-', '_']).next().and_then(|base| codes.get(base)))
+        .cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -894,5 +899,15 @@ mod tests {
         assert_eq!(svc.keys_for_language("huge"), [] as [String; 0]);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_region_tagged_code_uses_its_base_language() {
+        let codes: HashMap<String, String> = [("pt", "pt"), ("zh", "zh")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .into();
+        assert_eq!(lookup_code(&codes, "pt-BR").as_deref(), Some("pt"));
+        assert_eq!(lookup_code(&codes, " ZH_cn ").as_deref(), Some("zh"));
+        assert_eq!(lookup_code(&codes, "xx-YY"), None);
     }
 }

@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 use super::{jobs, overlay};
 use crate::log;
-use crate::notch::hotkey::parse;
+use crate::notch::hotkey::{note_registration, parse, registration_refused};
 
 /// Hotkey id of the first capture command; the others follow in [`Command::ALL`] order.
 const FIRST_ID: i32 = 0x5660;
@@ -36,7 +36,7 @@ impl Command {
     pub const ALL: [Self; 5] = [Self::Area, Self::Full, Self::Ocr, Self::Color, Self::Qr];
 
     /// The `RegisterHotKey` id of this command.
-    fn id(self) -> i32 {
+    pub(crate) fn id(self) -> i32 {
         let index = Self::ALL.iter().position(|c| *c == self).unwrap_or(0);
         FIRST_ID + i32::try_from(index).unwrap_or(0)
     }
@@ -78,15 +78,18 @@ pub(crate) unsafe fn apply(hwnd: HWND, slots: &Slots, cfg: &NotchSettings) {
     let mut registered = slots.registered.borrow_mut();
     for (index, command) in Command::ALL.iter().enumerate() {
         let gesture = command.gesture(cfg).trim();
-        if registered[index] == gesture {
+        let was_refused = registration_refused(command.id());
+        if registered[index] == gesture && !was_refused {
             continue;
         }
         gesture.clone_into(&mut registered[index]);
         // SAFETY: releases our own registration; a no-op when none exists.
         unsafe { UnregisterHotKey(hwnd, command.id()) };
-        if !gesture.is_empty() {
+        if gesture.is_empty() {
+            note_registration(command.id(), false);
+        } else {
             // SAFETY: forwarded caller contract.
-            unsafe { register(hwnd, *command, gesture) };
+            unsafe { register(hwnd, *command, gesture, was_refused) };
         }
     }
 }
@@ -95,21 +98,26 @@ pub(crate) unsafe fn apply(hwnd: HWND, slots: &Slots, cfg: &NotchSettings) {
 ///
 /// # Safety
 /// `hwnd` must be the live notch window, called on its UI thread.
-unsafe fn register(hwnd: HWND, command: Command, gesture: &str) {
+unsafe fn register(hwnd: HWND, command: Command, gesture: &str, was_refused: bool) {
     let (mods, vk) = match parse(gesture) {
         Ok(keys) => keys,
         Err(reason) => {
-            log::error("CAPTURE", &format!("shortcut {gesture} {reason}"));
+            if !was_refused {
+                log::error("CAPTURE", &format!("shortcut {gesture} {reason}"));
+            }
+            note_registration(command.id(), true);
             return;
         }
     };
     // SAFETY: registers a hotkey on the live window; released in `release`.
-    if unsafe { RegisterHotKey(hwnd, command.id(), mods | MOD_NOREPEAT, vk) } == 0 {
+    let refused = unsafe { RegisterHotKey(hwnd, command.id(), mods | MOD_NOREPEAT, vk) } == 0;
+    if refused && !was_refused {
         log::error(
             "CAPTURE",
             &format!("shortcut {gesture} is taken by another application"),
         );
     }
+    note_registration(command.id(), refused);
 }
 
 /// Runs the capture command whose hotkey `id` fired; other ids are not ours and are ignored.

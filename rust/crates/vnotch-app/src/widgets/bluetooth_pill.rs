@@ -1,11 +1,6 @@
 //! Collapsed-pill connect / disconnect notification for Bluetooth devices (C# `MainWindow.Bluetooth`).
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
+use crate::widgets::canvas::shim::{RectF, Result};
 
 use super::canvas::{Canvas, Faded};
 use crate::bluetooth_feed::{
@@ -135,8 +130,8 @@ impl BluetoothPill {
     /// Draws the pill inside the collapsed notch `area` (window pixels) at `now_ms`.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
-    pub fn draw(&self, cx: &dyn Canvas, area: D2D_RECT_F, now_ms: f64) -> Result<()> {
+    /// Returns the failing painter call.
+    pub fn draw(&self, cx: &dyn Canvas, area: RectF, now_ms: f64) -> Result<()> {
         let Some(active) = &self.active else {
             return Ok(());
         };
@@ -173,10 +168,10 @@ fn draw_labels(
     cx: &dyn Canvas,
     (name, status): (&FitText<'_>, &FitText<'_>),
     (x, cy, name_w): (f32, f32, f32),
-    area: D2D_RECT_F,
+    area: RectF,
 ) -> Result<()> {
     let s = cx.scale();
-    let name_rect = D2D_RECT_F {
+    let name_rect = RectF {
         left: x,
         top: area.top,
         right: x + name_w + 1.0,

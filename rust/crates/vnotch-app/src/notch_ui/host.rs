@@ -251,7 +251,7 @@ pub(crate) enum Measure {
 pub(crate) fn open(measure: Measure) -> Result<(), String> {
     let cfg = live::current();
     let (bounds, dpi) = target_display(&cfg);
-    let metrics = crate::metrics_from(&cfg, f64::from(dpi) / 96.0);
+    let metrics = crate::metrics_from(&cfg);
     CREATING.with(|c| c.set(true));
     let view = NotchWindow::new();
     CREATING.with(|c| c.set(false));
@@ -269,7 +269,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
             place.left, place.top,
         )));
     let shell = Shell::new(&metrics, &cfg);
-    let cap = frame_period(crate::widgets::animation_rate(&cfg));
+    let cap = frame_period(crate::widgets::notch_chrome::animation_rate(&cfg));
     let taskbar = wide("TaskbarCreated");
     let host = Rc::new(Host {
         shell: RefCell::new(shell),
@@ -542,7 +542,9 @@ impl Host {
         self.place.set(place);
         self.region.set(None);
         self.pacer
-            .set_cap(frame_period(crate::widgets::animation_rate(&cfg)));
+            .set_cap(frame_period(crate::widgets::notch_chrome::animation_rate(
+                &cfg,
+            )));
         log::info(
             "NOTCH",
             &format!(
@@ -553,9 +555,9 @@ impl Host {
         self.pacer.request();
     }
 
-    /// Excludes the notch from captures while the glass needs it or Invisible mode is on (`notch::sync_capture`).
+    /// Excludes the notch from captures while Invisible mode is on (`notch::sync_capture`).
     fn sync_capture(&self, cfg: &NotchSettings) {
-        let excluded = self.shell.borrow().metrics().glass.is_some() || cfg.invisible_mode;
+        let excluded = cfg.invisible_mode;
         let affinity = if excluded {
             WDA_EXCLUDEFROMCAPTURE
         } else {
@@ -568,6 +570,7 @@ impl Host {
                 "SetWindowDisplayAffinity failed; the notch may show in captures",
             );
         }
+        crate::app_window::set_invisible(excluded);
     }
 
     /// Adds the tray icon unless Invisible mode is on, and removes it while it is.
@@ -929,6 +932,10 @@ impl Host {
             (out, now, rt.is_expanded(), rt.animating(), shell.view())
         };
         let mut due = self.hover.get();
+        if !cfg.enable_hover_expand {
+            // Hover expansion switched off while one was pending: it must not fire after the switch.
+            due.expand_at = None;
+        }
         if out.enter_edge {
             due.collapse_at = None;
             if cfg.enable_hover_expand {
@@ -1164,10 +1171,7 @@ impl Host {
             CMD_RESET => {
                 let cfg = live::current();
                 if cfg.custom_notch_position.is_some() {
-                    let mut next = (*cfg).clone();
-                    next.custom_notch_position = None;
-                    live::preview(&next);
-                    if let Err(e) = live::apply() {
+                    if let Err(e) = live::apply_change(|s| s.custom_notch_position = None) {
                         log::error("NOTCH", &e);
                     }
                 }

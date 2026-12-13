@@ -2,7 +2,7 @@
 //! width and text column, a 24 DIP chip with the state glyph (phone = waiting, arrow = sending, check = sent, cross =
 //! failed), and words that repeat the state, so no state rests on colour alone.
 
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+use crate::widgets::canvas::shim::{RectF, Result};
 
 use super::canvas::Canvas;
 use super::pill_layout::{INSET_DIP, mid_y};
@@ -38,12 +38,12 @@ const CROSS: &str = "M7,7 L17,17 M17,7 L7,17";
 /// Draws `pill` in the folded pill `area` (window pixels).
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
+/// Returns the failing painter call.
 #[allow(
     clippy::too_many_lines,
     reason = "the four board states side by side, each a few calls"
 )]
-pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, pill: &SendPill) -> Result<()> {
+pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     let chip = (area.left + (INSET_DIP + CHIP_DIP / 2.0) * s, mid);

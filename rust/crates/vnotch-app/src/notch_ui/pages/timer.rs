@@ -1,7 +1,7 @@
 //! The Timer page on Slint (wave N1): clock face, month calendar, countdown, white-noise chips and volume row, plus the
 //! countdown-complete overlay on the folded pill.
 //!
-//! The model is the Direct2D page's own [`TimerPage`] (countdown engine, noise player, editor, every motion curve);
+//! The model is the former page's own [`TimerPage`] (countdown engine, noise player, editor, every motion curve);
 //! only the drawing moved to `ui/notch/pages/timer.slint`. [`TimerPage::look`] samples the motion state each tick and
 //! [`push_look`] hands it to `TimerBridge`. The countdown has to run while the notch is folded, so this page keeps one
 //! 100 ms Slint timer of its own (`TimerPage::tick`: the countdown, completion and held step repeat).
@@ -37,7 +37,7 @@ use crate::widgets::timer_page::{
 /// Period of the page's own timer: the countdown and its completion advance while the notch is folded.
 const BACKGROUND_PERIOD: Duration = Duration::from_millis(100);
 /// An open editor whose page has not synced for this long is on a collapsed or hidden notch: its entry is committed
-/// like the Direct2D shell's `focus_lost`.
+/// like the former shell's `focus_lost`.
 const STALE_EDITOR: Duration = Duration::from_millis(500);
 /// The completion overlay's flashing text ticks at the folded pill's ambient period; the page wakes at 10 Hz.
 const ANALOG_PERIOD: Duration = Duration::from_millis(33);

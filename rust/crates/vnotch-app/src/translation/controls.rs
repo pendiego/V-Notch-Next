@@ -5,9 +5,9 @@ use std::sync::LazyLock;
 
 use vnotch_core::translation::{SUPPORTED_LANGUAGE_CODES, english_name};
 
+use crate::clipboard;
 use crate::i18n::tr;
 use crate::log;
-use crate::window_kit::clipboard;
 
 use super::Translation;
 use super::status::{Status, Tone};

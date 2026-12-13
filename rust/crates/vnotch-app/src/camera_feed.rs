@@ -8,8 +8,6 @@ use std::sync::Mutex;
 #[cfg(windows)]
 use std::thread;
 use std::time::Duration;
-#[cfg(windows)]
-use std::time::Instant;
 
 #[cfg(windows)]
 use vnotch_core::VnCoreError;
@@ -160,21 +158,6 @@ impl CameraFeed {
     /// Closes the session after the reader drains (`TryBeginGracefulStop`). Returns immediately.
     pub fn request_graceful_stop(&self) {
         self.send(Command::Stop { graceful: true });
-    }
-
-    /// Starts `device_id` and waits up to `timeout` for the first frame or a failure; used by the offscreen snapshot.
-    #[must_use]
-    pub fn start_and_wait(&self, device_id: &str, timeout: Duration) -> CameraView {
-        self.request_start(device_id);
-        let deadline = Instant::now() + timeout;
-        loop {
-            let view = self.view();
-            let settled = view.frame.is_some() || matches!(view.status, CameraStatus::Failed(_));
-            if settled || Instant::now() >= deadline {
-                return view;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 
     fn send(&self, command: Command) {

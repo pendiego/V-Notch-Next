@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
-use super::canvas::shim::D2D_RECT_F;
+use super::canvas::shim::RectF;
 use super::canvas::shim::Result;
 use vnotch_core::power::weather::WeatherForecast;
 
@@ -61,12 +61,8 @@ static SUN: LazyLock<String> = LazyLock::new(|| {
 /// Draws the condition glyph of `forecast` at the left end of the folded pill `area`.
 ///
 /// # Errors
-/// Returns the failing Direct2D call.
-pub(crate) fn draw_glyph(
-    cx: &dyn Canvas,
-    area: D2D_RECT_F,
-    forecast: &WeatherForecast,
-) -> Result<()> {
+/// Returns the failing painter call.
+pub(crate) fn draw_glyph(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<()> {
     let s = cx.scale();
     let size = GLYPH_DIP * s;
     let left = left_edge(area, s) - GLYPH_SHIFT_DIP * s;
@@ -133,11 +129,7 @@ fn temp_label(forecast: &WeatherForecast) -> String {
 ///
 /// # Errors
 /// Returns the failing `DirectWrite` call.
-pub(crate) fn temp_left(
-    cx: &dyn Canvas,
-    area: D2D_RECT_F,
-    forecast: &WeatherForecast,
-) -> Result<f32> {
+pub(crate) fn temp_left(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<f32> {
     let label = temp_label(forecast);
     let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::INK, cx);
     let width = cx.text_width(&block)?;
@@ -147,12 +139,8 @@ pub(crate) fn temp_left(
 /// Draws the temperature of `forecast` at the right end of the folded pill `area`.
 ///
 /// # Errors
-/// Returns the failing Direct2D / `DirectWrite` call.
-pub(crate) fn draw_temp(
-    cx: &dyn Canvas,
-    area: D2D_RECT_F,
-    forecast: &WeatherForecast,
-) -> Result<()> {
+/// Returns the failing painter call.
+pub(crate) fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<()> {
     let label = temp_label(forecast);
     let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::INK, cx);
     cx.text_anchored(
@@ -182,8 +170,8 @@ fn skeleton_pulse() -> f32 {
 /// Draws the glyph placeholder where [`draw_glyph`] puts the glyph.
 ///
 /// # Errors
-/// Returns the failing Direct2D call.
-pub(crate) fn draw_glyph_skeleton(cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
+/// Returns the failing painter call.
+pub(crate) fn draw_glyph_skeleton(cx: &dyn Canvas, area: RectF) -> Result<()> {
     let s = cx.scale();
     let size = GLYPH_DIP * s;
     let center = (
@@ -194,15 +182,15 @@ pub(crate) fn draw_glyph_skeleton(cx: &dyn Canvas, area: D2D_RECT_F) -> Result<(
 }
 
 /// Left edge of the temperature placeholder in window pixels.
-pub(crate) fn skeleton_temp_left(area: D2D_RECT_F, scale: f32) -> f32 {
+pub(crate) fn skeleton_temp_left(area: RectF, scale: f32) -> f32 {
     right_edge(area, scale) + TEMP_SHIFT_DIP * scale - SKELETON_TEMP_DIP.0 * scale
 }
 
 /// Draws the temperature placeholder where [`draw_temp`] puts the figure.
 ///
 /// # Errors
-/// Returns the failing Direct2D call.
-pub(crate) fn draw_temp_skeleton(cx: &dyn Canvas, area: D2D_RECT_F) -> Result<()> {
+/// Returns the failing painter call.
+pub(crate) fn draw_temp_skeleton(cx: &dyn Canvas, area: RectF) -> Result<()> {
     let s = cx.scale();
     let (w, h) = (SKELETON_TEMP_DIP.0 * s, SKELETON_TEMP_DIP.1 * s);
     let right = right_edge(area, s) + TEMP_SHIFT_DIP * s;

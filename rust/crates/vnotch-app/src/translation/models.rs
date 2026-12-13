@@ -19,8 +19,8 @@ use vnotch_rust::sys::m11::runtime_dl::import_custom_gguf;
 
 use crate::i18n::tr;
 use crate::log;
+use crate::mailbox::Mailbox;
 use crate::settings_ui::{self, live};
-use crate::window_kit::mailbox::Mailbox;
 
 use super::Translation;
 use super::math::format_bytes;

@@ -1,0 +1,152 @@
+// The uninstaller window: one dialog that asks, shows progress while the uninstall runs, then reports the result.
+// Tokens and buttons come from the app's Midnight theme, shared with the notch and setup windows.
+import { ScrollView } from "std-widgets.slint";
+import { Midnight } from "../../vnotch-app/ui/theme/midnight.slint";
+import { MButton, MProgress } from "../../vnotch-app/ui/theme/components.slint";
+
+// phase: 0 confirm (Cancel, Uninstall), 1 working (progress and the current step), 2 done (Finish).
+export component UninstallWindow inherits Window {
+    title: root.window-title;
+    min-width: 440px;
+    max-width: 440px;
+    min-height: 300px;
+    max-height: 300px;
+    background: Midnight.win-bg;
+    default-font-family: Midnight.font;
+
+    in property <string> window-title;
+    in property <int> phase;
+    in property <string> heading;
+    in property <string> body;
+    in property <bool> success;
+    in property <float> progress;
+    in property <string> step;
+    in property <string> cancel-label;
+    in property <string> confirm-label;
+    in property <string> finish-label;
+    callback cancel();
+    callback confirm();
+    callback finish();
+
+    private property <color> tone: root.phase == 2 ? (root.success ? Midnight.ok : Midnight.warn)
+        : root.phase == 0 ? Midnight.danger : Midnight.accent;
+    private property <string> glyph: root.phase == 2 && root.success ? "M5,12.5 L10,17 L19,7" : "M12,6.5 L12,13.5 M12,17.5 L12,18.5";
+
+    // Keys: Escape and Enter answer the dialog (Cancel while confirming, Finish when done).
+    FocusScope {
+        width: root.width;
+        height: root.height;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (root.phase == 0 && (event.text == Key.Escape || event.text == Key.Return)) {
+                root.cancel();
+                return accept;
+            }
+            if (root.phase == 2 && (event.text == Key.Escape || event.text == Key.Return)) {
+                root.finish();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: root.tone.transparentize(0.82);
+                Path {
+                    width: 28px;
+                    height: 28px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: root.glyph;
+                    fill: transparent;
+                    stroke: root.tone;
+                    stroke-width: 2.2px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+            Text {
+                vertical-alignment: center;
+                text: root.heading;
+                color: Midnight.ink;
+                font-size: Midnight.title;
+                font-weight: Midnight.bold;
+                overflow: elide;
+            }
+        }
+
+        if root.phase != 1 : view := ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            VerticalLayout {
+                width: view.visible-width;
+                Text {
+                    text: root.body;
+                    color: Midnight.ink2;
+                    font-size: Midnight.body;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.phase == 1 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 10px;
+            alignment: center;
+            MProgress {
+                value: root.progress;
+            }
+            Text {
+                text: root.step;
+                color: Midnight.ink2;
+                font-size: Midnight.label;
+                overflow: elide;
+            }
+        }
+
+        if root.phase == 0 : HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            MButton {
+                width: 116px;
+                height: 34px;
+                kind: 1;
+                label: root.cancel-label;
+                clicked => { root.cancel(); }
+            }
+            MButton {
+                width: 132px;
+                height: 34px;
+                kind: 2;
+                label: root.confirm-label;
+                clicked => { root.confirm(); }
+            }
+        }
+
+        if root.phase == 2 : HorizontalLayout {
+            alignment: end;
+            MButton {
+                width: 116px;
+                height: 34px;
+                kind: 0;
+                label: root.finish-label;
+                clicked => { root.finish(); }
+            }
+        }
+
+        if root.phase == 1 : Rectangle {
+            height: 34px;
+        }
+    }
+}

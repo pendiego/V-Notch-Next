@@ -19,9 +19,7 @@ use platform_stub::{
 };
 use vnotch_core::audio::mixer::AudioMixerSnapshot;
 use vnotch_core::foundation::math::{
-    VolumeHudLayout, VolumeHudOverscroll, VolumeHudPaletteInput, VolumeHudStateInput,
-    VolumeHudTransitionInput, volume_hud_palette, volume_hud_state, volume_hud_transition,
-    volume_overscroll_spring,
+    VolumeHudOverscroll, VolumeHudTransitionInput, volume_hud_transition, volume_overscroll_spring,
 };
 use vnotch_core::platform::{VolumeWheelState, step_volume_wheel};
 #[cfg(windows)]
@@ -31,45 +29,18 @@ use vnotch_rust::sys::m07::mixer_sessions::{
 };
 #[cfg(windows)]
 use vnotch_rust::sys::m10::resolve_source_process_ids;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
 
-#[cfg(windows)]
-use crate::draw::Anchor;
-#[cfg(windows)]
-use crate::draw::DrawCx;
-use crate::draw::{Color, FitText, Weight};
 use crate::easing::{APPLE_OUT, Ease, Motion};
-#[cfg(windows)]
-use crate::icon_data;
 use crate::log;
-use crate::theme;
 use crate::ticks::now_ticks;
 
 /// Volume change per wheel notch (C# `VolumeScrollStep`).
 const SCROLL_STEP: f32 = 0.05;
 /// The HUD hides this long after its last step (C# `_volumeIndicatorHideTimer`).
 const HIDE_AFTER_MS: f64 = 1200.0;
-/// Tick segments of the level bar (C# `VolumeHudTickCount`).
-const TICKS: usize = 40;
-/// [`TICKS`] as the core's signed count.
-const TICK_COUNT: i32 = 40;
-/// Inset of the HUD content from the pill's edges (C# container margin `14,6`).
-const INSET_X: f32 = 14.0;
-const INSET_Y: f32 = 6.0;
-/// The label row, the gap above the tick row and the tick row (C# grid rows `20`, `3` and `14`).
-const LABEL_ROW: f32 = 20.0;
-const TICK_GAP: f32 = 3.0;
-const TICK_ROW: f32 = 14.0;
-const GRID_HEIGHT: f32 = LABEL_ROW + TICK_GAP + TICK_ROW;
 /// Side of the speaker icon and size of the percentage (C# `Viewbox 17x17`, `FontSize 12`).
 const ICON_SIZE: f32 = 17.0;
 const LABEL_SIZE: f32 = 12.0;
-/// Size of one tick (C# tick `Border`).
-const TICK_WIDTH: f32 = 2.4;
-const TICK_HEIGHT: f32 = 9.2;
 /// The Slint HUD's one row (board `Part/VolumeHud`): side inset, the gap from the speaker to the bar, the gap from the
 /// bar to the percentage, the percentage's right-aligned box and the bar's height, in DIPs.
 const ROW_SIDE: f32 = 16.0;
@@ -82,8 +53,6 @@ const DISPLAY_MS: f64 = 150.0;
 /// Overscroll pulse: it rises to its peak over the first stage, then springs back (C# `durPeak`, `durSettle`).
 const PULSE_PEAK_MS: f64 = 85.0;
 const PULSE_END_MS: f64 = 505.0;
-/// Smallest left offset of the percentage (the core's `MinLeftX` in C# `UpdateVolumeIndicatorHud`).
-const LABEL_MIN_X: f64 = 30.0;
 /// The morph and the fade follow the storyboards' ease (C# `_easeExpOut6`).
 const MORPH_EASE: Ease = Ease::ExpOut(6.0);
 /// How long the wheel ignores input after a press on the collapsed pill, in 100 ns ticks (C#
@@ -543,40 +512,6 @@ impl VolumeHud {
         ))
     }
 
-    /// Draws the HUD inside `area` (window pixels) at `now`: the speaker, the percentage and the level bar.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D or `DirectWrite` call.
-    #[cfg(windows)]
-    pub fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, now: f64) -> Result<()> {
-        let alpha = self.fade.borrow().value(now).clamp(0.0, 1.0) as f32;
-        if alpha <= 0.0 {
-            return Ok(());
-        }
-        let board = Board {
-            left: area.left,
-            top: area.top,
-            scale: cx.scale,
-        };
-        let (pulse_scale, pulse_x) = self.pulse(now);
-        let origin = self.overscroll.get().map_or(0.5, |(_, over)| over.origin_x);
-        let width = (area.right - area.left) / cx.scale;
-        let height = (area.bottom - area.top) / cx.scale;
-        let frame = Frame {
-            board,
-            width,
-            height,
-            dx: pulse_x as f32,
-            volume: self.display.borrow().value(now).clamp(0.0, 1.0) as f32,
-            muted: self.muted.get(),
-        };
-        let faded = cx.faded(alpha);
-        let center = board.at(width * origin as f32, height / 2.0);
-        faded.scaled(pulse_scale as f32, center, || {
-            Self::draw_content(&faded, frame)
-        })
-    }
-
     /// Steps the volume by `delta` notches of [`SCROLL_STEP`] (C# `ApplyVolumeStep`). Returns that the HUD needs
     /// a frame.
     fn apply_step(&self, w: Wheel<'_>) -> bool {
@@ -801,30 +736,6 @@ impl VolumeHud {
             let _ = mixer.jobs.send(job);
         }
     }
-
-    /// The HUD's content: the speaker, the percentage and the level bar, in DIPs relative to the pill.
-    #[cfg(windows)]
-    fn draw_content(cx: &DrawCx<'_>, f: Frame) -> Result<()> {
-        let text = percent_text(f.volume, f.muted);
-        let measured = cx.text_width(&label(&text, cx.scale))? / cx.scale;
-        let Some(layout) = layout(f.volume, f.muted, f.track(), measured) else {
-            return Ok(());
-        };
-        let row = f.label_y();
-        cx.icon(
-            icon_data::AUDIO_OUTPUT,
-            f.board
-                .rect((f.left(), row - ICON_SIZE / 2.0), (ICON_SIZE, ICON_SIZE)),
-            Color::WHITE,
-        )?;
-        cx.text_anchored(
-            &label(&text, cx.scale),
-            f.board.at(f.left() + layout.label_offset_x as f32, row),
-            Anchor::Left,
-        )?;
-        let (argb, scale) = palette(layout.active_ticks);
-        draw_ticks(cx, f, &argb, &scale)
-    }
 }
 
 /// The level bar of the Slint HUD, in DIPs relative to the pill: its box and the filled share of it.
@@ -892,137 +803,10 @@ impl VolumeHud {
     }
 }
 
-/// One frame of the HUD: where it is drawn, the window's scale and the content it shows.
-#[derive(Clone, Copy)]
-struct Frame {
-    board: Board,
-    /// The pill's width and height in DIPs.
-    width: f32,
-    height: f32,
-    /// The overscroll pulse's horizontal shift, in DIPs.
-    dx: f32,
-    /// The volume the bar shows, in `0..=1`.
-    volume: f32,
-    muted: bool,
-}
-
-impl Frame {
-    /// The content's left edge, in DIPs.
-    fn left(self) -> f32 {
-        INSET_X + self.dx
-    }
-
-    /// The width of the level bar, in DIPs.
-    fn track(self) -> f32 {
-        (self.width - 2.0 * INSET_X).max(1.0)
-    }
-
-    /// The top of the label row, in DIPs: the content grid is centred in the pill.
-    fn grid_top(self) -> f32 {
-        INSET_Y + ((self.height - 2.0 * INSET_Y) - GRID_HEIGHT) / 2.0
-    }
-
-    /// The vertical centre of the label row, in DIPs.
-    fn label_y(self) -> f32 {
-        self.grid_top() + LABEL_ROW / 2.0
-    }
-
-    /// The vertical centre of the tick row, in DIPs.
-    fn tick_y(self) -> f32 {
-        self.grid_top() + LABEL_ROW + TICK_GAP + TICK_ROW / 2.0
-    }
-}
-
-/// Maps DIPs relative to the pill's top-left to window pixels.
-#[derive(Clone, Copy)]
-struct Board {
-    left: f32,
-    top: f32,
-    scale: f32,
-}
-
-impl Board {
-    /// The window pixel at the DIP point `(x, y)`.
-    fn at(self, x: f32, y: f32) -> (f32, f32) {
-        (self.left + x * self.scale, self.top + y * self.scale)
-    }
-
-    /// The window pixel rectangle of the DIP rectangle at `origin` with `size`.
-    fn rect(self, (x, y): (f32, f32), (w, h): (f32, f32)) -> (f32, f32, f32, f32) {
-        let (left, top) = self.at(x, y);
-        (left, top, w * self.scale, h * self.scale)
-    }
-}
-
-/// Draws the level bar: one tick per segment, lit or dimmed and scaled by the core's palette.
-#[cfg(windows)]
-fn draw_ticks(cx: &DrawCx<'_>, f: Frame, argb: &[u32; TICKS], scale: &[f64; TICKS]) -> Result<()> {
-    let pitch = f.track() / TICK_COUNT as f32;
-    let y = f.tick_y();
-    for (i, (color, sy)) in argb.iter().zip(scale.iter()).enumerate() {
-        let x = f.left() + (i as f32 + 0.5) * pitch;
-        let h = TICK_HEIGHT * *sy as f32;
-        let rect = f
-            .board
-            .rect((x - TICK_WIDTH / 2.0, y - h / 2.0), (TICK_WIDTH, h));
-        cx.rounded_rect(rect, TICK_WIDTH / 2.0 * f.board.scale, argb_color(*color))?;
-    }
-    Ok(())
-}
-
 /// The percentage the HUD shows; a muted session shows `0%`.
 fn percent_text(volume: f32, muted: bool) -> String {
     let effective = if muted { 0.0 } else { f64::from(volume) };
     format!("{}%", (effective * 100.0).round().clamp(0.0, 100.0) as i32)
-}
-
-/// The percentage's text style at `scale`.
-fn label(text: &str, scale: f32) -> FitText<'_> {
-    FitText {
-        text,
-        size: LABEL_SIZE * scale,
-        line_height: LABEL_SIZE * 1.3 * scale,
-        weight: Weight::Bold,
-        color: theme::INK_DIM,
-        centered: false,
-    }
-}
-
-/// The HUD layout for a bar `track` DIPs wide and a percentage `label` DIPs wide (C# `UpdateVolumeIndicatorHud`).
-fn layout(volume: f32, muted: bool, track: f32, label: f32) -> Option<VolumeHudLayout> {
-    let input = VolumeHudStateInput {
-        volume: f64::from(volume),
-        muted,
-        tick_count: TICK_COUNT,
-        track_width: f64::from(track),
-        label_width: f64::from(label),
-        min_left_x: LABEL_MIN_X,
-    };
-    let mut states = [0u8; TICKS];
-    volume_hud_state(&input, &mut states).ok()
-}
-
-/// The tick colours and vertical scales for `active` lit ticks.
-fn palette(active: i32) -> ([u32; TICKS], [f64; TICKS]) {
-    let input = VolumeHudPaletteInput {
-        tick_count: TICK_COUNT,
-        active_ticks: active,
-        media_rgb: None,
-    };
-    let mut argb = [0u32; TICKS];
-    let mut scale = [1.0f64; TICKS];
-    let _ = volume_hud_palette(&input, &mut argb, &mut scale);
-    (argb, scale)
-}
-
-/// Splits an `0xAARRGGBB` colour from the core.
-fn argb_color(argb: u32) -> Color {
-    Color(
-        (argb >> 16) as u8,
-        (argb >> 8) as u8,
-        argb as u8,
-        (argb >> 24) as u8,
-    )
 }
 
 /// The morph and fade durations of the core's HUD transition, in milliseconds.

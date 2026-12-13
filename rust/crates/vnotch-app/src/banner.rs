@@ -529,12 +529,6 @@ impl Banners {
         self.current.as_ref().is_some_and(|c| !c.exiting)
     }
 
-    /// Whether a press on the card is being tracked.
-    #[must_use]
-    pub fn is_pointer_down(&self) -> bool {
-        self.current.as_ref().is_some_and(|c| c.pointer.is_some())
-    }
-
     /// Whether anything about the card is still moving or timing, so the notch keeps drawing frames.
     #[must_use]
     pub fn animating(&self, now_ms: f64) -> bool {

@@ -99,7 +99,7 @@ The workspace keeps the upstream layout: `Fonts/`, `Locales/`, `Services/icons/`
 | `rust/crates/vnotch-app` | The `vnotch.exe` shell: windows, widgets, rendering, settings UI. |
 | `rust/crates/vnotch-core` | Platform-independent logic: settings, parsers, policies, AI usage, clipboard, translation. |
 | `rust/crates/vnotch-ffi` | Win32 and system integration (audio, power, Bluetooth, camera, SIMD paths). |
-| `rust/crates/vnotch-uninstall` | The standalone uninstaller. |
+| `rust/crates/vnotch-uninstall` | The uninstaller, run in-process by `vnotch.exe --uninstall`. |
 | `rust/crates/vnotch-bench` | Criterion benchmarks. |
 | `Locales/`, `Fonts/`, `Services/icons/` | Translations, bundled fonts, icons. |
 | `Tests/golden/` | Golden fixtures shared by the differential tests. |

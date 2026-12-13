@@ -1,5 +1,5 @@
 //! Measuring SVG path data for the Slint pages: the fill rule of the app's `F0 `/`F1 ` prefix, and the square viewbox
-//! that makes a `Path` fit its box like the Direct2D `DrawCx::icon` (a uniform fit centred on the path's own bounds).
+//! that makes a `Path` fit its box like the former `DrawCx::icon` (a uniform fit centred on the path's own bounds).
 
 use std::f64::consts::TAU;
 

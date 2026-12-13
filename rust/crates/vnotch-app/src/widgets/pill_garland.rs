@@ -1,21 +1,18 @@
 //! The garland: a string of coloured lights around the folded pill and snow falling past it (Island's "Snow and a
 //! garland"). The pill keeps the idle layout, drawn as a detached capsule hung below the screen edge with no flares.
 
-use super::canvas::shim::D2D_RECT_F;
 use super::canvas::shim::Matrix3x2;
+use super::canvas::shim::RectF;
 use super::canvas::shim::Result;
 
 use super::canvas::{Canvas, Glow};
 use crate::debug_samples;
 use crate::draw::Color;
-use crate::gfx::Scene;
 use crate::icons::{PathPaint, PathStroke};
 
 /// The window region of the capsule: its rectangles, the corner radius, and the round rectangle that holds them.
 pub type Region = ([(i32, i32, i32, i32); 3], i32, (i32, i32, i32, i32, i32));
 
-/// How far the capsule hangs below the screen edge, in DIPs.
-const DROP_DIP: f32 = 9.14;
 /// Room the window keeps around the capsule for the glow and the snow, in DIPs: beside it, above it and below it.
 const PAD_SIDE_DIP: f32 = 16.0;
 const PAD_TOP_DIP: f32 = 8.0;
@@ -71,25 +68,6 @@ const SNOW_BOTTOM_DIP: f32 = 66.0;
 const SNOW_SWAY_DIP: f32 = 1.2;
 const SNOW_INK: Color = Color(245, 248, 255, 235);
 
-/// Hangs the folded pill's `scene` as the detached capsule: `DROP_DIP` below the screen edge, no flares, all corners
-/// round.
-pub fn shape(scene: &mut Scene) {
-    scene.top += DROP_DIP * scene.scale;
-    scene.radius = scene.height / 2.0;
-    scene.ears = false;
-    scene.round_top = true;
-}
-
-/// Canvas size of the capsule's snapshot: the body plus the room the lights and the snow take around it.
-#[must_use]
-pub fn snapshot_size(scene: &Scene) -> (u32, u32) {
-    let side = PAD_SIDE_DIP * scene.scale;
-    let bottom = PAD_BOTTOM_DIP * scene.scale;
-    let width = (scene.width + 2.0 * side).ceil() as u32 + 16;
-    let height = (scene.top + scene.height + bottom).ceil() as u32 + 16;
-    (width, height)
-}
-
 /// The window region of the capsule, around the body `rect` (`left, top, right, bottom` in pixels, its top already
 /// dropped): a rounded rectangle wide enough for the lights and the snow.
 #[must_use]
@@ -110,8 +88,8 @@ pub fn region(rect: (i32, i32, i32, i32), scale: f64) -> Region {
 /// Draws the garland around the capsule body `area` at `now` ms: the snow, the wire and the lights.
 ///
 /// # Errors
-/// Returns the failing Direct2D call.
-pub fn draw(cx: &dyn Canvas, area: D2D_RECT_F, now: f64) -> Result<()> {
+/// Returns the failing painter call.
+pub fn draw(cx: &dyn Canvas, area: RectF, now: f64) -> Result<()> {
     // Snapshots freeze the snow at rest, so their comparison is deterministic.
     let t = if debug_samples::pill_sample().is_some() {
         0.0

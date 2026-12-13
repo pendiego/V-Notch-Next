@@ -9,11 +9,6 @@ use vnotch_core::foundation::particles::{
     dust_particles_step,
 };
 
-#[cfg(windows)]
-use super::canvas::Canvas;
-#[cfg(windows)]
-use crate::draw::{Color, DrawCx};
-
 const DISSOLVE_MS: f64 = 360.0;
 const REFORM_MS: f64 = 240.0;
 pub(super) const TINTS: [[u8; 3]; 3] = [[255, 255, 255], [220, 230, 242], [184, 200, 220]];
@@ -105,28 +100,6 @@ impl DustOverlay {
             })
     }
 
-    pub(super) fn wants_frames(&self) -> bool {
-        self.cards
-            .values()
-            .any(|c| !c.dissolved || c.dissolve_start.is_some() || c.reform_start.is_some())
-    }
-
-    #[cfg(windows)]
-    pub(super) fn step_and_draw(
-        &mut self,
-        c: &Canvas<'_, '_>,
-        id: EntryId,
-        (rect_dip, revealed, now_ms): ((f32, f32, f32, f32), bool, f64),
-    ) -> windows::core::Result<()> {
-        let (left_px, top_px, _, _) = c
-            .space
-            .rect((rect_dip.0, rect_dip.1), (rect_dip.2, rect_dip.3));
-        match self.step(id, ((rect_dip.2, rect_dip.3), revealed, now_ms)) {
-            Some(particles) => draw_particles(c.cx, particles, (left_px, top_px)),
-            None => Ok(()),
-        }
-    }
-
     /// Steps the dust of card `id` over a body of `size` DIPs and returns the particles to draw, if any.
     pub(super) fn step(
         &mut self,
@@ -164,28 +137,6 @@ impl DustOverlay {
         dust_particles_step(&mut card.particles[..card.count], &input, &mut card.spawn);
         Some(&card.particles[..card.count])
     }
-}
-
-#[cfg(windows)]
-fn draw_particles(
-    cx: &DrawCx<'_>,
-    particles: &[DustParticle],
-    origin_px: (f32, f32),
-) -> windows::core::Result<()> {
-    let s = cx.scale;
-    for p in particles {
-        if p.alpha <= 0.01 {
-            continue;
-        }
-        let tint = TINTS[usize::from(p.tint_index) % TINTS.len()];
-        let alpha = (p.alpha * 255.0).clamp(0.0, 255.0) as u8;
-        cx.circle(
-            (origin_px.0 + p.x * s, origin_px.1 + p.y * s),
-            p.radius * s,
-            Color(tint[0], tint[1], tint[2], alpha),
-        )?;
-    }
-    Ok(())
 }
 
 fn transition_state(card: &mut CardDust, now_ms: f64) -> (bool, f64, f64) {

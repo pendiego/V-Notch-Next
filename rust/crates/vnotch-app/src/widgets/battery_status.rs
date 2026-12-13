@@ -5,18 +5,11 @@
 //! over 200 ms, the fill eases over 300 ms, the bolt fades and grows over 250 ms, and the fill pulses
 //! `1 -> 0.85` (sine, 1 s each way) while charging.
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result};
+use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 
 use vnotch_core::power::battery::BatterySnapshot;
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
-#[cfg(windows)]
-use windows_numerics::Matrix3x2;
 #[cfg(windows)]
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 #[cfg(windows)]
@@ -24,11 +17,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use super::canvas::Canvas;
 use super::canvas::{Faded, text};
-use super::shell::NotchSpace;
-use super::tooltip::Tip;
+use super::notch_chrome::NotchSpace;
 use crate::draw::{Anchor, Color};
 use crate::easing::{Ease, Motion};
-use crate::i18n::tr;
 use crate::icon_data;
 use crate::icons::{PathPaint, PathStroke, Viewbox};
 use crate::log;
@@ -222,7 +213,7 @@ impl BatteryIndicator {
     /// Draws the indicator for `battery` at the top right of the expanded notch `space`.
     ///
     /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call.
+    /// Returns the failing painter call.
     pub(crate) fn draw(
         &self,
         cx: &dyn Canvas,
@@ -266,25 +257,6 @@ impl BatteryIndicator {
             (near..=far).contains(&(width - x)) && (y - ROW_CENTER).abs() <= HIT_HALF
         })
     }
-
-    /// The tooltip of the indicator under `point` (DIPs from the notch's top-left) on a notch `width` DIPs wide,
-    /// centred on it (C# `BatterySection.ToolTip`).
-    #[must_use]
-    pub(super) fn tip(
-        &self,
-        point: (f32, f32),
-        width: f32,
-        battery: &BatterySnapshot,
-    ) -> Option<Tip> {
-        if !self.hit(point.0, point.1, width) {
-            return None;
-        }
-        let (near, far) = self.span.get()?;
-        Some(Tip {
-            center: width - f32::midpoint(near, far),
-            text: description(battery),
-        })
-    }
 }
 
 /// The indicator's pointer span, `(near, far)` in DIPs from the notch's right edge: from the terminal to the far
@@ -299,18 +271,6 @@ fn hit_span(label_dip: f32, linked: bool) -> (f32, f32) {
         BODY_FROM_RIGHT - f32::midpoint(BODY_W, TERMINAL.0),
         PERCENT_FROM_RIGHT + label_dip + glyph,
     )
-}
-
-/// The indicator's tooltip: the device name and the percentage (C# `RefreshBatteryAccessibleName`).
-fn description(battery: &BatterySnapshot) -> String {
-    let name = if battery.device_id.is_empty() {
-        tr("settings.batteryDevice.system")
-    } else if battery.has_battery {
-        battery.device_name.clone()
-    } else {
-        tr("settings.batteryDevice.unavailable").replace("{0}", &battery.device_name)
-    };
-    format!("{name}, {}", battery.percentage_text())
 }
 
 #[cfg(windows)]
@@ -403,7 +363,7 @@ fn draw_body(
 /// The terminal nub outside the body's right edge.
 fn draw_terminal(cx: &dyn Canvas, space: &NotchSpace, left: f32) -> Result<()> {
     let terminal_left = space.x(left + BODY_W);
-    let clip = D2D_RECT_F {
+    let clip = RectF {
         left: terminal_left,
         top: space.y(ROW_CENTER - TERMINAL.1 / 2.0),
         right: terminal_left + TERMINAL.0 * cx.scale(),

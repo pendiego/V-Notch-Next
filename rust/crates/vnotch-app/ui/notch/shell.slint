@@ -34,6 +34,12 @@ export global NotchBridge {
     in property <string> sag-path;
     in property <float> notch-alpha: 1;
     in property <float> content-alpha: 0;
+    // The Liquid Glass skin (`src/glass.rs`): a translucent body, its outline and the specular sheen.
+    in property <bool> glass;
+    in property <color> glass-fill;
+    in property <color> glass-edge;
+    in property <length> glass-edge-width: 1px;
+    in property <color> glass-sheen;
     // Navigation row.
     in property <[NotchTab]> tabs;
     in property <int> active: -1;
@@ -236,7 +242,16 @@ export component NotchShell {
             width: NotchBridge.notch-w;
             height: NotchBridge.round-top ? NotchBridge.notch-h : NotchBridge.notch-h + NotchBridge.radius;
             border-radius: NotchBridge.radius;
-            background: Midnight.notch;
+            background: NotchBridge.glass ? NotchBridge.glass-fill : Midnight.notch;
+            border-width: NotchBridge.glass ? NotchBridge.glass-edge-width : 0px;
+            border-color: NotchBridge.glass-edge;
+            // The glass skin's specular sheen, fading out from the top edge.
+            if NotchBridge.glass: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                background: @linear-gradient(180deg, NotchBridge.glass-sheen 0%, transparent 55%);
+            }
         }
         // The path is in window DIPs; the element only spans the pill and the room its edge reaches below it
         // (`EDGE_ROOM_DIP`, 6.4), so a moving edge repaints the pill instead of the whole window.

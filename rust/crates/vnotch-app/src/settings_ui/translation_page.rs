@@ -119,17 +119,22 @@ enum Selected {
     Builtin(&'static BuiltinModelProfile),
     /// A model the user imported.
     Custom(CustomModelEntry),
+    /// An id that is neither the bundled model, a catalog model nor an imported one (its files are gone).
+    Missing,
 }
 
 fn selection(s: &NotchSettings) -> Selected {
     let id = selected(s);
+    if id == LITE_ID {
+        return Selected::Lite;
+    }
     if let Some(p) = profile(id) {
         return Selected::Builtin(p);
     }
     custom_models()
         .into_iter()
         .find(|m| m.id == id)
-        .map_or(Selected::Lite, Selected::Custom)
+        .map_or(Selected::Missing, Selected::Custom)
 }
 
 /// One model of the list with what orders it: specialists before general models, then by memory.
@@ -178,18 +183,25 @@ fn entries() -> Vec<Entry> {
 }
 
 /// C# `PopulateTranslationModelChoices`: every model, the one suited to this PC marked.
-fn model_choices(_: &NotchSettings) -> Vec<Choice> {
+fn model_choices(s: &NotchSettings) -> Vec<Choice> {
     let recommended = hardware::current().recommended();
     let mut all = entries();
     all.sort_by_key(|e| (Reverse(e.specialist), e.ram_gib));
-    all.into_iter()
+    let mut choices: Vec<Choice> = all
+        .into_iter()
         .map(|mut e| {
             if recommended == Some(e.choice.value.as_str()) {
                 e.choice.label = format!("{} · {}", e.choice.label, tr("translation.recommended"));
             }
             e.choice
         })
-        .collect()
+        .collect();
+    // A stored model that is no longer listed stays visible instead of showing the first model.
+    if matches!(selection(s), Selected::Missing) {
+        let id = selected(s);
+        choices.push(Choice::new(id, id));
+    }
+    choices
 }
 
 fn model_rating(s: &NotchSettings) -> Option<Notice> {
@@ -199,6 +211,7 @@ fn model_rating(s: &NotchSettings) -> Option<Notice> {
             tr("translation.rating").replace("{0}", &p.translation_rating.to_string())
         }
         Selected::Lite => tr("translation.rating").replace("{0}", "2"),
+        Selected::Missing => return None,
     };
     Some(Notice::new(text, Tone::Success))
 }
@@ -208,6 +221,7 @@ fn model_details(s: &NotchSettings) -> Option<Notice> {
         Selected::Custom(m) => format!("{} · {}", m.name, format_bytes(m.size_bytes)),
         Selected::Builtin(p) => details(p.display_name, total_bytes(p), p.license),
         Selected::Lite => details("SMaLL-100 INT8", 0, "MIT"),
+        Selected::Missing => return None,
     };
     Some(Notice::new(text, Tone::Muted))
 }
@@ -261,7 +275,7 @@ fn model_requirements(s: &NotchSettings) -> String {
             text
         }
         Selected::Lite => tr("translation.liteHint"),
-        Selected::Custom(_) => String::new(),
+        Selected::Custom(_) | Selected::Missing => String::new(),
     }
 }
 
@@ -324,7 +338,7 @@ fn remove_enabled(s: &NotchSettings) -> bool {
         && match selection(s) {
             Selected::Custom(_) => true,
             Selected::Builtin(_) => installed(selected(s)),
-            Selected::Lite => false,
+            Selected::Lite | Selected::Missing => false,
         }
 }
 
@@ -618,5 +632,28 @@ mod tests {
         assert_eq!(source_choices(&s).len(), SUPPORTED_LANGUAGE_CODES.len() + 1);
         assert_eq!(model_choices(&s).len(), BUILTIN_GGUF_CATALOG.len() + 1);
         assert_eq!(selected(&s), LITE_ID);
+    }
+
+    #[test]
+    fn a_stored_model_that_is_gone_stays_selected_and_listed() {
+        let gone = NotchSettings {
+            translation_model_id: "gone-model-v9".to_owned(),
+            ..NotchSettings::default()
+        };
+        assert!(matches!(selection(&gone), Selected::Missing));
+        let choices = model_choices(&gone);
+        assert_eq!(choices.len(), BUILTIN_GGUF_CATALOG.len() + 2);
+        assert_eq!(
+            choices.last().map(|c| c.value.as_str()),
+            Some("gone-model-v9")
+        );
+        assert!(model_rating(&gone).is_none() && model_details(&gone).is_none());
+        assert!(!remove_enabled(&gone));
+        let lite = NotchSettings {
+            translation_model_id: LITE_ID.to_owned(),
+            ..NotchSettings::default()
+        };
+        assert!(matches!(selection(&lite), Selected::Lite));
+        assert_eq!(model_choices(&lite).len(), BUILTIN_GGUF_CATALOG.len() + 1);
     }
 }

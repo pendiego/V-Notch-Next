@@ -1,5 +1,5 @@
 //! The AI usage page on Slint (`NotchView::AiUsage`, key `aiusage`): one card per provider with its quota rows, or its
-//! setup state and an action. The layout is the one the Direct2D page used ([`crate::widgets::ai_page::layout`]: the
+//! setup state and an action. The layout is the one the former page used ([`crate::widgets::ai_page::layout`]: the
 //! C# measured geometry, the quota maths of `vnotch_core::ai_usage`); this module only converts it for
 //! `ui/notch/pages/ai_usage.slint` and turns a press on a button into the page's action (a Codex refresh, or the
 //! settings window on the AI usage section). The page grows with its rows, so its size follows the model.
@@ -112,7 +112,7 @@ impl NotchPage for AiUsage {
     }
 
     fn size(&self, island: bool) -> (f64, f64) {
-        let (width, _) = crate::widgets::page_size(NotchView::AiUsage, island);
+        let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::AiUsage, island);
         (width, self.relayout())
     }
 
@@ -236,7 +236,10 @@ fn geometry(pane: &PaneLayout, width: f32) -> Geo {
         height: 0.0,
     };
     if pane.button.is_some() {
-        let lines = ai_page::wrapped_lines(pane.status.as_deref().unwrap_or_default(), width - 2.0 * INSET);
+        let lines = ai_page::wrapped_lines(
+            pane.status.as_deref().unwrap_or_default(),
+            width - 2.0 * INSET,
+        );
         geo.status_height = lines * STATUS_LINE;
         geo.button_top = BUTTON_TOP + geo.status_height;
         geo.height = geo.button_top + BUTTON_HEIGHT + BUTTON_BOTTOM_PAD;
@@ -271,7 +274,11 @@ fn page_height(panes: &[PaneLayout]) -> f64 {
     if panes.is_empty() {
         return ai_page::MIN_PAGE_HEIGHT;
     }
-    let pad = if panes.iter().any(|p| p.button.is_none()) { 12.0 } else { 7.0 };
+    let pad = if panes.iter().any(|p| p.button.is_none()) {
+        12.0
+    } else {
+        7.0
+    };
     f64::from(CARD_TOP + tallest + pad)
 }
 

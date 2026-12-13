@@ -33,7 +33,12 @@ pub const MAX_IMPORT_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 /// Standard `.vns` backup file name used by `PerformancePresetSession`.
 pub const PRESET_BACKUP_FILE_NAME: &str = "performance-user-backup.vns";
 const SAVE_MUTEX_TIMEOUT_MS: u32 = 5000;
-const PROTECTED_KEY_PLUS_PAX: [&str; 3] = ["YouTubeApiKey", "SpotifySpDc", "PaxSenixApiKey"];
+const PROTECTED_KEY_PLUS_PAX: [&str; 4] = [
+    "YouTubeApiKey",
+    "SpotifySpDc",
+    "ObsWebsocketPassword",
+    "PaxSenixApiKey",
+];
 
 static MONOTONIC_NONCE: AtomicU64 = AtomicU64::new(1);
 
@@ -195,7 +200,7 @@ pub fn export_settings_to_string(
     let mut settings_val = serde_json::to_value(&clone)
         .map_err(|e| VnCoreError::Failure(format!("export serialize failed: {e}")))?;
     if let Some(obj) = settings_val.as_object_mut() {
-        for key in ["CodexUsageExecutable", "YouTubeApiKey", "SpotifySpDc"] {
+        for key in SECRET_FIELD_KEYS.into_iter().chain(["CodexUsageExecutable"]) {
             obj.remove(key);
         }
     }
@@ -244,6 +249,7 @@ pub fn import_settings_from_string(
 }
 
 fn extract_import_payload_json(raw_json: &str) -> Result<String, VnCoreError> {
+    let raw_json = raw_json.trim_start_matches('\u{feff}');
     if trim_unicode_whitespace(raw_json).is_empty() {
         return Err(VnCoreError::InvalidArg("settings file content is empty"));
     }
@@ -273,6 +279,7 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
         target.codex_usage_executable = String::new();
         target.you_tube_api_key = Some(String::new());
         target.spotify_sp_dc = Some(String::new());
+        target.obs_websocket_password = Some(String::new());
         return;
     };
     target.enable_ai_usage_monitoring = c.enable_ai_usage_monitoring;
@@ -281,6 +288,9 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
         .clone_from(&c.codex_usage_executable);
     target.you_tube_api_key.clone_from(&c.you_tube_api_key);
     target.spotify_sp_dc.clone_from(&c.spotify_sp_dc);
+    target
+        .obs_websocket_password
+        .clone_from(&c.obs_websocket_password);
 }
 
 /// Merges live credentials and accepted consent into a backup snapshot during preset rollback.
@@ -295,6 +305,9 @@ pub fn merge_live_secrets_into_backup(
         .you_tube_api_key
         .clone_from(&current.you_tube_api_key);
     target.spotify_sp_dc.clone_from(&current.spotify_sp_dc);
+    target
+        .obs_websocket_password
+        .clone_from(&current.obs_websocket_password);
     target
         .codex_usage_executable
         .clone_from(&current.codex_usage_executable);
@@ -771,14 +784,14 @@ impl SettingsStoreCore {
         if !self.settings_path.exists() {
             return self.init_missing_settings(ctx);
         }
-        let Ok(raw) = fs::read_to_string(&self.settings_path) else {
+        let Some(bytes) = read_with_retry(&self.settings_path) else {
             self.load_failed = true;
             return StoreLoadResult {
                 settings: fallback_corrupt_defaults(),
                 warnings: Vec::new(),
             };
         };
-        self.load_from_raw(&raw, stamp, ctx)
+        self.load_from_raw(decode_settings_text(&bytes).trim_start_matches('\u{feff}'), stamp, ctx)
     }
 
     fn init_missing_settings(&mut self, ctx: &StoreContext<'_>) -> StoreLoadResult {
@@ -1118,6 +1131,38 @@ impl SettingsStoreCore {
             .ok()?;
         file.write_all(body.as_bytes()).ok()?;
         Some(path)
+    }
+}
+
+/// Reads `path`, retrying briefly: a backup tool or antivirus scan that holds the file open at start-up must not
+/// make the app run on defaults (which also blocks every save) for the whole session.
+fn read_with_retry(path: &Path) -> Option<Vec<u8>> {
+    for attempt in 0..5 {
+        match fs::read(path) {
+            Ok(bytes) => return Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) if attempt < 4 => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => {}
+        }
+    }
+    None
+}
+
+/// The text of a settings file: UTF-8, or UTF-16 as Windows PowerShell and Notepad can save it; invalid bytes
+/// become U+FFFD so one stray byte costs one character, not the whole file.
+fn decode_settings_text(bytes: &[u8]) -> String {
+    let utf16 = |rest: &[u8], le: bool| {
+        let units = rest.chunks_exact(2).map(|p| {
+            if le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) }
+        });
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect()
+    };
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, false),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
     }
 }
 
@@ -1558,6 +1603,29 @@ mod tests {
     }
 
     #[test]
+    fn read_with_retry_returns_the_file_and_gives_up_on_a_missing_one() {
+        let dir = temp_dir("read-retry");
+        let path = dir.join("settings.json");
+        assert_eq!(read_with_retry(&path), None);
+        fs::write(&path, b"{}").unwrap();
+        assert_eq!(read_with_retry(&path).as_deref(), Some(&b"{}"[..]));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn utf16_and_lossy_utf8_settings_text_decode() {
+        let json = "{\"Width\":\"é\"}";
+        let mut le = vec![0xFF, 0xFE];
+        le.extend(json.encode_utf16().flat_map(u16::to_le_bytes));
+        let mut be = vec![0xFE, 0xFF];
+        be.extend(json.encode_utf16().flat_map(u16::to_be_bytes));
+        assert_eq!(decode_settings_text(&le), json);
+        assert_eq!(decode_settings_text(&be), json);
+        assert_eq!(decode_settings_text(json.as_bytes()), json);
+        assert_eq!(decode_settings_text(b"a\xFFb"), "a\u{fffd}b");
+    }
+
+    #[test]
     fn edit_session_preview_commit_revert_reset() {
         let initial = NotchSettings {
             width: 230,
@@ -1588,6 +1656,7 @@ mod tests {
             enable_ai_usage_monitoring: true,
             codex_usage_executable: r"C:\tools\codex.exe".to_owned(),
             you_tube_api_key: Some("local-yt-secret".to_owned()),
+            obs_websocket_password: Some("local-obs-secret".to_owned()),
             enable_spotify_canvas: true,
             allow_online_canvas: true,
             spotify_canvas_consent_version: 1,
@@ -1597,6 +1666,8 @@ mod tests {
             export_settings_to_string(&current, "2.4.2", "2026-11-26T00:00:00Z").unwrap();
         assert!(!exported.contains("YouTubeApiKey"));
         assert!(!exported.contains("CodexUsageExecutable"));
+        assert!(!exported.contains("ObsWebsocketPassword"));
+        assert!(!exported.contains("local-obs-secret"));
 
         let tampered = r#"{"format":"vns","settings":{"SettingsVersion":14,"Width":420,"GpuPreference":2,"ProcessPriority":"High","YouTubeApiKey":"attacker","CodexUsageExecutable":"evil.exe","EnableAiUsageMonitoring":false,"EnableSpotifyCanvas":true,"AllowOnlineCanvas":true,"SpotifyCanvasConsentVersion":1,"NavTabOrder":"Media,Timer"}}"#;
         let (imported, restart) =
@@ -1606,6 +1677,10 @@ mod tests {
         assert_eq!(
             imported.you_tube_api_key.as_deref(),
             Some("local-yt-secret")
+        );
+        assert_eq!(
+            imported.obs_websocket_password.as_deref(),
+            Some("local-obs-secret")
         );
         assert_eq!(imported.codex_usage_executable, r"C:\tools\codex.exe");
         assert!(imported.enable_ai_usage_monitoring);

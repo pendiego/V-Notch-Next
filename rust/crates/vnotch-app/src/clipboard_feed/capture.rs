@@ -93,18 +93,22 @@ pub(super) fn run(ctx: &Ctx<'_>, signals: &Receiver<Signal>) {
             // A smaller quota applies now, not at the next hourly pass.
             next_prune = Instant::now();
         }
+        // Never sleep longer than a tick: a setting changed meanwhile (quota, delay, kinds) is read within a second.
         let wait = if cfg.auto_delete_sensitive {
             SENSITIVE_TICK
         } else {
-            next_prune.saturating_duration_since(Instant::now())
+            next_prune
+                .saturating_duration_since(Instant::now())
+                .min(SENSITIVE_TICK)
         };
         match signals.recv_timeout(wait) {
             Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             Ok(Signal::Clipboard) => {
-                if !settle(signals, cfg.settle) {
+                // `cfg` is as old as the wait: the copy follows the settings of the moment it settles.
+                if !settle(signals, Config::now().settle) {
                     return;
                 }
-                capture_current(ctx, &cfg, &mut last_seen);
+                capture_current(ctx, &Config::now(), &mut last_seen);
             }
             Err(RecvTimeoutError::Timeout) => {}
         }

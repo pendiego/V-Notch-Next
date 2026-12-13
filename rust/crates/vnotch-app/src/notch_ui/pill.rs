@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use crate::widgets::canvas::shim::{D2D_RECT_F, Result};
+use crate::widgets::canvas::shim::{RectF, Result};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use vnotch_core::settings::model::NotchSettings;
 
@@ -20,10 +20,10 @@ use super::pill_cx::PillCx;
 use crate::ai_feed::AiUsageFeed;
 use crate::debug_samples;
 use crate::draw::LocalTime;
-use crate::gfx::{PillEdge, PillMotion};
 use crate::localsend::SendPill;
 use crate::media_art::Artwork;
 use crate::media_feed::MediaConfig;
+use crate::pill_motion::{PillEdge, PillMotion};
 use crate::pill_status::PillStatus;
 use crate::slint_ui::generated::PillItem;
 use crate::theme;
@@ -33,14 +33,14 @@ use crate::widgets::bluetooth_pill::BluetoothPill;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::effects::{PillLine, pill_line_path};
 use crate::widgets::media_page::{MediaPage, draw_pin_badge};
+use crate::widgets::notch_chrome::{
+    DEFAULT_PILL_SETTING_WIDTH, ISLAND_DEFAULT_SETTING_WIDTH, pill_width_for_setting,
+    visualizer_for,
+};
 use crate::widgets::pill_look::PillLook;
 use crate::widgets::pill_readout::{self, PillReadout};
 use crate::widgets::pill_width::PillContent;
 use crate::widgets::sensors::Sensors;
-use crate::widgets::shell::{
-    DEFAULT_PILL_SETTING_WIDTH, ISLAND_DEFAULT_SETTING_WIDTH, pill_width_for_setting,
-    visualizer_for,
-};
 use crate::widgets::{
     agents_glance, idle_pill, music_pill, pill_garland, pill_pet, privacy_dot, recording_glance,
     send_glance,
@@ -89,7 +89,7 @@ pub(crate) struct PillFrame {
 struct Scene<'a> {
     cx: &'a PillCx,
     /// The pill in pixels.
-    area: D2D_RECT_F,
+    area: RectF,
     time: &'a LocalTime,
     input: &'a PillIn,
     now: f64,
@@ -161,7 +161,7 @@ impl PillModel {
         crate::visualizer::configure_audio_device(&cfg.visualizer_audio_device_id);
         self.visualizer
             .borrow_mut()
-            .set_target_fps(crate::widgets::animation_rate(cfg));
+            .set_target_fps(crate::widgets::notch_chrome::animation_rate(cfg));
         self.media.configure(MediaConfig::from_settings(cfg));
     }
 
@@ -458,7 +458,7 @@ impl PillModel {
         let time = sampled.unwrap_or_else(LocalTime::now);
         let scene = Scene {
             cx: &cx,
-            area: D2D_RECT_F {
+            area: RectF {
                 left: 0.0,
                 top: 0.0,
                 right: input.size.0 * s,
@@ -662,7 +662,12 @@ impl PillModel {
             edge: PillEdge {
                 left: area.left,
                 width: area.right - area.left,
-                radius: cfg.pill_radius_percent as f32 / 100.0 * height,
+                // The body's own radius: half the height on the island, the setting's share otherwise (`metrics_from`).
+                radius: if cfg.enable_dynamic_island_mode {
+                    0.5
+                } else {
+                    cfg.pill_radius_percent as f32 / 100.0
+                } * height,
                 scale: scene.input.scale,
                 motion,
             },

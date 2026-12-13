@@ -1,10 +1,6 @@
 //! Ambient blurred album-art backdrop and adaptive palette colours for the Media page
 //! (`MainWindow.MediaBackground.cs`).
 
-#[cfg(not(windows))]
-use crate::widgets::canvas::shim::{D2D_RECT_F, Matrix3x2, Result, Vector2};
-use std::mem::ManuallyDrop;
-
 use vnotch_core::imaging::SubjectBounds;
 use vnotch_core::imaging::blur::{
     FastBlurParams, SubjectBlurParams, fast_blur_bgra32, subject_blur_bgra32,
@@ -12,30 +8,13 @@ use vnotch_core::imaging::blur::{
 use vnotch_core::imaging::palette::{
     compute_brightness_dim, extract_advanced_palette, get_adaptive_blur_opacity,
 };
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F, D2D1_GRADIENT_STOP};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
-    D2D1_LAYER_OPTIONS1_NONE, D2D1_LAYER_PARAMETERS1, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
-    ID2D1RadialGradientBrush, ID2D1RenderTarget,
-};
-#[cfg(windows)]
-use windows::core::{Interface, Result};
-#[cfg(windows)]
-use windows_numerics::{Matrix3x2, Vector2};
 
-use super::art::{ArtCache, ArtShape};
 use super::media_page::GLOW_INNER;
-use super::shell::NotchSpace;
 use crate::draw::Color;
-#[cfg(windows)]
-use crate::draw::DrawCx;
 use crate::media_art::Artwork;
 use crate::media_tint::{
-    self, BLUR_DARKEN, PRIMARY_MASK, Palette, RadialMask, RawPalette, Rect, Rgb, Rgba,
-    SECONDARY_MASK, artist_tint, darkness_boost, lift_dark, luminance, progress_dark,
-    resample_bgra, resolve_palette, title_tint,
+    BLUR_DARKEN, Palette, RawPalette, Rgb, Rgba, artist_tint, darkness_boost, lift_dark, luminance,
+    progress_dark, resample_bgra, resolve_palette, title_tint,
 };
 use crate::theme;
 
@@ -73,12 +52,10 @@ impl Default for MediaColors {
 pub(crate) struct MediaBackground {
     generation: Option<u64>,
     blurred: Option<Artwork>,
-    cache: ArtCache,
     colors: MediaColors,
     backdrop_opacity: f32,
     dim_opacity: f32,
     glow: Option<Artwork>,
-    glow_cache: ArtCache,
 }
 
 impl MediaBackground {
@@ -145,68 +122,6 @@ impl MediaBackground {
             return MediaColors::default();
         }
         self.colors
-    }
-
-    #[cfg(windows)]
-    /// The cover's soft halo, filling `bounds` (pixels) behind the cover.
-    pub(crate) fn draw_glow(&self, cx: &DrawCx<'_>, bounds: (f32, f32, f32, f32)) -> Result<()> {
-        let Some(glow) = self.glow.as_ref() else {
-            return Ok(());
-        };
-        let rect = D2D_RECT_F {
-            left: bounds.0,
-            top: bounds.1,
-            right: bounds.0 + bounds.2,
-            bottom: bounds.1 + bounds.3,
-        };
-        let shape = ArtShape {
-            rect,
-            radius: 0.0,
-            opacity: 1.0,
-        };
-        self.glow_cache.fill(cx, shape, glow)
-    }
-
-    #[cfg(windows)]
-    /// Draws the two radial-masked blurred layers and brightness dim overlay behind the Media page.
-    pub(crate) fn draw(
-        &self,
-        cx: &DrawCx<'_>,
-        space: &NotchSpace,
-        size_dip: (f32, f32),
-    ) -> Result<()> {
-        let Some(blurred) = self.blurred.as_ref() else {
-            return Ok(());
-        };
-        if self.backdrop_opacity <= 0.001 {
-            return Ok(());
-        }
-        let fp = media_tint::footprint(f64::from(size_dip.0), f64::from(size_dip.1));
-        draw_layer(
-            cx,
-            &self.cache,
-            blurred,
-            (
-                space_rect(space, fp.primary),
-                PRIMARY_MASK,
-                self.backdrop_opacity,
-            ),
-        )?;
-        draw_layer(
-            cx,
-            &self.cache,
-            blurred,
-            (
-                space_rect(space, fp.secondary),
-                SECONDARY_MASK,
-                self.backdrop_opacity * 0.85,
-            ),
-        )?;
-        if self.dim_opacity > 0.001 {
-            let alpha = (self.dim_opacity * 255.0).clamp(0.0, 255.0) as u8;
-            cx.rounded_rect(space.rect((0.0, 0.0), size_dip), 0.0, Color(0, 0, 0, alpha))?;
-        }
-        Ok(())
     }
 }
 
@@ -297,86 +212,6 @@ fn premultiply_bgra(straight: &[u8]) -> Vec<u8> {
         px[2] = ((u16::from(px[2]) * a + 127) / 255) as u8;
     }
     out
-}
-
-#[cfg(windows)]
-fn draw_layer(
-    cx: &DrawCx<'_>,
-    cache: &ArtCache,
-    blurred: &Artwork,
-    (bounds, mask, opacity): (D2D_RECT_F, RadialMask, f32),
-) -> Result<()> {
-    let brush = radial_mask_brush(cx, bounds, mask)?;
-    let mut params = D2D1_LAYER_PARAMETERS1 {
-        contentBounds: bounds,
-        geometricMask: ManuallyDrop::new(None),
-        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-        maskTransform: Matrix3x2::identity(),
-        opacity,
-        opacityBrush: ManuallyDrop::new(Some(brush.cast()?)),
-        layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-    };
-    let shape = ArtShape {
-        rect: bounds,
-        radius: 0.0,
-        opacity: 1.0,
-    };
-    // SAFETY: layer push/pop pair on the live context within BeginDraw/EndDraw; `params` outlives push.
-    unsafe {
-        cx.dc.PushLayer(&raw const params, None);
-        let result = cache.fill(cx, shape, blurred);
-        cx.dc.PopLayer();
-        ManuallyDrop::drop(&mut params.opacityBrush);
-        result
-    }
-}
-
-#[cfg(windows)]
-fn radial_mask_brush(
-    cx: &DrawCx<'_>,
-    bounds: D2D_RECT_F,
-    mask: RadialMask,
-) -> Result<ID2D1RadialGradientBrush> {
-    let stops = mask.stops.map(|(position, a)| D2D1_GRADIENT_STOP {
-        position: position as f32,
-        color: D2D1_COLOR_F {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: f32::from(a) / 255.0,
-        },
-    });
-    let width = bounds.right - bounds.left;
-    let height = bounds.bottom - bounds.top;
-    let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-        center: Vector2 {
-            X: bounds.left + mask.center.0 as f32 * width,
-            Y: bounds.top + mask.center.1 as f32 * height,
-        },
-        gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
-        radiusX: mask.radius.0 as f32 * width,
-        radiusY: mask.radius.1 as f32 * height,
-    };
-    let target: &ID2D1RenderTarget = cx.dc;
-    // SAFETY: plain COM calls on the live render target; `stops` and `props` outlive the calls.
-    unsafe {
-        let collection =
-            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-        target.CreateRadialGradientBrush(&raw const props, None, &collection)
-    }
-}
-
-fn space_rect(space: &NotchSpace, rect: Rect) -> D2D_RECT_F {
-    let (left, top, width, height) = space.rect(
-        (rect.x as f32, rect.y as f32),
-        (rect.width as f32, rect.height as f32),
-    );
-    D2D_RECT_F {
-        left,
-        top,
-        right: left + width,
-        bottom: top + height,
-    }
 }
 
 /// A soft halo of `color` for the cover: opaque under the cover's footprint `inner` (a fraction of the glow box), fading

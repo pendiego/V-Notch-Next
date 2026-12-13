@@ -13,16 +13,9 @@ use self::unavailable::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_ne
 use vnotch_core::perf::{PerfHealthLevel, PerfSampleInput, PerfSnapshot, SystemMonitorState};
 #[cfg(windows)]
 use vnotch_rust::sys::m03::{PerfMonitorHost, find_best_gpu_adapter, sysmon_sample_network};
-#[cfg(windows)]
-use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-#[cfg(windows)]
-use windows::core::Result;
 
 use crate::draw::Color;
 #[cfg(windows)]
-use crate::draw::{DrawCx, FitText, LocalTime, Weight, Widget};
-#[cfg(windows)]
-use crate::gfx::{Gfx, Scene};
 use crate::i18n;
 use crate::visualizer::primary_refresh_hz;
 
@@ -73,28 +66,11 @@ const SECOND_MS: f64 = 1000.0;
 const FPS_WINDOW_MS: f64 = 400.0;
 /// Longer frame gaps are idle time, not slow frames (C# `UpdateFrameTimeMetrics`).
 const MAX_FRAME_GAP_MS: f64 = 100.0;
-/// Length of the Liquid Glass sample window, in ms (C# `UpdateGlassMetrics`).
-const GLASS_WINDOW_MS: f64 = 400.0;
 /// Newest bottleneck alerts shown.
 const ALERT_LINES: usize = 2;
-#[cfg(windows)]
-/// Content opacity above which the page, and so the panel, is drawn; the same threshold `gfx` uses.
-const PANEL_VISIBLE_ALPHA: f32 = 0.01;
-#[cfg(windows)]
-/// Panel font size and line height, in DIPs.
-const FONT_DIP: f32 = 10.0;
-#[cfg(windows)]
-const LINE_DIP: f32 = 13.0;
-#[cfg(windows)]
-/// Panel inset from the notch edges, in DIPs.
-const INSET_DIP: f32 = 10.0;
 /// Shown when no GPU adapter is found (C# `GpuMonitorService`).
 const DEFAULT_GPU_NAME: &str = "DirectX Display Adapter";
 
-#[cfg(windows)]
-const BACKDROP: Color = Color(6, 6, 6, 232);
-#[cfg(windows)]
-const BODY: Color = Color(238, 238, 238, 255);
 const NOMINAL: Color = crate::theme::OK;
 const WARNING: Color = crate::theme::WARN;
 const CRITICAL: Color = crate::theme::DANGER;
@@ -129,47 +105,6 @@ impl DebugHud {
             (false, true) => *slot = None,
             _ => {}
         }
-    }
-
-    /// The timer period the notch needs next: the panel's period while the page is open, or the shell's
-    /// `ambient_ms` when that is shorter. `None` when the HUD needs no timer.
-    #[must_use]
-    pub fn pace(&self, ambient_ms: Option<u32>, open: bool) -> Option<u32> {
-        let panel_ms = (open && self.session.borrow().is_some()).then_some(PANEL_PERIOD_MS);
-        match (ambient_ms, panel_ms) {
-            (Some(ambient), Some(panel)) => Some(ambient.min(panel)),
-            (ambient, panel) => ambient.or(panel),
-        }
-    }
-
-    #[cfg(windows)]
-    /// Draws one frame through `gfx`, with the panel over `page` while the HUD is on. Measures the frame
-    /// and the Liquid Glass submission when it is on.
-    ///
-    /// # Errors
-    /// Returns the failing Direct2D / `DirectWrite` call from `gfx`.
-    pub fn render(&self, gfx: &Gfx, scene: &Scene, page: &dyn Widget) -> Result<()> {
-        let mut slot = self.session.borrow_mut();
-        let Some(session) = slot.as_mut() else {
-            return gfx.render(scene, page);
-        };
-        let now = self.clock_ms();
-        session.record_frame(now, scene.glass.is_some());
-        if scene.content_alpha > PANEL_VISIBLE_ALPHA {
-            session.sample(now);
-        }
-        let started = Instant::now();
-        let drawn = gfx.render(
-            scene,
-            &Layer {
-                page,
-                session: &*session,
-            },
-        );
-        if scene.glass.is_some() && drawn.is_ok() {
-            session.record_glass(now, started.elapsed().as_secs_f64() * 1000.0);
-        }
-        drawn
     }
 
     /// One tick of the Slint notch, which draws no `gfx` frame: counts the frame (the Slint notch has no glass skin yet), resamples the OS counters once per
@@ -266,11 +201,6 @@ impl Session {
         if !glass_on {
             self.glass = GlassMeter::default();
         }
-    }
-
-    /// Counts one presented glass frame that took `latency_ms` to submit.
-    fn record_glass(&mut self, now: f64, latency_ms: f64) {
-        self.glass.record(now, latency_ms);
     }
 
     /// Resamples the OS counters and rebuilds the panel text, once per panel period.
@@ -450,85 +380,12 @@ struct GlassMeter {
     reading: Option<(f64, f64)>,
 }
 
-impl GlassMeter {
-    fn record(&mut self, now: f64, latency_ms: f64) {
-        self.count += 1;
-        self.latency_ms = latency_ms;
-        let (start, base) = *self.window.get_or_insert((now, self.count - 1));
-        let elapsed = now - start;
-        if elapsed < GLASS_WINDOW_MS {
-            return;
-        }
-        let fps = ((self.count - base) as f64 * SECOND_MS / elapsed).round();
-        let latency = if fps > 0.0 {
-            (self.latency_ms * 10.0).round() / 10.0
-        } else {
-            0.0
-        };
-        self.reading = Some((fps, latency));
-        self.window = Some((now, self.count));
-    }
-}
-
 /// The text the panel shows, built once per panel period.
 struct Panel {
     left: String,
     right: String,
     badge: String,
     badge_color: Color,
-}
-
-#[cfg(windows)]
-impl Panel {
-    fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F) -> Result<()> {
-        let (width, height) = (area.right - area.left, area.bottom - area.top);
-        cx.rounded_rect((area.left, area.top, width, height), 0.0, BACKDROP)?;
-        let inset = INSET_DIP * cx.scale;
-        let column = width / 2.0 - 2.0 * inset;
-        let top = area.top + inset;
-        let left_x = area.left + inset;
-        let right_x = area.left + width / 2.0 + inset;
-        wrapped(cx, &self.left, BODY, (left_x, top, column))?;
-        let badge = wrapped(cx, &self.badge, self.badge_color, (right_x, top, column))?;
-        wrapped(cx, &self.right, BODY, (right_x, top + badge, column))?;
-        Ok(())
-    }
-}
-
-#[cfg(windows)]
-/// Draws `text` wrapped at `bounds` = `(x, y, width)` and returns the drawn height.
-fn wrapped(cx: &DrawCx<'_>, text: &str, color: Color, bounds: (f32, f32, f32)) -> Result<f32> {
-    let block = FitText {
-        text,
-        size: FONT_DIP * cx.scale,
-        line_height: LINE_DIP * cx.scale,
-        weight: Weight::Bold,
-        color,
-        centered: false,
-    };
-    cx.text_wrapped(&block, (bounds.0, bounds.1), bounds.2)
-}
-
-#[cfg(windows)]
-/// The page with the HUD panel drawn over it.
-struct Layer<'a> {
-    page: &'a dyn Widget,
-    session: &'a Session,
-}
-
-#[cfg(windows)]
-impl Widget for Layer<'_> {
-    fn draw(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
-        self.page.draw(cx, area, time)?;
-        match self.session.panel.as_ref() {
-            Some(panel) => panel.draw(cx, area),
-            None => Ok(()),
-        }
-    }
-
-    fn draw_collapsed(&self, cx: &DrawCx<'_>, area: D2D_RECT_F, time: &LocalTime) -> Result<()> {
-        self.page.draw_collapsed(cx, area, time)
-    }
 }
 
 fn health_badge(level: PerfHealthLevel) -> (String, Color) {
