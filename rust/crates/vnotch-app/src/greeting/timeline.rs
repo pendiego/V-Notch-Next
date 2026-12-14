@@ -16,8 +16,8 @@ pub const EXPAND_RADIUS_MS: f64 = 400.0;
 pub const STROKES_AT_MS: f64 = APPEAR_MS + EXPAND_MS;
 /// Dismissal follows the last stroke's end by this much (`ScheduleGreetingDismiss(1500)`).
 pub const DISMISS_HOLD_MS: f64 = 1500.0;
-/// Handwriting overlay fade-out (`DismissGreeting`, `CubicEase` in, 500 ms).
-pub const FADE_MS: f64 = 500.0;
+/// Handwriting overlay fade-out (`DismissGreeting`; shortened from 500 ms and eased out so the writing leaves at once).
+pub const FADE_MS: f64 = 300.0;
 /// Size tween back to collapsed (`_dur500`, `_easeExpOut6`).
 pub const COLLAPSE_MS: f64 = 500.0;
 /// Corner radius tween back to collapsed (`AnimateCornerRadius(_, 350 ms)`).
@@ -106,7 +106,7 @@ impl Timeline {
             STROKES_AT_MS + last_stroke_end_ms.max(DOT_FADE_AT_MS + DOT_FADE_MS),
             fade_at,
         );
-        let fade = Anim::new(1.0, 0.0, FADE_MS, Ease::CubicIn).delayed(fade_at);
+        let fade = Anim::new(1.0, 0.0, FADE_MS, Ease::CubicOut).delayed(fade_at);
         let appear = Anim::new(0.0, 1.0, APPEAR_MS, Ease::QuadOut);
         let privacy = Anim::new(0.0, 1.0, PRIVACY_RESTORE_MS, Ease::PowerOut(3.0)).delayed(end);
         Self {
@@ -242,12 +242,12 @@ mod tests {
 
     #[test]
     fn hello_schedule_matches_the_csharp_timeline() {
-        // Strokes at 1000 ms, the second stroke ends at 4700 ms, dismissal 1500 ms later (6200), a 500 ms fade,
-        // the 500 ms collapse, so the greeting ends at 7200 ms.
+        // Strokes at 1000 ms, the second stroke ends at 4700 ms, dismissal 1500 ms later (6200), a 300 ms fade,
+        // the 500 ms collapse, so the greeting ends at 7000 ms.
         let t = Timeline::new(COLLAPSED, EXPANDED, HELLO_LAST_END);
         assert!(close(fade_at(&t), 6200.0));
-        assert!(close(t.collapse_at, 6700.0));
-        assert!(close(t.end, 7200.0));
+        assert!(close(t.collapse_at, 6500.0));
+        assert!(close(t.end, 7000.0));
     }
 
     #[test]
@@ -255,7 +255,7 @@ mod tests {
         // `totalDurationMs = 3420 + 480 + 1500` after the strokes start: the dismissal at 1000 + 5400.
         let t = Timeline::new(COLLAPSED, EXPANDED, VIETNAMESE_LAST_END);
         assert!(close(fade_at(&t), 6400.0));
-        assert!(close(t.end, 7400.0));
+        assert!(close(t.end, 7200.0));
     }
 
     #[test]
@@ -316,10 +316,10 @@ mod tests {
         assert_eq!(t.content_alpha(APPEAR_MS - 1.0), 0.0);
         assert_eq!(t.content_alpha(APPEAR_MS), 1.0);
         assert_eq!(t.content_alpha(fade_at(&t)), 1.0);
-        // CubicEase in: at half the fade, 1 - 0.5^3.
+        // CubicEase out, falling: at half the fade, 1 - 0.875.
         assert!(close(
             f64::from(t.content_alpha(fade_at(&t) + FADE_MS / 2.0)),
-            0.875
+            0.125
         ));
         assert_eq!(t.content_alpha(t.collapse_at), 0.0);
     }

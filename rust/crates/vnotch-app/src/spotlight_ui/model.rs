@@ -34,6 +34,8 @@ use super::rows::{Group, Icon, Row, chip_label, confirm_key, group_rows, header_
 const DEBOUNCE_MS: f64 = 60.0;
 /// Duration of the open animation.
 const OPEN_MS: f64 = 220.0;
+/// Duration of the close animation: shorter than the open one.
+const CLOSE_MS: f64 = 120.0;
 /// Rows scrolled per wheel notch.
 const WHEEL_ROWS: f32 = 3.0;
 /// Most engine messages taken from the queue per tick.
@@ -123,6 +125,8 @@ pub struct Spotlight {
     pending: bool,
     activated: bool,
     hide_requested: bool,
+    /// Whether the close animation has started; the bar hides when it ends.
+    closing: bool,
     /// Counts changes of what the rows show besides the selection: new results and arrived icons.
     rows_rev: u64,
     engine: Option<Engine>,
@@ -151,6 +155,7 @@ impl Spotlight {
             pending: false,
             activated: false,
             hide_requested: false,
+            closing: false,
             rows_rev: 0,
             engine: None,
             #[cfg(windows)]
@@ -203,7 +208,10 @@ impl Spotlight {
         self.activated = false;
         self.hide_requested = false;
         self.rows_rev += 1;
-        self.open_anim = Tween::at(0.0);
+        if !self.closing {
+            self.open_anim = Tween::at(0.0);
+        }
+        self.closing = false;
         self.open_anim.retarget(now_ms(), 1.0, OPEN_MS);
         self.send_query("");
     }
@@ -234,6 +242,9 @@ impl Spotlight {
 
     /// A key the text field does not own. Returns whether the bar took it; an untaken key goes to the field.
     pub fn key(&mut self, key: Key, Mods { ctrl, shift }: Mods) -> bool {
+        if self.closing {
+            return true;
+        }
         if ctrl {
             return self.on_ctrl(key);
         }
@@ -272,7 +283,7 @@ impl Spotlight {
 
     /// The pointer pressed the row in on-screen `slot`: select it and run it.
     pub fn press(&mut self, slot: usize) {
-        if slot < self.slots() {
+        if !self.closing && slot < self.slots() {
             self.select_slot(slot);
             self.activate(false);
         }
@@ -544,10 +555,25 @@ impl Spotlight {
         self.open_anim.value(now_ms()) as f32
     }
 
-    /// Whether the open animation has reached its end.
+    /// Starts the close animation from wherever the open one is; a no-op while it runs. The bar hides once
+    /// [`Self::closed`].
+    pub fn begin_close(&mut self) {
+        if !self.closing {
+            self.closing = true;
+            self.open_anim.retarget(now_ms(), 0.0, CLOSE_MS);
+        }
+    }
+
+    /// Whether the close animation runs or has run; [`Self::open`] clears it.
     #[must_use]
-    pub fn open_done(&self) -> bool {
-        self.open_anim.done(now_ms())
+    pub const fn closing(&self) -> bool {
+        self.closing
+    }
+
+    /// Whether the close animation has reached its end.
+    #[must_use]
+    pub fn closed(&self) -> bool {
+        self.closing && self.open_anim.done(now_ms())
     }
 }
 
@@ -597,6 +623,15 @@ mod tests {
         assert!(b.key(Key::Escape, Mods::default()));
         assert!(b.take_hide());
         assert!(!b.take_hide());
+    }
+
+    #[test]
+    fn a_closing_bar_takes_every_key_and_does_not_close_before_the_animation_ends() {
+        let mut b = bar();
+        assert!(!b.key(Key::Home, Mods::default()));
+        b.begin_close();
+        assert!(b.key(Key::Home, Mods::default()));
+        assert!(!b.closed());
     }
 
     #[test]

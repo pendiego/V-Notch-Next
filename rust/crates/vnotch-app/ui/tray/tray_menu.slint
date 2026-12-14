@@ -29,6 +29,8 @@ export component TrayMenuWindow inherits Window {
     // Behind the panel; transparent in the app, a flat colour in offscreen snapshots.
     in property <color> backdrop: transparent;
     out property <length> corner: Midnight.r-md;
+    // Enter motion, 0 to 1, driven from Rust when the menu is shown.
+    in property <float> open-progress: 1;
 
     public function focus-menu() {
         keys.focus();
@@ -58,6 +60,8 @@ export component TrayMenuWindow inherits Window {
         border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
         clip: true;
+        opacity: clamp(root.open-progress, 0.0, 1.0);
+        transform-scale: 0.96 + 0.04 * clamp(root.open-progress, 0.0, 1.0);
 
         keys := FocusScope {
             key-pressed(event) => {

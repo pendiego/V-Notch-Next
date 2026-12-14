@@ -42,8 +42,8 @@ const STALE_EDITOR: Duration = Duration::from_millis(500);
 /// The completion overlay's flashing text ticks at the folded pill's ambient period; the page wakes at 10 Hz.
 const ANALOG_PERIOD: Duration = Duration::from_millis(33);
 const IDLE_PERIOD: Duration = Duration::from_millis(100);
-/// Length of one digit or glyph roll and its curve (`flow.rs`).
-const FLOW_MS: f64 = 500.0;
+/// Length of one digit or glyph roll and its curve (`flow.rs`); the clock ticks every second, so the roll stays short.
+const FLOW_MS: f64 = 320.0;
 const FLOW_EASE: [f64; 4] = [0.23, 1.0, 0.32, 1.0];
 
 /// What a press on the page started.

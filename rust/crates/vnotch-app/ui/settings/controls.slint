@@ -198,7 +198,8 @@ export component Dropdown inherits FieldSurface {
                     y: i * 28px;
                     height: 28px;
                     border-radius: Midnight.r-xs;
-                    background: i == data.selected ? Midnight.s3 : (opt-ta.has-hover ? Midnight.s2 : transparent);
+                    background: i == data.selected ? Midnight.s3 : (opt-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0));
+                    animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
                     Text {
                         x: 10px;
@@ -467,7 +468,8 @@ export component ListBlock inherits Rectangle {
         width: parent.width;
         height: Theme.item-h;
         border-radius: Midnight.r-xs;
-        background: row-ta.has-hover ? Midnight.s2 : transparent;
+        background: row-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
         row-ta := TouchArea {
@@ -601,7 +603,8 @@ export component PresetList inherits VerticalLayout {
     for it[i] in data.items : Rectangle {
         min-height: 40px;
         border-radius: Midnight.r-xs;
-        background: pr-ta.has-hover ? Midnight.s2 : transparent;
+        background: pr-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
         pr-ta := TouchArea {

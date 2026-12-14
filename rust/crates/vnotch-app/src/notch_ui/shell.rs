@@ -563,10 +563,12 @@ impl Shell {
                 bridge.set_sag_path(path.as_str().into());
                 self.sag_shown = path;
             }
-            if self.liquid_moving(cfg)
+            // The reach keeps easing back after the liquid animation is switched off, so it needs frames to finish.
+            let settling = self.flow.settling();
+            if (self.liquid_moving(cfg) || settling)
                 && let Some(period) = self.liquid_period(
                     cfg,
-                    pointer_pulls(&rect, input.cursor, motion, cfg.pill_cursor_reach),
+                    settling || pointer_pulls(&rect, input.cursor, motion, cfg.pill_cursor_reach),
                 )
             {
                 wake = wake.min(Wake::After(period));

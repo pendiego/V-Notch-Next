@@ -23,7 +23,9 @@ const BLUR_RADIUS: i32 = 8;
 const BLUR_PASSES: i32 = 2;
 const SECONDARY: Color = Color(255, 255, 255, 0xB3);
 /// Side of the cover glow bitmap, stretched over the glow box.
-const GLOW_SIDE: u32 = 48;
+const GLOW_SIDE: u32 = 96;
+/// Corner radius of the cover, as a fraction of half the glow box (18 DIPs of 58.6).
+const GLOW_CORNER: f32 = 0.307;
 /// Opacity of the cover glow at the cover's edge.
 const GLOW_OPACITY: f32 = 0.5;
 
@@ -214,7 +216,7 @@ fn premultiply_bgra(straight: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A soft halo of `color` for the cover: opaque under the cover's footprint `inner` (a fraction of the glow box), fading
+/// A soft halo of `color` for the cover: full under the cover's rounded footprint `inner` (a fraction of the glow box), fading
 /// to nothing at the box edge. Built once per track.
 #[allow(
     clippy::cast_possible_truncation,
@@ -228,8 +230,11 @@ fn cover_glow(generation: u64, color: Color, inner: f32) -> Artwork {
         for x in 0..GLOW_SIDE {
             let u = (x as f32 + 0.5) / GLOW_SIDE as f32 * 2.0 - 1.0;
             let v = (y as f32 + 0.5) / GLOW_SIDE as f32 * 2.0 - 1.0;
-            let edge = ((1.0 - u.abs().max(v.abs())) / (1.0 - inner)).clamp(0.0, 1.0);
-            let a = (GLOW_OPACITY * edge * edge * 255.0) as u8;
+            // Distance outside the cover's rounded rectangle, so the halo hugs its corners instead of squaring off.
+            let (qx, qy) = (u.abs() - (inner - GLOW_CORNER), v.abs() - (inner - GLOW_CORNER));
+            let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - GLOW_CORNER;
+            let edge = (1.0 - d / (1.0 - inner)).clamp(0.0, 1.0);
+            let a = (GLOW_OPACITY * edge * edge * (3.0 - 2.0 * edge) * 255.0) as u8;
             let premul = |c: u8| (u16::from(c) * u16::from(a) / 255) as u8;
             bgra.extend_from_slice(&[premul(color.2), premul(color.1), premul(color.0), a]);
         }

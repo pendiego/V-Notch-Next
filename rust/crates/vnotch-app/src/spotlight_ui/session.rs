@@ -50,14 +50,19 @@ struct Bar {
     tick: Timer,
 }
 
-/// Opens the bar when it is hidden and hides it when it is shown: the Spotlight shortcut.
+/// Opens the bar when it is hidden or fading out, and starts its close when it is shown: the Spotlight shortcut.
 pub(super) fn toggle() {
     let Some(bar) = ensure() else {
         return;
     };
-    if bar.view.window().is_visible() {
-        hide(&bar);
-    } else {
+    let reopen = !bar.view.window().is_visible()
+        || bar.model.try_borrow_mut().is_ok_and(|mut model| {
+            model.closing() || {
+                model.begin_close();
+                false
+            }
+        });
+    if reopen {
         show(&bar);
     }
 }
@@ -169,11 +174,13 @@ fn settle(bar: &Bar) {
     if !bar.view.window().is_visible() {
         return;
     }
-    let close = bar
-        .model
-        .try_borrow_mut()
-        .is_ok_and(|mut model| model.take_hide());
-    if close {
+    let closed = bar.model.try_borrow_mut().is_ok_and(|mut model| {
+        if model.take_hide() {
+            model.begin_close();
+        }
+        model.closed()
+    });
+    if closed {
         hide(bar);
     } else {
         refresh(bar);
@@ -275,11 +282,7 @@ fn refresh(bar: &Bar) {
     view.set_strip_text(strip.into());
     view.set_strip_danger(danger);
     view.set_empty_message(model.empty_message().unwrap_or_default().into());
-    view.set_open_progress(if model.open_done() {
-        1.0
-    } else {
-        model.open_progress()
-    });
+    view.set_open_progress(model.open_progress());
     drop(model);
     #[cfg(windows)]
     clip(bar);

@@ -435,6 +435,18 @@ mod tests {
     }
 
     #[test]
+    fn shared_ease_outs_rise_monotonically_without_overshoot() {
+        for ease in [APPLE_OUT, TRAY_OUT] {
+            let mut last = 0.0;
+            for i in 1..=100 {
+                let v = ease.apply(f64::from(i) / 100.0);
+                assert!(v >= last - 1e-9 && v <= 1.0 + 1e-9, "{ease:?} at {i}: {v}");
+                last = v;
+            }
+        }
+    }
+
+    #[test]
     fn delayed_play_holds_the_start_value() {
         let mut motion = Motion::at(0.0);
         motion.play(100.0, Anim::new(4.0, 0.0, 300.0, APPLE_OUT).delayed(50.0));

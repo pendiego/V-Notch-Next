@@ -14,12 +14,15 @@ use super::model::{self, Answer, Buttons};
 use super::{Spec, fill};
 use crate::log;
 use crate::slint_ui::generated::{MessageDialogBridge, MessageDialogWindow};
+use crate::slint_ui::open_fade::OpenFade;
 #[cfg(windows)]
 use crate::slint_ui::native;
 #[cfg(windows)]
 use crate::spotlight_ui::place::{self, Target};
 
 const TAG: &str = "DIALOG";
+/// Duration of the box's enter motion.
+const OPEN_MS: f64 = 180.0;
 
 thread_local! {
     /// The box, created on the first use and kept until the Slint loop ends.
@@ -30,6 +33,7 @@ struct Dialog {
     view: MessageDialogWindow,
     /// The open box's buttons and the callback waiting for its answer; `None` while the box is hidden.
     pending: RefCell<Option<(Buttons, Box<dyn FnOnce(Answer)>)>>,
+    fade: OpenFade,
 }
 
 /// Opens a box for `spec`; `on_answer` runs with the answer when the user chooses one.
@@ -65,6 +69,12 @@ pub(super) fn show(spec: Spec, on_answer: Box<dyn FnOnce(Answer)>) {
             .window()
             .set_position(WindowPosition::Physical(PhysicalPosition::new(x, y)));
     }
+    let weak = dialog.view.as_weak();
+    dialog.fade.play(OPEN_MS, move |p| {
+        if let Some(view) = weak.upgrade() {
+            view.set_open_progress(p);
+        }
+    });
     if let Err(e) = dialog.view.show() {
         log::error(TAG, &format!("show: {e}"));
         let failed = dialog.pending.borrow_mut().take();
@@ -112,6 +122,7 @@ fn create() -> Result<Rc<Dialog>, String> {
     let dialog = Rc::new(Dialog {
         view,
         pending: RefCell::new(None),
+        fade: OpenFade::default(),
     });
     wire(&dialog);
     Ok(dialog)
