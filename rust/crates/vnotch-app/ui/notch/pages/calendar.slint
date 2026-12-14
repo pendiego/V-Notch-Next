@@ -1,0 +1,312 @@
+import { Midnight } from "../../theme/midnight.slint";
+// The Calendar page (`src/notch_ui/pages/calendar.rs`): events of the coming days from the iCal feeds, grouped under
+// day headers, the wheel turning the page. Rust computes the rows and their y; this file only draws them.
+
+export struct CalendarRowData {
+    // 0 day header, 1 event.
+    kind: int,
+    y: length,
+    // The header's label, or the event's title.
+    title: string,
+    // The header's date text (today and tomorrow).
+    sub: string,
+    // `HH:mm - HH:mm`, or the all-day word for an all-day event.
+    time: string,
+    place: string,
+    all-day: bool,
+    // Colour index of the feed the event came from.
+    source: int,
+    // 0 plain, 1 happening now, 2 over.
+    state: int,
+}
+
+export struct CalendarCellData {
+    // Day of the month; 0 for the blanks around the month.
+    day: int,
+    today: bool,
+    past: bool,
+    // The day has an event.
+    dot: bool,
+}
+
+export global CalendarBridge {
+    in property <[CalendarCellData]> cells;
+    in property <string> month-title;
+    // Seven one-letter weekday labels, Sunday first.
+    in property <[string]> weekdays;
+    in property <[CalendarRowData]> rows;
+    // The feed has not answered yet: placeholder rows shimmer where the rows will be.
+    in property <bool> loading;
+    // The text of an empty page (no source, no events, load error); empty while there are rows.
+    in property <string> message;
+    in property <string> message-icon;
+    in property <string> now-text;
+    // The `n/N` mark; empty when the rows fit one page.
+    in property <string> mark;
+    // The wheel moved: positive is up (previous page).
+    callback wheel(float);
+}
+
+component Glyph inherits Path {
+    in property <string> d;
+    viewbox-width: 256;
+    viewbox-height: 256;
+    commands: d;
+}
+
+// A placeholder shape: a well that a soft band of light crosses (see `battery.slint`).
+component Bone inherits Rectangle {
+    in property <length> sweep;
+    clip: true;
+    border-radius: self.height / 2;
+    background: Midnight.s2;
+    Rectangle {
+        x: root.sweep - root.absolute-position.x - self.width / 2;
+        width: 140px;
+        background: @linear-gradient(90deg, transparent 0%, Midnight.ink.with-alpha(0.07) 50%, transparent 100%);
+    }
+}
+
+component Header {
+    in property <CalendarRowData> data;
+    label := Text {
+        x: 8px;
+        y: 4px;
+        height: 16px;
+        width: min(self.preferred-width, root.width - 24px);
+        text: data.title;
+        font-size: Midnight.label;
+        font-weight: Midnight.semibold;
+        color: Midnight.ink;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    Text {
+        x: label.x + label.width + Midnight.sp-8;
+        y: 5px;
+        height: 14px;
+        width: max(0px, root.width - self.x - 16px);
+        text: data.sub;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+}
+
+component Event {
+    in property <CalendarRowData> data;
+    in property <string> now-text;
+    property <color> source-ink: data.source == 0 ? Midnight.accent : data.source == 1 ? Midnight.ok : data.source == 2 ? Midnight.warn : Midnight.ink2;
+    property <bool> now: data.state == 1;
+    property <length> text-left: 22px;
+    property <length> text-width: root.width - text-left - 12px - (now ? 44px : 0px);
+    opacity: data.state == 2 ? 0.45 : 1.0;
+
+    if now: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width - 8px;
+        height: 31px;
+        border-radius: Midnight.r-ctl;
+        background: Midnight.accent-soft;
+    }
+    Rectangle {
+        x: 8px;
+        y: 3px;
+        width: 3px;
+        height: 25px;
+        border-radius: Midnight.r-hair;
+        background: source-ink;
+    }
+    Text {
+        x: text-left;
+        y: 1px;
+        height: 16px;
+        width: text-width;
+        text: data.title;
+        font-size: Midnight.body;
+        font-weight: now ? Midnight.semibold : Midnight.medium;
+        color: Midnight.ink;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    Text {
+        x: text-left;
+        y: 16px;
+        height: 14px;
+        width: text-width;
+        text: data.place != "" ? data.time + "  \u{b7}  " + data.place : data.time;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: now ? Midnight.accent-ink : Midnight.ink3;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if now: Text {
+        x: root.width - 8px - 44px - 6px;
+        y: 2px;
+        height: 16px;
+        width: 44px;
+        text: root.now-text;
+        font-size: Midnight.caption;
+        font-weight: Midnight.bold;
+        color: Midnight.accent-ink;
+        horizontal-alignment: right;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+}
+
+// The month grid on the left: seven columns, today ringed, a dot under the days that have events.
+component MonthGrid {
+    property <length> cell-w: 22px;
+    property <length> cell-h: 19px;
+    Text {
+        x: 0px;
+        y: 0px;
+        width: 7 * cell-w;
+        height: 16px;
+        text: CalendarBridge.month-title;
+        font-size: Midnight.label;
+        font-weight: Midnight.semibold;
+        color: Midnight.ink;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    for w[i] in CalendarBridge.weekdays: Text {
+        x: i * cell-w;
+        y: 21px;
+        width: cell-w;
+        height: 12px;
+        text: w;
+        font-size: Midnight.caption;
+        font-weight: Midnight.medium;
+        color: Midnight.ink3;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+    for c[i] in CalendarBridge.cells: Rectangle {
+        x: mod(i, 7) * cell-w;
+        y: 36px + floor(i / 7) * cell-h;
+        width: cell-w;
+        height: cell-h;
+        if c.day > 0 && c.today: Rectangle {
+            x: 1px;
+            y: 0px;
+            width: parent.width - 2px;
+            height: 17px;
+            border-radius: Midnight.r-2xs;
+            background: Midnight.accent-soft;
+        }
+        if c.day > 0: Text {
+            width: parent.width;
+            height: 17px;
+            text: c.day;
+            font-size: Midnight.caption;
+            font-weight: c.today ? Midnight.bold : Midnight.regular;
+            color: c.today ? Midnight.accent-ink : c.past ? Midnight.ink3 : Midnight.ink2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if c.day > 0 && c.dot: Rectangle {
+            x: parent.width / 2 - 1.5px;
+            y: 16px;
+            width: 3px;
+            height: 3px;
+            border-radius: self.height / 2;
+            background: Midnight.accent;
+        }
+    }
+}
+
+export component CalendarPage {
+    // The wheel anywhere on the page. A non-interactive Flickable takes only the wheel and lets presses fall through
+    // to the shell (window drag); each wheel move is read as a direction and the viewport put back to the middle.
+    Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: root.height * 3;
+        content-y: -root.height;
+        changed content-y => {
+            if self.content-y != -root.height {
+                CalendarBridge.wheel(self.content-y > -root.height ? 1 : -1);
+                self.content-y = -root.height;
+            }
+        }
+    }
+
+    // Side margins are Midnight.pad: the pane stops 12 short of the edge, the highlight another 8 (see Event).
+    property <length> pane-x: 200px;
+    property <length> pane-w: root.width - pane-x - 12px;
+
+    MonthGrid { x: Midnight.pad; y: 44px; width: 7 * 22px; height: 150px; }
+    Rectangle { x: pane-x - 8px; y: 48px; width: 1px; height: root.height - 76px; background: Midnight.s2; }
+
+    for r in CalendarBridge.rows: Rectangle {
+        x: pane-x;
+        y: r.y;
+        width: pane-w;
+        height: r.kind == 0 ? 22px : 32px;
+        if r.kind == 0: Header { width: parent.width; height: parent.height; data: r; }
+        if r.kind == 1: Event { width: parent.width; height: parent.height; data: r; now-text: CalendarBridge.now-text; }
+    }
+
+    // See `battery.slint`: bindings are lazy, so `animation-tick()` asks for frames only while the bones show.
+    property <length> sweep: root.absolute-position.x - 140px + mod(animation-tick() / 1.6s, 1.0) * (root.width + 280px);
+    if CalendarBridge.loading && CalendarBridge.rows.length == 0: Rectangle {
+        x: pane-x;
+        Bone { x: 8px; y: 50px; width: 70px; height: 9px; sweep: root.sweep; }
+        for w[i] in [150px, 110px, 130px]: Rectangle {
+            y: 70px + i * 36px;
+            Bone { x: 8px; y: 4px; width: 3px; height: 22px; sweep: root.sweep; }
+            Bone { x: 22px; y: 6px; width: w; height: 9px; sweep: root.sweep; }
+            Bone { x: 22px; y: 20px; width: w * 0.6; height: 6px; sweep: root.sweep; }
+        }
+    }
+
+    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: Rectangle {
+        x: pane-x + pane-w / 2 - 32px;
+        y: 62px;
+        width: 64px;
+        height: 64px;
+        border-radius: self.height / 2;
+        background: Midnight.s1;
+    }
+    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: Glyph {
+        x: pane-x + pane-w / 2 - 16px;
+        y: 78px;
+        width: 32px;
+        height: 32px;
+        d: CalendarBridge.message-icon;
+        fill: Midnight.ink3;
+    }
+    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: Text {
+        x: pane-x + 8px;
+        y: 142px;
+        width: pane-w - 24px;
+        height: 18px;
+        text: CalendarBridge.message;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+        overflow: elide;
+    }
+    if CalendarBridge.mark != "": Text {
+        x: root.width - 120px;
+        y: root.height - 22px;
+        width: 100px;
+        height: 14px;
+        text: CalendarBridge.mark;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
+        horizontal-alignment: right;
+        vertical-alignment: top;
+    }
+}
