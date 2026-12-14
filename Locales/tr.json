@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "Gösterilen gün",
   "settings.calendar.refresh": "Yenileme sıklığı (dakika)",
   "settings.calendar.hideTitles": "Etkinlik başlıklarını gizle",
-  "calendar.busy": "Meşgul"
+  "calendar.busy": "Meşgul",
+  "nav.agents": "Ajanlar",
+  "agents.notRunning": "Çalışmıyor",
+  "agents.open": "Açık",
+  "agents.inUse": "Kullanımda",
+  "agents.running": "{0} çalışıyor"
 }

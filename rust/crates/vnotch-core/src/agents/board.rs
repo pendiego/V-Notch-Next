@@ -154,6 +154,20 @@ impl Board {
             .filter(|s| s.status(now_ms) != Status::Idle)
             .count()
     }
+
+    /// What the board knows about `agent`'s sessions at `now_ms`: their most urgent status, how many are not idle, and
+    /// the project and age of the most recently seen one.
+    #[must_use]
+    pub fn summary(&self, agent: Agent, now_ms: i64) -> super::presence::HookSummary {
+        let mine = || self.sessions.values().filter(move |s| s.agent == agent);
+        let newest = mine().max_by_key(|s| s.last_seen_ms);
+        super::presence::HookSummary {
+            status: mine().map(|s| s.status(now_ms)).max(),
+            active: mine().filter(|s| s.status(now_ms) != Status::Idle).count(),
+            project: newest.map_or_default(|s| s.project.clone()),
+            last_seen_age_ms: newest.map(|s| now_ms - s.last_seen_ms),
+        }
+    }
 }
 
 /// The board key of a session. A payload without a session id shares one key per agent.

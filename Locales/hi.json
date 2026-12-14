@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "दिखाए जाने वाले दिन",
   "settings.calendar.refresh": "हर (मिनट) में रिफ़्रेश करें",
   "settings.calendar.hideTitles": "इवेंट के शीर्षक छिपाएँ",
-  "calendar.busy": "व्यस्त"
+  "calendar.busy": "व्यस्त",
+  "nav.agents": "एजेंट",
+  "agents.notRunning": "नहीं चल रहा",
+  "agents.open": "खुला",
+  "agents.inUse": "उपयोग में",
+  "agents.running": "{0} चल रहे हैं"
 }

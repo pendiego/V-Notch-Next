@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "عدد الأيام المعروضة",
   "settings.calendar.refresh": "التحديث كل (دقائق)",
   "settings.calendar.hideTitles": "إخفاء عناوين الأحداث",
-  "calendar.busy": "مشغول"
+  "calendar.busy": "مشغول",
+  "nav.agents": "الوكلاء",
+  "agents.notRunning": "لا يعمل",
+  "agents.open": "مفتوح",
+  "agents.inUse": "قيد الاستخدام",
+  "agents.running": "{0} قيد التشغيل"
 }

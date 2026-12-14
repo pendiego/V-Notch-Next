@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "Показывать дней",
   "settings.calendar.refresh": "Обновлять каждые (минут)",
   "settings.calendar.hideTitles": "Скрывать названия событий",
-  "calendar.busy": "Занято"
+  "calendar.busy": "Занято",
+  "nav.agents": "Агенты",
+  "agents.notRunning": "Не запущен",
+  "agents.open": "Открыт",
+  "agents.inUse": "Используется",
+  "agents.running": "Запущено: {0}"
 }

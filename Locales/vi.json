@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "Số ngày hiển thị",
   "settings.calendar.refresh": "Làm mới mỗi (phút)",
   "settings.calendar.hideTitles": "Ẩn tiêu đề sự kiện",
-  "calendar.busy": "Bận"
+  "calendar.busy": "Bận",
+  "nav.agents": "Tác tử",
+  "agents.notRunning": "Không chạy",
+  "agents.open": "Đang mở",
+  "agents.inUse": "Đang dùng",
+  "agents.running": "{0} đang chạy"
 }

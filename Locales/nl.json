@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "Weergegeven dagen",
   "settings.calendar.refresh": "Vernieuwen elke (minuten)",
   "settings.calendar.hideTitles": "Titels van afspraken verbergen",
-  "calendar.busy": "Bezet"
+  "calendar.busy": "Bezet",
+  "nav.agents": "Agents",
+  "agents.notRunning": "Gesloten",
+  "agents.open": "Open",
+  "agents.inUse": "In gebruik",
+  "agents.running": "{0} actief"
 }

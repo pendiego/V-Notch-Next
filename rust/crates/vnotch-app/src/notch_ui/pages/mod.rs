@@ -8,6 +8,7 @@ use vnotch_core::platform::shell_state::NotchView;
 use super::bridge::{FrameRequest, Wake};
 use crate::slint_ui::generated::NotchWindow;
 
+mod agent_sessions;
 mod agents;
 pub(crate) mod ai_usage;
 mod audio;
@@ -103,6 +104,7 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(camera::Camera::default()),
         Box::new(notes::Notes::default()),
         Box::new(clipboard::Clipboard::default()),
+        Box::new(agent_sessions::AgentSessions::default()),
     ]
 }
 

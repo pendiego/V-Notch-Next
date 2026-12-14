@@ -12,6 +12,7 @@ import { AudioPage } from "audio.slint";
 import { CameraPage } from "camera.slint";
 import { NotesPage } from "notes.slint";
 import { ClipboardPage } from "clipboard.slint";
+import { AgentSessionsPage } from "agent_sessions.slint";
 
 export component NotchPages {
     in property <string> page;
@@ -59,6 +60,10 @@ export component NotchPages {
         height: root.height;
     }
     if page == "secondary": ClipboardPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "agent-sessions": AgentSessionsPage {
         width: root.width;
         height: root.height;
     }

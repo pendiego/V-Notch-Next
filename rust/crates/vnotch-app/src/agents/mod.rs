@@ -7,6 +7,7 @@
 
 pub mod card;
 pub mod glance;
+pub mod presence;
 pub mod settings;
 
 mod hook;
@@ -29,6 +30,9 @@ pub fn run_hook(args: &[String]) -> ExitCode {
 /// the answer setting is on.
 pub fn apply_settings(cfg: &NotchSettings) {
     server::set_ask_enabled(cfg.agents_ask);
+    if cfg.agents_status {
+        presence::wake();
+    }
     if (cfg.agents_status || cfg.agents_ask)
         && let Err(e) = server::start()
     {
@@ -39,7 +43,8 @@ pub fn apply_settings(cfg: &NotchSettings) {
 /// Whether the agent state changed since the last call, so the notch repaints.
 #[must_use]
 pub fn take_changed() -> bool {
-    hub::take_changed(now_ms())
+    // Both always run: each call clears its own flag.
+    hub::take_changed(now_ms()) | presence::take_changed()
 }
 
 /// The card to show for the request at the front of the queue, if any.
