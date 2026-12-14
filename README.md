@@ -34,6 +34,8 @@ From the [Releases](https://github.com/pendiego/V-Notch-Next/releases) page, pic
 
 Requires Windows 10 or later, x64. Settings and data are kept under your user profile.
 
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+
 ## Features
 
 The notch folds into a small pill and expands on hover or click into pages. In **Settings → Appearance** you choose
@@ -141,4 +143,6 @@ V-Notch Next builds on [V-Notch](https://github.com/w0otdev/V-Notch) by w0otdev 
 ## Licence
 
 Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Bundled fonts are listed in
-[docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+[docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md). The UI uses [Slint](https://slint.dev) under the Slint
+Royalty-free Desktop, Mobile, and Web Applications License 2.0 (attribution badge under [Download](#download));
+`rust/vendor/i-slint-renderer-software` is a modified copy of its software renderer under the same licence.
