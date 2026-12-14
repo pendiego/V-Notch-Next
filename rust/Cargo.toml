@@ -7,6 +7,7 @@ members = [
     "crates/vnotch-app",
     "crates/vnotch-bench",
 ]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.2.2"
@@ -186,3 +187,9 @@ incremental = true
 
 [profile.dev-fast.package."*"]
 opt-level = 2
+
+# Slint 1.19.1's software renderer draws a Path once per dirty box, and the boxes can overlap, so a
+# translucent icon blends two or three times in a partial repaint (nav icons turn half bright). Drop
+# this patch once upstream `internal/renderers/software/path.rs` draws each pixel once.
+[patch.crates-io]
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
