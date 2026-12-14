@@ -1238,6 +1238,8 @@ pub(crate) struct Audio {
     icons: HashMap<String, (usize, Image)>,
     /// The notch height the content fits, read by [`NotchPage::size`].
     fitted: Cell<f32>,
+    /// The tallest height this visit has needed: rows may grow the page but never shrink it while open.
+    reserved: Cell<f64>,
 }
 
 impl Default for Audio {
@@ -1249,6 +1251,7 @@ impl Default for Audio {
             menu_items: Rc::default(),
             icons: HashMap::new(),
             fitted: Cell::new(MAX_HEIGHT),
+            reserved: Cell::new(0.0),
         }
     }
 }
@@ -1426,7 +1429,8 @@ impl NotchPage for Audio {
 
     fn size(&self, island: bool) -> (f64, f64) {
         let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::AudioMixer, island);
-        (width, f64::from(self.fitted.get()))
+        self.reserved.set(self.reserved.get().max(f64::from(self.fitted.get())));
+        (width, self.reserved.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -1482,6 +1486,7 @@ impl NotchPage for Audio {
     }
 
     fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
+        self.reserved.set(0.0);
         if let Ok(mut mixer) = self.mixer.try_borrow_mut() {
             mixer.reset();
         }

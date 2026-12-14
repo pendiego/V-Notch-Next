@@ -126,7 +126,7 @@ component Field inherits Rectangle {
     in property <bool> search-icon;
     background: Midnight.s2;
     border-radius: min(Midnight.r-md, root.height / 2);
-    border-width: input.has-focus ? 1px : 0px;
+    border-width: input.has-focus ? Midnight.bw : 0px;
     border-color: Midnight.accent;
     // A press on the pill's padding focuses the field too.
     TouchArea {
@@ -270,7 +270,7 @@ export component NotesPage inherits FocusScope {
         y: 80px;
         width: 240px;
         height: 24px;
-        spacing: 6px;
+        spacing: Midnight.sp-6;
         alignment: start;
         for chip[i] in NotesBridge.chips: Rectangle {
             // A chip that would end past the pane is not drawn, and neither is any after it.
@@ -279,7 +279,7 @@ export component NotesPage inherits FocusScope {
             measure := Text {
                 visible: false;
                 text: chip.label;
-                font-size: 11px;
+                font-size: Midnight.small;
                 font-weight: chip.selected ? Midnight.bold : Midnight.regular;
             }
             MChip {
@@ -333,7 +333,7 @@ export component NotesPage inherits FocusScope {
         x: Midnight.pad;
         y: 114px;
         width: 240px;
-        height: 160px;
+        height: 190px;
         clip: true;
         property <length> top: -NotesBridge.list-scroll;
         property <length> reminders-top: NotesBridge.notes.length * 42px + (NotesBridge.notes.length > 0 ? 4px : 0px);
@@ -454,7 +454,7 @@ export component NotesPage inherits FocusScope {
         x: 276px;
         y: Midnight.top;
         width: 1px;
-        height: 230px;
+        height: 260px;
         background: Midnight.hair;
     }
 
@@ -501,7 +501,7 @@ export component NotesPage inherits FocusScope {
         x: 292px;
         y: 84px;
         width: 308px;
-        height: 190px;
+        height: 220px;
         background: Midnight.s1;
         border-radius: Midnight.r-md;
         clip: true;
@@ -533,9 +533,9 @@ export component NotesPage inherits FocusScope {
             x: 16px;
             y: 44px;
             width: 276px;
-            height: 134px;
+            height: 164px;
             clip: true;
-            property <length> view-h: 134px;
+            property <length> view-h: 164px;
             property <length> line: 16px;
             // The caret's top in the text, to keep it in view while the editor holds the keyboard.
             property <length> caret-top;

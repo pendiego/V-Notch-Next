@@ -6,7 +6,7 @@ import { ClipboardBridge } from "bridge.slint";
 
 // The tray's text: bold, centred on the line it is given.
 export component T inherits Text {
-    font-weight: 700;
+    font-weight: Midnight.bold;
     vertical-alignment: center;
     overflow: elide;
 }
@@ -39,7 +39,7 @@ export component Btn inherits Rectangle {
     label := Text {
         visible: false;
         text: root.text;
-        font-size: 12px;
+        font-size: Midnight.ui;
         font-weight: Midnight.bold;
     }
     MButton {
@@ -106,7 +106,7 @@ export component ClipField inherits Rectangle {
     }
     background: root.boxed ? root.fill : transparent;
     border-radius: root.boxed ? Midnight.r-sm : 0px;
-    border-width: root.boxed ? 1px : 0px;
+    border-width: root.boxed ? Midnight.bw : 0px;
     border-color: root.error ? Midnight.danger : input.has-focus ? Midnight.accent : Midnight.hair;
     // A press on the padding focuses the field too.
     TouchArea {
@@ -172,7 +172,7 @@ export component ClipField inherits Rectangle {
             y: (parent.height - root.caret-h) / 2;
             width: 1.5px;
             height: root.caret-h;
-            border-radius: 0.75px;
+            border-radius: self.width / 2;
             background: Midnight.accent;
         }
     }

@@ -1,5 +1,6 @@
-// The "Midnight" design tokens: the only colour, radius and type source of every window.
-// Values mirror docs/design/build/theme.py.
+// The "Midnight" design system: the single source of every colour, radius, spacing step, type size and control
+// metric in every window. Values mirror docs/design/build/theme.py. The rules (what to use when, and the
+// `ds-allow` escape hatch) live in docs/design/DESIGN_SYSTEM.md; `rust/tools/ds_lint.py` enforces them.
 export global Midnight {
     out property <color> notch: #000000;
     out property <color> s1: #13141a;
@@ -21,27 +22,76 @@ export global Midnight {
     out property <color> win-sidebar: #111218;
     out property <color> on-accent: #050a18;
     out property <color> scrim: #00000080;
+    // Pure white and its washes: knobs, glyphs on photos or the black notch, hover veils.
+    out property <color> white: #ffffff;
+    out property <color> white-60: #ffffff99;
+    out property <color> white-30: #ffffff4d;
 
     // Set from Rust: the user's accent swatch.
     in-out property <color> accent: #6b9bff;
     out property <color> accent-soft: accent.transparentize(0.82);
     out property <color> accent-ink: accent.mix(#ffffff, 0.42);
 
-    out property <length> r-xs: 6px;
-    out property <length> r-sm: 10px;
-    out property <length> r-md: 14px;
-    out property <length> r-lg: 18px;
+    // Radius scale. Pills and circles use `self.height / 2` (or `r-pill`), never a literal.
+    out property <length> r-hair: 2px;    // bar ends, tracks, tiny ticks
+    out property <length> r-2xs: 4px;     // small thumbnails, inline code
+    out property <length> r-xs: 6px;      // small controls
+    out property <length> r-ctl: 8px;     // buttons, inputs, list rows
+    out property <length> r-sm: 10px;     // fields
+    out property <length> r-pane: 12px;   // inner panels
+    out property <length> r-md: 14px;     // cards
+    out property <length> r-xl: 16px;     // large cards, sheets
+    out property <length> r-lg: 18px;     // windows, popovers
+    out property <length> r-pill: 999px;
+
+    // Spacing scale (padding, spacing, gaps), named by its pixels on a 2px half-step of the 4px `grid`.
+    out property <length> sp-2: 2px;
+    out property <length> sp-4: 4px;
+    out property <length> sp-6: 6px;
+    out property <length> sp-8: 8px;
+    out property <length> sp-10: 10px;
+    out property <length> sp-12: 12px;
+    out property <length> sp-14: 14px;
+    out property <length> sp-16: 16px;
+    out property <length> sp-18: 18px;
+    out property <length> sp-20: 20px;
+    out property <length> sp-24: 24px;
     out property <length> pad: 20px;
     out property <length> top: 44px;
     out property <length> grid: 4px;
 
+    // Borders.
+    out property <length> bw: 1px;          // every hairline and focus ring
+    out property <length> bw-strong: 1.5px; // selected card edge
+
+    // Control heights.
+    out property <length> h-chip: 24px;
+    out property <length> h-seg: 28px;
+    out property <length> h-ctl: 32px;
+    out property <length> h-field: 36px;
+    out property <length> h-row: 40px;
+
+    // Type. One family; sizes are a closed scale.
     out property <string> font: "Segoe UI";
+    out property <string> mono: "Consolas";
     out property <length> display: 40px;
     out property <length> heading: 24px;
+    out property <length> title-lg: 16px;
     out property <length> title: 15px;
+    out property <length> title-sm: 14px;
+    out property <length> body-lg: 13px;
     out property <length> body: 12.5px;
+    out property <length> ui: 12px;         // button and menu text
     out property <length> label: 11.5px;
+    out property <length> small: 11px;      // chips, segmented, meta
     out property <length> caption: 10.5px;
     out property <int> bold: 700;
+    out property <int> semibold: 600;
+    out property <int> medium: 500;
     out property <int> regular: 400;
+
+    // State.
+    out property <float> disabled: 0.4;     // opacity of a disabled control
+    out property <duration> dur-slow: 320ms;
+    out property <easing> ease-out: cubic-bezier(0.32, 0.72, 0, 1);
 }

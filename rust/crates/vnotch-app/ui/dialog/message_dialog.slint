@@ -51,7 +51,7 @@ export component MessageDialogWindow inherits Window {
         height: parent.height;
         background: Midnight.s1;
         border-radius: Midnight.r-lg;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
 
         keys := FocusScope {
@@ -66,21 +66,23 @@ export component MessageDialogWindow inherits Window {
         frame := VerticalLayout {
             width: 380px;
             y: 0px;
+            // ds-allow: dialog frame inset, one-off
             padding: 22px;
-            spacing: 18px;
+            spacing: Midnight.sp-18;
 
             HorizontalLayout {
-                spacing: 14px;
+                spacing: Midnight.sp-14;
 
                 Rectangle {
                     width: 36px;
                     height: 36px;
-                    border-radius: 18px;
+                    border-radius: self.height / 2;
                     background: Midnight.warn-soft;
 
                     Text {
                         text: "!";
                         color: Midnight.warn;
+                        // ds-allow: warning glyph, one-off
                         font-size: 18px;
                         font-weight: Midnight.bold;
                         horizontal-alignment: center;
@@ -89,7 +91,7 @@ export component MessageDialogWindow inherits Window {
                 }
 
                 VerticalLayout {
-                    spacing: 6px;
+                    spacing: Midnight.sp-6;
 
                     Text {
                         text: root.title-text;
@@ -112,7 +114,7 @@ export component MessageDialogWindow inherits Window {
             HorizontalLayout {
                 alignment: end;
                 height: 32px;
-                spacing: 8px;
+                spacing: Midnight.sp-8;
 
                 if root.yes-no: MButton {
                     label: root.yes-label;

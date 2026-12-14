@@ -147,7 +147,7 @@ component TileCard {
         y: 16px;
         width: 32px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: self.height / 2;
         background: root.tile.on ? Midnight.accent : (area.has-hover && !list-area.has-hover) ? Midnight.s3 : Midnight.s2;
     }
     Glyph {
@@ -176,7 +176,7 @@ component TileCard {
         y: 22px;
         width: 36px;
         height: 20px;
-        border-radius: 6px;
+        border-radius: Midnight.r-xs;
         background: Midnight.s2;
         Text {
             text: "VPN";
@@ -193,7 +193,7 @@ component TileCard {
         y: 20px;
         width: 24px;
         height: 24px;
-        border-radius: 12px;
+        border-radius: self.height / 2;
         background: root.tile.list-open ? Midnight.s3 : Midnight.s2;
         for k in [0, 1, 2]: Rectangle {
             x: 7px;
@@ -282,8 +282,8 @@ component DisplayColumn {
         y: 236px;
         width: 12px;
         height: 12px;
-        border-radius: 6px;
-        background: #ffffff;
+        border-radius: self.height / 2;
+        background: Midnight.white;
     }
     // The pointer band is taller than the 4 DIP track; the press captures the pointer, so a drag may leave it.
     TouchArea {
@@ -396,7 +396,7 @@ export component ControlsPage {
             y: 226px;
             width: 6px;
             height: 6px;
-            border-radius: 3px;
+            border-radius: self.height / 2;
             background: Midnight.warn;
         }
         if ControlsBridge.displays.length == 0: Line {

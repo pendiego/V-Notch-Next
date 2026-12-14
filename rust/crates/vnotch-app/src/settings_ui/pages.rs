@@ -640,6 +640,20 @@ const BEHAVIOR: &[Row] = &[
         crate::notch::hotkey::PLAIN_PASTE_ID
     ),
     Row::toggle("settings.showBattery", |s| &mut s.show_battery_indicator),
+    Row::section("settings.secCalendar"),
+    Row::secret("settings.calendar.sources", |s| &mut s.calendar_sources)
+        .hint(Hint::Key("settings.calendar.sourcesHint")),
+    Row::slider(
+        "settings.calendar.days",
+        Num::Int(|s| &mut s.calendar_days),
+        whole(1.0, 14.0, 1.0),
+    ),
+    Row::slider(
+        "settings.calendar.refresh",
+        Num::Int(|s| &mut s.calendar_refresh_minutes),
+        whole(5.0, 240.0, 5.0),
+    ),
+    Row::toggle("settings.calendar.hideTitles", |s| &mut s.calendar_hide_titles),
     Row::section("settings.capture"),
     Row::note("settings.capture.hint"),
     Row::toggle("settings.capture.saveToDisk", |s| {

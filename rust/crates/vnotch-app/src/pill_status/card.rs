@@ -94,7 +94,12 @@ fn draw_name(cx: &dyn Canvas, origin: (f32, f32), room: f32, name: &str) -> Resu
 
 /// The size and rate line: `2.4 GB · 14 MB/s`, or the size alone while the rate is not measured.
 fn size_label(transfer: &Transfer) -> String {
-    let size = format_bytes(transfer.done_bytes);
+    // Nothing measured yet and no total: an unknown amount, not a real "0 B".
+    let size = if transfer.done_bytes == 0 && transfer.total_bytes.is_none() {
+        "\u{2014}".to_owned()
+    } else {
+        format_bytes(transfer.done_bytes)
+    };
     match transfer.bytes_per_sec {
         Some(rate) => format!("{size} \u{b7} {}", format_rate(rate)),
         None => size,

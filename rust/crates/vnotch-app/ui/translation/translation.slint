@@ -37,7 +37,7 @@ component AutoButton inherits Rectangle {
     measure := Text {
         visible: false;
         text: root.label;
-        font-size: 12px;
+        font-size: Midnight.ui;
         font-weight: Midnight.bold;
     }
 
@@ -65,7 +65,7 @@ component ActionChip inherits Rectangle {
     measure := Text {
         visible: false;
         text: root.label;
-        font-size: 12px;
+        font-size: Midnight.ui;
         font-weight: Midnight.bold;
     }
 
@@ -75,7 +75,7 @@ component ActionChip inherits Rectangle {
         height: parent.height;
         text: root.label;
         color: Midnight.ink;
-        font-size: 12px;
+        font-size: Midnight.ui;
         font-weight: Midnight.bold;
         vertical-alignment: center;
         overflow: elide;
@@ -99,7 +99,7 @@ component LangField inherits Rectangle {
     height: 48px;
     border-radius: Midnight.r-sm;
     background: ta.has-hover ? Midnight.s3 : Midnight.s2;
-    border-width: root.open ? 1px : 0px;
+    border-width: root.open ? Midnight.bw : 0px;
     border-color: Midnight.accent;
 
     Text {
@@ -204,6 +204,7 @@ export component TranslationWindow inherits Window {
     out property <bool> glyph-shown: root.tone != 0 || root.status-ready;
 
     Rectangle {
+        // ds-allow: translation window corner, one-off
         border-radius: 22px;
         background: Midnight.notch.with-alpha(0.98);
     }
@@ -263,7 +264,7 @@ export component TranslationWindow inherits Window {
         y: 56px;
         width: 32px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: self.height / 2;
         background: swap-ta.has-hover && root.swap-enabled ? Midnight.s3 : Midnight.s2;
         opacity: root.swap-enabled ? 1.0 : 0.4;
 
@@ -396,7 +397,7 @@ export component TranslationWindow inherits Window {
         height: 92px;
         border-radius: Midnight.r-md;
         background: root.has-result || root.translating ? Midnight.s2 : transparent;
-        border-width: root.has-result || root.translating ? 0px : 1px;
+        border-width: root.has-result || root.translating ? 0px : Midnight.bw;
         border-color: Midnight.hair-strong;
 
         Text {
@@ -422,7 +423,7 @@ export component TranslationWindow inherits Window {
             y: 36px;
             width: 380px;
             height: 10px;
-            border-radius: 5px;
+            border-radius: self.height / 2;
             background: Midnight.s3;
         }
 
@@ -431,7 +432,7 @@ export component TranslationWindow inherits Window {
             y: 54px;
             width: 300px;
             height: 10px;
-            border-radius: 5px;
+            border-radius: self.height / 2;
             background: Midnight.s3;
         }
 
@@ -440,14 +441,14 @@ export component TranslationWindow inherits Window {
             y: 78px;
             width: parent.width - 28px;
             height: 3px;
-            border-radius: 1.5px;
+            border-radius: self.height / 2;
             background: Midnight.track;
             clip: true;
 
             Rectangle {
                 width: parent.width * 0.4;
                 x: (parent.width - self.width) * abs(2 * mod(animation-tick() / 1.4s, 1.0) - 1);
-                border-radius: 1.5px;
+                border-radius: self.height / 2;
                 background: Midnight.accent;
             }
         }
@@ -520,14 +521,14 @@ export component TranslationWindow inherits Window {
             y: 36px;
             width: parent.width - 28px;
             height: 4px;
-            border-radius: 2px;
+            border-radius: Midnight.r-hair;
             background: Midnight.track;
             clip: true;
 
             Rectangle {
                 width: root.card-percent >= 0 ? max(4px, parent.width * min(root.card-percent, 100) / 100) : parent.width * 0.3;
                 x: root.card-percent >= 0 ? 0px : (parent.width - self.width) * abs(2 * mod(animation-tick() / 1.4s, 1.0) - 1);
-                border-radius: 2px;
+                border-radius: Midnight.r-hair;
                 background: Midnight.accent;
             }
         }
@@ -577,7 +578,7 @@ export component TranslationWindow inherits Window {
         x: parent.width - Midnight.pad - self.preferred-width;
         y: 332px;
         height: 28px;
-        spacing: 8px;
+        spacing: Midnight.sp-8;
 
         if root.has-result || root.translating || root.input-text == "" : AutoButton {
             label: root.copy-label;
@@ -609,7 +610,7 @@ export component TranslationWindow inherits Window {
         x: Midnight.pad;
         y: 332px;
         height: 28px;
-        spacing: 8px;
+        spacing: Midnight.sp-8;
         alignment: start;
 
         for label[index] in root.buttons : ActionChip {
@@ -638,7 +639,7 @@ export component TranslationWindow inherits Window {
         height: 232px;
         border-radius: Midnight.r-md;
         background: Midnight.s1;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
         clip: true;
 

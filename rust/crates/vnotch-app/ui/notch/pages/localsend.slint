@@ -56,6 +56,7 @@ export global LocalSendBridge {
 
 // The page's own roles, after designs.here's dark theme.
 global Ls {
+    // ds-allow-begin: LocalSend brand palette
     out property <color> raised: #1a1a1c;
     out property <color> raised-hot: #222225;
     out property <color> well: #0c0c0d;
@@ -70,13 +71,14 @@ global Ls {
     out property <color> amber: #e39b0b;
     out property <color> red: #d92d20;
     out property <color> red-ink: #ff8a80;
-    out property <length> r-control: 8px;
+    // ds-allow-end
+    out property <length> r-control: Midnight.r-ctl;
     out property <length> r-card: 11px;
-    out property <length> meta: 11px;
-    out property <length> body: 12.5px;
-    out property <length> title: 14px;
-    out property <int> medium: 500;
-    out property <int> semibold: 600;
+    out property <length> meta: Midnight.small;
+    out property <length> body: Midnight.body;
+    out property <length> title: Midnight.title-sm;
+    out property <int> medium: Midnight.medium;
+    out property <int> semibold: Midnight.semibold;
 }
 
 component Glyph inherits Path {
@@ -103,7 +105,7 @@ component Raised inherits Rectangle {
     in property <bool> hot;
     border-radius: Ls.r-card;
     background: root.hot ? Ls.raised-hot : Ls.raised;
-    border-width: 1px;
+    border-width: Midnight.bw;
     border-color: Ls.edge;
     Rectangle {
         x: root.border-radius;
@@ -127,12 +129,12 @@ component LsButton inherits Rectangle {
     private property <bool> live-primary: root.kind == 0 && root.enabled;
 
     border-radius: Ls.r-control;
-    border-width: 1px;
-    border-color: root.live-primary ? Midnight.accent.mix(#ffffff, 0.55) : Ls.edge;
+    border-width: Midnight.bw;
+    border-color: root.live-primary ? Midnight.accent.mix(Midnight.white, 0.55) : Ls.edge;
     background: root.live-primary ? (root.down ? Midnight.accent.darker(0.12) : root.hot ? Midnight.accent.brighter(0.08) : Midnight.accent)
         : root.kind == 2 ? (root.hot ? Ls.raised : transparent)
         : (root.down ? Ls.well : root.hot ? Ls.raised-hot : Ls.raised);
-    drop-shadow-color: root.live-primary ? Midnight.accent.transparentize(0.75) : #00000080;
+    drop-shadow-color: root.live-primary ? Midnight.accent.transparentize(0.75) : Midnight.scrim;
     drop-shadow-blur: root.live-primary ? 6px : 2px;
     drop-shadow-offset-y: root.live-primary ? 2px : 1px;
     // The lit top edge of the primary, the faint one of the others.
@@ -141,7 +143,7 @@ component LsButton inherits Rectangle {
         y: 1px;
         width: root.width - 2 * root.border-radius;
         height: 1px;
-        background: root.live-primary ? #ffffff4d : Ls.light;
+        background: root.live-primary ? Midnight.white-30 : Ls.light;
     }
     Text {
         text: root.label;
@@ -177,7 +179,7 @@ component LsIconButton inherits Rectangle {
     callback clicked();
 
     border-radius: Ls.r-control;
-    border-width: 1px;
+    border-width: Midnight.bw;
     border-color: fs.has-focus ? Midnight.accent : Ls.edge;
     background: ta.pressed ? Ls.well : ta.has-hover ? Ls.raised-hot : transparent;
     Mark {
@@ -210,14 +212,14 @@ component Dot inherits Rectangle {
     in property <color> hue;
     width: 7px;
     height: 7px;
-    border-radius: 3.5px;
+    border-radius: self.width / 2;
     background: root.hue;
     Rectangle {
         x: -3px;
         y: -3px;
         width: 13px;
         height: 13px;
-        border-radius: 6.5px;
+        border-radius: self.width / 2;
         background: root.hue.transparentize(0.8);
     }
 }
@@ -228,7 +230,7 @@ component Tile inherits Raised {
 
     hot: ta.has-hover;
     border-color: root.data.selected ? Midnight.accent : Ls.edge;
-    border-width: root.data.selected ? 1.5px : 1px;
+    border-width: root.data.selected ? Midnight.bw-strong : Midnight.bw;
 
     // The device's avatar: a round well tinted with the accent.
     Rectangle {
@@ -236,9 +238,9 @@ component Tile inherits Raised {
         y: 10px;
         width: 28px;
         height: 28px;
-        border-radius: 14px;
+        border-radius: self.width / 2;
         background: root.data.selected ? Midnight.accent.transparentize(0.78) : Ls.well;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: root.data.selected ? Midnight.accent.transparentize(0.5) : Ls.edge;
         Glyph {
             x: 7px;
@@ -255,7 +257,7 @@ component Tile inherits Raised {
         y: 10px;
         width: 16px;
         height: 16px;
-        border-radius: 8px;
+        border-radius: self.width / 2;
         background: Midnight.accent;
         Mark {
             x: 3px;
@@ -344,12 +346,13 @@ export component LocalSendPage {
         y: 42px;
         width: mark.preferred-width + 12px;
         height: 16px;
-        border-radius: 8px;
+        border-radius: self.height / 2;
         background: Ls.raised;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Ls.edge;
         mark := Text {
             text: LocalSendBridge.mark;
+            // ds-allow: 10px compact mark glyph, one-off
             font-size: Ls.meta - 1px;
             font-weight: Ls.medium;
             color: Ls.ink2;
@@ -364,7 +367,7 @@ export component LocalSendPage {
         height: 26px;
         border-radius: Ls.r-control;
         background: rt.pressed ? Ls.well : rt.has-hover ? Ls.raised-hot : Ls.raised;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Ls.edge;
         Glyph {
             x: 6px;
@@ -387,9 +390,9 @@ export component LocalSendPage {
         y: 37px;
         width: self.w;
         height: 26px;
-        border-radius: 13px;
+        border-radius: self.height / 2;
         background: Ls.raised;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Ls.edge;
         Dot {
             x: 11px;
@@ -482,7 +485,7 @@ export component LocalSendPage {
         width: 48px + self.grow * 2;
         height: 48px + self.grow * 2;
         border-radius: self.width / 2;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Ls.teal.transparentize(0.3 + 0.7 * LocalSendBridge.phase);
     }
     if LocalSendBridge.state == 1: Rectangle {
@@ -490,9 +493,9 @@ export component LocalSendPage {
         y: 72px;
         width: 48px;
         height: 48px;
-        border-radius: 24px;
+        border-radius: self.width / 2;
         background: Ls.teal.transparentize(0.88);
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Ls.teal.transparentize(0.6);
         Glyph {
             x: 12px;
@@ -508,7 +511,7 @@ export component LocalSendPage {
         width: root.width;
         height: 18px;
         text: LocalSendBridge.message;
-        font-size: Ls.body + 0.5px;
+        font-size: Midnight.body-lg;
         font-weight: Ls.semibold;
         letter-spacing: -0.15px;
         color: Midnight.ink;
@@ -586,7 +589,7 @@ export component LocalSendPage {
         y: 160px;
         width: root.inner;
         height: 38px;
-        border-radius: Ls.r-control + 2px;
+        border-radius: Midnight.r-sm;
         border-color: self.tone == 1 ? Ls.green.transparentize(0.55) : self.tone == 2 ? Ls.red.transparentize(0.5) : Ls.edge;
 
         if card.tone == 0: Dot {
@@ -599,7 +602,7 @@ export component LocalSendPage {
             y: 10px;
             width: 18px;
             height: 18px;
-            border-radius: 9px;
+            border-radius: self.width / 2;
             background: card.tone == 1 ? Ls.green-tint : Ls.red.transparentize(0.8);
             Mark {
                 x: 4px;
@@ -641,14 +644,14 @@ export component LocalSendPage {
             y: 26px;
             width: parent.width - 34px - card.side - 4px;
             height: 3px;
-            border-radius: 1.5px;
+            border-radius: self.height / 2;
             background: Ls.well;
             Rectangle {
                 x: 0px;
                 width: max(3px, parent.width * clamp(LocalSendBridge.transfer-progress, 0, 1));
-                border-radius: 1.5px;
+                border-radius: self.height / 2;
                 background: Midnight.accent;
-                animate width { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+                animate width { duration: Midnight.dur-slow; easing: Midnight.ease-out; }
             }
         }
         // An ended send (sent, declined, failed, cancelled) closes with a visible ×; the whole card also does.

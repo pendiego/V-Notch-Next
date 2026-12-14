@@ -55,7 +55,7 @@ component SysmonBlock inherits Rectangle {
         width: parent.width - 30px;
         height: 16px;
         text: root.value;
-        font-size: 13px;
+        font-size: Midnight.body-lg;
         font-weight: Midnight.bold;
         color: Midnight.ink;
         horizontal-alignment: right;
@@ -65,13 +65,13 @@ component SysmonBlock inherits Rectangle {
     Rectangle {
         y: 21px;
         height: 4px;
-        border-radius: 2px;
+        border-radius: self.height / 2;
         background: Midnight.track;
         Rectangle {
             x: 0;
             width: max(self.height, parent.width * clamp(root.fill, 0, 1));
             visible: root.fill > 0;
-            border-radius: 2px;
+            border-radius: self.height / 2;
             background: Midnight.accent;
         }
     }
@@ -149,7 +149,7 @@ component WeatherView inherits Rectangle {
             y: root.top + 2px;
             width: min(68px, root.inner);
             height: 12px;
-            border-radius: 6px;
+            border-radius: self.height / 2;
             background: Midnight.ink3;
         }
         Rectangle {
@@ -157,6 +157,7 @@ component WeatherView inherits Rectangle {
             y: root.top + 20px;
             width: min(52px, root.inner);
             height: 28px;
+            // ds-allow: measured weather skeleton
             border-radius: 7px;
             background: Midnight.ink3;
         }
@@ -165,7 +166,7 @@ component WeatherView inherits Rectangle {
             y: root.top + 57px;
             width: min(80px, root.inner);
             height: 12px;
-            border-radius: 6px;
+            border-radius: self.height / 2;
             background: Midnight.ink3;
         }
         Rectangle {
@@ -173,7 +174,7 @@ component WeatherView inherits Rectangle {
             y: root.top + 73px;
             width: min(62px, root.inner);
             height: 10px;
-            border-radius: 5px;
+            border-radius: self.height / 2;
             background: Midnight.ink3;
         }
     }
@@ -208,6 +209,7 @@ component WeatherView inherits Rectangle {
             width: root.inner;
             height: 34px;
             text: MediaSlotBridge.weather.temperature;
+            // ds-allow: measured weather temperature hero
             font-size: 31px;
             font-weight: Midnight.bold;
             color: Midnight.ink;
@@ -220,7 +222,7 @@ component WeatherView inherits Rectangle {
             width: root.inner;
             height: 13px;
             text: MediaSlotBridge.weather.condition;
-            font-size: 11px;
+            font-size: Midnight.small;
             font-weight: Midnight.bold;
             color: Midnight.ink;
             vertical-alignment: center;

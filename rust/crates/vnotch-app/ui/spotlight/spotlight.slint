@@ -44,7 +44,7 @@ component KeyChip inherits Rectangle {
         x: Metrics.chip-pad;
         y: (parent.height - self.height) / 2;
         text: root.key;
-        font-size: 11px;
+        font-size: Midnight.small;
         font-weight: Midnight.regular;
         color: Midnight.ink2;
     }
@@ -163,7 +163,7 @@ export component SpotlightWindow inherits Window {
             height: root.panel-height;
             border-radius: Metrics.corner;
             background: Midnight.notch;
-            border-width: 1px;
+            border-width: Midnight.bw;
             border-color: Midnight.hair-strong;
             opacity: max(0.0, min(1.0, root.open-progress));
             transform-scale: 0.96 + 0.04 * max(0.0, min(1.0, root.open-progress));
@@ -184,7 +184,7 @@ export component SpotlightWindow inherits Window {
                 height: Metrics.search-h;
                 text: "\u{E721}";
                 font-family: "Segoe Fluent Icons";
-                font-size: 16px;
+                font-size: Midnight.title-lg;
                 color: Midnight.ink2;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -203,7 +203,7 @@ export component SpotlightWindow inherits Window {
                     x: Metrics.chip-pad;
                     y: (parent.height - self.height) / 2;
                     text: root.chip;
-                    font-size: 11px;
+                    font-size: Midnight.small;
                     font-weight: Midnight.regular;
                     color: Midnight.ink2;
                 }
@@ -314,7 +314,7 @@ export component SpotlightWindow inherits Window {
                     height: Metrics.icon;
                     text: row.glyph;
                     font-family: "Segoe Fluent Icons";
-                    font-size: 16px;
+                    font-size: Midnight.title-lg;
                     color: Midnight.ink2;
                     horizontal-alignment: center;
                     vertical-alignment: center;

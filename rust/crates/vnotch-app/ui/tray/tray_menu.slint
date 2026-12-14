@@ -55,7 +55,7 @@ export component TrayMenuWindow inherits Window {
         height: parent.height;
         background: Midnight.s2;
         border-radius: root.corner;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
         clip: true;
 
@@ -73,7 +73,7 @@ export component TrayMenuWindow inherits Window {
         }
 
         VerticalLayout {
-            padding: 6px;
+            padding: Midnight.sp-6;
             alignment: start;
 
             for row[slot] in root.rows: Rectangle {

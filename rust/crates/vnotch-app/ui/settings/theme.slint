@@ -32,32 +32,33 @@ export global Theme {
     out property <length> radius: Midnight.r-md;
 
     out property <length> sidebar-w: 216px;
-    out property <length> content-pad-l: 24px;
+    out property <length> content-pad-l: Midnight.sp-24;
     out property <length> content-pad-r: 22px;
     out property <length> view-top: 88px;
     out property <length> footer-h: 72px;
-    out property <length> pad-x: 18px;
-    out property <length> pad-y: 14px;
-    out property <length> row-gap: 8px;
+    out property <length> pad-x: Midnight.sp-18;
+    out property <length> pad-y: Midnight.sp-14;
+    out property <length> row-gap: Midnight.sp-8;
     out property <length> min-row-h: 56px;
-    out property <length> control-h: 32px;
+    out property <length> control-h: Midnight.h-ctl;
     out property <length> toggle-w: 34px;
     out property <length> toggle-h: 20px;
     out property <length> slider-h: 20px;
-    out property <length> slider-gap: 10px;
+    out property <length> slider-gap: Midnight.sp-10;
     out property <length> value-w: 72px;
     out property <length> box-w: 230px;
     out property <length> text-w: 240px;
     out property <length> radio-w: 116px;
     out property <length> swatch: 22px;
     out property <length> swatch-gap: 9px;
-    out property <length> item-h: 40px;
+    out property <length> item-h: Midnight.h-row;
     out property <length> list-pitch: 46px;
-    out property <length> gutter: 12px;
-    out property <float> disabled-opacity: 0.4;
+    out property <length> child-indent: 22px;
+    out property <length> gutter: Midnight.sp-12;
+    out property <float> disabled-opacity: Midnight.disabled;
 
     out property <string> ui-font: Midnight.font;
-    out property <string> mono-font: "Consolas";
+    out property <string> mono-font: Midnight.mono;
 
     public pure function tone(t: ToneKind) -> color {
         if (t == ToneKind.success) {

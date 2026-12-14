@@ -8,13 +8,13 @@ use std::collections::HashSet;
 
 use vnotch_core::power::battery::{BatterySnapshot, BluetoothBatteryDevice};
 
-use crate::batteryhub_feed::WirelessDevice;
+use crate::wireless_feed::WirelessDevice;
 use crate::draw::Color;
 use crate::icon_data;
 use crate::{i18n, theme};
 
 /// Expanded page size in DIPs.
-pub(crate) const PAGE_SIZE: (f64, f64) = (480.0, 188.0);
+pub(crate) const PAGE_SIZE: (f64, f64) = (super::notch_chrome::NARROW, super::notch_chrome::MEDIUM);
 
 const MARGIN_X: f32 = 24.0;
 const COLUMN_GAP: f32 = 16.0;
@@ -63,12 +63,12 @@ pub(crate) fn rows(
         asleep: false,
         kind: BatteryKind::Pc,
     });
-    let from_batteryhub = wireless_rows(wireless);
-    let known: HashSet<String> = from_batteryhub
+    let from_wireless = wireless_rows(wireless);
+    let known: HashSet<String> = from_wireless
         .iter()
         .map(|row| row.name.to_lowercase())
         .collect();
-    let mut others = from_batteryhub;
+    let mut others = from_wireless;
     others.extend(bluetooth_rows(bluetooth, &known));
     others.sort_by_key(|row| row.percent);
     pc_row.into_iter().chain(others).collect()
@@ -278,7 +278,7 @@ pub(crate) fn level_icon(row: &BatteryRow) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{BatteryKind, BatteryRow, device_icon, page_count, rows, sample_rows, wheel_page};
-    use crate::batteryhub_feed::WirelessDevice;
+    use crate::wireless_feed::WirelessDevice;
     use vnotch_core::power::battery::{BatterySnapshot, BluetoothBatteryDevice};
 
     fn device(name: &str, percentage: i32, is_connected: bool) -> BluetoothBatteryDevice {
@@ -292,6 +292,8 @@ mod tests {
 
     fn wireless_device(name: &str, percent: Option<u8>) -> WirelessDevice {
         WirelessDevice {
+            key: String::new(),
+            grace_sec: 0,
             name: name.to_owned(),
             percent,
             charging: false,
@@ -330,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn batteryhub_devices_sit_with_bluetooth_and_win_duplicate_names() {
+    fn wireless_devices_sit_with_bluetooth_and_win_duplicate_names() {
         let bluetooth = [device("Mouse", 40, true), device("Pen", 90, true)];
         let wireless = [
             wireless_device("mouse", Some(70)),

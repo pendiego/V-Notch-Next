@@ -180,13 +180,17 @@ pub fn manifest(acf: &str) -> Option<AppManifest> {
     })
 }
 
-/// Download progress in whole percent (`0..=100`) when the manifest is downloading: an update is running, it is not
-/// paused, and bytes remain. `None` otherwise.
+/// Whether the manifest's update is running and not paused, whatever the byte counters say.
+#[must_use]
+pub fn is_downloading(app: &AppManifest) -> bool {
+    app.state_flags & (STATE_UPDATE_RUNNING | STATE_UPDATE_STARTED) != 0
+        && app.state_flags & STATE_UPDATE_PAUSED == 0
+}
+
+/// Download progress in whole percent (`0..=100`) when the manifest is downloading and bytes remain. `None` otherwise.
 #[must_use]
 pub fn download_percent(app: &AppManifest) -> Option<u8> {
-    let running = app.state_flags & (STATE_UPDATE_RUNNING | STATE_UPDATE_STARTED) != 0;
-    let paused = app.state_flags & STATE_UPDATE_PAUSED != 0;
-    if !running || paused || app.bytes_to_download == 0 {
+    if !is_downloading(app) || app.bytes_to_download == 0 {
         return None;
     }
     let percent = (app.bytes_downloaded.saturating_mul(100) / app.bytes_to_download).min(100);
@@ -285,6 +289,7 @@ mod tests {
         );
         app.bytes_to_download = 0;
         assert_eq!(download_percent(&app), None);
+        assert!(is_downloading(&app), "a running update with no total yet is still a download");
     }
 
     #[test]

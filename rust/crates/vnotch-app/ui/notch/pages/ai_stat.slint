@@ -88,7 +88,7 @@ component FlowCellView inherits Rectangle {
         visible: false;
         text: root.cell.ch;
         font-size: root.size;
-        font-weight: 700;
+        font-weight: Midnight.bold;
     }
     preferred-width: measure.preferred-width;
     min-width: measure.preferred-width;
@@ -108,7 +108,7 @@ component FlowCellView inherits Rectangle {
             text: "\{mod(parent.whole, 10)}";
             vertical-alignment: center;
             font-size: root.size;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: root.ink;
         }
         Text {
@@ -117,7 +117,7 @@ component FlowCellView inherits Rectangle {
             text: "\{mod(parent.whole + 1, 10)}";
             vertical-alignment: center;
             font-size: root.size;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: root.ink;
         }
     }
@@ -125,7 +125,7 @@ component FlowCellView inherits Rectangle {
         text: root.cell.ch;
         vertical-alignment: center;
         font-size: root.size;
-        font-weight: 700;
+        font-weight: Midnight.bold;
         color: root.ink;
     }
     if root.cell.kind == 2: Rectangle {
@@ -134,7 +134,7 @@ component FlowCellView inherits Rectangle {
             opacity: 1 - root.progress;
             vertical-alignment: center;
             font-size: root.size;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: root.ink;
         }
         Text {
@@ -142,7 +142,7 @@ component FlowCellView inherits Rectangle {
             opacity: root.progress;
             vertical-alignment: center;
             font-size: root.size;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: root.ink;
         }
     }
@@ -165,7 +165,7 @@ export component FlowText inherits Rectangle {
             text: root.text;
             vertical-alignment: center;
             font-size: root.size;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: root.ink;
         }
         for cell in root.cells: FlowCellView {
@@ -189,7 +189,7 @@ component Allowance inherits Rectangle {
             text: root.a.lead;
             vertical-alignment: center;
             font-size: root.a.small;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: Midnight.ink;
         }
         FlowText {
@@ -203,7 +203,7 @@ component Allowance inherits Rectangle {
             text: root.a.tail;
             vertical-alignment: center;
             font-size: root.a.small;
-            font-weight: 700;
+            font-weight: Midnight.bold;
             color: Midnight.ink;
         }
     }
@@ -219,8 +219,8 @@ export component AiStatView inherits Rectangle {
         width: 130px;
         text: root.data.empty;
         wrap: word-wrap;
-        font-size: 11px;
-        font-weight: 700;
+        font-size: Midnight.small;
+        font-weight: Midnight.bold;
         color: Midnight.ink2;
     }
     for logo in root.data.logos: Path {

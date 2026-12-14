@@ -138,14 +138,14 @@ component Bordered {
         y: 1px;
         width: parent.width - 2px;
         height: parent.height - 2px;
-        border-radius: root.radius - 1px;
+        border-radius: root.radius - Midnight.bw;
         background: root.fill;
     }
     Rectangle {
         width: parent.width;
         height: parent.height;
         border-radius: root.radius;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
     }
 }
@@ -285,7 +285,7 @@ component RowView {
             width: knob * 2;
             height: knob * 2;
             border-radius: knob;
-            background: #ffffff;
+            background: Midnight.white;
         }
         Text {
             x: 412px - 40px;
@@ -396,8 +396,8 @@ component Loading {
     measure := Text {
         visible: false;
         text: label;
-        font-size: 12px;
-        font-weight: 700;
+        font-size: Midnight.ui;
+        font-weight: Midnight.bold;
     }
     property <length> text-w: measure.preferred-width;
     property <float> peak: -0.2 + 1.5 * phase;
@@ -407,7 +407,7 @@ component Loading {
         y: centre-y - 13px - 17px;
         width: 34px;
         height: 34px;
-        border-radius: 17px;
+        border-radius: self.width / 2;
         background: Midnight.hair;
     }
     Rectangle {
@@ -415,8 +415,8 @@ component Loading {
         y: centre-y - 13px - 18px;
         width: 36px;
         height: 36px;
-        border-radius: 18px;
-        border-width: 1px;
+        border-radius: self.width / 2;
+        border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
     }
     Glyph {
@@ -439,8 +439,8 @@ component Loading {
             width: text-w;
             height: 20px;
             text: label;
-            font-size: 12px;
-            font-weight: 700;
+            font-size: Midnight.ui;
+            font-weight: Midnight.bold;
             color: Midnight.ink.with-alpha((105 + 140 * parent.t) / 255);
             vertical-alignment: center;
         }
@@ -467,6 +467,7 @@ component Menu {
         y: y0 + 4px - spread;
         width: 172px + 2 * spread;
         height: menu-h + 2 * spread;
+        // ds-allow: soft-shadow ramp geometry
         border-radius: 9px + spread;
         background: Colors.black.with-alpha(0.5 / 6 * (1 - (5 - step) / 6));
     }
@@ -590,7 +591,7 @@ export component AudioPage {
         y: AudioBridge.viewport-top;
         width: 3px;
         height: AudioBridge.viewport-h;
-        border-radius: 1.5px;
+        border-radius: self.width / 2;
         background: Midnight.hair;
     }
     if AudioBridge.content-visible && AudioBridge.has-thumb: Rectangle {
@@ -598,7 +599,7 @@ export component AudioPage {
         y: AudioBridge.viewport-top + AudioBridge.thumb-top;
         width: 3px;
         height: AudioBridge.thumb-h;
-        border-radius: 1.5px;
+        border-radius: self.width / 2;
         background: Midnight.hair-strong;
     }
     if AudioBridge.content-visible && AudioBridge.menu-visible: Menu {
