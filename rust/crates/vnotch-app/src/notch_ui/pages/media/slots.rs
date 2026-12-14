@@ -17,8 +17,8 @@ use crate::widgets::ai_stat_widget::view::{AiStat, StatInput};
 use crate::widgets::system_monitor_widget::{Presence, SystemMonitor};
 use crate::{i18n, local_time};
 
-/// The weather reveal: 420 ms, exponential out, sliding up from 8 DIPs (`weather_widget.rs`).
-const REVEAL_MS: f64 = 420.0;
+/// The weather reveal: 320 ms, exponential out, sliding up from 8 DIPs (`weather_widget.rs`).
+const REVEAL_MS: f64 = 320.0;
 const REVEAL_SLIDE_DIP: f64 = 8.0;
 /// The loading skeleton breathes `0.55 -> 1` and back, 950 ms each way.
 const SHIMMER_HALF_MS: f64 = 950.0;

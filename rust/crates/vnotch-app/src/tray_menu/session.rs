@@ -14,6 +14,7 @@ use super::row;
 use crate::log;
 use crate::slint_ui::generated::{TrayMenuBridge, TrayMenuRow, TrayMenuWindow};
 use crate::slint_ui::native;
+use crate::slint_ui::open_fade::OpenFade;
 use crate::spotlight_ui::place::{self, Target};
 
 const TAG: &str = "TRAY";
@@ -22,6 +23,8 @@ const KEY_ESCAPE: i32 = 1;
 const KEY_ENTER: i32 = 2;
 const KEY_UP: i32 = 3;
 const KEY_DOWN: i32 = 4;
+/// Duration of the menu's enter motion.
+const OPEN_MS: f64 = 160.0;
 
 thread_local! {
     /// The menu, created on the first right click and kept until the Slint loop ends.
@@ -35,6 +38,7 @@ struct Menu {
     /// `(width, height, diameter)` in device pixels of the window's clip.
     clip: Cell<(i32, i32, i32)>,
     hwnd: Cell<HWND>,
+    fade: OpenFade,
 }
 
 /// The latest open: the window commands go to, its lines and the highlighted one.
@@ -92,6 +96,7 @@ fn create() -> Result<Rc<Menu>, String> {
         }),
         clip: Cell::new((0, 0, 0)),
         hwnd: Cell::new(null_mut()),
+        fade: OpenFade::default(),
     });
     wire(&menu);
     Ok(menu)
@@ -158,6 +163,12 @@ fn open(menu: &Rc<Menu>, owner: HWND, entries: Vec<Entry>) {
         .set_size(LogicalSize::new(model::WIDTH, height));
     view.window()
         .set_position(WindowPosition::Physical(PhysicalPosition::new(x, y)));
+    let weak = view.as_weak();
+    menu.fade.play(OPEN_MS, move |p| {
+        if let Some(view) = weak.upgrade() {
+            view.set_open_progress(p);
+        }
+    });
     if let Err(e) = view.show() {
         log::error(TAG, &format!("show: {e}"));
         return;

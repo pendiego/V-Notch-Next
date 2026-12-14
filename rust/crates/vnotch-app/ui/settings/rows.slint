@@ -116,6 +116,7 @@ export component SettingRow inherits VerticalLayout {
         height: max(Theme.min-row-h, card-body.preferred-height);
         border-radius: Midnight.r-md;
         background: card-ta.has-hover && data.kind == RowKind.toggle ? Midnight.s2 : Midnight.s1;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
         // Declared first so every control inside sits above it.
@@ -213,6 +214,7 @@ export component SettingRow inherits VerticalLayout {
                             height: 26px;
                             border-radius: Midnight.r-xs;
                             background: up-ta.pressed ? Midnight.s1 : (up-ta.has-hover ? Midnight.s3 : Midnight.s2);
+                            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
                             Icon {
                                 x: (parent.width - self.width) / 2;
@@ -236,6 +238,7 @@ export component SettingRow inherits VerticalLayout {
                             height: 26px;
                             border-radius: Midnight.r-xs;
                             background: down-ta.pressed ? Midnight.s1 : (down-ta.has-hover ? Midnight.s3 : Midnight.s2);
+                            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
                             Icon {
                                 x: (parent.width - self.width) / 2;

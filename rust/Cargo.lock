@@ -2616,8 +2616,6 @@ dependencies = [
 [[package]]
 name = "i-slint-renderer-software"
 version = "1.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ec483856c0dc16a6ad3d9048162231db2e018a389625967ce975ad8025d9b33"
 dependencies = [
  "bytemuck",
  "clru",
@@ -6107,7 +6105,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vnotch-app"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "getrandom 0.4.3",
  "image",
@@ -6137,7 +6135,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-bench"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "criterion",
  "image",
@@ -6151,7 +6149,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "aes-gcm",
  "aho-corasick",
@@ -6184,7 +6182,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-ffi"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "crossbeam-channel",
  "p256",
@@ -6205,7 +6203,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-uninstall"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image",
  "serde_json",

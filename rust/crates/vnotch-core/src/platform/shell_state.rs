@@ -48,6 +48,8 @@ pub enum NotchView {
     LocalSend = 10,
     /// Calendar view: today's and the coming days' events from iCal feeds.
     Calendar = 11,
+    /// Agents view: which coding-agent CLIs run and what their sessions do.
+    Agents = 12,
 }
 
 impl NotchView {
@@ -67,6 +69,7 @@ impl NotchView {
             9 => Some(Self::Battery),
             10 => Some(Self::LocalSend),
             11 => Some(Self::Calendar),
+            12 => Some(Self::Agents),
             _ => None,
         }
     }

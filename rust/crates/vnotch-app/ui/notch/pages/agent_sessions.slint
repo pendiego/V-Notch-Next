@@ -1,0 +1,173 @@
+import { Midnight } from "../../theme/midnight.slint";
+// The Agents page (`src/notch_ui/pages/agent_sessions.rs`): one row per coding-agent CLI, always in the same order,
+// with its mark, name, what it does, its project and how many of it run. The tool in use now is highlighted.
+// Rust computes the strings and tones; this file only draws them.
+
+export struct AgentSessionRow {
+    name: string,
+    // The brand mark: path data, its fill rule and the square viewbox that fits it.
+    logo: string,
+    logo-evenodd: bool,
+    logo-x: float,
+    logo-y: float,
+    logo-size: float,
+    status: string,
+    // 0 not running, 1 open, 2 done, 3 working, 4 needs you.
+    tone: int,
+    project: string,
+    // "3 running" when more than one process runs, else empty.
+    count: string,
+    // The tool used most recently of all running ones.
+    current: bool,
+}
+
+export global AgentSessionsBridge {
+    // One row per tool; empty while loading.
+    in property <[AgentSessionRow]> rows;
+    // The feed has not finished its first scan: placeholder rows shimmer where the rows will be.
+    in property <bool> loading;
+    in property <string> in-use-text;
+}
+
+// A placeholder shape: a well that a soft band of light crosses (see `battery.slint`).
+component Bone inherits Rectangle {
+    in property <length> sweep;
+    clip: true;
+    border-radius: self.height / 2;
+    background: Midnight.s2;
+    Rectangle {
+        x: root.sweep - root.absolute-position.x - self.width / 2;
+        width: 140px;
+        background: @linear-gradient(90deg, transparent 0%, Midnight.ink.with-alpha(0.07) 50%, transparent 100%);
+    }
+}
+
+component SessionRow inherits Rectangle {
+    in property <AgentSessionRow> data;
+    in property <string> in-use-text;
+    property <bool> off: data.tone == 0;
+    property <color> tone-ink: data.tone == 2 ? Midnight.ok : data.tone == 3 ? Midnight.accent : data.tone == 4 ? Midnight.warn : data.tone == 1 ? Midnight.ink2 : Midnight.ink3;
+    property <length> status-left: 168px;
+    property <length> project-left: 316px;
+
+    border-radius: Midnight.r-ctl;
+    background: off ? transparent : Midnight.s1;
+    border-width: Midnight.bw;
+    border-color: data.current ? Midnight.accent.with-alpha(0.45) : off ? Midnight.hair : transparent;
+
+    Path {
+        x: Midnight.sp-12;
+        y: (root.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        viewbox-x: data.logo-x;
+        viewbox-y: data.logo-y;
+        viewbox-width: data.logo-size;
+        viewbox-height: data.logo-size;
+        commands: data.logo;
+        fill: root.off ? Midnight.ink3 : Midnight.ink;
+        fill-rule: data.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
+    }
+    Text {
+        x: 40px;
+        width: root.status-left - self.x - Midnight.sp-8;
+        text: data.name;
+        font-size: Midnight.body;
+        font-weight: Midnight.semibold;
+        color: root.off ? Midnight.ink3 : Midnight.ink;
+        y: 0px;
+        height: root.height;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: root.status-left;
+        y: (root.height - self.height) / 2;
+        width: 6px;
+        height: 6px;
+        border-radius: self.height / 2;
+        background: root.tone-ink;
+    }
+    Text {
+        x: root.status-left + 14px;
+        width: root.project-left - self.x - Midnight.sp-8;
+        text: data.status;
+        font-size: Midnight.label;
+        font-weight: data.tone >= 2 ? Midnight.bold : Midnight.regular;
+        color: root.tone-ink;
+        y: 0px;
+        height: root.height;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    count := Text {
+        x: root.width - Midnight.sp-12 - self.width;
+        width: self.preferred-width;
+        text: data.count;
+        font-size: Midnight.small;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
+        y: 0px;
+        height: root.height;
+        vertical-alignment: center;
+    }
+    property <length> right-edge: data.count != "" ? count.x - Midnight.sp-10 : root.width - Midnight.sp-12;
+    tag := Rectangle {
+        visible: data.current;
+        width: data.current ? tag-text.preferred-width + 2 * Midnight.sp-8 : 0px;
+        height: 20px;
+        x: root.right-edge - self.width;
+        y: (root.height - self.height) / 2;
+        border-radius: self.height / 2;
+        background: Midnight.accent-soft;
+        tag-text := Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.in-use-text;
+            font-size: Midnight.small;
+            font-weight: Midnight.bold;
+            color: Midnight.accent-ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: root.project-left;
+        width: max(0px, (data.current ? tag.x : root.right-edge) - Midnight.sp-10 - self.x);
+        text: data.project;
+        font-size: Midnight.body;
+        font-weight: Midnight.regular;
+        color: root.off ? Midnight.ink3 : Midnight.ink2;
+        y: 0px;
+        height: root.height;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component AgentSessionsPage {
+    for r[i] in AgentSessionsBridge.rows: SessionRow {
+        x: Midnight.pad;
+        y: Midnight.top + i * (Midnight.h-row + Midnight.sp-4);
+        width: root.width - 2 * Midnight.pad;
+        height: Midnight.h-row;
+        data: r;
+        in-use-text: AgentSessionsBridge.in-use-text;
+    }
+
+    // The band's centre in window x, as on the Battery page; only the bones read it, so frames run only while they show.
+    property <length> sweep: root.absolute-position.x - 140px + mod(animation-tick() / 1.6s, 1.0) * (root.width + 280px);
+    if AgentSessionsBridge.loading: Rectangle {
+        for w[i] in [104px, 84px, 96px, 72px]: Rectangle {
+            x: Midnight.pad;
+            y: Midnight.top + i * (Midnight.h-row + Midnight.sp-4);
+            width: root.width - 2 * Midnight.pad;
+            height: Midnight.h-row;
+            Bone { x: Midnight.sp-12; y: 12px; width: 16px; height: 16px; sweep: root.sweep; }
+            Bone { x: 40px; y: 15px; width: w; height: 10px; sweep: root.sweep; }
+            Bone { x: 168px; y: 15px; width: 72px; height: 10px; sweep: root.sweep; }
+            Bone { x: 316px; y: 15px; width: 140px; height: 10px; sweep: root.sweep; }
+        }
+    }
+}

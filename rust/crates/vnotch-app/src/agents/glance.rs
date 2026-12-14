@@ -1,8 +1,9 @@
 //! The pill's agent glance: the most urgent status of the coding agents, shown while the status setting is on.
 
 use vnotch_core::agents::board::Status;
+use vnotch_core::agents::presence::glance;
 
-use super::{hub, now_ms};
+use super::{hub, now_ms, presence};
 use crate::settings_ui::live;
 
 /// What the pill shows: the status and how many sessions are not idle.
@@ -20,6 +21,7 @@ pub fn current() -> Option<Glance> {
     if !live::current().agents_status {
         return None;
     }
-    let (status, active) = hub::glance(now_ms());
+    let (status, active) =
+        presence::rows().map_or_else(|| hub::glance(now_ms()), |rows| glance(&rows));
     (status != Status::Idle).then_some(Glance { status, active })
 }

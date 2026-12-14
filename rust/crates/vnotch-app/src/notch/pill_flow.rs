@@ -66,6 +66,11 @@ impl PillFlow {
         }
     }
 
+    /// Whether the edge is still easing back from a reach toward the cursor, so frames must keep coming to finish it.
+    pub(crate) fn settling(&self) -> bool {
+        self.reach >= 0.01
+    }
+
     /// `1` with the cursor on the pill, fading to `0` at the edge of the reach range below it.
     fn target(at: &Placement) -> f32 {
         let (left, width, bottom) = at.pill;

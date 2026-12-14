@@ -65,7 +65,9 @@ fn run(tx: &mpsc::Sender<Result<(), String>>) {
     // The manifest and `main` already declare PerMonitorV2 awareness.
     builder.with_dpi_aware(false);
     builder.with_msg_hook(|msg| crate::settings_ui::msg_hook(msg.cast()));
+    // The GL renderer pulls the GPU driver's OpenGL stack into the process (idle RSS 190 -> 79 MB with software).
     if let Err(e) = slint::BackendSelector::new()
+        .renderer_name("software".into())
         .with_winit_event_loop_builder(builder)
         .with_winit_window_attributes_hook(crate::notch_ui::window_attributes)
         .select()

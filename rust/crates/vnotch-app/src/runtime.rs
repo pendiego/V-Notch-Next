@@ -214,16 +214,16 @@ impl Runtime {
         if self.is_expanded() == expanded {
             return;
         }
-        self.tween.retarget(
-            self.now_ms(),
-            if expanded { 1.0 } else { 0.0 },
-            self.motion_ms(metrics),
-        );
+        // Exits are quicker than entrances: the collapse takes 70% of the expand.
+        let (to, scale) = if expanded { (1.0, 1.0) } else { (0.0, 0.7) };
+        self.tween
+            .retarget(self.now_ms(), to, self.motion_ms(metrics) * scale);
     }
 
     /// Animates the expanded size to `size` (DIPs) after a page switch.
     pub fn set_page_size(&mut self, size: (f64, f64), metrics: &Metrics) {
-        let (now, duration) = (self.now_ms(), self.motion_ms(metrics));
+        // A page switch resizes in 75% of the expand time so the content does not wait on the frame.
+        let (now, duration) = (self.now_ms(), self.motion_ms(metrics) * 0.75);
         self.page_width.retarget(now, size.0, duration);
         self.page_height.retarget(now, size.1, duration);
     }

@@ -254,7 +254,7 @@ pub(super) fn word_text(time: &LocalTime) -> String {
     })
 }
 
-/// The month label's roll (`NumberFlow` over letters): a 500 ms eased crossfade from the old text to the new one.
+/// The month label's roll (`NumberFlow` over letters): a 320 ms eased crossfade from the old text to the new one.
 #[derive(Default)]
 pub(super) struct MonthRoll {
     current: String,
@@ -262,8 +262,8 @@ pub(super) struct MonthRoll {
     started: Option<f64>,
 }
 
-/// `AnimationPrimitives._dur500` and `_easeUiOut`.
-const ROLL_MS: f64 = 500.0;
+/// `_easeUiOut` curve, shortened from the C# 500 ms (`_dur500`) so a month change does not drag.
+const ROLL_MS: f64 = 320.0;
 const ROLL_EASE: [f64; 4] = [0.23, 1.0, 0.32, 1.0];
 
 impl MonthRoll {

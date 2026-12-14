@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "Hari ditampilkan",
   "settings.calendar.refresh": "Segarkan setiap (menit)",
   "settings.calendar.hideTitles": "Sembunyikan judul acara",
-  "calendar.busy": "Sibuk"
+  "calendar.busy": "Sibuk",
+  "nav.agents": "Agen",
+  "agents.notRunning": "Tidak berjalan",
+  "agents.open": "Terbuka",
+  "agents.inUse": "Sedang dipakai",
+  "agents.running": "{0} berjalan"
 }

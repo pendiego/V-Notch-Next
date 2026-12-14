@@ -17,8 +17,9 @@ export component MButton inherits Rectangle {
     border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
     background: root.kind == 0 ? (root.down ? Midnight.accent.darker(0.1) : root.hot ? Midnight.accent.brighter(0.1) : Midnight.accent)
         : root.kind == 2 ? Midnight.danger-soft
-        : root.kind == 3 ? (root.down ? Midnight.s1 : root.hot ? Midnight.s2 : transparent)
+        : root.kind == 3 ? (root.down ? Midnight.s1 : root.hot ? Midnight.s2 : Midnight.s2.with-alpha(0.0))
         : (root.down ? Midnight.s1 : root.hot ? Midnight.s3 : Midnight.s2);
+    animate background, border-color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
     Text {
         text: root.label;
@@ -55,9 +56,11 @@ export component MChip inherits Rectangle {
     height: 24px;
     border-radius: self.height / 2;
     background: root.selected ? Midnight.accent-soft : Midnight.s2;
+    animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     Text {
         text: root.label;
         color: root.selected ? Midnight.accent-ink : Midnight.ink2;
+        animate color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         font-size: Midnight.small;
         font-weight: root.selected ? Midnight.bold : Midnight.regular;
         horizontal-alignment: center;
@@ -130,8 +133,10 @@ export component MToggle inherits Rectangle {
     height: 20px;
     border-radius: self.height / 2;
     background: root.on ? Midnight.accent : Midnight.track;
+    animate background { duration: Midnight.dur-base; easing: Midnight.ease-out; }
     Rectangle {
         x: root.on ? 16px : 2px;
+        animate x { duration: Midnight.dur-base; easing: Midnight.ease-out; }
         y: 2px;
         width: 16px;
         height: 16px;
@@ -157,10 +162,12 @@ export component MSegmented inherits Rectangle {
         padding: Midnight.sp-2;
         for l[i] in root.labels: Rectangle {
             border-radius: (root.height - 4px) / 2;
-            background: i == root.active ? Midnight.s3 : transparent;
+            background: i == root.active ? Midnight.s3 : Midnight.s3.with-alpha(0.0);
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
             Text {
                 text: l;
                 color: i == root.active ? Midnight.ink : Midnight.ink2;
+                animate color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
                 font-size: Midnight.small;
                 font-weight: i == root.active ? Midnight.bold : Midnight.regular;
                 horizontal-alignment: center;
@@ -197,6 +204,7 @@ export component MField inherits Rectangle {
     border-radius: Midnight.r-sm;
     border-width: Midnight.bw;
     border-color: root.error ? Midnight.danger : root.focused ? Midnight.accent : Midnight.hair;
+    animate border-color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     Text {
         x: 12px;
         width: parent.width - 24px;

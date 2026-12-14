@@ -904,8 +904,8 @@ impl Banners {
         c.leave(now_ms, direction, immediate);
         Step::Morph(Morph {
             shape: None,
-            duration_ms: if immediate { 0.0 } else { TRANSITION_MS },
-            ease: easing::APPLE_IN_OUT,
+            duration_ms: if immediate { 0.0 } else { EXIT_MS },
+            ease: easing::APPLE_OUT,
         })
     }
 }

@@ -6,7 +6,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use vnotch_core::agents::ask::{AskRequest, Decision};
 use vnotch_core::agents::board::{Board, Status};
-use vnotch_core::agents::hook::Envelope;
+use vnotch_core::agents::hook::{Agent, Envelope};
+use vnotch_core::agents::presence::HookSummary;
 
 struct Pending {
     request: AskRequest,
@@ -93,6 +94,12 @@ pub fn front() -> Option<AskRequest> {
 pub fn glance(now_ms: i64) -> (Status, usize) {
     let hub = lock();
     (hub.board.status(now_ms), hub.board.active(now_ms))
+}
+
+/// What the board knows about `agent`'s sessions; `now_ms` is the board clock.
+#[must_use]
+pub fn summary(agent: Agent, now_ms: i64) -> HookSummary {
+    lock().board.summary(agent, now_ms)
 }
 
 /// Whether the board or the requests changed since the last call, including a change of the glance that only time

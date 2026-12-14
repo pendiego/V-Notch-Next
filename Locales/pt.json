@@ -1548,5 +1548,10 @@
   "settings.calendar.days": "Dias exibidos",
   "settings.calendar.refresh": "Atualizar a cada (minutos)",
   "settings.calendar.hideTitles": "Ocultar títulos dos eventos",
-  "calendar.busy": "Ocupado"
+  "calendar.busy": "Ocupado",
+  "nav.agents": "Agentes",
+  "agents.notRunning": "Fechado",
+  "agents.open": "Aberto",
+  "agents.inUse": "Em uso",
+  "agents.running": "{0} em execução"
 }

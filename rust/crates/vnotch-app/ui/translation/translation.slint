@@ -61,6 +61,7 @@ component ActionChip inherits Rectangle {
     height: 28px;
     border-radius: Midnight.r-md;
     background: ta.pressed ? Midnight.s1 : ta.has-hover ? Midnight.s3 : Midnight.s2;
+    animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
     measure := Text {
         visible: false;
@@ -99,6 +100,7 @@ component LangField inherits Rectangle {
     height: 48px;
     border-radius: Midnight.r-sm;
     background: ta.has-hover ? Midnight.s3 : Midnight.s2;
+    animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     border-width: root.open ? Midnight.bw : 0px;
     border-color: Midnight.accent;
 
@@ -266,6 +268,7 @@ export component TranslationWindow inherits Window {
         height: 32px;
         border-radius: self.height / 2;
         background: swap-ta.has-hover && root.swap-enabled ? Midnight.s3 : Midnight.s2;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         opacity: root.swap-enabled ? 1.0 : 0.4;
 
         Path {
@@ -656,7 +659,8 @@ export component TranslationWindow inherits Window {
             for name[i] in popup-box.options : Rectangle {
                 y: i * 28px;
                 height: 28px;
-                background: i == popup-box.chosen ? Midnight.s3 : row-ta.has-hover ? Midnight.s2 : transparent;
+                background: i == popup-box.chosen ? Midnight.s3 : row-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+                animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
                 Text {
                     x: 12px;

@@ -9,3 +9,4 @@ pub mod endpoint;
 pub mod hook;
 pub mod http;
 pub mod install;
+pub mod presence;

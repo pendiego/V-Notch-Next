@@ -51,6 +51,7 @@ which pages appear and in what order; any page can be hidden, as long as one sta
 | **Battery** | Battery status, plus the batteries of Bluetooth devices and, with [BatteryHub](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor) installed, 2.4 GHz wireless devices. |
 | **LocalSend** | Send the clipboard or files to phones and PCs on your network running [LocalSend](https://localsend.org). |
 | **AI Subscriptions** | Remaining allowance and reset times of your Codex and Claude Code plans. |
+| **Agents** | Which coding-agent CLIs run (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions do, on which project, and which one is in use. Off by default. |
 
 Around the pages:
 

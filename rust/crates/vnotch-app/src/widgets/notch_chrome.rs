@@ -66,6 +66,7 @@ pub fn view_for_key(key: &str) -> Option<NotchView> {
         "battery" => Some(NotchView::Battery),
         "localsend" => Some(NotchView::LocalSend),
         "calendar" => Some(NotchView::Calendar),
+        "agents" => Some(NotchView::Agents),
         _ => None,
     }
 }
@@ -83,6 +84,7 @@ const fn key_for(view: NotchView) -> &'static str {
         NotchView::Battery => "Battery",
         NotchView::LocalSend => "LocalSend",
         NotchView::Calendar => "Calendar",
+        NotchView::Agents => "Agents",
         NotchView::Media | NotchView::Compact => "Media",
     }
 }
@@ -114,6 +116,7 @@ pub(crate) fn icon_for(view: NotchView) -> &'static str {
         NotchView::Battery => icon_data::NAV_BATTERY,
         NotchView::LocalSend => icon_data::NAV_LOCALSEND,
         NotchView::Calendar => icon_data::NAV_CALENDAR,
+        NotchView::Agents => icon_data::NAV_AGENTS,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
     }
 }
@@ -148,6 +151,7 @@ pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
         NotchView::Battery => battery_page::PAGE_SIZE,
         NotchView::LocalSend => (NARROW, MEDIUM),
         NotchView::Calendar => (WIDE, MEDIUM),
+        NotchView::Agents => (WIDE, MEDIUM),
         NotchView::AudioMixer => (WIDE, TALL),
         NotchView::Camera => (WIDE, LARGE),
         NotchView::AiUsage => (NARROW, SHORT),

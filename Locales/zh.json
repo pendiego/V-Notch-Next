@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "显示天数",
   "settings.calendar.refresh": "刷新间隔（分钟）",
   "settings.calendar.hideTitles": "隐藏事件标题",
-  "calendar.busy": "忙碌"
+  "calendar.busy": "忙碌",
+  "nav.agents": "智能体",
+  "agents.notRunning": "未运行",
+  "agents.open": "已打开",
+  "agents.inUse": "使用中",
+  "agents.running": "{0} 个运行中"
 }

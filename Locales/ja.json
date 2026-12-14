@@ -1517,5 +1517,10 @@
   "settings.calendar.days": "表示する日数",
   "settings.calendar.refresh": "更新間隔（分）",
   "settings.calendar.hideTitles": "予定のタイトルを隠す",
-  "calendar.busy": "予定あり"
+  "calendar.busy": "予定あり",
+  "nav.agents": "エージェント",
+  "agents.notRunning": "未起動",
+  "agents.open": "起動中",
+  "agents.inUse": "使用中",
+  "agents.running": "{0} 件実行中"
 }

@@ -473,7 +473,8 @@ export component SettingsWindow inherits Window {
 
                 height: 34px;
                 border-radius: Midnight.r-ctl;
-                background: sel ? Midnight.accent-soft : (ta.has-hover ? Midnight.s2 : transparent);
+                background: sel ? Midnight.accent-soft : (ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0));
+                animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
                 Icon {
                     x: 12px;
@@ -552,7 +553,8 @@ export component SettingsWindow inherits Window {
         quit := Rectangle {
             height: 32px;
             border-radius: self.height / 2;
-            background: quit-ta.has-hover ? Theme.quit-wash : transparent;
+            background: quit-ta.has-hover ? Theme.quit-wash : Theme.quit-wash.with-alpha(0.0);
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
             Icon {
                 x: 12px;

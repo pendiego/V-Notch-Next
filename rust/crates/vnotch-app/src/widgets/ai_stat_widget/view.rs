@@ -22,8 +22,8 @@ use crate::slint_ui::generated::{FlowCell, StatAllowance, StatBar, StatData, Sta
 use crate::widgets::system_monitor_widget::Presence;
 use vnotch_core::ai_usage::AiUsageState;
 
-/// Duration of one number roll in ms (`flow.rs`, `AnimationPrimitives._dur500`).
-const ROLL_MS: f64 = 500.0;
+/// Duration of one number roll in ms; shortened from C# `_dur500` to match the timer roll.
+const ROLL_MS: f64 = 320.0;
 /// `AnimationPrimitives._easeUiOut`.
 const ROLL_EASE: [f64; 4] = [0.23, 1.0, 0.32, 1.0];
 /// .NET ticks (100 ns) per second.

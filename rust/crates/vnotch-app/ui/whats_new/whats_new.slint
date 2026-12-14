@@ -12,6 +12,7 @@ component NavButton inherits Rectangle {
     height: 28px;
     border-radius: self.height / 2;
     background: ta.has-hover && root.active ? Midnight.s3 : Midnight.s2;
+    animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     opacity: root.active ? 1.0 : 0.4;
     Icon {
         x: 8px;

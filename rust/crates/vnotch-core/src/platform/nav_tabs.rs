@@ -16,9 +16,9 @@ pub const SUPPORTED_NAV_TAB_KEYS: [&str; 6] = [
     "AiUsage",
 ];
 
-/// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes, Battery, LocalSend and
-/// Calendar tabs, last. Calendar is opt-in: it is in no default tab list.
-pub const NAV_TAB_KEYS: [&str; 11] = [
+/// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes, Battery, LocalSend,
+/// Calendar and Agents tabs, last. Calendar and Agents are opt-in: they are in no default tab list.
+pub const NAV_TAB_KEYS: [&str; 12] = [
     "Media",
     "Secondary",
     "Timer",
@@ -30,6 +30,7 @@ pub const NAV_TAB_KEYS: [&str; 11] = [
     "Battery",
     "LocalSend",
     "Calendar",
+    "Agents",
 ];
 
 const HYSTERESIS_BAND_FACTOR: f64 = 0.55;

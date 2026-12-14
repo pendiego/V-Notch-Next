@@ -6,6 +6,7 @@
 pub(crate) mod layer;
 pub(crate) mod native;
 pub(crate) mod offscreen;
+pub(crate) mod open_fade;
 pub(crate) mod runtime;
 
 pub(crate) mod generated {
