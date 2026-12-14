@@ -243,6 +243,7 @@ export component TimerPage {
                 y: 6px;
                 width: ed.preferred-width + 4px;
                 height: 41px;
+                // ds-allow: measured editor selection wash
                 border-radius: 3px;
                 background: Midnight.accent-soft;
             }
@@ -270,7 +271,7 @@ export component TimerPage {
         y: 157px;
         width: 6px;
         height: 6px;
-        border-radius: 3px;
+        border-radius: self.width / 2;
         background: look.running ? Midnight.accent : Midnight.ink3;
     }
     Text {
@@ -290,14 +291,14 @@ export component TimerPage {
         y: 180px;
         width: 238px;
         height: 4px;
-        border-radius: 2px;
+        border-radius: self.height / 2;
         background: Midnight.track;
         Rectangle {
             x: 0;
             y: 0;
             width: max(4px, parent.width * look.progress);
             height: 4px;
-            border-radius: 2px;
+            border-radius: self.height / 2;
             background: Midnight.accent;
         }
     }
@@ -315,7 +316,7 @@ export component TimerPage {
             height: parent.height;
             text: look.running ? TimerBridge.pause-label : TimerBridge.start-label;
             color: look.running ? Midnight.accent-ink : Midnight.on-accent;
-            font-size: 12px;
+            font-size: Midnight.ui;
             font-weight: Midnight.bold;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -327,7 +328,7 @@ export component TimerPage {
         y: 204px;
         width: 36px;
         height: 36px;
-        border-radius: 18px;
+        border-radius: self.width / 2;
         background: Midnight.s2;
         transform-scale: look.reset-scale;
         Rectangle {
@@ -335,6 +336,7 @@ export component TimerPage {
             y: 12px;
             width: 12px;
             height: 12px;
+            // ds-allow: measured knob geometry
             border-radius: 3px;
             background: Midnight.ink2;
         }
@@ -435,7 +437,7 @@ export component TimerPage {
             x: 6px;
             width: 22px;
             height: 22px;
-            border-radius: 11px;
+            border-radius: self.width / 2;
             background: Midnight.accent;
         }
         Text {
@@ -454,10 +456,10 @@ export component TimerPage {
         y: 280px;
         width: 64px;
         height: 24px;
-        border-radius: 12px;
+        border-radius: self.height / 2;
         background: Midnight.s2;
         if chip.fade > 0.001: Rectangle {
-            border-radius: 12px;
+            border-radius: self.height / 2;
             background: Midnight.s3;
             opacity: chip.fade;
         }
@@ -479,7 +481,7 @@ export component TimerPage {
         width: 64px;
         height: 24px;
         text: chip.label;
-        font-size: 11px * chip.scale;
+        font-size: Midnight.small * chip.scale;
         font-weight: chip.playing ? Midnight.bold : Midnight.regular;
         color: chip.playing ? Midnight.accent-ink : Midnight.ink2;
         horizontal-alignment: center;
@@ -517,13 +519,13 @@ export component TimerPage {
         y: 334px;
         width: 310px;
         height: 4px;
-        border-radius: 2px;
+        border-radius: self.height / 2;
         background: Midnight.track;
         if look.fill > 0: Rectangle {
             x: 0;
             y: 0;
             width: max(7px, parent.width * look.fill);
-            border-radius: 2px;
+            border-radius: self.height / 2;
             background: Midnight.accent;
         }
     }
@@ -532,8 +534,8 @@ export component TimerPage {
         y: 329px;
         width: 14px;
         height: 14px;
-        border-radius: 7px;
-        background: #ffffff;
+        border-radius: self.width / 2;
+        background: Midnight.white;
         visible: look.fill > 0 || !look.muted;
     }
     Text {
@@ -553,7 +555,7 @@ export component TimerPage {
         y: 326px;
         width: 34px;
         height: 20px;
-        border-radius: 10px;
+        border-radius: self.height / 2;
         background: look.sync-on ? Midnight.accent : Midnight.track;
         Rectangle {
             // The model's knob travels 12 DIPs; the board's 14.
@@ -561,8 +563,8 @@ export component TimerPage {
             y: 2px;
             width: 16px;
             height: 16px;
-            border-radius: 8px;
-            background: #ffffff;
+            border-radius: self.width / 2;
+            background: Midnight.white;
         }
     }
 
@@ -680,7 +682,7 @@ export component TimerCompletionPill {
             y: c.dy + root.height / 2 + c.text-dy - 15px;
             height: 30px;
             text: "00:00";
-            font-size: 15px * c.text-scale;
+            font-size: Midnight.title * c.text-scale;
             font-weight: Midnight.bold;
             color: Midnight.warn;
             opacity: c.text-alpha;

@@ -21,7 +21,7 @@ component Card inherits Rectangle {
     in property <length> gap: 4px;
     border-radius: Midnight.r-md;
     background: Midnight.s1;
-    border-width: 1px;
+    border-width: Midnight.bw;
     border-color: Midnight.hair;
     height: inner.preferred-height;
 
@@ -57,7 +57,7 @@ component Check inherits Rectangle {
     height: 18px;
     border-radius: Midnight.r-xs;
     background: root.on ? Midnight.accent : Midnight.s2;
-    border-width: root.on ? 0px : 1px;
+    border-width: root.on ? 0px : Midnight.bw;
     border-color: Midnight.hair-strong;
     Icon {
         x: 2px;
@@ -129,7 +129,7 @@ component TermsBox inherits FocusScope {
     Rectangle {
         border-radius: Midnight.r-md;
         background: Midnight.s1;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
         clip: true;
 
@@ -144,10 +144,10 @@ component TermsBox inherits FocusScope {
 
             VerticalLayout {
                 width: view.visible-width;
-                padding: 14px;
-                padding-right: 24px;
+                padding: Midnight.sp-14;
+                padding-right: Midnight.sp-24;
                 for block in root.blocks : HorizontalLayout {
-                    padding-bottom: block.kind == 0 ? 12px : 6px;
+                    padding-bottom: block.kind == 0 ? Midnight.sp-12 : Midnight.sp-6;
                     if block.kind == 4 : Rectangle {
                         width: 14px;
                         Rectangle {
@@ -155,7 +155,7 @@ component TermsBox inherits FocusScope {
                             y: 6px;
                             width: 4px;
                             height: 4px;
-                            border-radius: 2px;
+                            border-radius: self.height / 2;
                             background: Midnight.ink3;
                         }
                     }
@@ -177,7 +177,7 @@ component TermsBox inherits FocusScope {
             y: (root.height - self.height) * (-view.content-y) / max(1px, view.content-height - view.visible-height);
             width: 4px;
             height: max(28px, root.height * view.visible-height / max(1px, view.content-height));
-            border-radius: 2px;
+            border-radius: self.width / 2;
             background: Midnight.ink3;
         }
     }
@@ -296,7 +296,7 @@ export component SetupWindow inherits Window {
     // Window hairline.
     Rectangle {
         border-radius: Midnight.r-lg;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
     }
 
@@ -350,7 +350,7 @@ export component SetupWindow inherits Window {
             y: 0px;
             width: 16px;
             height: 16px;
-            border-radius: 8px;
+            border-radius: self.height / 2;
             background: step.state == 0 ? Midnight.ok-soft : step.state == 1 ? Midnight.accent : Midnight.s2;
         }
         Icon {
@@ -368,7 +368,7 @@ export component SetupWindow inherits Window {
             y: 5px;
             width: 6px;
             height: 6px;
-            border-radius: 3px;
+            border-radius: self.height / 2;
             visible: step.state != 0;
             background: step.state == 1 ? Midnight.on-accent : Midnight.ink3;
         }
@@ -428,7 +428,7 @@ export component SetupWindow inherits Window {
         y: 20px;
         width: eyebrow-text.preferred-width + 22px;
         height: 22px;
-        border-radius: 11px;
+        border-radius: self.height / 2;
         background: Midnight.s2;
         eyebrow-text := Text {
             x: 11px;
@@ -445,7 +445,7 @@ export component SetupWindow inherits Window {
         x: 170px;
         y: root.header-end + 14px;
         width: 378px;
-        spacing: 6px;
+        spacing: Midnight.sp-6;
         alignment: start;
         for card in root.cards : Card {
             card-title: card.title;
@@ -462,7 +462,7 @@ export component SetupWindow inherits Window {
         border-radius: Midnight.r-sm;
         visible: root.page == 0 && root.page-on;
         background: lang.selected ? Midnight.accent-soft : Midnight.s1;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: lang.selected ? Midnight.accent : Midnight.hair-strong;
 
         Text {
@@ -656,14 +656,14 @@ export component SetupWindow inherits Window {
         width: 378px;
         height: 8px;
         visible: root.page == 6 && root.page-on;
-        border-radius: 4px;
+        border-radius: self.height / 2;
         background: root.bar-kind == 2 ? Midnight.danger-soft : Midnight.track;
         clip: true;
         Rectangle {
             x: root.bar-kind == 0 ? (parent.width - self.width) * root.sweep : 0px;
             width: root.bar-kind == 0 ? parent.width * 0.3 : root.bar-kind == 1 ? parent.width * (max(0, min(100, root.bar-percent)) / 100.0) : 0px;
             height: parent.height;
-            border-radius: 4px;
+            border-radius: self.height / 2;
             background: Midnight.accent;
         }
     }
@@ -686,14 +686,14 @@ export component SetupWindow inherits Window {
         y: 24px;
         width: 56px;
         height: 56px;
-        border-radius: 28px;
+        border-radius: self.height / 2;
         background: Midnight.ok-soft;
         Rectangle {
             x: 6px;
             y: 6px;
             width: 44px;
             height: 44px;
-            border-radius: 22px;
+            border-radius: self.height / 2;
             background: Midnight.ok;
         }
         Icon {
@@ -751,8 +751,8 @@ export component SetupWindow inherits Window {
         y: 351px;
         width: 560px;
         height: 34px;
-        padding-right: 12px;
-        spacing: 8px;
+        padding-right: Midnight.sp-12;
+        spacing: Midnight.sp-8;
         alignment: end;
         for item in root.footer : MButton {
             width: root.cancelling || item.primary ? 132px : 116px;

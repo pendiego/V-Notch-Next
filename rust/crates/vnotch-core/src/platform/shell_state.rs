@@ -46,6 +46,8 @@ pub enum NotchView {
     Battery = 9,
     /// LocalSend view: nearby devices and sending files or the clipboard to them.
     LocalSend = 10,
+    /// Calendar view: today's and the coming days' events from iCal feeds.
+    Calendar = 11,
 }
 
 impl NotchView {
@@ -64,6 +66,7 @@ impl NotchView {
             8 => Some(Self::Notes),
             9 => Some(Self::Battery),
             10 => Some(Self::LocalSend),
+            11 => Some(Self::Calendar),
             _ => None,
         }
     }

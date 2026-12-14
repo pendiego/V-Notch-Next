@@ -109,8 +109,8 @@ component NavRow {
     measure := Text {
         visible: false;
         text: NotchBridge.active-label;
-        font-size: 12.5px;
-        font-weight: 700;
+        font-size: Midnight.body;
+        font-weight: Midnight.bold;
     }
     property <length> pill-w: Nav.slot + Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
     property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.active * pitch + pill-w <= NotchBridge.notch-w - Nav.right-reserve;
@@ -162,8 +162,8 @@ component NavRow {
             y: Nav.top;
             height: Nav.slot;
             text: NotchBridge.active-label;
-            font-size: 12.5px;
-            font-weight: 700;
+            font-size: Midnight.body;
+            font-weight: Midnight.bold;
             color: Midnight.accent-ink;
             vertical-alignment: center;
         }
@@ -338,7 +338,7 @@ export component NotchShell {
                 height: NotchBridge.page-h - 40px;
                 text: NotchBridge.placeholder;
                 color: Midnight.ink3;
-                font-size: 13px;
+                font-size: Midnight.body-lg;
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 wrap: word-wrap;

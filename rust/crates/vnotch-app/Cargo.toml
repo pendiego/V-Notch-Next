@@ -22,6 +22,7 @@ getrandom.workspace = true
 postcard.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+jiff.workspace = true
 image.workspace = true
 rqrr = { version = "0.11", default-features = false }
 slint = { version = "~1.19", default-features = false, features = ["compat-1-18", "std", "accessibility", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030", "raw-window-handle-06"] }
@@ -64,6 +65,10 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell_Common",
 ] }
 windows-sys = { workspace = true, features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_UI_Accessibility",
@@ -84,7 +89,6 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Diagnostics_Debug",
     "Win32_System_LibraryLoader",
     "Win32_System_Ole",
-    "Win32_System_Pipes",
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",

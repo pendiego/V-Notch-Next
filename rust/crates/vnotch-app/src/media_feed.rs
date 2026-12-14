@@ -43,6 +43,7 @@ use crate::log;
 #[cfg(windows)]
 use crate::media_art::{self, DecodeOptions};
 use crate::media_art::Artwork;
+use crate::media_online_art;
 #[cfg(windows)]
 use crate::media_display::{DisplayUpdate, TrackText, TrackTracker, artist_line};
 #[cfg(windows)]
@@ -86,6 +87,8 @@ pub struct MediaConfig {
     pub smart_crop: bool,
     /// Finds the artwork subject for the blurred backdrop (`EnableSubjectBlur`).
     pub subject_blur: bool,
+    /// Fetches a `YouTube` thumbnail when the player gives none (`EnableOnlineArtworkLookup`, never in local-only mode).
+    pub online_artwork: bool,
 }
 
 impl MediaConfig {
@@ -97,6 +100,7 @@ impl MediaConfig {
             keep_pinned_on_track_change: cfg.keep_media_pinned_on_track_change,
             smart_crop: cfg.enable_smart_crop,
             subject_blur: cfg.enable_subject_blur,
+            online_artwork: cfg.enable_online_artwork_lookup && !cfg.enable_local_only_mode,
             lyrics: LyricsConfig::from_settings(cfg),
         }
     }
@@ -453,6 +457,10 @@ struct ArtRequest {
     key: String,
     session_key: String,
     decode: DecodeOptions,
+    /// Allowed to look the cover up on the network when the player has none.
+    online: bool,
+    title: String,
+    artist: String,
 }
 
 /// State of the event thread.
@@ -603,6 +611,10 @@ impl Worker {
         (!key.is_empty()).then(|| ArtRequest {
             key,
             session_key: s.session_key.clone(),
+            online: self.config.online_artwork
+                && matches!(platform, MediaPlatform::YouTube | MediaPlatform::Browser),
+            title: s.track.clone(),
+            artist: s.artist.clone(),
             decode: DecodeOptions {
                 keep_framing: platform == MediaPlatform::SoundCloud,
                 smart_crop: self.config.smart_crop,
@@ -820,7 +832,24 @@ fn read_art(
             Err(e) => log::error("MEDIA", &format!("artwork failed: {e:?}")),
         }
     }
-    None
+    online_art(shared, request)
+}
+
+/// The `YouTube` thumbnail of a browser track that has no SMTC cover; the video id is the engine's when it found one.
+#[cfg(windows)]
+fn online_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
+    if !request.online {
+        return None;
+    }
+    let video_id = shared
+        .lock()
+        .ok()?
+        .snapshot
+        .as_ref()
+        .map(|s| s.youtube_video_id.clone())
+        .unwrap_or_default();
+    let bytes = media_online_art::fetch(&video_id, &request.title, &request.artist)?;
+    decode_logged(&bytes, request.decode)
 }
 
 #[cfg(windows)]

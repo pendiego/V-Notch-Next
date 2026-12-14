@@ -65,6 +65,7 @@ pub fn view_for_key(key: &str) -> Option<NotchView> {
         "controls" => Some(NotchView::Controls),
         "battery" => Some(NotchView::Battery),
         "localsend" => Some(NotchView::LocalSend),
+        "calendar" => Some(NotchView::Calendar),
         _ => None,
     }
 }
@@ -81,6 +82,7 @@ const fn key_for(view: NotchView) -> &'static str {
         NotchView::Controls => "Controls",
         NotchView::Battery => "Battery",
         NotchView::LocalSend => "LocalSend",
+        NotchView::Calendar => "Calendar",
         NotchView::Media | NotchView::Compact => "Media",
     }
 }
@@ -111,6 +113,7 @@ pub(crate) fn icon_for(view: NotchView) -> &'static str {
         NotchView::Controls => icon_data::NAV_CONTROLS,
         NotchView::Battery => icon_data::NAV_BATTERY,
         NotchView::LocalSend => icon_data::NAV_LOCALSEND,
+        NotchView::Calendar => icon_data::NAV_CALENDAR,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
     }
 }
@@ -136,21 +139,32 @@ fn visible_tabs(order: &str, visible: &str) -> Vec<NotchView> {
 
 /// Expanded size `(width, height)` of the page for `view`, in DIPs, from the C# shell.
 ///
-/// The media page is 154 DIPs tall in dynamic island mode and 147 otherwise (`MainWindow` `_expandedHeight`).
+/// The media page is one height in both modes (the tier `SHORT`, less the media page's own 12 DIP extra).
 #[must_use]
-pub fn page_size(view: NotchView, island: bool) -> (f64, f64) {
+pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
     match view {
-        NotchView::Timer => (600.0, 376.0),
-        NotchView::Controls => (600.0, controls_page::PAGE_HEIGHT),
+        NotchView::Timer => (WIDE, TALL),
+        NotchView::Controls => (WIDE, controls_page::PAGE_HEIGHT),
         NotchView::Battery => battery_page::PAGE_SIZE,
-        NotchView::LocalSend => (480.0, 212.0),
-        NotchView::AudioMixer => (620.0, 378.0),
-        NotchView::Camera => (520.0, 328.0),
-        NotchView::AiUsage => (480.0, 154.0),
-        NotchView::Notes | NotchView::Secondary => (620.0, 302.0),
-        NotchView::Media | NotchView::Compact => (480.0, if island { 154.0 } else { 147.0 }),
+        NotchView::LocalSend => (NARROW, MEDIUM),
+        NotchView::Calendar => (WIDE, MEDIUM),
+        NotchView::AudioMixer => (WIDE, TALL),
+        NotchView::Camera => (WIDE, LARGE),
+        NotchView::AiUsage => (NARROW, SHORT),
+        NotchView::Notes | NotchView::Secondary => (WIDE, LARGE),
+        NotchView::Media | NotchView::Compact => (NARROW, SHORT - 12.0),
     }
 }
+
+/// The notch moves between a few fixed sizes instead of one per page, so switching tabs jumps less: two widths and
+/// four heights. A page that needs less than its tier leaves the space empty at the bottom; pages whose content
+/// decides their height (AI usage, audio mixer) fit it exactly instead (never shrinking while open).
+pub const NARROW: f64 = 480.0;
+pub const WIDE: f64 = 620.0;
+pub const SHORT: f64 = 166.0;
+pub const MEDIUM: f64 = 236.0;
+pub const LARGE: f64 = 332.0;
+pub const TALL: f64 = 378.0;
 
 /// Largest page size; the window is created this big so every page fits.
 pub const MAX_PAGE_SIZE: (f64, f64) = (620.0, 378.0);

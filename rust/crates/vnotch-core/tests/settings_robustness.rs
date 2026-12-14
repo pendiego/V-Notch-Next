@@ -224,3 +224,18 @@ fn a_trimmed_tab_list_survives_reload_and_an_old_default_is_upgraded_once() {
     assert!(old.visible_nav_tabs.ends_with(",LocalSend"));
     assert!(old.nav_tab_order.ends_with(",LocalSend"));
 }
+
+#[test]
+fn calendar_sources_are_sealed_on_disk_and_absent_from_the_export() {
+    let mut s = NotchSettings::default();
+    s.calendar_sources = Some("https://calendar.example/private/basic.ics".to_owned());
+    let disk = s.to_protected_json_string(&XorProtector, true).unwrap();
+    assert!(!disk.contains("calendar.example"), "the feed link must be sealed on disk");
+    assert!(disk.contains("\"CalendarSources\": \"enc:"));
+    let back = load(&disk).expect("saved file reloads");
+    assert_eq!(back.calendar_sources, s.calendar_sources);
+    let exported =
+        vnotch_core::settings::store::export_settings_to_string(&s, "1.0.0", "2026-01-01T00:00:00Z")
+            .unwrap();
+    assert!(!exported.contains("calendar.example"));
+}

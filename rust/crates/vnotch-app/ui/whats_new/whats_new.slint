@@ -10,7 +10,7 @@ component NavButton inherits Rectangle {
     callback clicked();
     width: 28px;
     height: 28px;
-    border-radius: 14px;
+    border-radius: self.height / 2;
     background: ta.has-hover && root.active ? Midnight.s3 : Midnight.s2;
     opacity: root.active ? 1.0 : 0.4;
     Icon {
@@ -66,7 +66,7 @@ export component WhatsNewWindow inherits Window {
     // Window hairline.
     Rectangle {
         border-radius: Midnight.r-lg;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
     }
 
@@ -144,19 +144,19 @@ export component WhatsNewWindow inherits Window {
             y: 104px;
             width: 472px;
             height: 24px;
-            spacing: 6px;
+            spacing: Midnight.sp-6;
             alignment: start;
 
             Rectangle {
                 width: version-text.preferred-width + 24px;
-                border-radius: 12px;
+                border-radius: Midnight.r-pane;
                 background: root.prerelease ? Midnight.warn-soft : Midnight.accent-soft;
                 version-text := Text {
                     width: parent.width;
                     height: parent.height;
                     text: root.version;
                     color: root.prerelease ? Midnight.warn : Midnight.accent-ink;
-                    font-size: 11px;
+                    font-size: Midnight.small;
                     font-weight: Midnight.bold;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -165,14 +165,14 @@ export component WhatsNewWindow inherits Window {
 
             for badge in root.badges : Rectangle {
                 width: badge-text.preferred-width + 24px;
-                border-radius: 12px;
+                border-radius: Midnight.r-pane;
                 background: Midnight.s2;
                 badge-text := Text {
                     width: parent.width;
                     height: parent.height;
                     text: badge;
                     color: Midnight.ink2;
-                    font-size: 11px;
+                    font-size: Midnight.small;
                     font-weight: Midnight.regular;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -228,7 +228,7 @@ export component WhatsNewWindow inherits Window {
             y: 156px + (body.height - self.height) * (-body.content-y) / max(1px, body.content-height - body.visible-height);
             width: 3px;
             height: max(20px, body.height * body.visible-height / max(1px, body.content-height));
-            border-radius: 1.5px;
+            border-radius: self.width / 2;
             background: Midnight.ink3;
         }
 

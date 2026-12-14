@@ -38,18 +38,18 @@ export component SettingRow inherits VerticalLayout {
     property <length> ctrl-gap: ctrl-w > 0px ? 12px : 0px;
     property <length> badge-w: data.badge == "" ? 0px : badge-probe.preferred-width + 14px;
 
-    property <length> card-w: avail-width - (data.child ? 22px : 0px);
+    property <length> card-w: avail-width - (data.child ? Theme.child-indent : 0px);
     property <length> text-col-w: card-w - 2 * Theme.pad-x - ctrl-w - ctrl-gap;
     property <length> label-w: text-col-w - (badge-w > 0px ? badge-w + 8px : 0px);
 
-    padding-left: data.child ? 22px : 0px;
+    padding-left: data.child ? Theme.child-indent : 0px;
     vertical-stretch: 0;
 
     // Measure the caption and the badge; never drawn.
     button-probe := Text {
         height: 0px;
         text: data.caption;
-        font-size: 12px;
+        font-size: Midnight.ui;
         font-weight: Midnight.bold;
     }
 
@@ -64,9 +64,9 @@ export component SettingRow inherits VerticalLayout {
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
         HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 8px;
+            padding-left: Midnight.sp-4;
+            padding-right: Midnight.sp-4;
+            spacing: Midnight.sp-8;
 
             Text {
                 text: data.label;
@@ -131,7 +131,7 @@ export component SettingRow inherits VerticalLayout {
             padding-right: Theme.pad-x;
             padding-top: Theme.pad-y;
             padding-bottom: Theme.pad-y;
-            spacing: 6px;
+            spacing: Midnight.sp-6;
 
             HorizontalLayout {
                 spacing: root.ctrl-gap;
@@ -139,11 +139,11 @@ export component SettingRow inherits VerticalLayout {
 
                 VerticalLayout {
                     width: root.text-col-w;
-                    spacing: 4px;
+                    spacing: Midnight.sp-4;
                     alignment: start;
 
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: Midnight.sp-8;
 
                         Text {
                             width: root.label-w;
@@ -157,7 +157,7 @@ export component SettingRow inherits VerticalLayout {
                         if data.badge != "" : Rectangle {
                             height: 18px;
                             width: root.badge-w;
-                            border-radius: 9px;
+                            border-radius: self.height / 2;
                             background: Midnight.s2;
 
                             badge-t := Text {
@@ -206,12 +206,12 @@ export component SettingRow inherits VerticalLayout {
                     if data.kind == RowKind.button : RowButton { data: data; }
 
                     if data.kind == RowKind.order : HorizontalLayout {
-                        spacing: 6px;
+                        spacing: Midnight.sp-6;
 
                         Rectangle {
                             width: 26px;
                             height: 26px;
-                            border-radius: 6px;
+                            border-radius: Midnight.r-xs;
                             background: up-ta.pressed ? Midnight.s1 : (up-ta.has-hover ? Midnight.s3 : Midnight.s2);
 
                             Icon {
@@ -234,7 +234,7 @@ export component SettingRow inherits VerticalLayout {
                         Rectangle {
                             width: 26px;
                             height: 26px;
-                            border-radius: 6px;
+                            border-radius: Midnight.r-xs;
                             background: down-ta.pressed ? Midnight.s1 : (down-ta.has-hover ? Midnight.s3 : Midnight.s2);
 
                             Icon {

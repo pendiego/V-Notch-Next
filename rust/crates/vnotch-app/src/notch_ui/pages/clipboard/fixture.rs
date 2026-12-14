@@ -8,7 +8,7 @@
 //! `failed`).
 //!
 //! Steps: `files` (a PNG, a PDF and a folder as file drops), `mixed` (an image, a colour, code, a link and text),
-//! `sensitive` (a copy from a password manager), `sample` (a card of every kind), `select` (the first two cards), `menu`
+//! `sensitive` (a copy from a password manager), `sample` (a card of every kind), `select` (the first two cards), `selectall` (the header's select-all button), `menu`
 //! (the menu of the second card), `selmenu` (the menu of the first of two selected cards),
 //! `details`, `qr`, `groups` (panels of the first card), `delete` (the confirmation for the first two), `empty` (Empty
 //! tray), `label` (the label editor), `lock` (the Private lock), `reset` (Reset Private), `approval` (a large copy
@@ -148,6 +148,7 @@ fn apply(s: &Shared, b: &ClipboardBridge<'_>, step: &str) {
             page.slint_fixture_import(item);
         }
         "select" => page.slint_select(&ids[..ids.len().min(2)]),
+        "selectall" => page.slint_press(Hit::SelectAll),
         "menu" => {
             if let Some(id) = ids.get(1).copied().or(first) {
                 page.slint_select(&[id]);

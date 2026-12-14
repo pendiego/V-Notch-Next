@@ -4,7 +4,7 @@
 //! `ui/notch/pages/ai_usage.slint` and turns a press on a button into the page's action (a Codex refresh, or the
 //! settings window on the AI usage section). The page grows with its rows, so its size follows the model.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
@@ -54,6 +54,8 @@ pub(crate) struct AiUsage {
     settings: Option<Arc<NotchSettings>>,
     /// The fixed model the snapshot tool asked for (`VNOTCH_AI_SAMPLE`); never set in the running app.
     sample: Option<String>,
+    /// The tallest height this visit has needed: content may grow the page but never shrinks it while open.
+    reserved: Cell<f64>,
 }
 
 impl Default for AiUsage {
@@ -69,6 +71,7 @@ impl Default for AiUsage {
             actions: Rc::default(),
             settings: None,
             sample,
+            reserved: Cell::new(0.0),
         }
     }
 }
@@ -113,7 +116,8 @@ impl NotchPage for AiUsage {
 
     fn size(&self, island: bool) -> (f64, f64) {
         let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::AiUsage, island);
-        (width, self.relayout())
+        self.reserved.set(self.reserved.get().max(self.relayout()));
+        (width, self.reserved.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -168,6 +172,7 @@ impl NotchPage for AiUsage {
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+        self.reserved.set(0.0);
         if shown {
             // The first look at the page forces a Codex refresh, as the old shell did on opening it.
             shared_feed().refresh();

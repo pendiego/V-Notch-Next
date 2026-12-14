@@ -77,6 +77,7 @@ pub const fn tab_key(view: NotchView) -> &'static str {
         NotchView::Controls => "nav.controls",
         NotchView::Battery => "nav.battery",
         NotchView::LocalSend => "nav.localsend",
+        NotchView::Calendar => "nav.calendar",
     }
 }
 

@@ -33,10 +33,11 @@ pub const MAX_IMPORT_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 /// Standard `.vns` backup file name used by `PerformancePresetSession`.
 pub const PRESET_BACKUP_FILE_NAME: &str = "performance-user-backup.vns";
 const SAVE_MUTEX_TIMEOUT_MS: u32 = 5000;
-const PROTECTED_KEY_PLUS_PAX: [&str; 4] = [
+const PROTECTED_KEY_PLUS_PAX: [&str; 5] = [
     "YouTubeApiKey",
     "SpotifySpDc",
     "ObsWebsocketPassword",
+    "CalendarSources",
     "PaxSenixApiKey",
 ];
 
@@ -280,6 +281,7 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
         target.you_tube_api_key = Some(String::new());
         target.spotify_sp_dc = Some(String::new());
         target.obs_websocket_password = Some(String::new());
+        target.calendar_sources = Some(String::new());
         return;
     };
     target.enable_ai_usage_monitoring = c.enable_ai_usage_monitoring;
@@ -291,6 +293,7 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
     target
         .obs_websocket_password
         .clone_from(&c.obs_websocket_password);
+    target.calendar_sources.clone_from(&c.calendar_sources);
 }
 
 /// Merges live credentials and accepted consent into a backup snapshot during preset rollback.
@@ -308,6 +311,9 @@ pub fn merge_live_secrets_into_backup(
     target
         .obs_websocket_password
         .clone_from(&current.obs_websocket_password);
+    target
+        .calendar_sources
+        .clone_from(&current.calendar_sources);
     target
         .codex_usage_executable
         .clone_from(&current.codex_usage_executable);
@@ -1648,27 +1654,38 @@ mod tests {
         assert!(session.commit_invisible_mode(true).invisible_mode);
     }
 
-    #[test]
-    fn export_import_strips_secrets_and_checks_restart() {
-        let current = NotchSettings {
+    fn settings_with_local_secrets() -> NotchSettings {
+        NotchSettings {
             width: 300,
             process_priority: "Normal".to_owned(),
             enable_ai_usage_monitoring: true,
             codex_usage_executable: r"C:\tools\codex.exe".to_owned(),
             you_tube_api_key: Some("local-yt-secret".to_owned()),
             obs_websocket_password: Some("local-obs-secret".to_owned()),
+            calendar_sources: Some("https://example.test/secret.ics".to_owned()),
             enable_spotify_canvas: true,
             allow_online_canvas: true,
             spotify_canvas_consent_version: 1,
             ..NotchSettings::default()
-        };
+        }
+    }
+
+    #[test]
+    fn export_strips_secrets() {
+        let current = settings_with_local_secrets();
         let exported =
             export_settings_to_string(&current, "2.4.2", "2026-11-26T00:00:00Z").unwrap();
         assert!(!exported.contains("YouTubeApiKey"));
         assert!(!exported.contains("CodexUsageExecutable"));
         assert!(!exported.contains("ObsWebsocketPassword"));
         assert!(!exported.contains("local-obs-secret"));
+        assert!(!exported.contains("CalendarSources"));
+        assert!(!exported.contains("secret.ics"));
+    }
 
+    #[test]
+    fn import_keeps_local_secrets_and_checks_restart() {
+        let current = settings_with_local_secrets();
         let tampered = r#"{"format":"vns","settings":{"SettingsVersion":14,"Width":420,"GpuPreference":2,"ProcessPriority":"High","YouTubeApiKey":"attacker","CodexUsageExecutable":"evil.exe","EnableAiUsageMonitoring":false,"EnableSpotifyCanvas":true,"AllowOnlineCanvas":true,"SpotifyCanvasConsentVersion":1,"NavTabOrder":"Media,Timer"}}"#;
         let (imported, restart) =
             import_settings_from_string(tampered, Some(&current), &TestProtector).unwrap();
@@ -1681,6 +1698,10 @@ mod tests {
         assert_eq!(
             imported.obs_websocket_password.as_deref(),
             Some("local-obs-secret")
+        );
+        assert_eq!(
+            imported.calendar_sources.as_deref(),
+            Some("https://example.test/secret.ics")
         );
         assert_eq!(imported.codex_usage_executable, r"C:\tools\codex.exe");
         assert!(imported.enable_ai_usage_monitoring);

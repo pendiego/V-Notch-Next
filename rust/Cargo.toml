@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -138,6 +138,7 @@ postcard = { version = "1.2", features = ["alloc"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 unicode-normalization = "0.1"
 crossbeam-channel = "0.5"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 parking_lot = "0.13"
 rayon = "1.12"
 quick-xml = "0.41"

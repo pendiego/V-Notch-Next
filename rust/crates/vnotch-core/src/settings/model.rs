@@ -34,11 +34,20 @@ pub const DEFAULT_CODEX_COLOR: &str = "#00D491";
 pub const DEFAULT_CLAUDE_COLOR: &str = "#D97757";
 /// Default obs-websocket port (OBS's own default).
 pub const DEFAULT_OBS_PORT: i32 = 4455;
+/// Days of calendar events the Calendar tab lists by default (`CalendarDays`).
+pub const DEFAULT_CALENDAR_DAYS: i32 = 7;
+/// Minutes between calendar feed refreshes by default (`CalendarRefreshMinutes`).
+pub const DEFAULT_CALENDAR_REFRESH_MINUTES: i32 = 15;
 /// Floating-point equality tolerance matching `NotchSettings.DoubleEquals`.
 pub const DOUBLE_EQ_TOLERANCE: f64 = 0.0001;
 
 /// Protected credential JSON property names encrypted on disk with DPAPI.
-pub const SECRET_FIELD_KEYS: [&str; 3] = ["YouTubeApiKey", "SpotifySpDc", "ObsWebsocketPassword"];
+pub const SECRET_FIELD_KEYS: [&str; 4] = [
+    "YouTubeApiKey",
+    "SpotifySpDc",
+    "ObsWebsocketPassword",
+    "CalendarSources",
+];
 
 /// Relative anchor position of a dragged notch on its target monitor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -680,6 +689,15 @@ pub struct NotchSettings {
     pub obs_websocket_port: i32,
     /// obs-websocket password, DPAPI-sealed on disk; empty when OBS has none.
     pub obs_websocket_password: Option<String>,
+    /// iCal feed links (`https:`/`webcal:`) and `.ics` file paths for the Calendar tab, one per line. A feed link is
+    /// a credential (secret address), so it is DPAPI-sealed on disk.
+    pub calendar_sources: Option<String>,
+    /// Days of events the Calendar tab lists `[1, 14]`.
+    pub calendar_days: i32,
+    /// Minutes between feed refreshes `[5, 240]`.
+    pub calendar_refresh_minutes: i32,
+    /// The Calendar tab shows "Busy" instead of event titles and hides locations (for screen sharing).
+    pub calendar_hide_titles: bool,
     /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
@@ -895,6 +913,10 @@ impl Default for NotchSettings {
             pill_status_vpn: false,
             obs_websocket_port: DEFAULT_OBS_PORT,
             obs_websocket_password: Some(String::new()),
+            calendar_sources: Some(String::new()),
+            calendar_days: DEFAULT_CALENDAR_DAYS,
+            calendar_refresh_minutes: DEFAULT_CALENDAR_REFRESH_MINUTES,
+            calendar_hide_titles: false,
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -936,6 +958,9 @@ impl NotchSettings {
             "medium".to_owned()
         };
         self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
+        self.calendar_days = self.calendar_days.clamp(1, 14);
+        self.calendar_refresh_minutes = self.calendar_refresh_minutes.clamp(5, 240);
+        self.calendar_sources.get_or_insert_with(String::new);
         self.adopt_new_nav_tabs();
         self.ai_usage_codex_color =
             normalize_ai_usage_color(&self.ai_usage_codex_color, DEFAULT_CODEX_COLOR);
@@ -1205,6 +1230,9 @@ impl NotchSettings {
             && self.pill_status_obs == o.pill_status_obs
             && self.pill_status_vpn == o.pill_status_vpn
             && self.obs_websocket_port == o.obs_websocket_port
+            && self.calendar_days == o.calendar_days
+            && self.calendar_refresh_minutes == o.calendar_refresh_minutes
+            && self.calendar_hide_titles == o.calendar_hide_titles
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {
@@ -1335,6 +1363,7 @@ impl NotchSettings {
                 self.obs_websocket_password.as_ref(),
                 o.obs_websocket_password.as_ref(),
             )
+            && opt_str_bytes_eq(self.calendar_sources.as_ref(), o.calendar_sources.as_ref())
     }
 
     fn liquid_glass_eq(&self, o: &Self) -> bool {

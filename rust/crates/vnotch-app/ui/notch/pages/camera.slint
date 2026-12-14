@@ -125,7 +125,7 @@ export component CameraPage {
         }
 
         Rectangle {
-            background: #ffffff;
+            background: Midnight.white;
             opacity: CameraBridge.flash;
         }
     }
@@ -136,14 +136,14 @@ export component CameraPage {
         y: 272px;
         width: 36px;
         height: 36px;
-        border-radius: 18px;
+        border-radius: self.height / 2;
         background: Midnight.accent;
         Rectangle {
             x: 11px;
             y: 11px;
             width: 14px;
             height: 14px;
-            border-radius: 7px;
+            border-radius: self.height / 2;
             background: Midnight.on-accent;
         }
         TouchArea {
@@ -159,7 +159,7 @@ export component CameraPage {
         y: 274px;
         width: 32px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: self.height / 2;
         background: Midnight.s2;
         Path {
             x: 8px;

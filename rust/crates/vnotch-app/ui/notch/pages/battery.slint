@@ -26,6 +26,9 @@ export global BatteryBridge {
     in property <length> first-top: 44px;
     // The device lists have not answered yet: placeholder rows shimmer where the rows will be.
     in property <bool> loading;
+    // A device list is still on its first read: a caption says the page is looking, whether or not rows show yet.
+    in property <bool> searching;
+    in property <string> searching-text;
     in property <string> empty-text;
     in property <string> empty-icon;
     // The `n/N` mark; empty when the rows fit one page.
@@ -79,7 +82,7 @@ component Row {
         y: 2px;
         width: 28px;
         height: 28px;
-        border-radius: 14px;
+        border-radius: Midnight.r-md;
         background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
     }
     Glyph {
@@ -147,6 +150,94 @@ component Row {
     }
 }
 
+// The wide layout's row (one to three devices share the page): a card with the badge, name, state, level and bar. A
+// lone device gets the hero card, with its percentage set large.
+component WideRow {
+    in property <BatteryRowData> data;
+    in property <bool> hero;
+    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+    property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
+    property <length> pad: hero ? Midnight.sp-16 : Midnight.sp-8;
+    property <length> badge: hero ? 44px : 26px;
+    property <length> text-left: pad + badge + Midnight.sp-10;
+
+    height: hero ? 84px : 38px;
+    Rectangle {
+        border-radius: root.hero ? Midnight.r-md : Midnight.r-ctl;
+        background: Midnight.s1;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
+    }
+    Rectangle {
+        x: root.pad;
+        y: root.hero ? root.pad - 2px : 6px;
+        width: root.badge;
+        height: root.badge;
+        border-radius: self.height / 2;
+        background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+    }
+    Glyph {
+        x: root.pad + (root.badge - self.width) / 2;
+        y: (root.hero ? root.pad - 2px : 6px) + (root.badge - self.height) / 2;
+        width: root.hero ? 22px : 14px;
+        height: self.width;
+        d: data.device-icon;
+        fill: (data.tone == 1 || data.tone == 2) ? root.tone-ink : data.is-pc ? Midnight.ink : Midnight.ink2;
+    }
+    percent := Text {
+        x: root.width - root.pad - self.preferred-width;
+        y: root.hero ? Midnight.sp-10 : 5px;
+        height: root.hero ? 44px : 18px;
+        width: self.preferred-width;
+        text: data.percent;
+        font-size: root.hero ? Midnight.display : Midnight.label;
+        font-weight: Midnight.bold;
+        color: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
+        vertical-alignment: root.hero ? center : top;
+    }
+    property <length> glyph-left: percent.x - Midnight.sp-8 - 16px;
+    if !root.hero: Glyph {
+        x: glyph-left;
+        y: 6px;
+        width: 16px;
+        height: 16px;
+        d: data.level-icon;
+        fill: root.tone-ink;
+    }
+    name := Text {
+        x: root.text-left;
+        y: root.hero ? (data.state != "" ? 20px : 27px) : 5px;
+        height: 18px;
+        width: min(self.preferred-width, (root.hero ? percent.x - Midnight.sp-12 : glyph-left - Midnight.sp-12 - (state.preferred-width > 0px ? state.preferred-width + Midnight.sp-8 : 0px)) - root.text-left);
+        text: data.name;
+        font-size: root.hero ? Midnight.title-sm : Midnight.body;
+        font-weight: root.hero ? Midnight.semibold : Midnight.regular;
+        color: data.is-pc ? Midnight.ink : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    state := Text {
+        x: root.hero ? root.text-left : name.x + name.width + Midnight.sp-8;
+        y: root.hero ? 40px : 6px;
+        height: 16px;
+        width: min(self.preferred-width, (root.hero ? percent.x - Midnight.sp-12 : glyph-left - Midnight.sp-8) - self.x);
+        text: data.state;
+        overflow: elide;
+        font-size: Midnight.label;
+        font-weight: Midnight.bold;
+        color: root.tone-ink;
+        vertical-alignment: top;
+    }
+    MProgress {
+        x: root.hero ? root.pad : root.text-left;
+        y: root.hero ? root.height - root.pad - 2px : 28px;
+        width: root.hero ? root.width - 2 * root.pad : root.width - root.text-left - root.pad;
+        height: root.hero ? 6px : 4px;
+        value: max(0, data.fill);
+        fill: data.fill < 0 ? transparent : root.bar-ink;
+    }
+}
+
 export component BatteryPage {
     // The wheel anywhere on the page. A non-interactive Flickable takes only the wheel and lets presses fall through
     // to the shell (window drag); each wheel move is read as a direction and the viewport put back to the middle.
@@ -165,11 +256,22 @@ export component BatteryPage {
         }
     }
 
-    for r[i] in BatteryBridge.rows: Row {
-        x: BatteryBridge.wide ? 24px : (i < 3 ? Midnight.pad : 248px);
-        y: BatteryBridge.first-top + mod(i, 3) * 42px;
-        data: r;
-        col-width: BatteryBridge.wide ? 432px : 212px;
+    if BatteryBridge.wide: Rectangle {
+        for r[i] in BatteryBridge.rows: WideRow {
+            x: 24px;
+            y: BatteryBridge.first-top + i * 42px;
+            width: 432px;
+            data: r;
+            hero: BatteryBridge.rows.length == 1;
+        }
+    }
+    if !BatteryBridge.wide: Rectangle {
+        for r[i] in BatteryBridge.rows: Row {
+            x: i < 3 ? Midnight.pad : 248px;
+            y: BatteryBridge.first-top + mod(i, 3) * 42px;
+            data: r;
+            col-width: 212px;
+        }
     }
 
     // The band's centre in window x: it enters left of the page and leaves right of it every 1.6 s. Bindings are lazy:
@@ -190,7 +292,7 @@ export component BatteryPage {
         y: 62px;
         width: 64px;
         height: 64px;
-        border-radius: 32px;
+        border-radius: self.height / 2;
         background: Midnight.s1;
     }
     if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Glyph {
@@ -210,6 +312,17 @@ export component BatteryPage {
         font-weight: Midnight.regular;
         color: Midnight.ink2;
         horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+    if BatteryBridge.searching: Text {
+        x: 36px;
+        y: 164px;
+        width: 240px;
+        height: 14px;
+        text: BatteryBridge.searching-text;
+        font-size: Midnight.caption;
+        font-weight: Midnight.regular;
+        color: Midnight.ink3;
         vertical-alignment: top;
     }
     if BatteryBridge.mark != "": Text {

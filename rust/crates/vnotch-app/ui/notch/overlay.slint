@@ -82,7 +82,7 @@ component Items {
             text: item.text;
             color: item.color;
             font-size: item.size;
-            font-weight: item.bold ? 700 : 400;
+            font-weight: item.bold ? Midnight.bold : Midnight.regular;
             font-family: item.mono ? "Consolas" : Midnight.font;
             horizontal-alignment: item.align == 1 ? center : item.align == 2 ? right : left;
             vertical-alignment: item.wrap ? top : center;
@@ -130,7 +130,7 @@ export component NotchOverlay {
             width: parent.width;
             height: parent.height;
             border-radius: OverlayBridge.hover-radius;
-            background: #ffffff.with-alpha(OverlayBridge.hover);
+            background: Midnight.white.with-alpha(OverlayBridge.hover);
         }
         Rectangle {
             x: OverlayBridge.card-dx;

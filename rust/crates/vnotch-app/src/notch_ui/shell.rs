@@ -744,7 +744,7 @@ impl Shell {
         };
         let motion = self.flow.step(self.rt.now_ms(), &at, style.0);
         PillMotion {
-            ripple: self.pill.ripple(self.rt.now_ms()),
+            ripple: if style.0.pill_animate { self.pill.ripple(self.rt.now_ms()) } else { None },
             depth: if style.1 == PillLook::Pet {
                 0.0
             } else {

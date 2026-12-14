@@ -81,10 +81,10 @@ component Glyph inherits Rectangle {
     width: 12px;
     height: 12px;
     if settings: Rectangle {
-        Rectangle { x: 1px; y: 2.5px; width: 10px; height: 1.5px; border-radius: 0.75px; background: Midnight.ink2; }
-        Rectangle { x: 1px; y: 8px; width: 10px; height: 1.5px; border-radius: 0.75px; background: Midnight.ink2; }
-        Rectangle { x: 3.5px; y: 1px; width: 2.5px; height: 4.5px; border-radius: 1.25px; background: Midnight.ink2; }
-        Rectangle { x: 7px; y: 6.5px; width: 2.5px; height: 4.5px; border-radius: 1.25px; background: Midnight.ink2; }
+        Rectangle { x: 1px; y: 2.5px; width: 10px; height: 1.5px; border-radius: self.height / 2; background: Midnight.ink2; }
+        Rectangle { x: 1px; y: 8px; width: 10px; height: 1.5px; border-radius: self.height / 2; background: Midnight.ink2; }
+        Rectangle { x: 3.5px; y: 1px; width: 2.5px; height: 4.5px; border-radius: self.width / 2; background: Midnight.ink2; }
+        Rectangle { x: 7px; y: 6.5px; width: 2.5px; height: 4.5px; border-radius: self.width / 2; background: Midnight.ink2; }
     }
     if !settings: Path {
         width: 12px;

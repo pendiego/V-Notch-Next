@@ -96,7 +96,7 @@ export component Header inherits Rectangle {
         height: 28px;
         border-radius: Midnight.r-md;
         background: Midnight.s2;
-        border-width: search.has-focus ? 1px : 0px;
+        border-width: search.has-focus ? Midnight.bw : 0px;
         border-color: Midnight.accent;
         TouchArea {
             clicked => {
@@ -189,7 +189,7 @@ export component ChipRow inherits Rectangle {
         x: 20px - ClipboardBridge.chip-scroll + ClipboardBridge.chip-elastic;
         y: 0px;
         height: root.height;
-        spacing: 8px;
+        spacing: Midnight.sp-8;
         alignment: start;
         for chip[i] in ClipboardBridge.chips: Rectangle {
             property <bool> hov: chip-ta.has-hover;
@@ -200,7 +200,7 @@ export component ChipRow inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 text: chip.label + " " + chip.count;
-                font-size: 11px;
+                font-size: Midnight.small;
                 font-weight: chip.selected ? Midnight.bold : Midnight.regular;
                 color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
                 horizontal-alignment: center;
@@ -246,7 +246,7 @@ component Preview inherits Rectangle {
                 y: 40px + k * 10px;
                 width: w;
                 height: 5px;
-                border-radius: 2.5px;
+                border-radius: self.height / 2;
                 background: Midnight.ink3;
             }
         }
@@ -298,7 +298,7 @@ component Preview inherits Rectangle {
             y: root.my - 20px;
             width: 40px;
             height: 40px;
-            border-radius: 20px;
+            border-radius: self.height / 2;
             background: root.card.tint;
         }
         if root.card.kind == 2 && root.card.ext != "": Rectangle {
@@ -306,7 +306,7 @@ component Preview inherits Rectangle {
             y: root.my - 21px;
             width: 34px;
             height: 42px;
-            border-radius: 6px;
+            border-radius: Midnight.r-xs;
             background: root.card.tint;
             T {
                 y: 21px - 7px + 4px;
@@ -325,7 +325,7 @@ component Preview inherits Rectangle {
                 y: root.my - 18px;
                 width: 20px;
                 height: 10px;
-                border-radius: 5px;
+                border-radius: self.height / 2;
                 background: root.card.tint;
             }
             Rectangle {
@@ -333,6 +333,7 @@ component Preview inherits Rectangle {
                 y: root.my - 13px;
                 width: 42px;
                 height: 31px;
+                // ds-allow: measured drag-ghost geometry
                 border-radius: 7px;
                 background: root.card.tint;
             }
@@ -341,6 +342,7 @@ component Preview inherits Rectangle {
                 y: root.my - 9.5px;
                 width: 35px;
                 height: 24px;
+                // ds-allow: inner radius of the drag-ghost card
                 border-radius: 4.5px;
                 background: Midnight.s2;
             }
@@ -351,7 +353,7 @@ component Preview inherits Rectangle {
         y: 8px;
         width: badge-t.preferred-width + 14px;
         height: 18px;
-        border-radius: 9px;
+        border-radius: self.height / 2;
         background: Midnight.s3;
         badge-t := Text {
             width: parent.width;
@@ -375,7 +377,7 @@ component Card inherits Rectangle {
     height: 144px;
     border-radius: Midnight.r-md;
     background: Midnight.s1;
-    border-width: card.selected || hov ? 1px : 0px;
+    border-width: card.selected || hov ? Midnight.bw : 0px;
     border-color: card.selected ? Midnight.accent : Midnight.hair-strong;
     property <bool> hov: ta.has-hover;
     property <bool> actions: hov || card.menu-open;
@@ -425,9 +427,10 @@ component Card inherits Rectangle {
         y: 7px;
         width: 46px;
         height: 26px;
+        // ds-allow: measured actions-pill geometry
         border-radius: 7px;
         background: Midnight.notch.with-alpha(0.9);
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
         Glyph {
             x: 3px + 10px - 7.25px;
@@ -456,7 +459,7 @@ component Card inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: Midnight.r-sm;
             background: Midnight.notch.with-alpha(0.9);
-            border-width: 1px;
+            border-width: Midnight.bw;
             border-color: Midnight.hair-strong;
             copied-t := Text {
                 width: parent.width;

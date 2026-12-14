@@ -56,6 +56,11 @@ fn steam_root() -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+/// The app, bytes and instant of the previous look, to measure the manifest's progress against.
+static PREVIOUS: std::sync::Mutex<Option<(u32, u64, std::time::Instant)>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(windows)]
 fn downloading_in(library: &Path) -> Option<Chip> {
     let entries = fs::read_dir(library.join("steamapps")).ok()?;
     entries
@@ -64,14 +69,35 @@ fn downloading_in(library: &Path) -> Option<Chip> {
         .filter_map(|entry| fs::read_to_string(entry.path()).ok())
         .filter_map(|text| steam::manifest(&text))
         .find_map(|app| {
-            steam::download_percent(&app).is_some().then(|| {
-                Chip::Download(Transfer {
-                    name: app.name.clone(),
-                    done_bytes: app.bytes_downloaded,
-                    total_bytes: Some(app.bytes_to_download),
-                    bytes_per_sec: None,
+            // Steam rewrites `BytesDownloaded` only every so often. Disk sizes are not comparable with it (staged
+            // files can be preallocated), so while it still reads 0 the bar stays indeterminate.
+            steam::is_downloading(&app).then_some(())?;
+            let measured = app.bytes_downloaded > 0 && app.bytes_to_download > 0;
+            let now = std::time::Instant::now();
+            let mut previous = PREVIOUS.lock().ok()?;
+            let bytes_per_sec = previous
+                .filter(|&(id, bytes, _)| id == app.app_id && app.bytes_downloaded > bytes)
+                .map(|(_, bytes, at)| {
+                    let secs = now.duration_since(at).as_secs_f64().max(0.001);
+                    #[allow(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        clippy::cast_precision_loss
+                    )]
+                    let rate = ((app.bytes_downloaded - bytes) as f64 / secs) as u64;
+                    rate
                 })
-            })
+                .filter(|&rate| rate > 0);
+            if previous.is_none_or(|(id, bytes, _)| id != app.app_id || app.bytes_downloaded != bytes)
+            {
+                *previous = Some((app.app_id, app.bytes_downloaded, now));
+            }
+            Some(Chip::Download(Transfer {
+                name: app.name.clone(),
+                done_bytes: app.bytes_downloaded,
+                total_bytes: measured.then_some(app.bytes_to_download),
+                bytes_per_sec,
+            }))
         })
 }
 
@@ -123,4 +149,56 @@ fn read_registry_string(hive: HKEY, subkey: &str, value: &str) -> Option<String>
     }
     let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     Some(String::from_utf16_lossy(&buffer[..len]))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn library_with(tag: &str, acf_bytes_downloaded: u64) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vnotch-steam-test-{tag}"));
+        let apps = dir.join("steamapps");
+        fs::create_dir_all(&apps).unwrap();
+        let acf = format!(
+            "\"AppState\"\n{{\n\"appid\" \"2694490\"\n\"name\" \"Path of Exile 2\"\n\"StateFlags\" \"1026\"\n\"BytesToDownload\" \"1000\"\n\"BytesDownloaded\" \"{acf_bytes_downloaded}\"\n}}"
+        );
+        fs::write(apps.join("appmanifest_2694490.acf"), acf).unwrap();
+        dir
+    }
+
+    #[test]
+    fn zero_manifest_progress_is_indeterminate_not_fabricated() {
+        let dir = library_with("zero", 0);
+        let Some(Chip::Download(t)) = downloading_in(&dir) else {
+            panic!("expected a download chip");
+        };
+        assert_eq!((t.name.as_str(), t.total_bytes), ("Path of Exile 2", None));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn running_update_with_no_total_yet_still_shows() {
+        let dir = library_with("nototal", 0);
+        let acf = fs::read_to_string(dir.join("steamapps/appmanifest_2694490.acf")).unwrap();
+        fs::write(
+            dir.join("steamapps/appmanifest_2694490.acf"),
+            acf.replace("\"BytesToDownload\" \"1000\"", "\"BytesToDownload\" \"0\""),
+        )
+        .unwrap();
+        let Some(Chip::Download(t)) = downloading_in(&dir) else {
+            panic!("expected a download chip");
+        };
+        assert_eq!((t.done_bytes, t.total_bytes), (0, None));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn manifest_progress_gives_a_total() {
+        let dir = library_with("some", 250);
+        let Some(Chip::Download(t)) = downloading_in(&dir) else {
+            panic!("expected a download chip");
+        };
+        assert_eq!((t.done_bytes, t.total_bytes), (250, Some(1000)));
+        fs::remove_dir_all(dir).ok();
+    }
 }

@@ -59,7 +59,7 @@ impl PillFlow {
         self.reach += (target - self.reach) * k;
         PillMotion {
             phase: self.phase,
-            depth: cfg.pill_wave_depth as f32,
+            depth: if animate { cfg.pill_wave_depth as f32 } else { 0.0 },
             reach_x: self.reach_x,
             reach: self.reach,
             ripple: None,

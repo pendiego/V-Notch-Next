@@ -11,7 +11,7 @@ use crate::controls::feed::{List, Snapshot};
 use crate::i18n;
 
 /// Page height in DIPs, read by `shell::page_size`.
-pub const PAGE_HEIGHT: f64 = 332.0;
+pub const PAGE_HEIGHT: f64 = super::notch_chrome::LARGE;
 
 const LIST_ROWS: usize = 4;
 

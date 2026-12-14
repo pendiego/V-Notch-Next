@@ -64,11 +64,13 @@ const PIN_CENTER: (f32, f32) = (79.0, 13.0);
 /// The progress and volume models keep the legacy columns (bar x 122, 179 wide, centre y 85.5; volume bar x 359,
 /// 100 wide); the page draws them in the board's (bar x 128, 195 wide, centre y 72; volume x 148, 175 wide).
 const LEGACY_BAR: (f32, f32, f32) = (122.0, 179.0, 85.5);
-const BOARD_BAR: (f32, f32, f32) = (128.0, 195.0, 72.0);
+const BOARD_BAR: (f32, f32, f32) = (128.0, 195.0, 77.0);
 const LEGACY_VOLUME: (f32, f32) = (359.0, 100.0);
 const BOARD_VOLUME: (f32, f32) = (148.0, 175.0);
 /// The time labels' centre y on the board (the model's 100.5).
-const BOARD_TIMES_Y: f32 = 89.0;
+const BOARD_TIMES_Y: f32 = 91.0;
+/// DIPs the Media page is taller than the shared default, so the six rows beside the cover can breathe.
+const EXTRA_HEIGHT: f64 = 12.0;
 
 /// Board x on the progress bar → the model's x.
 fn bar_to_legacy(x: f32) -> f32 {
@@ -427,6 +429,11 @@ impl State {
         let key = ArtKey { generation };
         if self.art_key != key {
             bridge.set_has_art(st.artwork.is_some());
+            let tint = st.artwork.as_deref().and_then(art::dominant_tint);
+            bridge.set_has_tint(tint.is_some());
+            if let Some([r, g, b]) = tint {
+                bridge.set_art_tint(slint::Color::from_rgb_u8(r, g, b));
+            }
             if let Some(art) = st.artwork.as_deref() {
                 bridge.set_art(art::image_of(art));
                 if let Some(glow) = self.background.glow() {
@@ -1031,6 +1038,11 @@ impl NotchPage for Media {
 
     fn view(&self) -> NotchView {
         NotchView::Media
+    }
+
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (w, h) = crate::widgets::notch_chrome::page_size(self.view(), island);
+        (w, h + EXTRA_HEIGHT)
     }
 
     #[allow(clippy::too_many_lines, reason = "one hook per bridge callback")]

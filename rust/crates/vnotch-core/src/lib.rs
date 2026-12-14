@@ -10,6 +10,7 @@ pub mod ai_usage;
 pub mod audio;
 /// The user-visible product name.
 pub mod branding;
+pub mod calendar;
 pub mod civil;
 pub mod clipboard;
 pub mod error;

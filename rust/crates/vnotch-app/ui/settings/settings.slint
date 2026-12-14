@@ -143,9 +143,9 @@ export component SettingsWindow inherits Window {
 
         VerticalLayout {
             alignment: start;
-            padding-left: 4px;
-            padding-top: 16px;
-            spacing: 8px;
+            padding-left: Midnight.sp-4;
+            padding-top: Midnight.sp-16;
+            spacing: Midnight.sp-8;
 
             Text {
                 text: root.empty-title;
@@ -208,14 +208,14 @@ export component SettingsWindow inherits Window {
         y: 24px;
         width: 298px;
         height: 22px;
-        spacing: 6px;
+        spacing: Midnight.sp-6;
         alignment: end;
         visible: root.dirty;
 
         Rectangle {
             width: 6px;
             height: 6px;
-            border-radius: 3px;
+            border-radius: self.height / 2;
             y: (parent.height - self.height) / 2;
             background: Midnight.warn;
         }
@@ -236,18 +236,18 @@ export component SettingsWindow inherits Window {
         height: 72px;
         border-radius: Midnight.r-md;
         background: Midnight.s1;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
 
         HorizontalLayout {
-            padding: 16px;
-            spacing: 10px;
+            padding: Midnight.sp-16;
+            spacing: Midnight.sp-10;
             alignment: center;
 
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
-                spacing: 4px;
+                spacing: Midnight.sp-4;
 
                 Text {
                     text: root.banner-title;
@@ -306,7 +306,7 @@ export component SettingsWindow inherits Window {
             y: 16px;
             width: parent.width - Theme.content-pad-l - Theme.content-pad-r;
             height: 40px;
-            spacing: 10px;
+            spacing: Midnight.sp-10;
 
             MButton {
                 label: root.reset-label;
@@ -350,7 +350,7 @@ export component SettingsWindow inherits Window {
         y: 18px;
         width: 34px;
         height: 34px;
-        border-radius: 8px;
+        border-radius: Midnight.r-ctl;
         clip: true;
         background: Midnight.s1;
 
@@ -384,9 +384,9 @@ export component SettingsWindow inherits Window {
         y: 64px;
         width: Theme.sidebar-w - 36px;
         height: 32px;
-        border-radius: 16px;
+        border-radius: self.height / 2;
         background: Midnight.s2;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: search.has-focus ? Midnight.accent : Midnight.hair;
 
         Icon {
@@ -435,7 +435,7 @@ export component SettingsWindow inherits Window {
             width: parent.width;
             height: parent.height;
             text: "×";
-            font-size: 13px;
+            font-size: Midnight.body-lg;
             color: Midnight.ink2;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -453,7 +453,7 @@ export component SettingsWindow inherits Window {
         x: 12px;
         y: 112px;
         width: Theme.sidebar-w - 24px;
-        spacing: 2px;
+        spacing: Midnight.sp-2;
 
         for n[i] in root.nav : VerticalLayout {
             if n.divider-before : Rectangle {
@@ -472,7 +472,7 @@ export component SettingsWindow inherits Window {
                 property <bool> sel: root.page == i;
 
                 height: 34px;
-                border-radius: 8px;
+                border-radius: Midnight.r-ctl;
                 background: sel ? Midnight.accent-soft : (ta.has-hover ? Midnight.s2 : transparent);
 
                 Icon {
@@ -500,7 +500,7 @@ export component SettingsWindow inherits Window {
                     y: (parent.height - self.height) / 2;
                     width: 4px;
                     height: 4px;
-                    border-radius: 2px;
+                    border-radius: self.height / 2;
                     background: sel ? Midnight.accent-ink : Midnight.accent;
                 }
 
@@ -511,7 +511,7 @@ export component SettingsWindow inherits Window {
                     width: tip-t.preferred-width + 20px;
                     border-radius: Midnight.r-xs;
                     background: Midnight.s2;
-                    border-width: 1px;
+                    border-width: Midnight.bw;
                     border-color: Midnight.hair;
 
                     tip-t := Text {
@@ -551,7 +551,7 @@ export component SettingsWindow inherits Window {
 
         quit := Rectangle {
             height: 32px;
-            border-radius: 16px;
+            border-radius: self.height / 2;
             background: quit-ta.has-hover ? Theme.quit-wash : transparent;
 
             Icon {
@@ -598,14 +598,14 @@ export component SettingsWindow inherits Window {
             y: (parent.height - self.height) / 2;
             border-radius: Midnight.r-lg;
             background: Midnight.s1;
-            border-width: 1px;
+            border-width: Midnight.bw;
             border-color: Midnight.hair;
 
             dialog-body := VerticalLayout {
                 x: 20px;
                 y: 20px;
                 width: parent.width - 40px;
-                spacing: 10px;
+                spacing: Midnight.sp-10;
 
                 Text {
                     text: root.dialog-title;
@@ -629,7 +629,7 @@ export component SettingsWindow inherits Window {
                 }
 
                 HorizontalLayout {
-                    spacing: 10px;
+                    spacing: Midnight.sp-10;
                     alignment: end;
 
                     MButton {
@@ -664,7 +664,7 @@ export component SettingsWindow inherits Window {
         width: root.width;
         height: root.height;
         border-radius: Midnight.r-lg;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
     }
     }

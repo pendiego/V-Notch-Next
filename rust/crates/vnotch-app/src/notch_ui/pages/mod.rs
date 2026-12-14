@@ -12,6 +12,7 @@ mod agents;
 pub(crate) mod ai_usage;
 mod audio;
 mod battery;
+mod calendar;
 mod camera;
 pub(crate) mod clipboard;
 mod controls;
@@ -95,6 +96,7 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(timer::Timer::default()),
         Box::new(controls::Controls::default()),
         Box::new(battery::Battery::default()),
+        Box::new(calendar::Calendar::default()),
         Box::new(localsend::LocalSend::default()),
         Box::new(ai_usage::AiUsage::default()),
         Box::new(audio::Audio::default()),

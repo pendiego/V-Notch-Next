@@ -5,6 +5,18 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use crate::media_art::Artwork;
 use crate::media_tint::{RadialMask, Rect};
 
+/// The dominant colour of `art` (see `vnotch_core::media::palette`); its pixels are opaque in practice, so premultiplication is ignored.
+pub(super) fn dominant_tint(art: &Artwork) -> Option<[u8; 3]> {
+    let rgba: Vec<u8> = art
+        .bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[2], p[1], p[0], p[3]])
+        .collect();
+    vnotch_core::media::palette::dominant_color(&rgba)
+}
+
 /// The premultiplied BGRA pixels of `art` as a Slint image.
 pub(super) fn image_of(art: &Artwork) -> Image {
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(art.width.max(1), art.height.max(1));

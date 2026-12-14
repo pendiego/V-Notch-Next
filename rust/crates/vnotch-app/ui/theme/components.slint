@@ -13,7 +13,7 @@ export component MButton inherits Rectangle {
 
     border-radius: min(Midnight.r-md, self.height / 2);
     opacity: root.enabled ? 1.0 : 0.4;
-    border-width: root.kind == 3 || fs.has-focus ? 1px : 0px;
+    border-width: root.kind == 3 || fs.has-focus ? Midnight.bw : 0px;
     border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
     background: root.kind == 0 ? (root.down ? Midnight.accent.darker(0.1) : root.hot ? Midnight.accent.brighter(0.1) : Midnight.accent)
         : root.kind == 2 ? Midnight.danger-soft
@@ -23,7 +23,7 @@ export component MButton inherits Rectangle {
     Text {
         text: root.label;
         color: root.kind == 0 ? Midnight.on-accent : root.kind == 2 ? Midnight.danger : Midnight.ink;
-        font-size: 12px;
+        font-size: Midnight.ui;
         font-weight: Midnight.bold;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -53,12 +53,12 @@ export component MChip inherits Rectangle {
     callback clicked();
 
     height: 24px;
-    border-radius: 12px;
+    border-radius: self.height / 2;
     background: root.selected ? Midnight.accent-soft : Midnight.s2;
     Text {
         text: root.label;
         color: root.selected ? Midnight.accent-ink : Midnight.ink2;
-        font-size: 11px;
+        font-size: Midnight.small;
         font-weight: root.selected ? Midnight.bold : Midnight.regular;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -79,11 +79,11 @@ export component MSlider inherits Rectangle {
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: 4px;
-        border-radius: 2px;
+        border-radius: Midnight.r-hair;
         background: Midnight.track;
         Rectangle {
             width: parent.width * clamp(root.value, 0, 1);
-            border-radius: 2px;
+            border-radius: Midnight.r-hair;
             background: Midnight.accent;
         }
     }
@@ -91,8 +91,8 @@ export component MSlider inherits Rectangle {
         x: clamp(root.value, 0, 1) * (root.width - self.width);
         width: 14px;
         height: 14px;
-        border-radius: 7px;
-        background: #ffffff;
+        border-radius: self.height / 2;
+        background: Midnight.white;
     }
     TouchArea {
         function set(x: length) {
@@ -128,15 +128,15 @@ export component MToggle inherits Rectangle {
 
     width: 34px;
     height: 20px;
-    border-radius: 10px;
+    border-radius: self.height / 2;
     background: root.on ? Midnight.accent : Midnight.track;
     Rectangle {
         x: root.on ? 16px : 2px;
         y: 2px;
         width: 16px;
         height: 16px;
-        border-radius: 8px;
-        background: #ffffff;
+        border-radius: self.height / 2;
+        background: Midnight.white;
     }
     TouchArea {
         clicked => {
@@ -154,14 +154,14 @@ export component MSegmented inherits Rectangle {
     border-radius: self.height / 2;
     background: Midnight.s2;
     HorizontalLayout {
-        padding: 2px;
+        padding: Midnight.sp-2;
         for l[i] in root.labels: Rectangle {
             border-radius: (root.height - 4px) / 2;
             background: i == root.active ? Midnight.s3 : transparent;
             Text {
                 text: l;
                 color: i == root.active ? Midnight.ink : Midnight.ink2;
-                font-size: 11px;
+                font-size: Midnight.small;
                 font-weight: i == root.active ? Midnight.bold : Midnight.regular;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -180,7 +180,7 @@ export component MCard inherits Rectangle {
     in property <bool> bordered: false;
     background: Midnight.s1;
     border-radius: Midnight.r-md;
-    border-width: root.bordered ? 1px : 0px;
+    border-width: root.bordered ? Midnight.bw : 0px;
     border-color: Midnight.hair;
     @children
 }
@@ -195,7 +195,7 @@ export component MField inherits Rectangle {
     clip: true;
     background: Midnight.s2;
     border-radius: Midnight.r-sm;
-    border-width: 1px;
+    border-width: Midnight.bw;
     border-color: root.error ? Midnight.danger : root.focused ? Midnight.accent : Midnight.hair;
     Text {
         x: 12px;

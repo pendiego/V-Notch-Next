@@ -16,7 +16,6 @@ use super::canvas::shim::RectF;
 use super::charging_glance::ChargingGlance;
 use super::notch_chrome::NotchSpace;
 use super::privacy_dot::DotAnimation;
-use crate::batteryhub_feed::BatteryHubFeed;
 use crate::bluetooth_feed::BluetoothFeed;
 use crate::power;
 use crate::privacy_feed::PrivacyFeed;
@@ -50,8 +49,6 @@ pub struct Sensors {
     privacy: PrivacyFeed,
     privacy_dot: DotAnimation,
     bluetooth: BluetoothFeed,
-    /// `BatteryHub`'s wireless devices, read while the Battery Hub page is shown.
-    batteryhub: BatteryHubFeed,
     /// Whether a Bluetooth device is the battery source (`BatteryDeviceId` set).
     battery_source_set: Cell<bool>,
     /// Whether the Battery Hub page is shown on an expanded notch; the Bluetooth list then refreshes too.
@@ -77,7 +74,6 @@ impl Sensors {
             privacy: PrivacyFeed::start(cfg.enable_privacy_indicators),
             privacy_dot: DotAnimation::new(),
             bluetooth: BluetoothFeed::start(battery_source_set),
-            batteryhub: BatteryHubFeed::start(false),
             battery_source_set: Cell::new(battery_source_set),
             battery_page: Cell::new(false),
             battery: BatteryIndicator::default(),

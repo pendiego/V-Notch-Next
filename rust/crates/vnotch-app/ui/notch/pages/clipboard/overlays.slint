@@ -12,7 +12,7 @@ import { Glyph, Btn, ClipField } from "parts.slint";
 component Surface inherits Rectangle {
     in property <int> wheel-area: 1;
     border-radius: Midnight.r-md;
-    border-width: 1px;
+    border-width: Midnight.bw;
     border-color: Midnight.hair-strong;
     background: Midnight.s1;
     TouchArea {
@@ -79,9 +79,9 @@ export component LockScreen inherits Rectangle {
         y: root.pin-y;
         width: 220px;
         height: 36px;
-        border-radius: 18px;
+        border-radius: Midnight.r-lg;
         background: Midnight.s2;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
         pin-field := ClipField {
             width: parent.width;
@@ -113,7 +113,7 @@ export component LockScreen inherits Rectangle {
             y: 13px;
             width: 10px;
             height: 10px;
-            border-radius: 5px;
+            border-radius: self.height / 2;
             background: Midnight.ink;
         }
         if ClipboardBridge.focus == 3 && !ClipboardBridge.pin-busy: Rectangle {
@@ -121,7 +121,7 @@ export component LockScreen inherits Rectangle {
             y: 7px;
             width: 1.5px;
             height: 22px;
-            border-radius: 0.75px;
+            border-radius: self.width / 2;
             background: Midnight.accent;
         }
     }
@@ -130,7 +130,7 @@ export component LockScreen inherits Rectangle {
         y: root.pin-y;
         width: 36px;
         height: 36px;
-        border-radius: 18px;
+        border-radius: Midnight.r-lg;
         background: unlock-ta.has-hover ? Midnight.accent.brighter(0.1) : Midnight.accent;
         unlock-ta := TouchArea {
             clicked => {
@@ -222,7 +222,7 @@ export component DetailsPanel inherits Surface {
         y: root.height - 16px - 30px;
         width: 564px;
         height: 30px;
-        spacing: 8px;
+        spacing: Midnight.sp-8;
         alignment: end;
         if ClipboardBridge.details-reveal != "": Btn {
             text: ClipboardBridge.details-reveal;
@@ -261,7 +261,7 @@ export component GroupsPanel inherits Surface {
             height: 18px;
             border-radius: Midnight.r-xs;
             background: g.checked ? Midnight.accent : Midnight.s3;
-            border-width: g.checked ? 0px : 1px;
+            border-width: g.checked ? 0px : Midnight.bw;
             border-color: Midnight.hair-strong;
             if g.checked: Path {
                 x: 4px;
@@ -389,7 +389,7 @@ export component ApprovalPanel inherits Surface {
         width: 460px;
         height: root.height;
         alignment: center;
-        spacing: 16px;
+        spacing: Midnight.sp-16;
         Body {
             text: ClipboardBridge.approval-text;
             horizontal-alignment: center;
@@ -397,7 +397,7 @@ export component ApprovalPanel inherits Surface {
         HorizontalLayout {
             height: 30px;
             alignment: center;
-            spacing: 8px;
+            spacing: Midnight.sp-8;
             Btn {
                 tone: 1;
                 text: ClipboardBridge.t.save-copy;
@@ -430,7 +430,7 @@ export component StatusToast inherits Rectangle {
     y: 284px - 8px - self.height;
     border-radius: self.height / 2;
     background: Midnight.s2;
-    border-width: 1px;
+    border-width: Midnight.bw;
     border-color: Midnight.hair-strong;
     measure := Text {
         visible: false;
@@ -445,7 +445,7 @@ export component StatusToast inherits Rectangle {
             y: (root.h - 3.5px) / 2;
             width: 3.5px;
             height: 3.5px;
-            border-radius: 1.75px;
+            border-radius: self.height / 2;
             background: Midnight.accent.with-alpha(k == 0 ? 1.0 : k == 1 ? 0.6 : 0.3);
         }
     }
@@ -491,12 +491,12 @@ export component StatusToast inherits Rectangle {
         width: 72px;
         height: 4px;
         if root.tone == 1: Rectangle {
-            border-radius: 2px;
+            border-radius: Midnight.r-hair;
             background: Midnight.track;
             Rectangle {
                 x: 18px;
                 width: 30px;
-                border-radius: 2px;
+                border-radius: Midnight.r-hair;
                 background: Midnight.accent;
             }
         }
@@ -537,13 +537,13 @@ export component DeleteDialog inherits Rectangle {
         y: (302px - self.height) / 2;
         background: Midnight.s2;
         border-color: Midnight.danger.with-alpha(0.4);
-        border-width: 1.5px;
+        border-width: Midnight.bw-strong;
         Rectangle {
             x: 18px;
             y: 16px;
             width: 32px;
             height: 32px;
-            border-radius: 16px;
+            border-radius: Midnight.r-xl;
             background: Midnight.danger-soft;
             Glyph {
                 x: 8px;
@@ -565,7 +565,7 @@ export component DeleteDialog inherits Rectangle {
             y: 16px + parent.body-h + 14px;
             width: 404px;
             height: 30px;
-            spacing: 8px;
+            spacing: Midnight.sp-8;
             alignment: end;
             Btn {
                 text: ClipboardBridge.t.cancel;
@@ -654,7 +654,7 @@ export component LabelDialog inherits Rectangle {
             y: 16px + 26px + root.hint-h + 14px + 34px + root.error-h + 14px;
             width: 384px;
             height: 32px;
-            spacing: 8px;
+            spacing: Midnight.sp-8;
             alignment: end;
             Btn {
                 pill: 32px;
@@ -692,7 +692,7 @@ export component CardMenu inherits Rectangle {
         width: 220px;
         border-radius: Midnight.r-lg;
         background: Midnight.notch;
-        border-width: 1px;
+        border-width: Midnight.bw;
         border-color: Midnight.hair;
         height: 10px + menu-col.preferred-height;
         TouchArea { }

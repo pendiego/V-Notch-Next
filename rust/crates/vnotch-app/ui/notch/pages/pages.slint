@@ -5,6 +5,7 @@ import { MediaPage } from "media.slint";
 import { TimerPage } from "timer.slint";
 import { ControlsPage } from "controls.slint";
 import { BatteryPage } from "battery.slint";
+import { CalendarPage } from "calendar.slint";
 import { LocalSendPage } from "localsend.slint";
 import { AiUsagePage } from "ai_usage.slint";
 import { AudioPage } from "audio.slint";
@@ -18,15 +19,22 @@ export component NotchPages {
         width: root.width;
         height: root.height;
     }
+    // Designed on a 600 DIP board: centred on the wider tier, so both side margins match.
     if page == "timer": TimerPage {
-        width: root.width;
+        x: (root.width - 600px) / 2;
+        width: 600px;
         height: root.height;
     }
     if page == "controls": ControlsPage {
-        width: root.width;
+        x: (root.width - 600px) / 2;
+        width: 600px;
         height: root.height;
     }
     if page == "battery": BatteryPage {
+        width: root.width;
+        height: root.height;
+    }
+    if page == "calendar": CalendarPage {
         width: root.width;
         height: root.height;
     }
