@@ -23,6 +23,7 @@ mod rowtext;
 mod schema;
 mod search;
 mod slint;
+mod speech_page;
 mod store;
 mod textbuf;
 mod translation_page;

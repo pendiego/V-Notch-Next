@@ -698,6 +698,12 @@ pub struct NotchSettings {
     pub calendar_refresh_minutes: i32,
     /// The Calendar tab shows "Busy" instead of event titles and hides locations (for screen sharing).
     pub calendar_hide_titles: bool,
+    /// Voice typing (on-device speech-to-text) is on.
+    pub speech_to_text_enabled: bool,
+    /// Global shortcut that starts and stops dictation.
+    pub speech_to_text_hotkey: String,
+    /// Spoken language code (`auto` or one of `speech::LANGUAGES`).
+    pub speech_to_text_language: String,
     /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
@@ -917,6 +923,9 @@ impl Default for NotchSettings {
             calendar_days: DEFAULT_CALENDAR_DAYS,
             calendar_refresh_minutes: DEFAULT_CALENDAR_REFRESH_MINUTES,
             calendar_hide_titles: false,
+            speech_to_text_enabled: false,
+            speech_to_text_hotkey: crate::speech::DEFAULT_HOTKEY.to_owned(),
+            speech_to_text_language: "auto".to_owned(),
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -1233,6 +1242,9 @@ impl NotchSettings {
             && self.calendar_days == o.calendar_days
             && self.calendar_refresh_minutes == o.calendar_refresh_minutes
             && self.calendar_hide_titles == o.calendar_hide_titles
+            && self.speech_to_text_enabled == o.speech_to_text_enabled
+            && self.speech_to_text_hotkey == o.speech_to_text_hotkey
+            && self.speech_to_text_language == o.speech_to_text_language
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {

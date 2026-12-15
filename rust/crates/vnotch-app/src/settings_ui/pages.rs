@@ -15,7 +15,7 @@ use super::schema::{
     ActionCx, Button, Choice, Confirm, Control, Hint, Notice, Num, Options, OrderList, Page, Range,
     Row, Store, TextKind, Tone,
 };
-use super::{actions, ai_usage_page, devices, glass, has_tr, translation_page};
+use super::{actions, ai_usage_page, devices, glass, has_tr, speech_page, translation_page};
 use crate::i18n::tr;
 
 const EXPERIMENTAL: &str = "settings.badge.experimental";
@@ -250,9 +250,10 @@ macro_rules! hotkey_row {
         Row::text($label, |s| &mut s.$field, TextKind::Hotkey).hint(Hint::Dynamic(hint))
     }};
 }
+pub(super) use hotkey_row;
 
 /// The usual hint of shortcut row `label`, followed by a warning while the shortcut is set but not registered.
-fn hotkey_hint(label: &str, id: i32, gesture: &str) -> String {
+pub(super) fn hotkey_hint(label: &str, id: i32, gesture: &str) -> String {
     let key = format!("{label}.hint");
     let base = if has_tr(&key) {
         tr(&key)
@@ -1097,6 +1098,12 @@ pub const PAGES: &[Page] = &[
         rows: translation_page::ROWS,
     },
     Page {
+        id: "speech",
+        label: "settings.nav.speech",
+        tooltip: "tooltip.nav.speech",
+        rows: speech_page::ROWS,
+    },
+    Page {
         id: "filetray",
         label: "settings.trayAdvanced",
         tooltip: "settings.trayAdvanced.hint",
@@ -1144,6 +1151,7 @@ pub(super) fn icon(id: &str) -> &'static str {
         "translation" => {
             "M3,5 H13 M8,3 V5 M5,5 C6,9 9,12 13,13 M11,5 C10,9 7,12 3,13 M14,21 L18,11 L22,21 M15.5,17 H20.5"
         }
+        "speech" => "M12,3 A3,3 0 0,1 15,6 V11 A3,3 0 0,1 9,11 V6 A3,3 0 0,1 12,3 Z M5,11 A7,7 0 0,0 19,11 M12,18 V21 M8,21 H16",
         "filetray" => "M3,13 L6,5 H18 L21,13 V19 H3 Z M3,13 H8 L9.5,15.5 H14.5 L16,13 H21",
         "advanced" => "M4,7 L9,12 L4,17 M12,17 H20",
         "performance" => "M3.5,16 A8.5,8.5 0 1,1 20.5,16 M12,16 L15.5,10.5",

@@ -1,0 +1,304 @@
+//! On-device voice typing: whisper.cpp transcribes the default microphone and the text is typed into the focused
+//! window. The speech engine and model are downloaded on request into `%LOCALAPPDATA%\V-Notch\speech`.
+
+#[cfg(windows)]
+mod install;
+#[cfg(windows)]
+mod mic;
+#[cfg(windows)]
+mod transcribe;
+#[cfg(windows)]
+mod typing;
+
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::mpsc;
+#[cfg(windows)]
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+#[cfg(windows)]
+use std::thread;
+
+use vnotch_core::settings::model::NotchSettings;
+#[cfg(windows)]
+use vnotch_core::speech::Layout;
+
+use crate::banner::AppNotice;
+#[cfg(windows)]
+use crate::{i18n, log};
+
+/// Where the speech model files stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallState {
+    /// Nothing, or only part of the files, is installed.
+    Missing,
+    /// The files are downloading; `done` of `total` bytes so far.
+    Downloading {
+        /// Bytes fetched so far.
+        done: u64,
+        /// Bytes the whole download takes.
+        total: u64,
+    },
+    /// Engine and model are installed and verified.
+    Installed,
+    /// The last install failed; the text is the i18n key of the reason.
+    Failed(&'static str),
+}
+
+/// What the dictation worker is doing.
+#[cfg(windows)]
+enum Phase {
+    Idle,
+    /// Recording; setting the flag ends the recording.
+    Listening(Arc<AtomicBool>),
+    Transcribing,
+}
+
+#[cfg(windows)]
+static PHASE: Mutex<Phase> = Mutex::new(Phase::Idle);
+/// Banner notices for the user, taken by the shell's banner tick.
+#[cfg(windows)]
+static NOTICES: Mutex<Vec<AppNotice>> = Mutex::new(Vec::new());
+
+#[cfg(windows)]
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The folder layout under `%LOCALAPPDATA%\V-Notch`, or `None` when that folder is unknown.
+#[cfg(windows)]
+fn layout() -> Option<Layout> {
+    crate::settings::local_dir().map(|dir| Layout::new(dir.join(vnotch_core::speech::DIR_NAME)))
+}
+
+#[cfg(windows)]
+fn notify(title: &str, body: &str) {
+    lock(&NOTICES).push(AppNotice {
+        app_id: String::new(),
+        app_name: vnotch_core::branding::DISPLAY_NAME.to_owned(),
+        title: title.to_owned(),
+        body: body.to_owned(),
+        logo: None,
+        action: None,
+    });
+}
+
+/// Where the speech model files stand. Cheap: the disk check is cached for about a second.
+#[must_use]
+#[cfg(windows)]
+pub fn install_state() -> InstallState {
+    install::state()
+}
+
+/// Starts downloading and installing the speech engine and model in the background.
+///
+/// # Errors
+/// Returns the i18n key of the reason: local-only mode blocks downloads, or a download or dictation is running.
+#[cfg(windows)]
+pub fn start_install(settings: &NotchSettings) -> Result<(), &'static str> {
+    if settings.enable_local_only_mode {
+        return Err("speech.install.localOnly");
+    }
+    if !matches!(*lock(&PHASE), Phase::Idle) {
+        return Err("speech.install.busy");
+    }
+    install::start()
+}
+
+/// Asks a running install to stop; its partial files are removed.
+#[cfg(windows)]
+pub fn cancel_install() {
+    install::cancel();
+}
+
+/// Deletes the speech engine and model.
+///
+/// # Errors
+/// Returns the i18n key of the reason: dictation or a download is running, or the files could not be deleted.
+#[cfg(windows)]
+pub fn remove() -> Result<(), &'static str> {
+    if !matches!(*lock(&PHASE), Phase::Idle) {
+        return Err("speech.install.busy");
+    }
+    install::remove()
+}
+
+/// Whether the microphone is being recorded.
+#[must_use]
+#[cfg(windows)]
+pub fn is_listening() -> bool {
+    matches!(*lock(&PHASE), Phase::Listening(_))
+}
+
+/// The voice-typing shortcut: starts recording, or stops it and types what was said. Presses while the
+/// transcription runs are ignored.
+#[cfg(windows)]
+pub fn toggle(settings: &NotchSettings) {
+    let mut phase = lock(&PHASE);
+    match &*phase {
+        Phase::Transcribing => {}
+        Phase::Listening(stop) => stop.store(true, Ordering::Release),
+        Phase::Idle => {
+            if !settings.speech_to_text_enabled || install_state() != InstallState::Installed {
+                notify(
+                    &i18n::tr("speech.error.title"),
+                    &i18n::tr("speech.error.notInstalled"),
+                );
+                return;
+            }
+            match start_session(&settings.speech_to_text_language) {
+                Ok(stop) => {
+                    *phase = Phase::Listening(stop);
+                    notify(
+                        &i18n::tr("speech.listening.title"),
+                        &i18n::tr("speech.listening.body"),
+                    );
+                }
+                Err(reason) => {
+                    log::error("SPEECH", &format!("microphone not started: {reason}"));
+                    notify(
+                        &i18n::tr("speech.error.title"),
+                        &i18n::tr("speech.error.mic"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The shortcut text to register: the settings' one when voice typing is on and installed, else empty.
+#[must_use]
+#[cfg(windows)]
+pub fn hotkey_gesture(settings: &NotchSettings) -> String {
+    if settings.speech_to_text_enabled && install_state() == InstallState::Installed {
+        settings.speech_to_text_hotkey.clone()
+    } else {
+        String::new()
+    }
+}
+
+/// The notices voice typing raised since the last call, for the banner.
+#[must_use]
+#[cfg(windows)]
+pub fn take_notices() -> Vec<AppNotice> {
+    std::mem::take(&mut *lock(&NOTICES))
+}
+
+/// Spawns the dictation worker and waits until the microphone is open. Returns the flag that ends the recording.
+#[cfg(windows)]
+fn start_session(language: &str) -> Result<Arc<AtomicBool>, String> {
+    let layout = layout().ok_or("no local app data directory")?;
+    let language = language.to_owned();
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+    thread::Builder::new()
+        .name("speech".to_owned())
+        .spawn(move || session(&layout, &language, &worker_stop, &ready_tx))
+        .map_err(|e| format!("speech thread: {e}"))?;
+    ready_rx
+        .recv()
+        .map_err(|_| "the speech thread ended before it started".to_owned())??;
+    Ok(stop)
+}
+
+/// The dictation worker: records until stopped, transcribes, then types the text.
+#[cfg(windows)]
+fn session(
+    layout: &Layout,
+    language: &str,
+    stop: &AtomicBool,
+    ready: &mpsc::SyncSender<Result<(), String>>,
+) {
+    let capture = match mic::Capture::open() {
+        Ok(capture) => capture,
+        Err(e) => {
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    let _ = ready.send(Ok(()));
+    let recorded = capture.record(stop);
+    *lock(&PHASE) = Phase::Transcribing;
+    let outcome = match recorded {
+        Ok((samples, rate)) => {
+            notify(&i18n::tr("speech.transcribing"), "");
+            transcribe::run(layout, &samples, rate, language)
+        }
+        Err(reason) => {
+            log::error("SPEECH", &format!("recording failed: {reason}"));
+            Err("speech.error.mic")
+        }
+    };
+    match outcome {
+        Ok(text) if text.is_empty() => notify(&i18n::tr("speech.noSpeech"), ""),
+        Ok(text) => {
+            log::info(
+                "SPEECH",
+                &format!("typing {} characters", text.chars().count()),
+            );
+            if !typing::type_text(&text) {
+                log::error("SPEECH", "the focused window did not accept the typed text");
+            }
+        }
+        Err(key) => notify(&i18n::tr("speech.error.title"), &i18n::tr(key)),
+    }
+    *lock(&PHASE) = Phase::Idle;
+}
+
+#[cfg(not(windows))]
+mod stub {
+    use super::{AppNotice, InstallState, NotchSettings};
+
+    /// Voice typing needs Windows.
+    #[must_use]
+    pub const fn install_state() -> InstallState {
+        InstallState::Missing
+    }
+
+    /// Voice typing needs Windows.
+    ///
+    /// # Errors
+    /// Always fails on this platform.
+    pub const fn start_install(_settings: &NotchSettings) -> Result<(), &'static str> {
+        Err("speech.install.failed")
+    }
+
+    /// Nothing runs on this platform.
+    pub const fn cancel_install() {}
+
+    /// Nothing is installed on this platform.
+    ///
+    /// # Errors
+    /// Always fails on this platform.
+    pub const fn remove() -> Result<(), &'static str> {
+        Err("speech.remove.failed")
+    }
+
+    /// Never listening on this platform.
+    #[must_use]
+    pub const fn is_listening() -> bool {
+        false
+    }
+
+    /// No shortcut action on this platform.
+    pub const fn toggle(_settings: &NotchSettings) {}
+
+    /// No shortcut on this platform.
+    #[must_use]
+    pub const fn hotkey_gesture(_settings: &NotchSettings) -> String {
+        String::new()
+    }
+
+    /// No notices on this platform.
+    #[must_use]
+    pub const fn take_notices() -> Vec<AppNotice> {
+        Vec::new()
+    }
+}
+
+#[cfg(not(windows))]
+pub use stub::{
+    cancel_install, hotkey_gesture, install_state, is_listening, remove, start_install,
+    take_notices, toggle,
+};

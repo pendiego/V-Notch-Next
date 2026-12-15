@@ -1106,6 +1106,7 @@ impl Host {
             Action::Invisible => commands::toggle_invisible(),
             Action::PlainPaste => crate::clipboard_feed::paste_plain_clipboard(),
             Action::Recording => crate::recorder::toggle(&live::current()),
+            Action::Speech => crate::speech::toggle(&live::current()),
             Action::Notes => self.toggle_view(NotchView::Notes),
             Action::Spotlight => crate::spotlight_ui::toggle(),
             Action::Capture(id) => crate::capture::hotkeys::on_hotkey(id),

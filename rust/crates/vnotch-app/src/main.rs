@@ -97,6 +97,7 @@ mod settings;
 mod settings_ui;
 mod setup_wizard;
 mod slint_ui;
+mod speech;
 mod spotlight_ui;
 mod theme;
 mod ticks;
