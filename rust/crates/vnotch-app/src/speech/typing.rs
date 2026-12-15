@@ -24,10 +24,13 @@ fn modifier_held() -> bool {
 /// Types `text` into the foreground window. Returns whether the system accepted every key event.
 ///
 /// Waits first, up to [`RELEASE_WAIT`], for the shortcut's modifiers to be let go: a held Ctrl or Alt would turn the
-/// typed letters into shortcuts in the target app.
+/// typed letters into shortcuts in the target app, so nothing is typed while one stays down.
 pub(super) fn type_text(text: &str) -> bool {
     let started = Instant::now();
-    while modifier_held() && started.elapsed() < RELEASE_WAIT {
+    while modifier_held() {
+        if started.elapsed() >= RELEASE_WAIT {
+            return false;
+        }
         thread::sleep(Duration::from_millis(20));
     }
     let units: Vec<u16> = text.encode_utf16().collect();

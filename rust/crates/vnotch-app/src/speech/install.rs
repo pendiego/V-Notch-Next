@@ -95,6 +95,7 @@ pub(super) fn remove() -> Result<(), &'static str> {
     };
     *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) = None;
     invalidate();
+    crate::settings_ui::live::refresh_subscribers();
     removed.map_err(|e| {
         log::error("SPEECH", &format!("remove failed: {e}"));
         "speech.remove.failed"
@@ -117,6 +118,7 @@ fn worker(layout: &Layout) {
                 &i18n::tr("speech.installed.title"),
                 &i18n::tr("speech.installed.body"),
             );
+            crate::settings_ui::live::refresh_subscribers();
         }
         Err(_) if CANCEL.load(Ordering::Acquire) => log::info("SPEECH", "install cancelled"),
         Err(key) => {
@@ -131,9 +133,20 @@ fn install(layout: &Layout) -> Result<(), &'static str> {
     let engine_zip = layout.root().join(ENGINE.file_name);
     fetch(&ENGINE, &engine_zip)?;
     fetch(&MODEL, &layout.model_path())?;
+    cancelled()?;
     extract(&engine_zip, layout)?;
     let _ = fs::remove_file(&engine_zip);
+    cancelled()?;
     fs::write(layout.marker_path(), "installed").map_err(|e| fail("write marker", &e))
+}
+
+/// Fails once the user cancelled, so a cancel during hashing or unpacking still stops before the marker.
+fn cancelled() -> Result<(), &'static str> {
+    if CANCEL.load(Ordering::Acquire) {
+        Err(FAILED)
+    } else {
+        Ok(())
+    }
 }
 
 fn fail(what: &str, e: &dyn std::fmt::Display) -> &'static str {
@@ -171,22 +184,28 @@ fn verified(asset: &Asset, path: &Path) -> bool {
         && compute_file_sha256_hex(path).is_ok_and(|h| h.eq_ignore_ascii_case(asset.sha256))
 }
 
-/// Streams `asset` to `part`, counting bytes into `DONE` and repainting the settings window.
-fn download(asset: &Asset, part: &Path) -> Result<(), &'static str> {
+/// Opens the HTTP response for `asset`.
+fn request(asset: &Asset) -> Result<reqwest::blocking::Response, &'static str> {
     let client = reqwest::blocking::Client::builder()
         .user_agent(concat!("V-Notch/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(3600))
         .build()
         .map_err(|e| fail("http client", &e))?;
-    let mut response = client
+    client
         .get(asset.url)
         .send()
         .and_then(reqwest::blocking::Response::error_for_status)
-        .map_err(|e| fail("download", &e))?;
+        .map_err(|e| fail("download", &e))
+}
+
+/// Streams `asset` to `part`, counting bytes into `DONE` and repainting the settings window.
+fn download(asset: &Asset, part: &Path) -> Result<(), &'static str> {
+    let mut response = request(asset)?;
     let mut file = File::create(part).map_err(|e| fail("create part", &e))?;
     let mut buf = vec![0u8; 64 * 1024];
     let mut repainted = Instant::now();
+    let mut written = 0u64;
     loop {
         if CANCEL.load(Ordering::Acquire) {
             return Err(FAILED);
@@ -194,6 +213,14 @@ fn download(asset: &Asset, part: &Path) -> Result<(), &'static str> {
         let n = response.read(&mut buf).map_err(|e| fail("download", &e))?;
         if n == 0 {
             break;
+        }
+        written += n as u64;
+        if written > asset.size_bytes {
+            log::error(
+                "SPEECH",
+                &format!("{} is larger than pinned", asset.file_name),
+            );
+            return Err(CHECKSUM);
         }
         file.write_all(&buf[..n]).map_err(|e| fail("write", &e))?;
         DONE.fetch_add(n as u64, Ordering::Relaxed);

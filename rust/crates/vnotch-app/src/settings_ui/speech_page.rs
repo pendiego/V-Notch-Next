@@ -90,9 +90,13 @@ fn status_line(_: &NotchSettings) -> Option<Notice> {
 }
 
 fn install(cx: &mut ActionCx<'_>) -> Option<Notice> {
-    start_install(cx.draft)
-        .err()
-        .map(|key| Notice::new(tr(key), Tone::Error))
+    // Local-only mode turned off in the window but not saved yet must still block the download.
+    let result = if super::live::baseline().enable_local_only_mode {
+        Err("speech.install.localOnly")
+    } else {
+        start_install(cx.draft)
+    };
+    result.err().map(|key| Notice::new(tr(key), Tone::Error))
 }
 
 fn cancel(_: &mut ActionCx<'_>) -> Option<Notice> {

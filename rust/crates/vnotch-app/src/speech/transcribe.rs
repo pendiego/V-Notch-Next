@@ -13,8 +13,10 @@ use vnotch_core::speech::{
 use crate::log;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// How long the engine may run before it is killed.
-const TIMEOUT: Duration = Duration::from_secs(120);
+/// How long the engine may run before it is killed, on top of [`TIMEOUT_PER_AUDIO_SECOND`] per second of audio.
+const TIMEOUT_BASE: Duration = Duration::from_secs(60);
+/// Engine time allowed per second of recording; a slow CPU runs the small model near real time.
+const TIMEOUT_PER_AUDIO_SECOND: Duration = Duration::from_secs(2);
 /// Most threads the engine is given.
 const MAX_THREADS: usize = 8;
 /// The recording, in the speech folder.
@@ -34,10 +36,13 @@ pub(super) fn run(
     rate: u32,
     language: &str,
 ) -> Result<String, &'static str> {
-    let pcm = to_mono_16k(samples, 1, rate);
-    if pcm.len() < usize::try_from(SAMPLE_RATE / 10).unwrap_or(0) {
+    let mut pcm = to_mono_16k(samples, 1, rate);
+    let second = usize::try_from(SAMPLE_RATE).unwrap_or(16_000);
+    if pcm.len() < second / 10 {
         return Ok(String::new());
     }
+    // whisper.cpp skips input shorter than one second, which would drop a short "yes".
+    pcm.resize(pcm.len().max(second), 0);
     let root = layout.root();
     let result = transcribe(layout, &pcm, language);
     let _ = std::fs::remove_file(root.join(WAV));
@@ -52,15 +57,21 @@ fn transcribe(layout: &Layout, pcm: &[i16], language: &str) -> Result<String, &'
         log::error("SPEECH", &format!("temp file {}: {e}", wav.display()));
         "speech.error.engine"
     })?;
-    let status = wait(&mut spawn(layout, language)?)?;
+    let audio_seconds = u32::try_from(pcm.len() / usize::try_from(SAMPLE_RATE).unwrap_or(16_000))
+        .unwrap_or(u32::MAX);
+    let timeout =
+        TIMEOUT_BASE.saturating_add(TIMEOUT_PER_AUDIO_SECOND.saturating_mul(audio_seconds));
+    let status = wait(&mut spawn(layout, language)?, timeout)?;
     if !status.success() {
         log::error("SPEECH", &format!("engine exited with {status}"));
         return Err("speech.error.engine");
     }
-    let raw = std::fs::read_to_string(root.join(TXT)).map_err(|e| {
+    let raw = std::fs::read(root.join(TXT)).map_err(|e| {
         log::error("SPEECH", &format!("transcript unreadable: {e}"));
         "speech.error.engine"
     })?;
+    // A segment boundary can split a multi-byte character, so invalid bytes must not lose the whole transcript.
+    let raw = String::from_utf8_lossy(&raw);
     Ok(clean_transcript(&raw))
 }
 
@@ -92,18 +103,22 @@ fn spawn(layout: &Layout, language: &str) -> Result<Child, &'static str> {
         })
 }
 
-/// Waits for the engine to exit, killing it after [`TIMEOUT`].
-fn wait(child: &mut Child) -> Result<ExitStatus, &'static str> {
+/// Waits for the engine to exit, killing it after `timeout`.
+fn wait(child: &mut Child, timeout: Duration) -> Result<ExitStatus, &'static str> {
     let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if started.elapsed() < TIMEOUT => thread::sleep(Duration::from_millis(100)),
+            Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(100)),
             other => {
                 log::error("SPEECH", &format!("engine killed: {other:?}"));
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("speech.error.engine");
+                return Err(if other.is_ok() {
+                    "speech.error.timeout"
+                } else {
+                    "speech.error.engine"
+                });
             }
         }
     }

@@ -93,16 +93,36 @@ pub fn install_state() -> InstallState {
 /// Starts downloading and installing the speech engine and model in the background.
 ///
 /// # Errors
-/// Returns the i18n key of the reason: local-only mode blocks downloads, or a download or dictation is running.
+/// Returns the i18n key of the reason: local-only mode blocks downloads, the Microsoft Visual C++ runtime the engine
+/// needs is missing, or a download or dictation is running.
 #[cfg(windows)]
 pub fn start_install(settings: &NotchSettings) -> Result<(), &'static str> {
     if settings.enable_local_only_mode {
         return Err("speech.install.localOnly");
     }
+    if !vc_runtime_present() {
+        return Err("speech.install.vcRuntime");
+    }
     if !matches!(*lock(&PHASE), Phase::Idle) {
         return Err("speech.install.busy");
     }
     install::start()
+}
+
+/// Whether the 64-bit Microsoft Visual C++ runtime DLLs whisper.cpp links against are in System32.
+#[cfg(windows)]
+fn vc_runtime_present() -> bool {
+    const DLLS: [&str; 4] = [
+        "msvcp140.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "vcomp140.dll",
+    ];
+    let Some(root) = std::env::var_os("SystemRoot") else {
+        return true;
+    };
+    let system32 = std::path::Path::new(&root).join("System32");
+    DLLS.iter().all(|dll| system32.join(dll).is_file())
 }
 
 /// Asks a running install to stop; its partial files are removed.
@@ -117,7 +137,8 @@ pub fn cancel_install() {
 /// Returns the i18n key of the reason: dictation or a download is running, or the files could not be deleted.
 #[cfg(windows)]
 pub fn remove() -> Result<(), &'static str> {
-    if !matches!(*lock(&PHASE), Phase::Idle) {
+    let phase = lock(&PHASE);
+    if !matches!(*phase, Phase::Idle) {
         return Err("speech.install.busy");
     }
     install::remove()
@@ -230,6 +251,14 @@ fn session(
             Err("speech.error.mic")
         }
     };
+    deliver(outcome);
+    *lock(&PHASE) = Phase::Idle;
+}
+
+/// Types the transcript, or tells the user why there is none. A window that refuses the keys gets the text on the
+/// clipboard instead, so the dictation is not lost.
+#[cfg(windows)]
+fn deliver(outcome: Result<String, &'static str>) {
     match outcome {
         Ok(text) if text.is_empty() => notify(&i18n::tr("speech.noSpeech"), ""),
         Ok(text) => {
@@ -238,12 +267,20 @@ fn session(
                 &format!("typing {} characters", text.chars().count()),
             );
             if !typing::type_text(&text) {
-                log::error("SPEECH", "the focused window did not accept the typed text");
+                log::error("SPEECH", "the focused window did not take the typed text");
+                let copied = crate::clipboard::set_text(&text);
+                notify(
+                    &i18n::tr("speech.error.title"),
+                    &i18n::tr(if copied {
+                        "speech.error.typingCopied"
+                    } else {
+                        "speech.error.typing"
+                    }),
+                );
             }
         }
         Err(key) => notify(&i18n::tr("speech.error.title"), &i18n::tr(key)),
     }
-    *lock(&PHASE) = Phase::Idle;
 }
 
 #[cfg(not(windows))]

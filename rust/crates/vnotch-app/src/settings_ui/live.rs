@@ -120,6 +120,14 @@ pub fn subscribe(hwnd: HWND) {
     }
 }
 
+/// Sends [`SETTINGS_CHANGED`] to the subscribers without a settings change, for state the settings depend on that
+/// changed elsewhere (a feature finished installing, so its shortcut must be registered).
+pub fn refresh_subscribers() {
+    if let Some(live) = LIVE.get() {
+        notify(live);
+    }
+}
+
 /// Starts an edit session over the current settings and returns the settings to edit. `AutoStart`
 /// reflects the real startup registration, as C# `IsAutoStartEnabled` does.
 pub fn begin_session() -> NotchSettings {

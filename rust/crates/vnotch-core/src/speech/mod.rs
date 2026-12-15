@@ -176,30 +176,31 @@ pub fn to_mono_16k(interleaved: &[f32], channels: usize, rate: u32) -> Vec<i16> 
         reason = "output length is bounded by the input length"
     )]
     let out_len = (mono.len() as f64 / step).floor() as usize;
-    (0..out_len).map(|i| interpolate(&mono, i, step)).collect()
+    (0..out_len).map(|i| resample_at(&mono, i, step)).collect()
 }
 
-/// Linear interpolation of `mono` at output index `i`, as a clamped `i16`.
-fn interpolate(mono: &[f32], i: usize, step: f64) -> i16 {
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss,
-        reason = "position is within the input length"
-    )]
-    let (idx, frac) = {
-        let pos = i as f64 * step;
-        (pos as usize, (pos - pos.floor()) as f32)
+/// Output sample `i` of `mono` resampled by `step` input samples per output sample, as a clamped `i16`. Downsampling
+/// averages the input samples the output one covers, which keeps content above 8 kHz from folding back into the
+/// speech band; upsampling interpolates linearly.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "positions are within the input length; the value is clamped to the i16 range"
+)]
+fn resample_at(mono: &[f32], i: usize, step: f64) -> i16 {
+    let pos = i as f64 * step;
+    let idx = pos as usize;
+    let value = if step > 1.0 {
+        let end = (((i + 1) as f64 * step) as usize).clamp(idx + 1, mono.len());
+        let window = &mono[idx..end];
+        window.iter().sum::<f32>() / window.len() as f32
+    } else {
+        let cur = mono[idx];
+        let next = mono.get(idx + 1).copied().unwrap_or(cur);
+        cur + (next - cur) * (pos - pos.floor()) as f32
     };
-    let cur = mono[idx];
-    let next = mono.get(idx + 1).copied().unwrap_or(cur);
-    let value = cur + (next - cur) * frac;
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "clamped to the i16 range first"
-    )]
-    let sample = (value.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-    sample
+    (value.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
 
 /// Builds a 44-byte-header PCM16 mono 16 kHz WAV file.
@@ -325,6 +326,15 @@ mod tests {
         assert!(to_mono_16k(&input, 0, 48_000).is_empty());
         assert!(to_mono_16k(&input, 2, 0).is_empty());
         assert_eq!(to_mono_16k(&[2.0, -2.0], 1, 16_000), vec![32767, -32767]);
+    }
+
+    #[test]
+    fn downsampling_does_not_fold_a_16_khz_tone_into_dc() {
+        // cos at 16 kHz sampled at 48 kHz: 1, -0.5, -0.5, ... Taking every third sample would give a full-scale DC.
+        let input: Vec<f32> = (0..4800).map(|k| [1.0, -0.5, -0.5][k % 3]).collect();
+        let out = to_mono_16k(&input, 1, 48_000);
+        assert_eq!(out.len(), 1600);
+        assert!(out.iter().all(|&s| s.abs() <= 1), "{:?}", &out[..4]);
     }
 
     #[test]
