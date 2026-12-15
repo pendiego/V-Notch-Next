@@ -2,8 +2,8 @@
 //! picked files, files dropped on the notch). The hub (`localsend::hub`) owns discovery and the single transfer; this
 //! file turns its snapshot into the strings and rows `ui/notch/pages/localsend.slint` draws, and routes the buttons.
 //!
-//! For the offscreen snapshot tool, `VNOTCH_LOCALSEND_SAMPLE=off|searching|nonet|ready|many|transfer` shows a canned
-//! snapshot without touching the network (the app never sets it).
+//! For the offscreen snapshot tool, `VNOTCH_LOCALSEND_SAMPLE=off|searching|nonet|ready|many|transfer|drag` shows a
+//! canned snapshot without touching the network (the app never sets it); `drag` is `ready` with a file drag over it.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -12,13 +12,14 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::winit_030::WinitWindowAccessor;
 use vnotch_core::platform::shell_state::NotchView;
 
 use super::{NotchPage, PageCx, set_rows};
 use crate::localsend::hub::{Snapshot, Status, Transfer, TransferState, hub};
 use crate::localsend::{self, DeviceKind, Phone};
 use crate::notch_ui::bridge::Wake;
-use crate::slint_ui::generated::{LocalSendBridge, LsDevice};
+use crate::slint_ui::generated::{LocalSendBridge, LsDevice, Midnight, NotchBridge};
 use crate::{clipboard_drop, i18n, icon_data};
 
 /// Device tiles on one page.
@@ -52,17 +53,55 @@ fn notice() -> Option<String> {
 #[derive(Default)]
 struct Shared {
     phones: Vec<Phone>,
+    /// Devices kept in their slot during a drag although the hub no longer lists them; nothing is sent to them.
+    gone: Vec<u64>,
     selected: Option<u64>,
     page: usize,
 }
 
 impl Shared {
-    /// The device a send goes to: the selected one, or the only one.
+    /// The device a send goes to: the selected one, or the only one; never one that is gone.
     fn target(&self) -> Option<&Phone> {
+        let live = |p: &&Phone| !self.gone.contains(&p.id);
         let picked = self
             .selected
-            .and_then(|id| self.phones.iter().find(|p| p.id == id));
-        picked.or_else(|| (self.phones.len() == 1).then(|| &self.phones[0]))
+            .and_then(|id| self.phones.iter().find(|p| p.id == id))
+            .filter(live);
+        picked.or_else(|| (self.phones.len() == 1).then(|| &self.phones[0]).filter(live))
+    }
+
+    /// Takes the hub's devices, keeping the tiles where they are: shown devices keep their slot with the new data, new
+    /// ones are appended, and gone ones are removed unless `keep_gone` (a drag is aiming at the tiles), which keeps them
+    /// in `gone`.
+    fn merge_keeping_slots(&mut self, phones: &[Phone], keep_gone: bool) {
+        self.gone.clear();
+        if self.phones.is_empty() {
+            self.phones.extend_from_slice(phones);
+        } else {
+            let gone = &mut self.gone;
+            self.phones.retain_mut(|shown| {
+                let Some(fresh) = phones.iter().find(|p| p.id == shown.id) else {
+                    if keep_gone {
+                        gone.push(shown.id);
+                    }
+                    return keep_gone;
+                };
+                shown.clone_from(fresh);
+                true
+            });
+            let new: Vec<Phone> = phones
+                .iter()
+                .filter(|p| !self.phones.iter().any(|s| s.id == p.id))
+                .cloned()
+                .collect();
+            self.phones.extend(new);
+        }
+        self.page = self.page.min(page_count(self.phones.len()) - 1);
+    }
+
+    /// The devices on the shown page, in tile order.
+    fn shown(&self) -> impl Iterator<Item = &Phone> {
+        self.phones.iter().skip(self.page * PER_PAGE).take(PER_PAGE)
     }
 }
 
@@ -76,21 +115,31 @@ pub(crate) struct LocalSend {
     started: Instant,
     saver: bool,
     sample: Option<Snapshot>,
+    sample_drag: bool,
+    dragging: bool,
+    drag_pushed: bool,
+    busy: Cell<bool>,
 }
 
 impl Default for LocalSend {
     fn default() -> Self {
+        let sample_name = std::env::var("VNOTCH_LOCALSEND_SAMPLE").ok();
         Self {
-            shared: Rc::default(),
+            shared: Rc::new(RefCell::new(Shared {
+                selected: (sample_name.as_deref() == Some("drag")).then_some(2),
+                ..Shared::default()
+            })),
             dirty: Rc::new(Cell::new(true)),
             devices: Rc::new(VecModel::default()),
             generation: None,
             searching: false,
             started: Instant::now(),
             saver: false,
-            sample: std::env::var("VNOTCH_LOCALSEND_SAMPLE")
-                .ok()
-                .and_then(|s| sample(&s)),
+            sample: sample_name.as_deref().and_then(sample),
+            sample_drag: sample_name.as_deref() == Some("drag"),
+            dragging: false,
+            drag_pushed: false,
+            busy: Cell::new(false),
         }
     }
 }
@@ -127,7 +176,7 @@ fn sample(name: &str) -> Option<Snapshot> {
         "off" => snap(Status::Off, Vec::new(), None),
         "searching" => snap(Status::Searching, Vec::new(), None),
         "nonet" => snap(Status::NoNetwork, Vec::new(), None),
-        "ready" => snap(Status::Ready, phones[..3].to_vec(), None),
+        "ready" | "drag" => snap(Status::Ready, phones[..3].to_vec(), None),
         "many" => snap(Status::Ready, phones, None),
         "transfer" => {
             let transfer = Transfer {
@@ -295,6 +344,52 @@ fn turn_on() {
 }
 
 impl LocalSend {
+    /// The shown device tiles in screen pixels with their device, the map a drop is resolved against.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "a handful of tiles on a screen fit f32 and i32"
+    )]
+    fn tile_rects(&self, cx: &PageCx<'_>) -> Vec<([i32; 4], Option<u64>)> {
+        let window = cx.ui.window();
+        // The client area's origin: tile offsets are client-relative, so a native frame must not shift them.
+        let Some(pos) = window.with_winit_window(|w| w.inner_position().ok()).flatten() else {
+            return Vec::new();
+        };
+        let scale = window.scale_factor();
+        let notch = cx.ui.global::<NotchBridge<'_>>();
+        let tiles = cx.ui.global::<LocalSendBridge<'_>>();
+        let (row_top, height, gap) = (tiles.get_tile_top(), tiles.get_tile_height(), tiles.get_tile_gap());
+        let pad = cx.ui.global::<Midnight<'_>>().get_pad();
+        let slot = (notch.get_page_w() - 2.0 * pad + gap) / PER_PAGE as f32;
+        let px = |dip: f32, origin: i32| origin + (dip * scale).round() as i32;
+        let sh = self.shared.borrow();
+        sh.shown()
+            .enumerate()
+            .map(|(i, p)| {
+                let left = notch.get_notch_x() + pad + i as f32 * slot;
+                let top = notch.get_notch_y() + row_top;
+                let rect = [
+                    px(left, pos.x),
+                    px(top, pos.y),
+                    px(left + slot - gap, pos.x),
+                    px(top + height, pos.y),
+                ];
+                (rect, (!sh.gone.contains(&p.id)).then_some(p.id))
+            })
+            .collect()
+    }
+
+    /// Hands the drop target the selection and the rows as pushed; none while a send runs, which refuses the drag.
+    fn publish_recipients(&self, cx: &PageCx<'_>) {
+        if self.busy.get() {
+            clipboard_drop::set_localsend_recipients(None, Vec::new());
+            return;
+        }
+        let target = self.shared.borrow().target().map(|p| p.id);
+        clipboard_drop::set_localsend_recipients(target, self.tile_rects(cx));
+    }
+
     fn snapshot(&self) -> Snapshot {
         self.sample.clone().unwrap_or_else(|| hub().snapshot())
     }
@@ -303,15 +398,12 @@ impl LocalSend {
     fn push(&self, cx: &PageCx<'_>, snap: &Snapshot) {
         let bridge = cx.ui.global::<LocalSendBridge<'_>>();
         let mut sh = self.shared.borrow_mut();
-        sh.phones.clone_from(&snap.phones);
+        sh.merge_keeping_slots(&snap.phones, self.dragging);
         let pages = page_count(sh.phones.len());
-        sh.page = sh.page.min(pages - 1);
         let target = sh.target().map(|p| p.id);
+        let alias = sh.target().map(|p| p.alias.clone());
         let rows = sh
-            .phones
-            .iter()
-            .skip(sh.page * PER_PAGE)
-            .take(PER_PAGE)
+            .shown()
             .map(|p| LsDevice {
                 alias: p.alias.as_str().into(),
                 model: p.model.as_deref().unwrap_or_default().into(),
@@ -350,8 +442,10 @@ impl LocalSend {
                 .into(),
         );
 
-        let busy = snap.transfer.is_some();
-        bridge.set_can_send(target.is_some() && !busy);
+        let has_transfer = snap.transfer.is_some();
+        self.busy
+            .set(snap.transfer.as_ref().is_some_and(|t| !t.state.ended()));
+        bridge.set_can_send(target.is_some() && !has_transfer);
         let fallback = if target.is_some() {
             "localsend.dropHint"
         } else {
@@ -359,10 +453,17 @@ impl LocalSend {
         };
         bridge.set_action_hint(notice().unwrap_or_else(|| i18n::tr(fallback)).into());
         bridge.set_send_label(text("localsend.sendClipboard"));
+        bridge.set_drop_label(
+            match &alias {
+                Some(alias) => with_alias("localsend.dropTo", alias),
+                None => i18n::tr("localsend.dropOnDevice"),
+            }
+            .into(),
+        );
         bridge.set_files_label(text("localsend.chooseFiles"));
         bridge.set_cancel_label(text("localsend.cancel"));
 
-        bridge.set_has_transfer(busy);
+        bridge.set_has_transfer(has_transfer);
         if let Some(t) = &snap.transfer {
             let (line, progress, tone, cancelable) = transfer_view(t);
             bridge.set_transfer_text(line.into());
@@ -446,9 +547,12 @@ impl NotchPage for LocalSend {
         bridge.on_dismiss(|| hub().dismiss());
     }
 
-    fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+    fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
         let target = self.shared.borrow().target().map(|p| p.id);
         clipboard_drop::set_localsend_accepting(shown && self.sample.is_none(), target);
+        let live = shown && self.sample.is_none();
+        let frames = cx.frames.clone();
+        clipboard_drop::set_localsend_wake(live.then(|| Box::new(move || frames.request()) as Box<dyn Fn()>));
         if shown {
             self.generation = None;
             self.started = Instant::now();
@@ -460,10 +564,22 @@ impl NotchPage for LocalSend {
     }
 
     fn sync(&mut self, cx: &PageCx<'_>, now: Instant) -> Wake {
-        if self.sample.is_none() {
-            // Only the active page ticks: keep the drop recipient in step with the selection shown.
-            let target = self.shared.borrow().target().map(|p| p.id);
-            clipboard_drop::set_localsend_accepting(true, target);
+        let dragging = if self.sample.is_some() {
+            self.sample_drag
+        } else {
+            let drag = clipboard_drop::localsend_drag();
+            if let Some(id) = drag.and_then(clipboard_drop::localsend_tile_at) {
+                let mut sh = self.shared.borrow_mut();
+                if sh.selected != Some(id) {
+                    sh.selected = Some(id);
+                    self.dirty.set(true);
+                }
+            }
+            drag.is_some()
+        };
+        let drag_ended = std::mem::replace(&mut self.dragging, dragging) && !dragging;
+        if drag_ended {
+            self.dirty.set(true);
         }
         if let Some((id, files)) = clipboard_drop::take_localsend_drops() {
             let drops: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
@@ -485,15 +601,27 @@ impl NotchPage for LocalSend {
             self.searching = snap.status == Status::Searching;
             self.push(cx, &snap);
         }
+        let active = self.dragging && !self.busy.get();
+        if active != self.drag_pushed {
+            self.drag_pushed = active;
+            cx.ui.global::<LocalSendBridge<'_>>().set_drag_active(active);
+        }
+        if self.sample.is_none() {
+            self.publish_recipients(cx);
+        }
+        let mut wake = Wake::After(POLL);
         if self.searching {
             let t = now.duration_since(self.started).as_secs_f32();
             let phase = if self.saver { 0.4 } else { (t % PULSE) / PULSE };
             cx.ui.global::<LocalSendBridge<'_>>().set_phase(phase);
             if !self.saver {
-                return Wake::Frame;
+                wake = Wake::Frame;
             }
         }
-        Wake::After(POLL)
+        if self.dragging {
+            wake = Wake::Frame;
+        }
+        wake
     }
 }
 
@@ -543,5 +671,42 @@ mod tests {
     #[test]
     fn one_file_is_labelled_by_name() {
         assert_eq!(files_label(&[PathBuf::from("C:/x/photo.png")]), "photo.png");
+    }
+
+    fn ids(sh: &Shared) -> Vec<u64> {
+        sh.shown().map(|p| p.id).collect()
+    }
+
+    #[test]
+    fn a_discovery_reorder_keeps_the_tiles_where_they_are() {
+        let (a, b) = (phone(1, "A", None, DeviceKind::Mobile), phone(2, "B", None, DeviceKind::Mobile));
+        let mut sh = Shared::default();
+        sh.merge_keeping_slots(&[a.clone(), b.clone()], false);
+        assert_eq!(ids(&sh), [1, 2]);
+        let renamed = phone(2, "B2", None, DeviceKind::Mobile);
+        sh.merge_keeping_slots(&[renamed, a], false);
+        assert_eq!(ids(&sh), [1, 2]);
+        assert_eq!(sh.phones[1].alias, "B2");
+    }
+
+    #[test]
+    fn a_new_device_is_appended_and_a_gone_one_stays_only_while_dragging() {
+        let (a, b, c) = (
+            phone(1, "A", None, DeviceKind::Mobile),
+            phone(2, "B", None, DeviceKind::Mobile),
+            phone(3, "C", None, DeviceKind::Mobile),
+        );
+        let mut sh = Shared::default();
+        sh.merge_keeping_slots(&[a.clone(), b.clone()], false);
+        sh.merge_keeping_slots(&[c.clone(), b.clone(), a.clone()], false);
+        assert_eq!(ids(&sh), [1, 2, 3]);
+        sh.selected = Some(2);
+        sh.merge_keeping_slots(&[c.clone(), a.clone()], true);
+        assert_eq!(ids(&sh), [1, 2, 3]);
+        assert_eq!(sh.gone, [2]);
+        assert!(sh.target().is_none());
+        sh.merge_keeping_slots(&[c, a], false);
+        assert_eq!(ids(&sh), [1, 3]);
+        assert!(sh.gone.is_empty());
     }
 }

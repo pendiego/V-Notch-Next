@@ -187,6 +187,8 @@
   "localsend.cancel": "Cancel",
   "localsend.pickDevice": "Pick a device first",
   "localsend.dropHint": "Or drop files here",
+  "localsend.dropTo": "Drop to send to {0}",
+  "localsend.dropOnDevice": "Drag over a device to pick it",
   "localsend.emptyClipboard": "Nothing to send on the clipboard",
   "localsend.chooseTitle": "Choose files to send",
   "localsend.cancelled": "Cancelled sending to {0}",

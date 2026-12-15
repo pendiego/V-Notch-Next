@@ -42,7 +42,14 @@ export global LocalSendBridge {
     // The Cancel button shows (waiting or sending); otherwise a click on the card dismisses it.
     in property <bool> transfer-cancelable;
     in property <string> logo;
+    // A file drag is over the page; the tile under it is already the selection.
+    in property <bool> drag-active;
+    in property <string> drop-label;
     in property <string> refresh-icon;
+    // The device tile row; `localsend.rs` reads it to hit-test a drop's release point.
+    out property <length> tile-top: 72px;
+    out property <length> tile-height: 82px;
+    out property <length> tile-gap: 8px;
     // The wheel moved: positive is up (previous page).
     callback wheel(float);
     callback refresh();
@@ -226,11 +233,16 @@ component Dot inherits Rectangle {
 
 component Tile inherits Raised {
     in property <LsDevice> data;
+    in property <bool> dragging;
     callback clicked();
 
     hot: ta.has-hover;
     border-color: root.data.selected ? Midnight.accent : Ls.edge;
     border-width: root.data.selected ? Midnight.bw-strong : Midnight.bw;
+    opacity: root.dragging && !root.data.selected ? 0.55 : 1;
+    drop-shadow-color: root.dragging && root.data.selected ? Midnight.accent.transparentize(0.55) : transparent;
+    drop-shadow-blur: root.dragging && root.data.selected ? 14px : 0px;
+    animate opacity, drop-shadow-color, drop-shadow-blur { duration: Midnight.dur-base; easing: Midnight.ease-out; }
 
     // The device's avatar: a round well tinted with the accent.
     Rectangle {
@@ -532,16 +544,18 @@ export component LocalSendPage {
 
     // Ready: the device tiles, four to a page.
     for d[i] in LocalSendBridge.devices: Tile {
-        x: Midnight.pad + i * (root.inner + 8px) / 4;
-        y: 72px;
-        width: (root.inner + 8px) / 4 - 8px;
-        height: 82px;
+        x: Midnight.pad + i * (root.inner + LocalSendBridge.tile-gap) / 4;
+        y: LocalSendBridge.tile-top - (self.dragging && d.selected ? 2px : 0px);
+        width: (root.inner + LocalSendBridge.tile-gap) / 4 - LocalSendBridge.tile-gap;
+        height: LocalSendBridge.tile-height;
         data: d;
+        dragging: LocalSendBridge.drag-active;
+        animate y { duration: Midnight.dur-base; easing: Midnight.ease-out; }
         clicked => {
             LocalSendBridge.device-clicked(i);
         }
     }
-    if root.ready && !LocalSendBridge.has-transfer: LsButton {
+    if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: LsButton {
         x: Midnight.pad;
         y: 162px;
         width: 148px;
@@ -553,7 +567,7 @@ export component LocalSendPage {
             LocalSendBridge.send-clipboard();
         }
     }
-    if root.ready && !LocalSendBridge.has-transfer: LsButton {
+    if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: LsButton {
         x: Midnight.pad + 156px;
         y: 162px;
         width: 140px;
@@ -565,7 +579,7 @@ export component LocalSendPage {
             LocalSendBridge.choose-files();
         }
     }
-    if root.ready && !LocalSendBridge.has-transfer: Text {
+    if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: Text {
         x: Midnight.pad + 308px;
         y: 162px;
         width: root.inner - 308px;
@@ -579,9 +593,43 @@ export component LocalSendPage {
         vertical-alignment: center;
     }
 
+    if root.ready: zone := Rectangle {
+        x: Midnight.pad;
+        y: LocalSendBridge.drag-active ? 160px : 164px;
+        width: root.inner;
+        height: 38px;
+        border-radius: Midnight.r-sm;
+        background: Midnight.accent.transparentize(0.88);
+        border-width: Midnight.bw;
+        border-color: Midnight.accent.transparentize(0.45);
+        opacity: LocalSendBridge.drag-active ? 1 : 0;
+        animate opacity { duration: Midnight.dur-base; easing: Midnight.ease-out; }
+        animate y { duration: Midnight.dur-base; easing: Midnight.ease-out; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Midnight.sp-8;
+            Mark {
+                width: 12px;
+                height: 12px;
+                y: (zone.height - self.height) / 2;
+                d: "M8 3 L8 12 M4.5 8.5 L8 12 L11.5 8.5";
+                stroke: Midnight.accent-ink;
+            }
+            Text {
+                text: LocalSendBridge.drop-label;
+                font-size: Ls.body;
+                font-weight: Ls.medium;
+                letter-spacing: -0.1px;
+                color: Midnight.accent-ink;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
     // The transfer card replaces the action row while a send is shown: a status dot (or the outcome's mark), what is
     // happening, the file and either a thin progress track or the Cancel.
-    if root.ready && LocalSendBridge.has-transfer: card := Raised {
+    if root.ready && LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: card := Raised {
         property <int> tone: LocalSendBridge.transfer-tone;
         property <bool> sending: LocalSendBridge.transfer-progress >= 0;
         property <length> side: LocalSendBridge.transfer-cancelable ? 92px : 44px;
