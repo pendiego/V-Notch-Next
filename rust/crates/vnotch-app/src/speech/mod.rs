@@ -5,6 +5,8 @@
 mod install;
 #[cfg(windows)]
 mod mic;
+#[cfg(all(test, windows))]
+mod smoke;
 #[cfg(windows)]
 mod transcribe;
 #[cfg(windows)]
