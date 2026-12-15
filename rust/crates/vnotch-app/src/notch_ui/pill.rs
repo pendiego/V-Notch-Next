@@ -128,6 +128,8 @@ pub(crate) struct PillModel {
     last_minute: Cell<i64>,
     /// The send last drawn, to notice when it changes.
     last_send: RefCell<Option<SendPill>>,
+    /// When the send's state variant last changed (ms), for the chip's pop and shake.
+    send_since: Cell<f64>,
 }
 
 impl PillModel {
@@ -147,6 +149,7 @@ impl PillModel {
             pointer: Cell::new((-1e4, -1e4)),
             last_minute: Cell::new(0),
             last_send: RefCell::new(None),
+            send_since: Cell::new(0.0),
         }
     }
 
@@ -388,7 +391,12 @@ impl PillModel {
         }
         changed |= crate::agents::take_changed();
         let send = self.send();
-        changed |= self.last_send.replace(send.clone()) != send;
+        let previous = self.last_send.replace(send.clone());
+        let variant = |p: &Option<SendPill>| p.as_ref().map(|p| std::mem::discriminant(&p.state));
+        if variant(&previous) != variant(&send) {
+            self.send_since.set(now_ms);
+        }
+        changed |= previous != send;
         let content = self.content();
         let ai = content == PillContent::Ai;
         changed |= self.readout.tick(content)
@@ -479,6 +487,7 @@ impl PillModel {
         } else if self.visualizer.borrow().wants_frames()
             || self.content() == PillContent::Garland
             || self.pet_gaze_live(input)
+            || self.send_moving(input, now_ms)
         {
             wake = wake.min(Wake::After(Duration::from_millis(33)));
         }
@@ -491,6 +500,34 @@ impl PillModel {
 
     fn pet_gaze_live(&self, input: &PillIn) -> bool {
         self.content() == PillContent::Pet && !input.reduce_motion
+    }
+
+    /// How the send chip moves at `now_ms`.
+    fn send_motion(&self, input: &PillIn, now_ms: f64) -> send_glance::Motion {
+        send_glance::Motion {
+            now_ms,
+            elapsed_ms: self.send_elapsed(now_ms),
+            still: input.reduce_motion || self.battery_saver(),
+        }
+    }
+
+    /// How long the send state has lasted; a forced snapshot sample is one frame, so it shows the settled pose.
+    fn send_elapsed(&self, now_ms: f64) -> f64 {
+        if debug_samples::pill_sample().is_some() {
+            f64::INFINITY
+        } else {
+            now_ms - self.send_since.get()
+        }
+    }
+
+    /// Whether the send state on show moves, so the pill wants frames.
+    fn send_moving(&self, input: &PillIn, now_ms: f64) -> bool {
+        let motion = self.send_motion(input, now_ms);
+        self.content() == PillContent::Send
+            && !motion.still
+            && self
+                .send()
+                .is_some_and(|s| send_glance::animating(s.state, motion.elapsed_ms))
     }
 
     /// `Widget::draw_collapsed`: what the folded pill draws, in the old order.
@@ -575,7 +612,7 @@ impl PillModel {
         } else if self.content() == PillContent::Send
             && let Some(send) = self.send()
         {
-            send_glance::draw(cx, area, &send)?;
+            send_glance::draw(cx, area, &send, self.send_motion(scene.input, scene.now))?;
             self.pill_line(scene)?;
         } else if let Some(transfer) = self.download() {
             crate::pill_status::draw_download(cx, area, &transfer)?;
