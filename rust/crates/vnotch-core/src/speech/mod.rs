@@ -169,6 +169,44 @@ pub const fn download_bytes(model: &SpeechModel) -> u64 {
     ENGINE.size_bytes + model.asset.size_bytes
 }
 
+/// Where one model's files stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallState {
+    /// Nothing, or only part of the files, is installed.
+    Missing,
+    /// The files are downloading; `done` of `total` bytes so far.
+    Downloading {
+        /// Bytes fetched so far.
+        done: u64,
+        /// Bytes the whole download takes.
+        total: u64,
+    },
+    /// Engine and model are installed and verified.
+    Installed,
+    /// The last install of this model failed; the text is the i18n key of the reason.
+    Failed(&'static str),
+}
+
+/// The state of model `id`: downloading only when the running install fetches this model (`running` is its id,
+/// bytes done and total), failed only when the last failure was this model's, otherwise what `installed` finds on
+/// disk. A failed or running install of another model leaves an installed one usable.
+#[must_use]
+pub fn resolve_state(
+    id: &str,
+    running: Option<(&str, u64, u64)>,
+    failed: Option<(&str, &'static str)>,
+    installed: impl FnOnce() -> bool,
+) -> InstallState {
+    match (running, failed) {
+        (Some((run_id, done, total)), _) if run_id == id => {
+            InstallState::Downloading { done, total }
+        }
+        (_, Some((fail_id, key))) if fail_id == id => InstallState::Failed(key),
+        _ if installed() => InstallState::Installed,
+        _ => InstallState::Missing,
+    }
+}
+
 /// Maps a language code (trimmed, case-insensitive) to a known code, else `auto`.
 #[must_use]
 pub fn normalize_language(code: &str) -> &'static str {
@@ -468,6 +506,35 @@ mod tests {
         assert_eq!(normalize_language(" PT "), "pt");
     }
 
+    #[test]
+    fn another_models_install_leaves_an_installed_model_usable() {
+        let failed = Some(("large-v3-turbo", "speech.install.failed"));
+        // Small is installed; a Turbo download fails, then the user switches back to Small.
+        assert_eq!(
+            resolve_state("small", None, failed, || true),
+            InstallState::Installed
+        );
+        assert_eq!(
+            resolve_state("large-v3-turbo", None, failed, || false),
+            InstallState::Failed("speech.install.failed")
+        );
+        let running = Some(("medium", 10, 100));
+        assert_eq!(
+            resolve_state("small", running, None, || true),
+            InstallState::Installed
+        );
+        assert_eq!(
+            resolve_state("medium", running, None, || false),
+            InstallState::Downloading {
+                done: 10,
+                total: 100
+            }
+        );
+        assert_eq!(
+            resolve_state("tiny", running, failed, || false),
+            InstallState::Missing
+        );
+    }
     #[test]
     fn model_lookup_falls_back_to_default() {
         assert_eq!(model("tiny").id, "tiny");

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use vnotch_core::security::integrity::compute_file_sha256_hex;
 use vnotch_core::speech::{Asset, ENGINE, ENGINE_FILES, ENGINE_ZIP_PREFIX, Layout, SpeechModel};
 
-use super::{InstallState, layout, notify};
+use super::{InstallState, layout, lock, notify};
 use crate::{i18n, log};
 
 const FAILED: &str = "speech.install.failed";
@@ -21,39 +21,43 @@ const REPAINT_EVERY: Duration = Duration::from_millis(200);
 /// How long a disk check is trusted.
 const CACHE_FOR: Duration = Duration::from_secs(1);
 
+/// Whether an install runs; only one runs at a time, whatever its model.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicU64 = AtomicU64::new(0);
 /// Bytes the running install downloads in all.
 static TOTAL: AtomicU64 = AtomicU64::new(0);
-static FAILURE: Mutex<Option<&'static str>> = Mutex::new(None);
+/// Id of the model the running install fetches.
+static INSTALLING: Mutex<Option<&'static str>> = Mutex::new(None);
+/// The last failed install: its model id and the i18n key of the reason.
+static FAILURE: Mutex<Option<(&'static str, &'static str)>> = Mutex::new(None);
 /// The last disk check: when it ran, for which model, and whether the engine and that model are installed.
 static CACHE: Mutex<Option<(Instant, &'static str, bool)>> = Mutex::new(None);
 
 pub(super) fn state(model: &'static SpeechModel) -> InstallState {
-    if RUNNING.load(Ordering::Acquire) {
-        return InstallState::Downloading {
-            done: DONE.load(Ordering::Relaxed),
-            total: TOTAL.load(Ordering::Relaxed),
-        };
-    }
-    if let Some(key) = *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) {
-        return InstallState::Failed(key);
-    }
-    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    let installed = match *cache {
-        Some((at, id, installed)) if id == model.id && at.elapsed() < CACHE_FOR => installed,
-        _ => {
-            let installed = layout().is_some_and(|l| l.is_installed(model));
-            *cache = Some((Instant::now(), model.id, installed));
-            installed
-        }
-    };
-    if installed {
-        InstallState::Installed
+    let running = if RUNNING.load(Ordering::Acquire) {
+        lock(&INSTALLING).map(|id| {
+            (
+                id,
+                DONE.load(Ordering::Relaxed),
+                TOTAL.load(Ordering::Relaxed),
+            )
+        })
     } else {
-        InstallState::Missing
-    }
+        None
+    };
+    let failed = *lock(&FAILURE);
+    vnotch_core::speech::resolve_state(model.id, running, failed, || {
+        let mut cache = lock(&CACHE);
+        match *cache {
+            Some((at, id, installed)) if id == model.id && at.elapsed() < CACHE_FOR => installed,
+            _ => {
+                let installed = layout().is_some_and(|l| l.is_installed(model));
+                *cache = Some((Instant::now(), model.id, installed));
+                installed
+            }
+        }
+    })
 }
 
 pub(super) fn start(model: &'static SpeechModel) -> Result<(), &'static str> {
@@ -69,7 +73,8 @@ pub(super) fn start(model: &'static SpeechModel) -> Result<(), &'static str> {
         ENGINE.size_bytes
     };
     TOTAL.store(engine + model.asset.size_bytes, Ordering::Relaxed);
-    *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    *lock(&INSTALLING) = Some(model.id);
+    *lock(&FAILURE) = None;
     invalidate();
     let spawned = thread::Builder::new()
         .name("speech-install".to_owned())
@@ -101,7 +106,7 @@ pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
             _ => Ok(()),
         },
     };
-    *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    *lock(&FAILURE) = None;
     invalidate();
     crate::settings_ui::live::refresh_subscribers();
     removed.map_err(|e| {
@@ -129,9 +134,7 @@ fn worker(layout: &Layout, model: &SpeechModel) {
             crate::settings_ui::live::refresh_subscribers();
         }
         Err(_) if CANCEL.load(Ordering::Acquire) => log::info("SPEECH", "install cancelled"),
-        Err(key) => {
-            *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
-        }
+        Err(key) => *lock(&FAILURE) = Some((model.id, key)),
     }
     crate::settings_ui::request_repaint();
 }

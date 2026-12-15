@@ -29,23 +29,7 @@ use crate::banner::AppNotice;
 #[cfg(windows)]
 use crate::{i18n, log};
 
-/// Where the speech model files stand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstallState {
-    /// Nothing, or only part of the files, is installed.
-    Missing,
-    /// The files are downloading; `done` of `total` bytes so far.
-    Downloading {
-        /// Bytes fetched so far.
-        done: u64,
-        /// Bytes the whole download takes.
-        total: u64,
-    },
-    /// Engine and model are installed and verified.
-    Installed,
-    /// The last install failed; the text is the i18n key of the reason.
-    Failed(&'static str),
-}
+pub use vnotch_core::speech::InstallState;
 
 /// What the dictation worker is doing.
 #[cfg(windows)]
