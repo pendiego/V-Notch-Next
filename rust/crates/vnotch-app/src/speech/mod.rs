@@ -31,12 +31,26 @@ use crate::{i18n, log};
 
 pub use vnotch_core::speech::InstallState;
 
+/// Flags the shortcut and the settings set on a running dictation.
+#[cfg(windows)]
+#[derive(Default)]
+struct Control {
+    /// Ends the recording; what was said is transcribed and typed.
+    stop: AtomicBool,
+    /// Set with `stop` to throw the recording away instead (voice typing was switched off).
+    discard: AtomicBool,
+}
+
 /// What the dictation worker is doing.
 #[cfg(windows)]
 enum Phase {
     Idle,
-    /// Recording; setting the flag ends the recording.
-    Listening(Arc<AtomicBool>),
+    /// Recording. `gesture` is the shortcut that started it, kept registered so the same keys stop it even when the
+    /// settings change meanwhile.
+    Listening {
+        control: Arc<Control>,
+        gesture: String,
+    },
     Transcribing,
 }
 
@@ -140,7 +154,7 @@ pub fn remove(settings: &NotchSettings) -> Result<(), &'static str> {
 #[must_use]
 #[cfg(windows)]
 pub fn is_listening() -> bool {
-    matches!(*lock(&PHASE), Phase::Listening(_))
+    matches!(*lock(&PHASE), Phase::Listening { .. })
 }
 
 /// The voice-typing shortcut: starts recording, or stops it and types what was said. Presses while the
@@ -150,10 +164,13 @@ pub fn toggle(settings: &NotchSettings) {
     let mut phase = lock(&PHASE);
     match &*phase {
         Phase::Transcribing => {}
-        Phase::Listening(stop) => stop.store(true, Ordering::Release),
+        Phase::Listening { control, .. } => control.stop.store(true, Ordering::Release),
         Phase::Idle => {
-            if let Some(stop) = listen(settings) {
-                *phase = Phase::Listening(stop);
+            if let Some(control) = listen(settings) {
+                *phase = Phase::Listening {
+                    control,
+                    gesture: settings.speech_to_text_hotkey.clone(),
+                };
             }
         }
     }
@@ -162,7 +179,7 @@ pub fn toggle(settings: &NotchSettings) {
 /// Starts a dictation with the settings' model and language, telling the user how it went. Returns the flag that
 /// ends the recording, or `None` when nothing started.
 #[cfg(windows)]
-fn listen(settings: &NotchSettings) -> Option<Arc<AtomicBool>> {
+fn listen(settings: &NotchSettings) -> Option<Arc<Control>> {
     if !settings.speech_to_text_enabled || install_state(settings) != InstallState::Installed {
         notify(
             &i18n::tr("speech.error.title"),
@@ -175,12 +192,12 @@ fn listen(settings: &NotchSettings) -> Option<Arc<AtomicBool>> {
         language: settings.speech_to_text_language.clone(),
     };
     match start_session(options) {
-        Ok(stop) => {
+        Ok(control) => {
             notify(
                 &i18n::tr("speech.listening.title"),
                 &i18n::tr("speech.listening.body"),
             );
-            Some(stop)
+            Some(control)
         }
         Err(reason) => {
             log::error("SPEECH", &format!("microphone not started: {reason}"));
@@ -193,10 +210,26 @@ fn listen(settings: &NotchSettings) -> Option<Arc<AtomicBool>> {
     }
 }
 
-/// The shortcut text to register: the settings' one when voice typing is on and installed, else empty.
+/// Follows a settings change: switching voice typing off throws away a recording in progress.
+#[cfg(windows)]
+pub fn apply_settings(settings: &NotchSettings) {
+    if settings.speech_to_text_enabled {
+        return;
+    }
+    if let Phase::Listening { control, .. } = &*lock(&PHASE) {
+        control.discard.store(true, Ordering::Release);
+        control.stop.store(true, Ordering::Release);
+    }
+}
+
+/// The shortcut text to register: while a dictation records, the shortcut that started it (so it can always be
+/// stopped); otherwise the settings' one when voice typing is on and its model installed, else empty.
 #[must_use]
 #[cfg(windows)]
 pub fn hotkey_gesture(settings: &NotchSettings) -> String {
+    if let Phase::Listening { gesture, .. } = &*lock(&PHASE) {
+        return gesture.clone();
+    }
     if settings.speech_to_text_enabled && install_state(settings) == InstallState::Installed {
         settings.speech_to_text_hotkey.clone()
     } else {
@@ -211,29 +244,30 @@ pub fn take_notices() -> Vec<AppNotice> {
     std::mem::take(&mut *lock(&NOTICES))
 }
 
-/// Spawns the dictation worker and waits until the microphone is open. Returns the flag that ends the recording.
+/// Spawns the dictation worker and waits until the microphone is open. Returns the flags that end the recording.
 #[cfg(windows)]
-fn start_session(options: transcribe::Options) -> Result<Arc<AtomicBool>, String> {
+fn start_session(options: transcribe::Options) -> Result<Arc<Control>, String> {
     let layout = layout().ok_or("no local app data directory")?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let worker_stop = Arc::clone(&stop);
+    let control = Arc::new(Control::default());
+    let worker_control = Arc::clone(&control);
     let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
     thread::Builder::new()
         .name("speech".to_owned())
-        .spawn(move || session(&layout, &options, &worker_stop, &ready_tx))
+        .spawn(move || session(&layout, &options, &worker_control, &ready_tx))
         .map_err(|e| format!("speech thread: {e}"))?;
     ready_rx
         .recv()
         .map_err(|_| "the speech thread ended before it started".to_owned())??;
-    Ok(stop)
+    Ok(control)
 }
 
-/// The dictation worker: records until stopped, transcribes, then types the text.
+/// The dictation worker: records until stopped, transcribes, then types the text. Afterwards the shortcut is
+/// registered again from the current settings, which may have changed while it recorded.
 #[cfg(windows)]
 fn session(
     layout: &Layout,
     options: &transcribe::Options,
-    stop: &AtomicBool,
+    control: &Control,
     ready: &mpsc::SyncSender<Result<(), String>>,
 ) {
     let capture = match mic::Capture::open() {
@@ -244,9 +278,25 @@ fn session(
         }
     };
     let _ = ready.send(Ok(()));
-    let recorded = capture.record(stop);
-    *lock(&PHASE) = Phase::Transcribing;
-    let outcome = match recorded {
+    let recorded = capture.record(&control.stop);
+    if control.discard.load(Ordering::Acquire) {
+        log::info("SPEECH", "voice typing switched off; recording discarded");
+    } else {
+        *lock(&PHASE) = Phase::Transcribing;
+        deliver(transcribe_recording(layout, options, recorded));
+    }
+    *lock(&PHASE) = Phase::Idle;
+    crate::settings_ui::live::refresh_subscribers();
+}
+
+/// Transcribes what the microphone recorded.
+#[cfg(windows)]
+fn transcribe_recording(
+    layout: &Layout,
+    options: &transcribe::Options,
+    recorded: Result<(Vec<f32>, u32), String>,
+) -> Result<String, &'static str> {
+    match recorded {
         Ok((samples, rate)) => {
             notify(&i18n::tr("speech.transcribing"), "");
             transcribe::run(layout, &samples, rate, options)
@@ -255,9 +305,7 @@ fn session(
             log::error("SPEECH", &format!("recording failed: {reason}"));
             Err("speech.error.mic")
         }
-    };
-    deliver(outcome);
-    *lock(&PHASE) = Phase::Idle;
+    }
 }
 
 /// Types the transcript, or tells the user why there is none. A window that refuses the keys gets the text on the
@@ -326,6 +374,9 @@ mod stub {
     /// No shortcut action on this platform.
     pub const fn toggle(_settings: &NotchSettings) {}
 
+    /// No dictation to follow on this platform.
+    pub const fn apply_settings(_settings: &NotchSettings) {}
+
     /// No shortcut on this platform.
     #[must_use]
     pub const fn hotkey_gesture(_settings: &NotchSettings) -> String {
@@ -341,6 +392,6 @@ mod stub {
 
 #[cfg(not(windows))]
 pub use stub::{
-    cancel_install, hotkey_gesture, install_state, is_listening, remove, start_install,
-    take_notices, toggle,
+    apply_settings, cancel_install, hotkey_gesture, install_state, is_listening, remove,
+    start_install, take_notices, toggle,
 };

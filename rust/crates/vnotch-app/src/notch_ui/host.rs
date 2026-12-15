@@ -1093,6 +1093,7 @@ impl Host {
         self.place_window();
         self.sync_capture(&cfg);
         self.sync_tray(&cfg);
+        crate::speech::apply_settings(&cfg);
         super::hotkeys::apply(self.hwnd.get(), &self.hotkeys, &cfg);
         self.sync_timers(&cfg);
         crate::hub::apply_settings();
