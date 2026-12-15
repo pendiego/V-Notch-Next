@@ -43,16 +43,97 @@ pub const ENGINE_FILES: &[&str] = &[
 ];
 /// The speech command-line executable inside the engine folder.
 pub const CLI_EXE: &str = "whisper-cli.exe";
-/// The Whisper small quantized model.
-pub const MODEL: Asset = Asset {
-    file_name: "ggml-small-q5_1.bin",
-    url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
-    sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
-    size_bytes: 190_085_487,
-};
+/// A Whisper model the user can pick, quantized for the CPU build.
+#[derive(Debug, Clone, Copy)]
+pub struct SpeechModel {
+    /// Settings id.
+    pub id: &'static str,
+    /// Display name (a product name, not translated).
+    pub name: &'static str,
+    /// The model file.
+    pub asset: Asset,
+}
+
+/// Hugging Face folder the models come from, pinned to one commit of `ggerganov/whisper.cpp`.
+macro_rules! hf_model {
+    ($file:literal) => {
+        concat!(
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/",
+            $file
+        )
+    };
+}
+
+/// The models offered, smallest first. Bigger ones are more accurate and slower.
+pub const MODELS: &[SpeechModel] = &[
+    SpeechModel {
+        id: "tiny",
+        name: "Tiny",
+        asset: Asset {
+            file_name: "ggml-tiny-q5_1.bin",
+            url: hf_model!("ggml-tiny-q5_1.bin"),
+            sha256: "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+            size_bytes: 32_152_673,
+        },
+    },
+    SpeechModel {
+        id: "base",
+        name: "Base",
+        asset: Asset {
+            file_name: "ggml-base-q5_1.bin",
+            url: hf_model!("ggml-base-q5_1.bin"),
+            sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+            size_bytes: 59_707_625,
+        },
+    },
+    SpeechModel {
+        id: "small",
+        name: "Small",
+        asset: Asset {
+            file_name: "ggml-small-q5_1.bin",
+            url: hf_model!("ggml-small-q5_1.bin"),
+            sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+            size_bytes: 190_085_487,
+        },
+    },
+    SpeechModel {
+        id: "medium",
+        name: "Medium",
+        asset: Asset {
+            file_name: "ggml-medium-q5_0.bin",
+            url: hf_model!("ggml-medium-q5_0.bin"),
+            sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+            size_bytes: 539_212_467,
+        },
+    },
+    SpeechModel {
+        id: "large-v3-turbo",
+        name: "Large v3 Turbo",
+        asset: Asset {
+            file_name: "ggml-large-v3-turbo-q5_0.bin",
+            url: hf_model!("ggml-large-v3-turbo-q5_0.bin"),
+            sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+            size_bytes: 574_041_195,
+        },
+    },
+];
+/// Model selected by default: the best accuracy for its speed on a typical CPU.
+pub const DEFAULT_MODEL: &str = "small";
+
+/// The catalog model with settings id `id` (trimmed, case-insensitive), else the default one.
+#[must_use]
+pub fn model(id: &str) -> &'static SpeechModel {
+    let id = id.trim();
+    MODELS
+        .iter()
+        .find(|m| m.id.eq_ignore_ascii_case(id))
+        .or_else(|| MODELS.iter().find(|m| m.id == DEFAULT_MODEL))
+        .unwrap_or(&MODELS[0])
+}
 /// Folder name under the V-Notch local data folder.
 pub const DIR_NAME: &str = "speech";
-/// File written last when an install completes.
+/// File written once the engine is unpacked; models need no marker because they are renamed into place only after
+/// their checksum matched.
 pub const INSTALLED_MARKER: &str = "installed.txt";
 /// Sample rate Whisper expects.
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -82,10 +163,10 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("vi", "Tiếng Việt"),
 ];
 
-/// Bytes the full install downloads.
+/// Bytes an install of `model` downloads when nothing is on disk yet.
 #[must_use]
-pub const fn total_download_bytes() -> u64 {
-    ENGINE.size_bytes + MODEL.size_bytes
+pub const fn download_bytes(model: &SpeechModel) -> u64 {
+    ENGINE.size_bytes + model.asset.size_bytes
 }
 
 /// Maps a language code (trimmed, case-insensitive) to a known code, else `auto`.
@@ -129,27 +210,41 @@ impl Layout {
         self.engine_dir().join(CLI_EXE)
     }
 
-    /// Path of the model file.
+    /// Path of `model`'s file.
     #[must_use]
-    pub fn model_path(&self) -> PathBuf {
-        self.root.join(MODEL.file_name)
+    pub fn model_path(&self, model: &SpeechModel) -> PathBuf {
+        self.root.join(model.asset.file_name)
     }
 
-    /// Path of the install marker.
+    /// Path of the engine marker.
     #[must_use]
     pub fn marker_path(&self) -> PathBuf {
         self.root.join(INSTALLED_MARKER)
     }
 
-    /// True when the marker, the model (exact size) and every engine file exist.
+    /// True when the marker and every engine file exist.
     #[must_use]
-    pub fn is_installed(&self) -> bool {
-        let model_ok =
-            std::fs::metadata(self.model_path()).is_ok_and(|m| m.len() == MODEL.size_bytes);
+    pub fn engine_installed(&self) -> bool {
         let dir = self.engine_dir();
-        model_ok
-            && self.marker_path().is_file()
-            && ENGINE_FILES.iter().all(|f| dir.join(f).is_file())
+        self.marker_path().is_file() && ENGINE_FILES.iter().all(|f| dir.join(f).is_file())
+    }
+
+    /// True when `model`'s file has its exact size.
+    #[must_use]
+    pub fn model_installed(&self, model: &SpeechModel) -> bool {
+        std::fs::metadata(self.model_path(model)).is_ok_and(|m| m.len() == model.asset.size_bytes)
+    }
+
+    /// True when the engine and `model` are both in place.
+    #[must_use]
+    pub fn is_installed(&self, model: &SpeechModel) -> bool {
+        self.engine_installed() && self.model_installed(model)
+    }
+
+    /// Whether any catalog model is on disk.
+    #[must_use]
+    pub fn any_model_installed(&self) -> bool {
+        MODELS.iter().any(|m| self.model_installed(m))
     }
 }
 
@@ -374,38 +469,55 @@ mod tests {
     }
 
     #[test]
+    fn model_lookup_falls_back_to_default() {
+        assert_eq!(model("tiny").id, "tiny");
+        assert_eq!(model(" Large-V3-Turbo ").id, "large-v3-turbo");
+        assert_eq!(model("").id, DEFAULT_MODEL);
+        assert_eq!(model("huge").id, DEFAULT_MODEL);
+        let mut files: Vec<_> = MODELS.iter().map(|m| m.asset.file_name).collect();
+        files.sort_unstable();
+        files.dedup();
+        assert_eq!(files.len(), MODELS.len(), "two models share a file");
+    }
+
+    #[test]
     fn layout_install_detection() {
         let root = tmp("layout");
         let l = Layout::new(root.clone());
-        assert!(!l.is_installed());
+        let small = model("small");
+        let tiny = model("tiny");
+        assert!(!l.is_installed(small));
         std::fs::create_dir_all(l.engine_dir()).unwrap();
         for f in ENGINE_FILES {
             std::fs::write(l.engine_dir().join(f), b"x").unwrap();
         }
-        let model = std::fs::File::create(l.model_path()).unwrap();
-        model.set_len(MODEL.size_bytes).unwrap();
-        assert!(!l.is_installed(), "marker missing");
+        let file = std::fs::File::create(l.model_path(small)).unwrap();
+        file.set_len(small.asset.size_bytes).unwrap();
+        assert!(!l.is_installed(small), "marker missing");
         std::fs::write(l.marker_path(), b"ok").unwrap();
-        assert!(l.is_installed());
-        std::fs::File::create(l.model_path())
+        assert!(l.is_installed(small));
+        assert!(!l.is_installed(tiny), "only small is on disk");
+        assert!(l.any_model_installed());
+        std::fs::File::create(l.model_path(small))
             .unwrap()
             .set_len(5)
             .unwrap();
-        assert!(!l.is_installed(), "wrong model size");
-        std::fs::File::create(l.model_path())
+        assert!(!l.is_installed(small), "wrong model size");
+        assert!(!l.any_model_installed());
+        std::fs::File::create(l.model_path(small))
             .unwrap()
-            .set_len(MODEL.size_bytes)
+            .set_len(small.asset.size_bytes)
             .unwrap();
         std::fs::remove_file(l.engine_dir().join("ggml.dll")).unwrap();
-        assert!(!l.is_installed(), "engine file missing");
+        assert!(!l.is_installed(small), "engine file missing");
         let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
-    #[ignore = "downloads ~200 MB"]
+    #[ignore = "downloads the engine and every model, ~1.4 GB"]
     fn speech_assets_match_pins() {
         let dir = tmp("assets");
-        for asset in [ENGINE, MODEL] {
+        for asset in std::iter::once(ENGINE).chain(MODELS.iter().map(|m| m.asset)) {
             let path = dir.join(asset.file_name);
             let st = std::process::Command::new("curl")
                 .args(["-fsSL", "-o"])
@@ -421,6 +533,9 @@ mod tests {
                 .map(|b| format!("{b:02x}"))
                 .collect();
             assert_eq!(hex, asset.sha256, "{}", asset.file_name);
+            if asset.file_name != ENGINE.file_name {
+                std::fs::remove_file(&path).unwrap();
+            }
         }
         let mut zip =
             zip::ZipArchive::new(std::fs::File::open(dir.join(ENGINE.file_name)).unwrap()).unwrap();

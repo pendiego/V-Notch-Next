@@ -704,6 +704,8 @@ pub struct NotchSettings {
     pub speech_to_text_hotkey: String,
     /// Spoken language code (`auto` or one of `speech::LANGUAGES`).
     pub speech_to_text_language: String,
+    /// Whisper model id (one of `speech::MODELS`).
+    pub speech_to_text_model: String,
     /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
@@ -926,6 +928,7 @@ impl Default for NotchSettings {
             speech_to_text_enabled: false,
             speech_to_text_hotkey: crate::speech::DEFAULT_HOTKEY.to_owned(),
             speech_to_text_language: "auto".to_owned(),
+            speech_to_text_model: crate::speech::DEFAULT_MODEL.to_owned(),
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -1245,6 +1248,7 @@ impl NotchSettings {
             && self.speech_to_text_enabled == o.speech_to_text_enabled
             && self.speech_to_text_hotkey == o.speech_to_text_hotkey
             && self.speech_to_text_language == o.speech_to_text_language
+            && self.speech_to_text_model == o.speech_to_text_model
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {

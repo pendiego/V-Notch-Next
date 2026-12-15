@@ -1,4 +1,4 @@
-//! Downloads, verifies and unpacks the speech engine and model, in the background.
+//! Downloads, verifies and unpacks the speech engine and the chosen model, in the background.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -9,9 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::security::integrity::compute_file_sha256_hex;
-use vnotch_core::speech::{
-    Asset, ENGINE, ENGINE_FILES, ENGINE_ZIP_PREFIX, Layout, MODEL, total_download_bytes,
-};
+use vnotch_core::speech::{Asset, ENGINE, ENGINE_FILES, ENGINE_ZIP_PREFIX, Layout, SpeechModel};
 
 use super::{InstallState, layout, notify};
 use crate::{i18n, log};
@@ -26,32 +24,31 @@ const CACHE_FOR: Duration = Duration::from_secs(1);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicU64 = AtomicU64::new(0);
+/// Bytes the running install downloads in all.
+static TOTAL: AtomicU64 = AtomicU64::new(0);
 static FAILURE: Mutex<Option<&'static str>> = Mutex::new(None);
-/// The last disk check: when it ran and whether everything is installed.
-static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+/// The last disk check: when it ran, for which model, and whether the engine and that model are installed.
+static CACHE: Mutex<Option<(Instant, &'static str, bool)>> = Mutex::new(None);
 
-pub(super) fn state() -> InstallState {
+pub(super) fn state(model: &'static SpeechModel) -> InstallState {
     if RUNNING.load(Ordering::Acquire) {
         return InstallState::Downloading {
             done: DONE.load(Ordering::Relaxed),
-            total: total_download_bytes(),
+            total: TOTAL.load(Ordering::Relaxed),
         };
     }
     if let Some(key) = *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) {
         return InstallState::Failed(key);
     }
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((at, installed)) = *cache
-        && at.elapsed() < CACHE_FOR
-    {
-        return if installed {
-            InstallState::Installed
-        } else {
-            InstallState::Missing
-        };
-    }
-    let installed = layout().is_some_and(|l| l.is_installed());
-    *cache = Some((Instant::now(), installed));
+    let installed = match *cache {
+        Some((at, id, installed)) if id == model.id && at.elapsed() < CACHE_FOR => installed,
+        _ => {
+            let installed = layout().is_some_and(|l| l.is_installed(model));
+            *cache = Some((Instant::now(), model.id, installed));
+            installed
+        }
+    };
     if installed {
         InstallState::Installed
     } else {
@@ -59,18 +56,24 @@ pub(super) fn state() -> InstallState {
     }
 }
 
-pub(super) fn start() -> Result<(), &'static str> {
+pub(super) fn start(model: &'static SpeechModel) -> Result<(), &'static str> {
     let layout = layout().ok_or(FAILED)?;
     if RUNNING.swap(true, Ordering::AcqRel) {
         return Err("speech.install.busy");
     }
     CANCEL.store(false, Ordering::Release);
     DONE.store(0, Ordering::Relaxed);
+    let engine = if layout.engine_installed() {
+        0
+    } else {
+        ENGINE.size_bytes
+    };
+    TOTAL.store(engine + model.asset.size_bytes, Ordering::Relaxed);
     *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) = None;
     invalidate();
     let spawned = thread::Builder::new()
         .name("speech-install".to_owned())
-        .spawn(move || worker(&layout));
+        .spawn(move || worker(&layout, model));
     if let Err(e) = spawned {
         log::error("SPEECH", &format!("install thread: {e}"));
         RUNNING.store(false, Ordering::Release);
@@ -84,14 +87,19 @@ pub(super) fn cancel() {
     CANCEL.store(true, Ordering::Release);
 }
 
-pub(super) fn remove() -> Result<(), &'static str> {
+/// Deletes `model`'s file, and the engine too once no model is left.
+pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
     if RUNNING.load(Ordering::Acquire) {
         return Err("speech.install.busy");
     }
     let layout = layout().ok_or("speech.remove.failed")?;
-    let removed = match fs::remove_dir_all(layout.root()) {
+    let removed = match fs::remove_file(layout.model_path(model)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
+        _ if layout.any_model_installed() => Ok(()),
+        _ => match fs::remove_dir_all(layout.root()) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
     };
     *FAILURE.lock().unwrap_or_else(PoisonError::into_inner) = None;
     invalidate();
@@ -106,9 +114,9 @@ fn invalidate() {
     *CACHE.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
-/// The install body: download both assets, unpack the engine, write the marker.
-fn worker(layout: &Layout) {
-    let result = install(layout);
+/// The install body: the engine when it is missing, then the model.
+fn worker(layout: &Layout, model: &SpeechModel) {
+    let result = install(layout, model);
     RUNNING.store(false, Ordering::Release);
     invalidate();
     match result {
@@ -128,16 +136,18 @@ fn worker(layout: &Layout) {
     crate::settings_ui::request_repaint();
 }
 
-fn install(layout: &Layout) -> Result<(), &'static str> {
+fn install(layout: &Layout, model: &SpeechModel) -> Result<(), &'static str> {
     fs::create_dir_all(layout.root()).map_err(|e| fail("create folder", &e))?;
-    let engine_zip = layout.root().join(ENGINE.file_name);
-    fetch(&ENGINE, &engine_zip)?;
-    fetch(&MODEL, &layout.model_path())?;
-    cancelled()?;
-    extract(&engine_zip, layout)?;
-    let _ = fs::remove_file(&engine_zip);
-    cancelled()?;
-    fs::write(layout.marker_path(), "installed").map_err(|e| fail("write marker", &e))
+    if !layout.engine_installed() {
+        let engine_zip = layout.root().join(ENGINE.file_name);
+        fetch(&ENGINE, &engine_zip)?;
+        cancelled()?;
+        extract(&engine_zip, layout)?;
+        let _ = fs::remove_file(&engine_zip);
+        cancelled()?;
+        fs::write(layout.marker_path(), "installed").map_err(|e| fail("write marker", &e))?;
+    }
+    fetch(&model.asset, &layout.model_path(model))
 }
 
 /// Fails once the user cancelled, so a cancel during hashing or unpacking still stops before the marker.

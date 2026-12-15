@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::speech::{
-    Layout, MODEL, SAMPLE_RATE, clean_transcript, cli_args, to_mono_16k, wav_bytes,
+    Layout, SAMPLE_RATE, SpeechModel, clean_transcript, cli_args, to_mono_16k, wav_bytes,
 };
 
 use crate::log;
@@ -15,8 +15,10 @@ use crate::log;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// How long the engine may run before it is killed, on top of [`TIMEOUT_PER_AUDIO_SECOND`] per second of audio.
 const TIMEOUT_BASE: Duration = Duration::from_secs(60);
-/// Engine time allowed per second of recording; a slow CPU runs the small model near real time.
+/// Engine time allowed per second of recording for the small model, which runs near real time on a slow CPU.
 const TIMEOUT_PER_AUDIO_SECOND: Duration = Duration::from_secs(2);
+/// Model bytes per extra multiple of [`TIMEOUT_PER_AUDIO_SECOND`]: medium and large run about three times slower.
+const TIMEOUT_MODEL_STEP: u64 = 150_000_000;
 /// Most threads the engine is given.
 const MAX_THREADS: usize = 8;
 /// The recording, in the speech folder.
@@ -26,6 +28,14 @@ const OUT_BASE: &str = "dictation";
 /// The transcript file.
 const TXT: &str = "dictation.txt";
 
+/// What one dictation is transcribed with.
+pub(super) struct Options {
+    /// The model the settings select.
+    pub(super) model: &'static SpeechModel,
+    /// Spoken language code, or `auto`.
+    pub(super) language: String,
+}
+
 /// Transcribes mono float `samples` recorded at `rate` Hz. An empty text means no speech was found.
 ///
 /// # Errors
@@ -34,7 +44,7 @@ pub(super) fn run(
     layout: &Layout,
     samples: &[f32],
     rate: u32,
-    language: &str,
+    options: &Options,
 ) -> Result<String, &'static str> {
     let mut pcm = to_mono_16k(samples, 1, rate);
     let second = usize::try_from(SAMPLE_RATE).unwrap_or(16_000);
@@ -44,13 +54,13 @@ pub(super) fn run(
     // whisper.cpp skips input shorter than one second, which would drop a short "yes".
     pcm.resize(pcm.len().max(second), 0);
     let root = layout.root();
-    let result = transcribe(layout, &pcm, language);
+    let result = transcribe(layout, &pcm, options);
     let _ = std::fs::remove_file(root.join(WAV));
     let _ = std::fs::remove_file(root.join(TXT));
     result
 }
 
-fn transcribe(layout: &Layout, pcm: &[i16], language: &str) -> Result<String, &'static str> {
+fn transcribe(layout: &Layout, pcm: &[i16], options: &Options) -> Result<String, &'static str> {
     let root = layout.root();
     let wav = root.join(WAV);
     std::fs::write(&wav, wav_bytes(pcm)).map_err(|e| {
@@ -59,9 +69,14 @@ fn transcribe(layout: &Layout, pcm: &[i16], language: &str) -> Result<String, &'
     })?;
     let audio_seconds = u32::try_from(pcm.len() / usize::try_from(SAMPLE_RATE).unwrap_or(16_000))
         .unwrap_or(u32::MAX);
-    let timeout =
-        TIMEOUT_BASE.saturating_add(TIMEOUT_PER_AUDIO_SECOND.saturating_mul(audio_seconds));
-    let status = wait(&mut spawn(layout, language)?, timeout)?;
+    let slowdown =
+        u32::try_from((options.model.asset.size_bytes / TIMEOUT_MODEL_STEP).max(1)).unwrap_or(1);
+    let timeout = TIMEOUT_BASE.saturating_add(
+        TIMEOUT_PER_AUDIO_SECOND
+            .saturating_mul(slowdown)
+            .saturating_mul(audio_seconds),
+    );
+    let status = wait(&mut spawn(layout, options)?, timeout)?;
     if !status.success() {
         log::error("SPEECH", &format!("engine exited with {status}"));
         return Err("speech.error.engine");
@@ -76,17 +91,17 @@ fn transcribe(layout: &Layout, pcm: &[i16], language: &str) -> Result<String, &'
 }
 
 /// Starts the engine on the recording, hidden.
-fn spawn(layout: &Layout, language: &str) -> Result<Child, &'static str> {
+fn spawn(layout: &Layout, options: &Options) -> Result<Child, &'static str> {
     let threads = thread::available_parallelism()
         .map_or(4, usize::from)
         .min(MAX_THREADS);
     // whisper-cli reads its arguments in the ANSI code page, so it gets plain ASCII names relative to the speech
     // folder; a profile path with non-ASCII letters would not open.
     let args = cli_args(
-        Path::new(MODEL.file_name),
+        Path::new(options.model.asset.file_name),
         Path::new(WAV),
         Path::new(OUT_BASE),
-        language,
+        &options.language,
         threads,
     );
     Command::new(layout.cli_path())

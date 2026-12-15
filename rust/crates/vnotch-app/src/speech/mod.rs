@@ -23,7 +23,7 @@ use std::thread;
 
 use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
-use vnotch_core::speech::Layout;
+use vnotch_core::speech::{Layout, SpeechModel};
 
 use crate::banner::AppNotice;
 #[cfg(windows)]
@@ -85,14 +85,20 @@ fn notify(title: &str, body: &str) {
     });
 }
 
-/// Where the speech model files stand. Cheap: the disk check is cached for about a second.
-#[must_use]
+/// The model the settings select.
 #[cfg(windows)]
-pub fn install_state() -> InstallState {
-    install::state()
+fn selected(settings: &NotchSettings) -> &'static SpeechModel {
+    vnotch_core::speech::model(&settings.speech_to_text_model)
 }
 
-/// Starts downloading and installing the speech engine and model in the background.
+/// Where the selected model's files stand. Cheap: the disk check is cached for about a second.
+#[must_use]
+#[cfg(windows)]
+pub fn install_state(settings: &NotchSettings) -> InstallState {
+    install::state(selected(settings))
+}
+
+/// Starts downloading and installing the speech engine (when missing) and the selected model in the background.
 ///
 /// # Errors
 /// Returns the i18n key of the reason: local-only mode blocks downloads, the Microsoft Visual C++ runtime the engine
@@ -108,7 +114,7 @@ pub fn start_install(settings: &NotchSettings) -> Result<(), &'static str> {
     if !matches!(*lock(&PHASE), Phase::Idle) {
         return Err("speech.install.busy");
     }
-    install::start()
+    install::start(selected(settings))
 }
 
 /// Whether the 64-bit Microsoft Visual C++ runtime DLLs whisper.cpp links against are in System32.
@@ -133,17 +139,17 @@ pub fn cancel_install() {
     install::cancel();
 }
 
-/// Deletes the speech engine and model.
+/// Deletes the selected model, and the engine with it once no model is left.
 ///
 /// # Errors
 /// Returns the i18n key of the reason: dictation or a download is running, or the files could not be deleted.
 #[cfg(windows)]
-pub fn remove() -> Result<(), &'static str> {
+pub fn remove(settings: &NotchSettings) -> Result<(), &'static str> {
     let phase = lock(&PHASE);
     if !matches!(*phase, Phase::Idle) {
         return Err("speech.install.busy");
     }
-    install::remove()
+    install::remove(selected(settings))
 }
 
 /// Whether the microphone is being recorded.
@@ -162,29 +168,43 @@ pub fn toggle(settings: &NotchSettings) {
         Phase::Transcribing => {}
         Phase::Listening(stop) => stop.store(true, Ordering::Release),
         Phase::Idle => {
-            if !settings.speech_to_text_enabled || install_state() != InstallState::Installed {
-                notify(
-                    &i18n::tr("speech.error.title"),
-                    &i18n::tr("speech.error.notInstalled"),
-                );
-                return;
+            if let Some(stop) = listen(settings) {
+                *phase = Phase::Listening(stop);
             }
-            match start_session(&settings.speech_to_text_language) {
-                Ok(stop) => {
-                    *phase = Phase::Listening(stop);
-                    notify(
-                        &i18n::tr("speech.listening.title"),
-                        &i18n::tr("speech.listening.body"),
-                    );
-                }
-                Err(reason) => {
-                    log::error("SPEECH", &format!("microphone not started: {reason}"));
-                    notify(
-                        &i18n::tr("speech.error.title"),
-                        &i18n::tr("speech.error.mic"),
-                    );
-                }
-            }
+        }
+    }
+}
+
+/// Starts a dictation with the settings' model and language, telling the user how it went. Returns the flag that
+/// ends the recording, or `None` when nothing started.
+#[cfg(windows)]
+fn listen(settings: &NotchSettings) -> Option<Arc<AtomicBool>> {
+    if !settings.speech_to_text_enabled || install_state(settings) != InstallState::Installed {
+        notify(
+            &i18n::tr("speech.error.title"),
+            &i18n::tr("speech.error.notInstalled"),
+        );
+        return None;
+    }
+    let options = transcribe::Options {
+        model: selected(settings),
+        language: settings.speech_to_text_language.clone(),
+    };
+    match start_session(options) {
+        Ok(stop) => {
+            notify(
+                &i18n::tr("speech.listening.title"),
+                &i18n::tr("speech.listening.body"),
+            );
+            Some(stop)
+        }
+        Err(reason) => {
+            log::error("SPEECH", &format!("microphone not started: {reason}"));
+            notify(
+                &i18n::tr("speech.error.title"),
+                &i18n::tr("speech.error.mic"),
+            );
+            None
         }
     }
 }
@@ -193,7 +213,7 @@ pub fn toggle(settings: &NotchSettings) {
 #[must_use]
 #[cfg(windows)]
 pub fn hotkey_gesture(settings: &NotchSettings) -> String {
-    if settings.speech_to_text_enabled && install_state() == InstallState::Installed {
+    if settings.speech_to_text_enabled && install_state(settings) == InstallState::Installed {
         settings.speech_to_text_hotkey.clone()
     } else {
         String::new()
@@ -209,15 +229,14 @@ pub fn take_notices() -> Vec<AppNotice> {
 
 /// Spawns the dictation worker and waits until the microphone is open. Returns the flag that ends the recording.
 #[cfg(windows)]
-fn start_session(language: &str) -> Result<Arc<AtomicBool>, String> {
+fn start_session(options: transcribe::Options) -> Result<Arc<AtomicBool>, String> {
     let layout = layout().ok_or("no local app data directory")?;
-    let language = language.to_owned();
     let stop = Arc::new(AtomicBool::new(false));
     let worker_stop = Arc::clone(&stop);
     let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
     thread::Builder::new()
         .name("speech".to_owned())
-        .spawn(move || session(&layout, &language, &worker_stop, &ready_tx))
+        .spawn(move || session(&layout, &options, &worker_stop, &ready_tx))
         .map_err(|e| format!("speech thread: {e}"))?;
     ready_rx
         .recv()
@@ -229,7 +248,7 @@ fn start_session(language: &str) -> Result<Arc<AtomicBool>, String> {
 #[cfg(windows)]
 fn session(
     layout: &Layout,
-    language: &str,
+    options: &transcribe::Options,
     stop: &AtomicBool,
     ready: &mpsc::SyncSender<Result<(), String>>,
 ) {
@@ -246,7 +265,7 @@ fn session(
     let outcome = match recorded {
         Ok((samples, rate)) => {
             notify(&i18n::tr("speech.transcribing"), "");
-            transcribe::run(layout, &samples, rate, language)
+            transcribe::run(layout, &samples, rate, options)
         }
         Err(reason) => {
             log::error("SPEECH", &format!("recording failed: {reason}"));
@@ -291,7 +310,7 @@ mod stub {
 
     /// Voice typing needs Windows.
     #[must_use]
-    pub const fn install_state() -> InstallState {
+    pub const fn install_state(_settings: &NotchSettings) -> InstallState {
         InstallState::Missing
     }
 
@@ -310,7 +329,7 @@ mod stub {
     ///
     /// # Errors
     /// Always fails on this platform.
-    pub const fn remove() -> Result<(), &'static str> {
+    pub const fn remove(_settings: &NotchSettings) -> Result<(), &'static str> {
         Err("speech.remove.failed")
     }
 
