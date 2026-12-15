@@ -94,8 +94,8 @@ fn status_line(s: &NotchSettings) -> Option<Notice> {
 }
 
 fn install(cx: &mut ActionCx<'_>) -> Option<Notice> {
-    // Local-only mode turned off in the window but not saved yet must still block the download.
-    let result = if super::live::baseline().enable_local_only_mode {
+    let saved_local_only = super::live::baseline().enable_local_only_mode;
+    let result = if saved_local_only {
         Err("speech.install.localOnly")
     } else {
         start_install(cx.draft)

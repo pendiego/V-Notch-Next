@@ -19,18 +19,14 @@ const TIMEOUT_BASE: Duration = Duration::from_secs(60);
 const TIMEOUT_PER_AUDIO_SECOND: Duration = Duration::from_secs(2);
 /// Model bytes per extra multiple of [`TIMEOUT_PER_AUDIO_SECOND`]: medium and large run about three times slower.
 const TIMEOUT_MODEL_STEP: u64 = 150_000_000;
-/// Most threads the engine is given.
 const MAX_THREADS: usize = 8;
-/// The recording, in the speech folder.
 const WAV: &str = "dictation.wav";
 /// What the engine names its transcript: `-of` plus `.txt`.
 const OUT_BASE: &str = "dictation";
-/// The transcript file.
 const TXT: &str = "dictation.txt";
 
 /// What one dictation is transcribed with.
 pub(super) struct Options {
-    /// The model the settings select.
     pub(super) model: &'static SpeechModel,
     /// Spoken language code, or `auto`.
     pub(super) language: String,
@@ -46,13 +42,10 @@ pub(super) fn run(
     rate: u32,
     options: &Options,
 ) -> Result<String, &'static str> {
-    let mut pcm = to_mono_16k(samples, 1, rate);
-    let second = usize::try_from(SAMPLE_RATE).unwrap_or(16_000);
-    if pcm.len() < second / 10 {
+    let pcm = to_mono_16k(samples, 1, rate);
+    if pcm.len() < usize::try_from(SAMPLE_RATE / 10).unwrap_or(1_600) {
         return Ok(String::new());
     }
-    // whisper.cpp skips input shorter than one second, which would drop a short "yes".
-    pcm.resize(pcm.len().max(second), 0);
     let root = layout.root();
     let result = transcribe(layout, &pcm, options);
     let _ = std::fs::remove_file(root.join(WAV));
@@ -85,7 +78,6 @@ fn transcribe(layout: &Layout, pcm: &[i16], options: &Options) -> Result<String,
         log::error("SPEECH", &format!("transcript unreadable: {e}"));
         "speech.error.engine"
     })?;
-    // A segment boundary can split a multi-byte character, so invalid bytes must not lose the whole transcript.
     let raw = String::from_utf8_lossy(&raw);
     Ok(clean_transcript(&raw))
 }
@@ -95,8 +87,8 @@ fn spawn(layout: &Layout, options: &Options) -> Result<Child, &'static str> {
     let threads = thread::available_parallelism()
         .map_or(4, usize::from)
         .min(MAX_THREADS);
-    // whisper-cli reads its arguments in the ANSI code page, so it gets plain ASCII names relative to the speech
-    // folder; a profile path with non-ASCII letters would not open.
+    // whisper-cli reads argv in the ANSI code page (examples/cli/cli.cpp `main`), so it gets ASCII names relative to
+    // the speech folder; a profile path outside that code page would not open.
     let args = cli_args(
         Path::new(options.model.asset.file_name),
         Path::new(WAV),

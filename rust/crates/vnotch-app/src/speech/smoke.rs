@@ -12,12 +12,10 @@ use vnotch_core::speech::model;
 
 use super::{InstallState, install, layout, mic, transcribe};
 
-/// Longest wait for the download and unpacking.
 const INSTALL_WAIT: Duration = Duration::from_mins(30);
 /// Bytes before the samples in a canonical WAV file.
 const WAV_HEADER: usize = 44;
 
-/// Installs the engine and the base model, then transcribes the sample recording with them.
 #[test]
 #[ignore = "downloads ~70 MB and runs the speech engine"]
 fn install_then_transcribe() {
@@ -68,7 +66,6 @@ fn sample_recording() -> Option<Vec<f32>> {
     )
 }
 
-/// Opens the default microphone and records half a second.
 #[test]
 #[ignore = "opens the default microphone"]
 fn microphone_records() {

@@ -16,12 +16,9 @@ use crate::{i18n, log};
 
 const FAILED: &str = "speech.install.failed";
 const CHECKSUM: &str = "speech.install.checksum";
-/// Least time between two repaints of the settings window while downloading.
 const REPAINT_EVERY: Duration = Duration::from_millis(200);
-/// How long a disk check is trusted.
 const CACHE_FOR: Duration = Duration::from_secs(1);
 
-/// Whether an install runs; only one runs at a time, whatever its model.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicU64 = AtomicU64::new(0);
@@ -119,7 +116,6 @@ fn invalidate() {
     *CACHE.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
-/// The install body: the engine when it is missing, then the model.
 fn worker(layout: &Layout, model: &SpeechModel) {
     let result = install(layout, model);
     RUNNING.store(false, Ordering::Release);
@@ -167,7 +163,6 @@ fn fail(what: &str, e: &dyn std::fmt::Display) -> &'static str {
     FAILED
 }
 
-/// Makes `dest` a verified copy of `asset`: an existing good file is kept, otherwise it is downloaded.
 fn fetch(asset: &Asset, dest: &Path) -> Result<(), &'static str> {
     if verified(asset, dest) {
         DONE.fetch_add(asset.size_bytes, Ordering::Relaxed);
@@ -191,13 +186,11 @@ fn fetch(asset: &Asset, dest: &Path) -> Result<(), &'static str> {
     result
 }
 
-/// Whether `path` has the size and SHA-256 of `asset`.
 fn verified(asset: &Asset, path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.len() == asset.size_bytes)
         && compute_file_sha256_hex(path).is_ok_and(|h| h.eq_ignore_ascii_case(asset.sha256))
 }
 
-/// Opens the HTTP response for `asset`.
 fn request(asset: &Asset) -> Result<reqwest::blocking::Response, &'static str> {
     let client = reqwest::blocking::Client::builder()
         .user_agent(concat!("V-Notch/", env!("CARGO_PKG_VERSION")))
@@ -212,7 +205,6 @@ fn request(asset: &Asset) -> Result<reqwest::blocking::Response, &'static str> {
         .map_err(|e| fail("download", &e))
 }
 
-/// Streams `asset` to `part`, counting bytes into `DONE` and repainting the settings window.
 fn download(asset: &Asset, part: &Path) -> Result<(), &'static str> {
     let mut response = request(asset)?;
     let mut file = File::create(part).map_err(|e| fail("create part", &e))?;
@@ -245,7 +237,6 @@ fn download(asset: &Asset, part: &Path) -> Result<(), &'static str> {
     file.flush().map_err(|e| fail("write", &e))
 }
 
-/// Extracts the engine files from the downloaded zip into the engine folder.
 fn extract(zip_path: &Path, layout: &Layout) -> Result<(), &'static str> {
     let dir = layout.engine_dir();
     fs::create_dir_all(&dir).map_err(|e| fail("create engine folder", &e))?;

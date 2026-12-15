@@ -41,7 +41,6 @@ struct Control {
     discard: AtomicBool,
 }
 
-/// What the dictation worker is doing.
 #[cfg(windows)]
 enum Phase {
     Idle,
@@ -83,7 +82,6 @@ fn notify(title: &str, body: &str) {
     });
 }
 
-/// The model the settings select.
 #[cfg(windows)]
 fn selected(settings: &NotchSettings) -> &'static SpeechModel {
     vnotch_core::speech::model(&settings.speech_to_text_model)
@@ -301,7 +299,6 @@ fn session(
     crate::settings_ui::live::refresh_subscribers();
 }
 
-/// Transcribes what the microphone recorded.
 #[cfg(windows)]
 fn transcribe_recording(
     layout: &Layout,

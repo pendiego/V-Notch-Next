@@ -15,10 +15,9 @@ use crate::recorder::audio::{MixFormat, SampleKind, join_com, parse_format, to_s
 
 /// Buffer length WASAPI is asked for, in 100 ns units (200 ms).
 const BUFFER_DURATION_100NS: i64 = 2_000_000;
-/// How long the capture loop sleeps between polls of the endpoint.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// A started capture of the default microphone. It belongs to the thread that opened it.
+/// A started capture of the default microphone.
 pub(super) struct Capture {
     client: IAudioClient,
     service: IAudioCaptureClient,

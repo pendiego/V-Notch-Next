@@ -132,8 +132,7 @@ pub fn model(id: &str) -> &'static SpeechModel {
 }
 /// Folder name under the V-Notch local data folder.
 pub const DIR_NAME: &str = "speech";
-/// File written once the engine is unpacked; models need no marker because they are renamed into place only after
-/// their checksum matched.
+/// File written once the engine is unpacked.
 pub const INSTALLED_MARKER: &str = "installed.txt";
 /// Sample rate Whisper expects.
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -463,8 +462,8 @@ mod tests {
 
     #[test]
     fn downsampling_does_not_fold_a_16_khz_tone_into_dc() {
-        // cos at 16 kHz sampled at 48 kHz: 1, -0.5, -0.5, ... Taking every third sample would give a full-scale DC.
-        let input: Vec<f32> = (0..4800).map(|k| [1.0, -0.5, -0.5][k % 3]).collect();
+        let tone_16k_at_48k = [1.0, -0.5, -0.5];
+        let input: Vec<f32> = (0..4800).map(|k| tone_16k_at_48k[k % 3]).collect();
         let out = to_mono_16k(&input, 1, 48_000);
         assert_eq!(out.len(), 1600);
         assert!(out.iter().all(|&s| s.abs() <= 1), "{:?}", &out[..4]);
@@ -509,7 +508,6 @@ mod tests {
     #[test]
     fn another_models_install_leaves_an_installed_model_usable() {
         let failed = Some(("large-v3-turbo", "speech.install.failed"));
-        // Small is installed; a Turbo download fails, then the user switches back to Small.
         assert_eq!(
             resolve_state("small", None, failed, || true),
             InstallState::Installed
