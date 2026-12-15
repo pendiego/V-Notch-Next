@@ -53,7 +53,7 @@ fn notice() -> Option<String> {
 #[derive(Default)]
 struct Shared {
     phones: Vec<Phone>,
-    /// Devices kept in their slot during a drag although the hub no longer lists them; nothing is sent to them.
+    /// Devices kept in their slot during a drag although the hub no longer lists them.
     gone: Vec<u64>,
     selected: Option<u64>,
     page: usize,
@@ -71,8 +71,7 @@ impl Shared {
     }
 
     /// Takes the hub's devices, keeping the tiles where they are: shown devices keep their slot with the new data, new
-    /// ones are appended, and gone ones are removed unless `keep_gone` (a drag is aiming at the tiles), which keeps them
-    /// in `gone`.
+    /// ones are appended, and gone ones are dropped, or with `keep_gone` kept in their slot and listed in `gone`.
     fn merge_keeping_slots(&mut self, phones: &[Phone], keep_gone: bool) {
         self.gone.clear();
         if self.phones.is_empty() {
@@ -350,7 +349,7 @@ impl LocalSend {
         clippy::cast_precision_loss,
         reason = "a handful of tiles on a screen fit f32 and i32"
     )]
-    fn tile_rects(&self, cx: &PageCx<'_>) -> Vec<([i32; 4], Option<u64>)> {
+    fn tile_rects(&self, cx: &PageCx<'_>) -> Vec<([i32; 4], clipboard_drop::Slot)> {
         let window = cx.ui.window();
         // The client area's origin: tile offsets are client-relative, so a native frame must not shift them.
         let Some(pos) = window.with_winit_window(|w| w.inner_position().ok()).flatten() else {
@@ -375,7 +374,7 @@ impl LocalSend {
                     px(left + slot - gap, pos.x),
                     px(top + height, pos.y),
                 ];
-                (rect, (!sh.gone.contains(&p.id)).then_some(p.id))
+                (rect, if sh.gone.contains(&p.id) { clipboard_drop::Slot::Gone } else { clipboard_drop::Slot::Live(p.id) })
             })
             .collect()
     }

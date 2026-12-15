@@ -75,8 +75,8 @@ static LOCALSEND_DROPS: Mutex<Option<(u64, Vec<String>)>> = Mutex::new(None);
 static LOCALSEND_ACCEPTING: AtomicBool = AtomicBool::new(false);
 /// Bumped whenever the LocalSend page stops accepting: a drop captured in an earlier session is never queued.
 static LOCALSEND_SESSION: AtomicU64 = AtomicU64::new(0);
-/// Where a drop on the LocalSend page goes: the device tile under the release point, else the selected device; neither
-/// refuses the drop.
+/// Where a drop on the LocalSend page goes: the live device tile under the release point, nothing over a gone one,
+/// else the selected device.
 static LOCALSEND_RECIPIENTS: Mutex<Recipients> = Mutex::new(Recipients {
     selected: None,
     tiles: Vec::new(),
@@ -84,11 +84,17 @@ static LOCALSEND_RECIPIENTS: Mutex<Recipients> = Mutex::new(Recipients {
 /// Screen point (physical px) of a file drag over the notch while the LocalSend page accepts.
 static LOCALSEND_DRAG: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
-/// The selected device and the device tiles on screen, as `[left, top, right, bottom]` in physical px. A tile without a
-/// device is a slot whose device vanished during the drag: a drop on it is refused, not sent to the selection.
+/// A device tile's content: a device files can go to, or a slot kept during a drag whose device vanished.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Live(u64),
+    Gone,
+}
+
+/// The selected device and the device tiles on screen, as `[left, top, right, bottom]` in physical px.
 struct Recipients {
     selected: Option<u64>,
-    tiles: Vec<([i32; 4], Option<u64>)>,
+    tiles: Vec<([i32; 4], Slot)>,
 }
 
 thread_local! {
@@ -151,7 +157,7 @@ pub fn set_localsend_accepting(on: bool, target: Option<u64>) {
 }
 
 /// What the LocalSend page shows, published at once: the selected device and the device tiles in screen pixels.
-pub fn set_localsend_recipients(selected: Option<u64>, tiles: Vec<([i32; 4], Option<u64>)>) {
+pub fn set_localsend_recipients(selected: Option<u64>, tiles: Vec<([i32; 4], Slot)>) {
     let mut to = LOCALSEND_RECIPIENTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -159,31 +165,38 @@ pub fn set_localsend_recipients(selected: Option<u64>, tiles: Vec<([i32; 4], Opt
     to.tiles = tiles;
 }
 
-/// The tile under screen point `(x, y)`: `Some(None)` for a slot whose device vanished.
-fn localsend_slot_at((x, y): (i32, i32)) -> Option<Option<u64>> {
+/// The tile under screen point `(x, y)`.
+fn localsend_slot_at((x, y): (i32, i32)) -> Option<Slot> {
     LOCALSEND_RECIPIENTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .tiles
         .iter()
         .find(|([l, t, r, b], _)| (*l..*r).contains(&x) && (*t..*b).contains(&y))
-        .map(|(_, id)| *id)
+        .map(|(_, slot)| *slot)
 }
 
-/// The device whose tile is under screen point `(x, y)`.
+/// The live device whose tile is under screen point `pt`.
 pub fn localsend_tile_at(pt: (i32, i32)) -> Option<u64> {
-    localsend_slot_at(pt).flatten()
+    match localsend_slot_at(pt)? {
+        Slot::Live(id) => Some(id),
+        Slot::Gone => None,
+    }
 }
 
-/// The recipient of a drop released at `pt`: the device of the tile under it, else the selected device.
+/// The recipient of a drop released at `pt`.
 #[cfg(any(windows, test))]
 fn localsend_recipient(pt: (i32, i32)) -> Option<u64> {
-    localsend_slot_at(pt).unwrap_or_else(|| {
-        LOCALSEND_RECIPIENTS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .selected
-    })
+    match localsend_slot_at(pt) {
+        Some(Slot::Live(id)) => Some(id),
+        Some(Slot::Gone) => None,
+        None => {
+            LOCALSEND_RECIPIENTS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .selected
+        }
+    }
 }
 
 /// The files dropped since the last call and the recipient they were dropped for.
@@ -838,14 +851,14 @@ mod tests {
         assert_eq!(localsend_recipient((0, 0)), None);
 
         set_localsend_accepting(true, None);
-        set_localsend_recipients(Some(1), vec![([0, 0, 100, 80], Some(1)), ([110, 0, 210, 80], Some(2))]);
+        set_localsend_recipients(Some(1), vec![([0, 0, 100, 80], Slot::Live(1)), ([110, 0, 210, 80], Slot::Live(2))]);
         assert_eq!(localsend_recipient((150, 40)), Some(2));
         assert_eq!(localsend_recipient((105, 40)), Some(1));
-        set_localsend_recipients(Some(2), vec![([0, 0, 100, 80], Some(2)), ([110, 0, 210, 80], Some(1))]);
+        set_localsend_recipients(Some(2), vec![([0, 0, 100, 80], Slot::Live(2)), ([110, 0, 210, 80], Slot::Live(1))]);
         assert_eq!(localsend_recipient((50, 40)), Some(2));
         assert_eq!(localsend_recipient((150, 40)), Some(1));
         assert_eq!(localsend_tile_at((105, 40)), None);
-        set_localsend_recipients(Some(2), vec![([0, 0, 100, 80], Some(2)), ([110, 0, 210, 80], None)]);
+        set_localsend_recipients(Some(2), vec![([0, 0, 100, 80], Slot::Live(2)), ([110, 0, 210, 80], Slot::Gone)]);
         assert_eq!(localsend_recipient((150, 40)), None);
         assert_eq!(localsend_tile_at((150, 40)), None);
 
