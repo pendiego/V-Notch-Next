@@ -8,7 +8,7 @@
 )]
 
 use vnotch_core::settings::model::NotchSettings;
-use vnotch_core::speech::{DEFAULT_MODEL, LANGUAGES, MODELS, download_bytes, model};
+use vnotch_core::speech::{DEFAULT_MODEL, LANGUAGES, MODELS};
 
 use super::pages::{hotkey_hint, hotkey_row};
 use super::schema::{
@@ -16,7 +16,7 @@ use super::schema::{
 };
 use crate::i18n::{tr, tr_with};
 use crate::speech::{
-    InstallState, cancel_install, install_state, is_listening, remove, start_install,
+    InstallState, cancel_install, download_size, install_state, is_listening, remove, start_install,
 };
 use crate::translation::math::format_bytes;
 
@@ -75,7 +75,7 @@ fn status_line(s: &NotchSettings) -> Option<Notice> {
         InstallState::Missing => Notice::new(
             tr_with(
                 "settings.speech.status.missing",
-                &[format_bytes(download_bytes(model(&s.speech_to_text_model))).as_str()],
+                &[format_bytes(download_size(s)).as_str()],
             ),
             Tone::Warning,
         ),

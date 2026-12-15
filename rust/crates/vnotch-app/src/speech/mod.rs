@@ -96,6 +96,18 @@ pub fn install_state(settings: &NotchSettings) -> InstallState {
     install::state(selected(settings))
 }
 
+/// Bytes installing the selected model downloads: the model, plus the engine when it is not on disk yet.
+#[must_use]
+#[cfg(windows)]
+pub fn download_size(settings: &NotchSettings) -> u64 {
+    let model = selected(settings);
+    if layout().is_some_and(|l| l.engine_installed()) {
+        model.asset.size_bytes
+    } else {
+        vnotch_core::speech::download_bytes(model)
+    }
+}
+
 /// Starts downloading and installing the speech engine (when missing) and the selected model in the background.
 ///
 /// # Errors
@@ -346,6 +358,14 @@ mod stub {
         InstallState::Missing
     }
 
+    /// The engine and the selected model, since nothing is installed on this platform.
+    #[must_use]
+    pub fn download_size(settings: &NotchSettings) -> u64 {
+        vnotch_core::speech::download_bytes(vnotch_core::speech::model(
+            &settings.speech_to_text_model,
+        ))
+    }
+
     /// Voice typing needs Windows.
     ///
     /// # Errors
@@ -392,6 +412,6 @@ mod stub {
 
 #[cfg(not(windows))]
 pub use stub::{
-    apply_settings, cancel_install, hotkey_gesture, install_state, is_listening, remove,
-    start_install, take_notices, toggle,
+    apply_settings, cancel_install, download_size, hotkey_gesture, install_state, is_listening,
+    remove, start_install, take_notices, toggle,
 };
