@@ -415,6 +415,9 @@ impl Host {
         self.place_window();
         // The OLE drop target that feeds drops to the Clipboard page's history.
         pages::clipboard::attach_drop(hwnd.cast());
+        crate::clipboard_drop::set_file_drag_open(Some(Box::new(|| {
+            later(Host::open_for_file_drag);
+        })));
         let cfg = live::current();
         self.sync_capture(&cfg);
         self.sync_tray(&cfg);
@@ -441,6 +444,7 @@ impl Host {
             super::hotkeys::release(hwnd);
             // Removes the drop target registered in `attach`.
             pages::clipboard::detach_drop(hwnd.cast());
+            crate::clipboard_drop::set_file_drag_open(None);
             // SAFETY: removes the subclass this module installed on its own live window.
             unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) };
         }
@@ -1112,6 +1116,28 @@ impl Host {
             Action::Spotlight => crate::spotlight_ui::toggle(),
             Action::Capture(id) => crate::capture::hotkeys::on_hotkey(id),
         }
+    }
+
+    /// A file drag entered the notch where no page takes it: opens the LocalSend page so the files can be dropped on a
+    /// device. Does nothing while LocalSend is off or its tab is hidden.
+    fn open_for_file_drag(&self) {
+        {
+            let shell = self.shell.borrow();
+            if !self.shown.get()
+                || shell.overlay_blocks()
+                || !shell.has_tab(NotchView::LocalSend)
+                || !live::baseline().clipboard_localsend
+                || (shell.is_expanded() && shell.view() == NotchView::LocalSend)
+            {
+                return;
+            }
+        }
+        let mut due = self.hover.get();
+        due.collapse_at = None;
+        self.hover.set(due);
+        self.set_expanded(true);
+        self.shell.borrow_mut().set_view(NotchView::LocalSend);
+        self.pacer.request();
     }
 
     /// The Clipboard and Notes shortcuts: shows the notch if hidden, then opens `view`, or collapses the notch when

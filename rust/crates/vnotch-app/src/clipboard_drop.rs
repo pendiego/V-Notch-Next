@@ -100,11 +100,18 @@ struct Recipients {
 thread_local! {
     /// Asks the LocalSend page for a frame; OLE calls the drop target on the UI thread, where the page set it.
     static LOCALSEND_WAKE: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+    /// Asks the host to open the LocalSend page when a file drag enters the notch where no page takes it.
+    static FILE_DRAG_OPEN: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Sets (or clears) the call that wakes the LocalSend page when a file drag starts over it; UI thread only.
 pub fn set_localsend_wake(wake: Option<Box<dyn Fn()>>) {
     LOCALSEND_WAKE.with(|slot| *slot.borrow_mut() = wake);
+}
+
+/// Sets (or clears) the call that opens the LocalSend page for a file drag no page takes; UI thread only.
+pub fn set_file_drag_open(open: Option<Box<dyn Fn()>>) {
+    FILE_DRAG_OPEN.with(|slot| *slot.borrow_mut() = open);
 }
 
 /// Publishes the drag point; a drag that just started wakes the page.
@@ -598,6 +605,17 @@ impl IDropTarget_Impl for DropSink_Impl {
     ) -> Result<()> {
         let kind = pdataobj.ok().map_or(DragKind::None, kind_of);
         self.kind.store(kind as u8, Ordering::Release);
+        // The Clipboard page (including its own cards dragged out) keeps file drags for the history.
+        if kind == DragKind::Files
+            && !LOCALSEND_ACCEPTING.load(Ordering::Acquire)
+            && !self.state.accepting.load(Ordering::Acquire)
+        {
+            FILE_DRAG_OPEN.with(|slot| {
+                if let Some(open) = slot.borrow().as_ref() {
+                    open();
+                }
+            });
+        }
         set_effect(pdweffect, self.track(kind, pt));
         Ok(())
     }
