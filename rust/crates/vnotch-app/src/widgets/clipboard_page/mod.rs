@@ -245,6 +245,8 @@ struct State {
     sel: Selection<EntryId>,
     hover: Option<layout::Hit>,
     copied: Option<(EntryId, Instant)>,
+    /// When the last drop was stored, in frame time (`PlayClipboardDropFeedback`).
+    drop_flash: Option<f64>,
     revealed: HashMap<EntryId, String>,
     dialog: Option<Dialog>,
     panel: Option<Panel>,
@@ -281,6 +283,7 @@ impl State {
             sel: Selection::default(),
             hover: None,
             copied: None,
+            drop_flash: None,
             revealed: HashMap::new(),
             dialog: None,
             panel: None,
@@ -454,6 +457,7 @@ impl ClipboardPage {
             return;
         }
         st.visible = visible;
+        st.drop_flash = None;
         if visible {
             st.hidden_at = None;
             st.synced = None;
@@ -548,6 +552,13 @@ impl ClipboardPage {
             Reply::Approval(capture, size) => self.request_approval(capture, size),
             Reply::PendingPersonalDrop(payload) => self.queue_personal_drop(*payload),
             Reply::Status(key) => self.state.borrow_mut().show_status(i18n::tr(key)),
+            Reply::DropImported => {
+                let at = self.now_ms.get();
+                let mut st = self.state.borrow_mut();
+                if st.visible {
+                    st.drop_flash = Some(at);
+                }
+            }
             Reply::PrepareSend(prepared) => self.start_send(prepared),
             Reply::Partial(saved, total, failed) => {
                 let message = i18n::tr("clipboard.partialImport")

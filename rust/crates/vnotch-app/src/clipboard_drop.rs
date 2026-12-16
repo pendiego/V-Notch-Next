@@ -257,6 +257,8 @@ pub struct DropState {
     pub dragging_out: AtomicBool,
     /// The category the page shows; drops are assigned to it.
     pub category: Mutex<String>,
+    /// A drag the history would take is over the notch (`SetClipboardDropHover`): the page lights its outline.
+    pub hover: AtomicBool,
 }
 
 impl DropState {
@@ -588,7 +590,11 @@ impl DropSink {
     fn track(&self, kind: DragKind, pt: &POINTL) -> bool {
         let over = LOCALSEND_ACCEPTING.load(Ordering::Acquire) && kind == DragKind::Files;
         set_localsend_drag(over.then_some((pt.x, pt.y)));
-        self.route(kind, (pt.x, pt.y)).is_some()
+        let route = self.route(kind, (pt.x, pt.y));
+        self.state
+            .hover
+            .store(matches!(route, Some(Route::History(_))), Ordering::Release);
+        route.is_some()
     }
 }
 
@@ -648,6 +654,7 @@ impl IDropTarget_Impl for DropSink_Impl {
         self.kind.store(DragKind::None as u8, Ordering::Release);
         next_file_drag_token();
         set_localsend_drag(None);
+        self.state.hover.store(false, Ordering::Release);
         Ok(())
     }
 
@@ -660,6 +667,7 @@ impl IDropTarget_Impl for DropSink_Impl {
     ) -> Result<()> {
         let kind = DragKind::from_u8(self.kind.swap(DragKind::None as u8, Ordering::AcqRel));
         next_file_drag_token();
+        self.state.hover.store(false, Ordering::Release);
         set_localsend_drag(None);
         let pt = (pt.x, pt.y);
         let route = self.route(kind, pt);

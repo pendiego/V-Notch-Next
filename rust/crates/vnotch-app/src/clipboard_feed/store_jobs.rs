@@ -9,6 +9,7 @@ use vnotch_core::clipboard::model::{
     ClipboardCapture, ClipboardContent, ClipboardEntry, ClipboardKind, ClipboardLabel,
     ClipboardSearchPage, ClipboardUnlockResult, EntryId,
 };
+use vnotch_core::clipboard::classifier::{DropPayloadEvalInput, eval_drop_category_payload};
 use vnotch_core::clipboard::sensitive::MASK;
 use vnotch_core::clipboard::store::SearchPageRequest;
 #[cfg(windows)]
@@ -205,6 +206,8 @@ pub enum Reply {
     Status(&'static str),
     /// An import finished with `{0}` of `{1}` saved and `{2}` unavailable (`clipboard.partialImport`).
     Partial(i32, i32, i32),
+    /// A drop was stored: the page confirms it with a check mark (`DropImported`).
+    DropImported,
 }
 
 /// What the worker handlers need.
@@ -691,6 +694,9 @@ pub(super) fn import(ctx: &Ctx<'_>, mut capture: ClipboardCapture, mode: ImportM
             if let Some(first) = entries.first() {
                 publish(super::FeedEvent::Captured(first.kind));
             }
+            if drop && !entries.is_empty() {
+                ctx.reply(Reply::DropImported);
+            }
         }
         Err(VnCoreError::LimitExceeded(_)) => ctx.reply(Reply::Status("clipboard.tooManyFiles")),
         Err(e) => {
@@ -733,6 +739,29 @@ fn import_drop(ctx: &Ctx<'_>, payload: DropPayload, category: Option<String>) {
     let personal = category
         .as_deref()
         .is_some_and(|c| c.eq_ignore_ascii_case("Personal"));
+    let name = category.as_deref().unwrap_or("All");
+    let accepted = eval_drop_category_payload(
+        name,
+        &DropPayloadEvalInput {
+            text: payload.text.as_deref(),
+            html: payload.html.as_deref(),
+            uri_list: payload.uri_list.as_deref(),
+            image_url: None,
+            download_url: payload.download_url.as_deref(),
+            file_paths: &payload.files,
+            has_raw_image: !payload.png.is_empty(),
+        },
+    );
+    if !accepted {
+        // `GetCategoryRejectReason`
+        ctx.reply(Reply::Status(match name {
+            "Images" => "clipboard.categoryOnlyImages",
+            "Links" => "clipboard.categoryOnlyLinks",
+            "Files" => "clipboard.categoryOnlyFiles",
+            _ => "clipboard.categoryMismatch",
+        }));
+        return;
+    }
     if personal && !ctx.shared.unlocked.load(Ordering::Acquire) {
         ctx.reply(Reply::PendingPersonalDrop(Box::new(payload)));
         return;

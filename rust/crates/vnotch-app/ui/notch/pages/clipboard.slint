@@ -5,6 +5,7 @@
 
 import { ClipboardBridge } from "clipboard/bridge.slint";
 import { Header, ChipRow, Strip } from "clipboard/strip.slint";
+import { DropFeedback } from "clipboard/drop_feedback.slint";
 import { LockScreen, DetailsPanel, GroupsPanel, ResetPanel, ApprovalPanel, StatusToast, DeleteDialog, LabelDialog, CardMenu } from "clipboard/overlays.slint";
 
 export { ClipboardBridge, ClipChip, ClipCard, ClipDot, ClipMenuRow, ClipGroup, ClipIcons, ClipText } from "clipboard/bridge.slint";
@@ -132,6 +133,12 @@ export component ClipboardPage inherits FocusScope {
         height: root.height;
     }
     if ClipboardBridge.menu-open: CardMenu {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    DropFeedback {
         x: 0px;
         y: 0px;
         width: root.width;
