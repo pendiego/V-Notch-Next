@@ -11,6 +11,7 @@ use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::settings::model::NotchSettings;
 
 use super::bridge::{FrameRequest, Wake};
+use super::dictation;
 use super::geometry::{Flares, NotchRect, notch_rect, sag_amount, sag_path};
 use super::overlay::{Overlays, PushIn, StepIn};
 use super::pages::{self, NotchPage, PageCx};
@@ -162,6 +163,16 @@ impl Shell {
         bridge.set_gear_icon(icon_data::NAV_SETTINGS.into());
         bridge.set_ear_left(icon_data::EAR_LEFT.into());
         bridge.set_ear_right(icon_data::EAR_RIGHT.into());
+        let request = frames.clone();
+        bridge.on_dictation_stop(move || {
+            crate::speech::stop();
+            request.request();
+        });
+        let request = frames.clone();
+        bridge.on_dictation_cancel(move || {
+            crate::speech::cancel();
+            request.request();
+        });
         self.overlays.bind(ui, frames);
         let cx = PageCx { ui, frames };
         for page in &mut self.pages {
@@ -584,7 +595,9 @@ impl Shell {
             pill_bridge.set_thumb_visible(false);
             self.thumb_shown = false;
         }
-        if o.content_alpha > 0.01 && !covered {
+        let content = o.content_alpha > 0.01 && !covered;
+        wake = wake.min(push_dictation(&bridge, content, self.saver_seen));
+        if content {
             wake = wake.min(self.push_tabs(&bridge, now_ms));
             if self.view == NotchView::Media {
                 // The Media page's weather slot reads the folded pill's feed, the notch's one weather feed.
@@ -883,6 +896,24 @@ fn page_size(pages: &[Box<dyn NotchPage>], view: NotchView, island: bool) -> (f6
         || crate::widgets::notch_chrome::page_size(view, island),
         |p| p.size(island),
     )
+}
+
+/// Shows the dictation strip while voice typing runs and the open notch's content is visible; returns the wake that
+/// keeps its bars moving (the elapsed time and a partial only need a slower one while `still`).
+fn push_dictation(bridge: &NotchBridge<'_>, content: bool, still: bool) -> Wake {
+    let Some(live) = content.then(dictation::current).flatten() else {
+        bridge.set_dictating(false);
+        return Wake::Idle;
+    };
+    let strip = dictation::strip(&live, still);
+    bridge.set_dictating(true);
+    bridge.set_dictation_busy(strip.busy);
+    bridge.set_dictation_text(strip.text.into());
+    bridge.set_dictation_pulse(strip.pulse);
+    bridge.set_dictation_l0(strip.levels[0]);
+    bridge.set_dictation_l1(strip.levels[1]);
+    bridge.set_dictation_l2(strip.levels[2]);
+    Wake::After(Duration::from_millis(if still { 100 } else { 33 }))
 }
 
 /// Pushes the glass skin's look to the notch body, or switches the skin off.

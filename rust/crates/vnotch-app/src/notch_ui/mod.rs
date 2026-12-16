@@ -49,6 +49,7 @@
 //! `ui/notch/pages/timer.slint` is a worked example (a clock wake, callbacks that request a frame).
 
 pub(crate) mod bridge;
+mod dictation;
 mod geometry;
 #[cfg(windows)]
 mod host;
@@ -591,6 +592,8 @@ pub(crate) fn write_snapshot(
         ui: &ui,
         frames: &frames,
     };
+    // Dictation fixture: `VNOTCH_DICTATION=partial|time|transcribing` shows voice typing in the expanded notch.
+    dictation::set_fixture(std::env::var("VNOTCH_DICTATION").ok().as_deref());
     // Timer fixture: `VNOTCH_TIMER=running|edit|complete` puts the countdown in that state.
     pages::timer::snapshot_fixture(std::env::var("VNOTCH_TIMER").ok().as_deref());
     if forced {
