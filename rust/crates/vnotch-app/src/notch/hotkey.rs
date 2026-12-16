@@ -258,8 +258,30 @@ unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &
     note_registration(id, refused);
 }
 
+/// Whether `vk` is a key a shortcut may use without Ctrl, Alt or Win: one that types nothing (F1-F24, Pause,
+/// Scroll Lock, Insert, Page Up/Down, End, Home). Push-to-talk records these alone or with Shift.
+#[must_use]
+pub(crate) const fn is_standalone_vk(vk: u32) -> bool {
+    matches!(vk, 0x13 | 0x21..=0x24 | 0x2D | 0x70..=0x87 | 0x91)
+}
+
+/// A gesture of only a standalone key, optionally after `Shift+` (`F13`, `Shift+F9`).
+fn parse_standalone(gesture: &str) -> Option<(u32, u32)> {
+    let mut tokens = gesture.split('+').map(str::trim);
+    let (shift, key) = match (tokens.next()?, tokens.next(), tokens.next()) {
+        (key, None, _) => (false, key),
+        (shift, Some(key), None) if shift.eq_ignore_ascii_case("shift") => (true, key),
+        _ => return None,
+    };
+    let vk = vk_of(key).filter(|vk| is_standalone_vk(*vk))?;
+    Some((if shift { 4 } else { 0 }, vk))
+}
+
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
 pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
+    if let Some(keys) = parse_standalone(gesture) {
+        return Ok(keys);
+    }
     let text: Vec<u16> = gesture.encode_utf16().collect();
     let parsed = parse_hotkey_modifiers_utf16(&text);
     if !parsed.valid {
@@ -320,6 +342,7 @@ fn named_vk(name: &str) -> Option<u32> {
         "end" => 0x23,
         "home" => 0x24,
         "left" => 0x25,
+        "scroll" => 0x91,
         "up" => 0x26,
         "right" => 0x27,
         "down" => 0x28,
