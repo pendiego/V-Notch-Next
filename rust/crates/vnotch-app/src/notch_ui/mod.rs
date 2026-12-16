@@ -494,6 +494,7 @@ pub(crate) mod pages;
 pub(crate) mod pill;
 mod pill_cx;
 mod pill_gesture;
+mod pill_hover;
 mod shell;
 
 use std::path::Path;

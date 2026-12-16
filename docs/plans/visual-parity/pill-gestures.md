@@ -27,7 +27,7 @@ Status: done / ported-before (already matched) / needs-backend (not done, sketch
 | privacy dot motion | fade 350 ms ExpOut7, pop 1.2 -> 1, breathing 1400 ms, colour 300 ms | `dot_motion.rs` | none | ported-before |
 | volume HUD | morph 350/240 ms in, 340/220 ms out, pulse 85/505 ms, hide 1200 ms | `volume_hud.rs` uses the core `volume_hud_transition` | none | ported-before |
 | volume HUD blur on enter/exit | blur 10 -> 0 (in), 0 -> 9 (out) on the HUD and 7 on the media content | `blur` flag read, no blur drawn | Slint has no blur on a path group; skipped | needs-backend |
-| compact thumbnail hover | `AnimateThumbnailHover`: thumbnail x1.5 (x1.28 island), pill +32x+36 (+24x+22), title/artist text fades in (200 ms in, 240 out), marquee | missing entirely | needs the shell's `Runtime` outline to take a hover size and a title/artist row painter; belongs with shell-motion | needs-backend |
+| compact thumbnail hover | `AnimateThumbnailHover`: thumbnail x1.5 (x1.28 island), pill +32x+36 (+24x+22), title/artist text fades in (200 ms in, 240 out), marquee | missing entirely | `notch_ui/pill_hover.rs`: pill +32x36 (+24x22 island) 500 ms ExpOut6 in / 350 QuadOut out, artwork spring scale, radius to 24 (island: height/2), title fade 200/240 ms; pointer on the artwork enters (only when hover-expand is off), leaves 22 DIPs outside the grown pill | done (title only, as the original shows; no marquee, long titles are trimmed; no hover delay timer) |
 | pill hover scale | `NotchHoverScaleX = 1.08` on mouse over (the gesture storyboards rest there) | not ported; storyboards rest at 1.0 | needs the hover motion in `Runtime`; storyboards then use `rest_x` | needs-backend |
 | play/pause glyph swap on the pill | double tap updates the icon (`UpdatePlayPauseIcon`) | the pill shows bars only; they stop when paused | bars already follow `is_playing` | ported-before |
 | `NotchWrapper` squash while the notch is expanded | all storyboards bail when expanded | same | `gesture_begin` refuses while expanded; bounce skipped while expanded | done |
@@ -38,3 +38,10 @@ Status: done / ported-before (already matched) / needs-backend (not done, sketch
 - Shared files touched additively: `shell.slint` (three properties and the transform on the root rectangle),
   `shell.rs` (one field, five `gesture_*` methods, a block in `frame`, thumbnail props in `push_pill`),
   `host.rs` (press routing), `media_page.rs` (`skip`).
+
+## Wave 2 additions
+| element | original | ours | status |
+|---|---|---|---|
+| clipboard copy peek | `PlayClipboardPeek`/`ShowClipboardCopiedState`: pill bounce X 1.06 / Y 0.95 at 100 ms QuadOut, rest by 500 ms spring; artwork fades 150 ms, "Copied" slides in from -8 (250 ms fade, 350 ms ExpOut6), bars morph to a check, reverts after 1600 ms | `Pulse::ClipboardPeek`, `Fx::peek`, `Visualizer::set_copied_feedback`; fed by `clipboard_feed::subscribe()` `Captured`; text is the existing `clipboard.copied` key | done |
+| notch widens with lyrics | `SyncExpandedMediaWidth` -> `compute_expanded_width`: 480 normally, 328 only in no-widget mode, lyrics lift it back to 480 | the port has no no-widget mode and the media page is already 480 wide (its lyrics column lives inside it), so nothing widens | not needed; add a width flag in `notch_chrome::page_size` if no-widget mode is ever ported |
+| snapshots | n/a | `VNOTCH_PILL_FX=hover|peek vnotch.exe --snapshot-window notch out.png --pill music` | done |

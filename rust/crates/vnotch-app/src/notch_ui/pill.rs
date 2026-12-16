@@ -31,7 +31,8 @@ use crate::theme;
 use crate::visualizer::Visualizer;
 use crate::visualizer_math::{ExitDebounce, THUMB_RADIUS, THUMB_SIZE, compact_placement};
 use crate::widgets::bluetooth_pill::BluetoothPill;
-use crate::widgets::canvas::Canvas;
+use crate::draw::{Anchor, TextOptions};
+use crate::widgets::canvas::{Canvas, Faded};
 use crate::widgets::effects::{PillLine, pill_line_path};
 use crate::widgets::media_page::{MediaPage, draw_pin_badge};
 use crate::widgets::notch_chrome::{
@@ -73,6 +74,8 @@ pub(crate) struct Thumb {
     pub image: Image,
     /// Left and top in pill DIPs.
     pub at: (f32, f32),
+    /// The artwork's scale, `1.5` while the pointer rests on it (`AnimateThumbnailHover`).
+    pub scale: f32,
     /// The previous track's artwork while it crossfades out.
     pub prev: Option<Image>,
     /// The crossfade's opacities and scales.
@@ -178,6 +181,8 @@ pub(crate) struct PillIn {
     pub reduce_motion: bool,
     /// The privacy dot's opacity: hidden while the greeting plays, fading in after it.
     pub privacy_alpha: f32,
+    /// The thumbnail hover and the clipboard peek.
+    pub fx: super::pill_hover::Look,
 }
 
 /// The folded pill's feeds and state.
@@ -203,6 +208,8 @@ pub(crate) struct PillModel {
     switch: RefCell<ThumbSwitch>,
     /// The artwork switched: the shell plays the track-change bounce.
     bounce: Cell<bool>,
+    /// DIPs the hover made the pill taller than at rest, so the artwork keeps its place.
+    grow_h: Cell<f32>,
 }
 
 impl PillModel {
@@ -225,6 +232,7 @@ impl PillModel {
             send_since: Cell::new(0.0),
             switch: RefCell::new(ThumbSwitch::default()),
             bounce: Cell::new(false),
+            grow_h: Cell::new(0.0),
         }
     }
 
@@ -280,6 +288,19 @@ impl PillModel {
         self.compact_shown.get()
     }
 
+    /// The visualizer's check mark while the clipboard peek shows.
+    pub(crate) fn set_copied(&self, copied: bool) {
+        self.visualizer.borrow_mut().set_copied_feedback(copied);
+    }
+
+    /// The track title on show.
+    fn title(&self) -> String {
+        if debug_samples::pill_sample().is_some() {
+            return "Midnight City".to_owned();
+        }
+        self.media.compact_state().0
+    }
+
     /// Whether the media session plays, as the pill shows it.
     pub(crate) fn media_playing(&self) -> bool {
         if debug_samples::pill_sample() == Some(PillContent::Music) {
@@ -317,7 +338,7 @@ impl PillModel {
         if !self.compact_shown.get() {
             return false;
         }
-        let place = compact_placement(size.1);
+        let place = compact_placement(size.1 - self.grow_h.get());
         (place.thumb_left..=place.thumb_left + THUMB_SIZE).contains(&x)
             && (place.thumb_top..=place.thumb_top + THUMB_SIZE).contains(&y)
     }
@@ -549,6 +570,7 @@ impl PillModel {
     pub(crate) fn frame(&self, input: &PillIn, now_ms: f64) -> PillFrame {
         let s = input.scale;
         self.pointer.set(input.pointer);
+        self.grow_h.set(input.fx.grow.1);
         let cx = PillCx::new(s);
         let sampled =
             debug_samples::pill_sample().map(|_| debug_samples::pill_time(LocalTime::now()));
@@ -559,7 +581,7 @@ impl PillModel {
                 left: 0.0,
                 top: 0.0,
                 right: input.size.0 * s,
-                bottom: input.size.1 * s,
+                bottom: (input.size.1 - input.fx.grow.1) * s,
             },
             time: &time,
             input,
@@ -783,7 +805,11 @@ impl PillModel {
 
     /// The thin line inside the pill's bottom edge, which carries the music ripple and its tint.
     fn pill_line(&self, scene: &Scene<'_>) -> Result<()> {
-        let area = scene.area;
+        // The line hugs the grown body's bottom edge; the rest of the content stays at the resting height.
+        let area = RectF {
+            bottom: scene.input.size.1 * scene.cx.scale(),
+            ..scene.area
+        };
         let cfg = crate::settings_ui::live::current();
         if !cfg.pill_show_line || self.content() == PillContent::Pet {
             return Ok(());
@@ -829,37 +855,43 @@ impl PillModel {
             return Ok(None);
         }
         let s = cx.scale();
-        let place = compact_placement((area.bottom - area.top) / s);
+        let fx = scene.input.fx;
+        let rest_h = (area.bottom - area.top) / s;
+        let place = compact_placement(rest_h);
         let at = (
             area.left + place.thumb_left * s,
             area.top + place.thumb_top * s,
         );
-        let size = THUMB_SIZE * s;
+        let size = THUMB_SIZE * s * fx.thumb_scale;
+        let faded = Faded::new(cx, fx.thumb_alpha);
         let mut thumb = None;
         if let Some(art) = self.media.pill_art() {
             draw_pin_badge(
-                cx,
+                &faded,
                 (at.0 + size, at.1 + size),
-                THUMB_SIZE,
+                THUMB_SIZE * fx.thumb_scale,
                 self.media.pill_pin_reveal(),
             )?;
             let image = self.image(&art);
-            let (prev, look) = self.switch.borrow_mut().step(art.generation, &image, scene.now);
+            let (prev, mut look) = self.switch.borrow_mut().step(art.generation, &image, scene.now);
+            look.alpha *= fx.thumb_alpha;
+            look.prev_alpha *= fx.thumb_alpha;
             if prev.is_some() && look.prev_alpha >= 1.0 {
                 self.bounce.set(true);
             }
             thumb = Some(Thumb {
                 image,
                 at: (at.0 / s, at.1 / s),
+                scale: fx.thumb_scale,
                 prev,
                 look,
             });
         } else {
             // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.
-            cx.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s, theme::track())?;
+            faded.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s * fx.thumb_scale, theme::track())?;
             let glyph = size * 0.55;
             let inset = (size - glyph) / 2.0;
-            cx.icon(
+            faded.icon(
                 icon_data::THUMBNAIL_FALLBACK,
                 (at.0 + inset, at.1 + inset, glyph, glyph),
                 theme::ink_dim(),
@@ -872,7 +904,46 @@ impl PillModel {
         self.visualizer
             .borrow()
             .draw_canvas(cx, origin, theme::accent())?;
+        self.draw_compact_text(scene, &place)?;
         Ok(thumb)
+    }
+
+    /// The hover title under the artwork and the peek's "Copied" (`CompactTitleMarquee`, `ClipboardCopiedText`).
+    fn draw_compact_text(
+        &self,
+        scene: &Scene<'_>,
+        place: &crate::visualizer_math::CompactPlacement,
+    ) -> Result<()> {
+        let (cx, area, fx) = (scene.cx, scene.area, scene.input.fx);
+        let s = cx.scale();
+        if fx.text_alpha > 0.01 {
+            let label = crate::i18n::tr("clipboard.copied");
+            let label = label.trim_start_matches(['✓', ' ']);
+            let faded = Faded::new(cx, fx.text_alpha);
+            let block = crate::widgets::canvas::text(label, 11.0, theme::ink(), &faded);
+            let at = (
+                area.left + (place.thumb_left + fx.text_dx) * s,
+                area.top + (place.thumb_top + THUMB_SIZE / 2.0 + 2.0) * s,
+            );
+            faded.text_anchored(&block, at, Anchor::Left)?;
+        }
+        if fx.info > 0.01 {
+            let title = self.title();
+            let faded = Faded::new(cx, fx.info);
+            let block = crate::widgets::canvas::text(&title, 10.5, theme::ink(), &faded);
+            // Below the artwork's row: 14 DIPs of margin, the 2 of the canvas and the line's half height.
+            let at = (
+                (area.left + area.right) / 2.0,
+                area.top + (place.thumb_top + THUMB_SIZE + 14.0 + 2.0 + 8.0) * s,
+            );
+            let width = (area.right - area.left - 8.0 * s).max(0.0);
+            faded.text_with(
+                &block,
+                at,
+                TextOptions { anchor: Anchor::Center, italic: false, max_width: Some(width) },
+            )?;
+        }
+        Ok(())
     }
 
     /// `art` as a Slint image, decoded once per generation.

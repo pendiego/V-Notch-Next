@@ -34,6 +34,10 @@ export global NotchBridge {
     in property <string> sag-path;
     in property <float> notch-alpha: 1;
     in property <float> content-alpha: 0;
+    // The folded content's entrance after a collapse, and `HoverGlow`'s opacity.
+    in property <float> pill-alpha: 1;
+    in property <float> pill-scale: 1;
+    in property <float> glow-alpha: 0;
     // The Liquid Glass skin (`src/glass.rs`): a translucent body, its outline and the specular sheen.
     in property <bool> glass;
     in property <color> glass-fill;
@@ -444,18 +448,46 @@ export component NotchShell {
         }
 
         // The folded pill's content (rows pushed by `src/notch_ui/pill.rs` only while the pill shows).
-        PillScene {
+        Rectangle {
             x: NotchBridge.notch-x;
             y: NotchBridge.notch-y;
             width: NotchBridge.notch-w;
             height: NotchBridge.notch-h;
-            items: PillBridge.items;
+            opacity: NotchBridge.pill-alpha;
+            transform-scale: NotchBridge.pill-scale;
+            PillScene {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                items: PillBridge.items;
+            }
+            PillThumb {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+            }
         }
-        PillThumb {
+
+        // `HoverGlow`: a soft white light from the top centre while the pointer rests on the pill.
+        if NotchBridge.glow-alpha > 0.002: Rectangle {
             x: NotchBridge.notch-x;
             y: NotchBridge.notch-y;
             width: NotchBridge.notch-w;
             height: NotchBridge.notch-h;
+            border-radius: NotchBridge.radius;
+            clip: true;
+            opacity: NotchBridge.glow-alpha;
+            Rectangle {
+                width: self.height;
+                height: parent.width * 1.27;
+                x: (parent.width - self.width) / 2;
+                y: -self.height / 2;
+                transform-scale-y: (parent.height * 1.1) / (parent.width * 0.9);
+                // ds-allow: HoverGlow's own white stops (#28/#08/#00), not a theme colour
+                background: @radial-gradient(circle, #FFFFFF28 0%, #FFFFFF08 65%, #FFFFFF00 100%);
+            }
         }
 
         // Timer completion overlay on the folded pill (wave N1, `notch_ui/pages/timer.rs`).

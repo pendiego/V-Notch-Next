@@ -18,6 +18,8 @@ use super::pages::{self, NotchPage, PageCx};
 use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
 use super::pill_gesture::{GestureFx, Outcome, Pulse};
+use super::pill_hover::Fx;
+use crate::visualizer_math::{THUMB_RADIUS, THUMB_SIZE};
 use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
 use crate::notch::pin;
@@ -156,6 +158,15 @@ pub(crate) struct Shell {
     look: PillLook,
     /// The folded pill's swipe, double-tap and bounce feedback.
     gesture: GestureFx,
+    /// The thumbnail hover and the clipboard peek.
+    fx: Fx,
+    /// When the last collapse began, while the folded content is still entering.
+    collapsed_at: Option<f64>,
+    was_expanded: bool,
+    /// Copies saved by the clipboard feed, drained each frame.
+    clip_events: std::sync::mpsc::Receiver<crate::clipboard_feed::FeedEvent>,
+    /// The visualizer's check mark as last pushed.
+    copied_shown: bool,
     /// Pixels per DIP of the monitor the notch is on; the pill's painters draw in pixels.
     scale: f32,
     last_accent: Option<(u8, u8, u8)>,
@@ -201,6 +212,11 @@ impl Shell {
             saver_seen: false,
             look: PillLook::Notch,
             gesture: GestureFx::default(),
+            fx: Fx::default(),
+            collapsed_at: None,
+            was_expanded: false,
+            clip_events: crate::clipboard_feed::subscribe(),
+            copied_shown: false,
             scale: 1.0,
             last_accent: None,
             last_theme: "",
@@ -649,9 +665,60 @@ impl Shell {
             && (at_rest.x..=at_rest.x + at_rest.w).contains(&input.cursor.0)
             && (at_rest.y..=at_rest.y + at_rest.h).contains(&input.cursor.1);
         self.rt.set_hover(hovered, &self.metrics);
+        let fx_now = crate::easing::now_ms();
+        let music_folded = look == PillLook::Notch
+            && !covered
+            && !self.rt.is_expanded()
+            && !self.rt.animating()
+            && self.rt.wants_shown()
+            && self.pill.compact_shown();
+        let copied = self
+            .clip_events
+            .try_iter()
+            .any(|e| matches!(e, crate::clipboard_feed::FeedEvent::Captured(_)));
+        if copied && !self.rt.is_expanded() && !self.rt.animating() && !covered {
+            self.gesture.pulse(Pulse::ClipboardPeek, fx_now);
+            if self.pill.compact_shown() {
+                self.fx.peek(fx_now);
+            }
+        }
+        if !music_folded {
+            self.fx.cancel_peek();
+        }
+        // Snapshots: `VNOTCH_PILL_FX=hover|peek` with `--pill music` shows the state settled.
+        let forced = crate::debug_samples::pill_fx().filter(|_| music_folded);
+        if forced == Some("peek") && !self.fx.peeking() {
+            self.fx.peek(fx_now - 800.0);
+        }
+        let island = self.metrics.island;
+        let (gw, gh) = if island { (24.0, 22.0) } else { (32.0, 36.0) };
+        let want_hover = music_folded && !self.fx.peeking() && !cfg.enable_hover_expand && {
+            let (px, py) = (input.cursor.0 - at_rest.x, input.cursor.1 - at_rest.y);
+            if self.fx.hovered() {
+                // The exit zone is the grown pill plus 22 DIPs (`CompactThumbnailHoverExitMargin`).
+                (-22.0 - gw / 2.0..=at_rest.w + gw / 2.0 + 22.0).contains(&px)
+                    && (-22.0..=at_rest.h + gh + 22.0).contains(&py)
+            } else {
+                self.pill.thumb_at(px as f32, py as f32, (at_rest.w as f32, at_rest.h as f32))
+            }
+        };
+        let want_hover = want_hover || forced == Some("hover");
+        if want_hover && !self.fx.hovered() && forced.is_some() {
+            self.fx.set_hover(true, fx_now - 1e4);
+        }
+        self.fx.set_hover(want_hover, fx_now);
+        self.fx.set_glow(hovered, fx_now);
+        let fx_live = self.fx.animating(fx_now);
+        let fx_look = self.fx.look(fx_now, island);
         let reveal = self.rt.reveal();
         if look == PillLook::Notch {
             o.width *= 1.0 + (reveal.hover_scale - 1.0) * (1.0 - f64::from(o.content_alpha));
+            if o.content_alpha <= 0.01 {
+                o.width += f64::from(fx_look.grow.0);
+                o.height += f64::from(fx_look.grow.1);
+                let grown = f64::from(fx_look.grow.1) / gh;
+                o.radius += (if island { o.height / 2.0 } else { 24.0 } - o.radius) * grown;
+            }
         }
         // Auto-hide: the notch slides up out of the screen by its height plus 10 DIPs while it fades.
         self.sliding = reveal.shown < 1.0;
@@ -676,6 +743,10 @@ impl Shell {
         bridge.set_ears(ears);
         bridge.set_notch_alpha(o.notch_alpha);
         bridge.set_content_alpha(o.content_alpha);
+        bridge.set_glow_alpha(self.fx.glow(fx_now));
+        let (pill_alpha, pill_scale) = self.pill_enter(fx_now, self.rt.is_expanded());
+        bridge.set_pill_alpha(pill_alpha);
+        bridge.set_pill_scale(pill_scale);
         let gesture_now = crate::easing::now_ms();
         if self.pill.take_track_bounce() && !self.rt.is_expanded() {
             self.gesture.pulse(Pulse::TrackChange, gesture_now);
@@ -685,7 +756,11 @@ impl Shell {
         bridge.set_gesture_dx(gesture.dx);
         bridge.set_gesture_sx(gesture.sx);
         bridge.set_gesture_sy(gesture.sy);
-        let mut wake = if self.rt.animating() || self.rt.ambient_animating() || gesture_live {
+        if fx_look.copied != self.copied_shown {
+            self.copied_shown = fx_look.copied;
+            self.pill.set_copied(fx_look.copied);
+        }
+        let mut wake = if self.rt.animating() || self.rt.ambient_animating() || gesture_live || fx_live || self.collapsed_at.is_some() {
             Wake::Frame
         } else {
             Wake::Idle
@@ -736,7 +811,7 @@ impl Shell {
         }
         let pill_bridge = cx.ui.global::<PillBridge<'_>>();
         if let (true, false, Some(motion)) = (folded, hidden, motion) {
-            let pill_in = self.pill_in(&rect, input.cursor, motion);
+            let pill_in = self.pill_in(&rect, input.cursor, motion, fx_look);
             wake = wake.min(self.push_pill(&pill_bridge, &pill_in, now_ms));
         } else if !self.pill_rows.is_empty() || self.thumb_shown {
             self.pill_rows.clear();
@@ -782,6 +857,30 @@ impl Shell {
         FrameOut { rect, wake }
     }
 
+    /// The folded content's entrance after a collapse (`CollapseNotch`): the music layout fades in after 180 ms over
+    /// 220 ms (power-out 3), any other content over 400 ms with a spring zoom from 0.8. Returns opacity and scale.
+    #[allow(clippy::cast_possible_truncation, reason = "opacity and scale fit in f32")]
+    fn pill_enter(&mut self, now: f64, expanded: bool) -> (f32, f32) {
+        if expanded {
+            self.collapsed_at = None;
+        } else if self.was_expanded {
+            self.collapsed_at = Some(now);
+        }
+        self.was_expanded = expanded;
+        let Some(at) = self.collapsed_at else {
+            return (1.0, 1.0);
+        };
+        let e = now - at;
+        let music = self.pill.compact_shown();
+        let (delay, fade_ms) = if music { (180.0, 220.0) } else { (0.0, 400.0) };
+        let alpha = Ease::PowerOut(3.0).apply((e - delay) / fade_ms);
+        let scale = if music { 1.0 } else { 0.8 + 0.2 * Ease::Spring.apply(e / 400.0) };
+        if e >= delay + fade_ms.max(400.0) {
+            self.collapsed_at = None;
+        }
+        (alpha as f32, scale as f32)
+    }
+
     /// How often the moving liquid edge ticks: at [`LIQUID_PERIOD`] while the pointer pulls it or the music ripples
     /// it; else as often as the drift moves it [`DRIFT_STEP_PX`], at most [`DRIFT_PERIOD_MAX`] apart. `None` when
     /// nothing moves it (a flat wave).
@@ -804,7 +903,13 @@ impl Shell {
 
     /// What the pill draws with this frame: its size, the pointer in it and the liquid edge's motion.
     #[allow(clippy::cast_possible_truncation, reason = "DIP geometry fits in f32")]
-    fn pill_in(&self, rect: &NotchRect, cursor: (f64, f64), motion: PillMotion) -> PillIn {
+    fn pill_in(
+        &self,
+        rect: &NotchRect,
+        cursor: (f64, f64),
+        motion: PillMotion,
+        fx: super::pill_hover::Look,
+    ) -> PillIn {
         PillIn {
             size: (rect.w as f32, rect.h as f32),
             scale: self.scale,
@@ -812,6 +917,7 @@ impl Shell {
             motion,
             reduce_motion: self.saver_seen,
             privacy_alpha: self.overlays.privacy_alpha(),
+            fx,
         }
     }
 
@@ -827,6 +933,8 @@ impl Shell {
                 bridge.set_thumb(thumb.image.clone());
                 bridge.set_thumb_x(thumb.at.0);
                 bridge.set_thumb_y(thumb.at.1);
+                bridge.set_thumb_size(THUMB_SIZE * thumb.scale);
+                bridge.set_thumb_radius(THUMB_RADIUS * thumb.scale);
                 bridge.set_thumb_visible(true);
             }
             None => bridge.set_thumb_visible(false),
