@@ -127,6 +127,8 @@ pub enum Job {
     EmptyTrayIds,
     /// Creates a custom label.
     CreateLabel(String),
+    /// Saves the chip order.
+    SetCategoryOrder(Vec<String>),
     /// Unlocks Private, creating the PIN when `create` is set. The digits are wiped after use.
     Unlock(Vec<u8>, bool),
     /// Locks Private; `true` also deletes it and its PIN.
@@ -196,6 +198,8 @@ pub enum Reply {
     EmptyTray(Vec<EntryId>),
     /// A created label, or why not.
     Label(Result<ClipboardLabel, LabelFailure>),
+    /// A chip order write finished, saved or not.
+    OrderSaved,
     /// The outcome of an unlock attempt; `None` when the store failed.
     Unlock(Option<ClipboardUnlockResult>),
     /// A capture over the size threshold waits for approval.
@@ -290,6 +294,7 @@ fn handle_write(ctx: &Ctx<'_>, job: Job) {
         Job::Delete(ids) => delete(ctx, &ids),
         Job::EmptyTrayIds => ctx.reply(Reply::EmptyTray(empty_tray_ids(ctx.host))),
         Job::CreateLabel(name) => create_label(ctx, &name),
+        Job::SetCategoryOrder(order) => set_category_order(ctx, order),
         Job::Unlock(pin, create) => unlock(ctx, pin, create),
         Job::Lock(reset) => match ctx.host.lock(reset) {
             Ok(()) => ctx.changed(),
@@ -610,6 +615,16 @@ fn empty_tray_ids(host: &ClipboardStoreHost) -> Vec<EntryId> {
         offset = page.next_offset;
     }
     ids
+}
+
+fn set_category_order(ctx: &Ctx<'_>, order: Vec<String>) {
+    let mut cmd = command("setCategoryOrder", None, None);
+    cmd.category_order = Some(order);
+    match ctx.host.update(cmd) {
+        Ok(_) => ctx.changed(),
+        Err(e) => ctx.fail("category order", &e),
+    }
+    ctx.reply(Reply::OrderSaved);
 }
 
 fn create_label(ctx: &Ctx<'_>, name: &str) {

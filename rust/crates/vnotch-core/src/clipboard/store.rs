@@ -3054,6 +3054,20 @@ mod tests {
 
     #[cfg_attr(miri, ignore)]
     #[test]
+    fn category_order_survives_a_restart() {
+        let root = temp_store_root("cat_order");
+        let (mut store, _) = make_test_store(root.clone(), ClipboardPolicy::default());
+        assert!(store.category_order().is_empty());
+        let order = vec!["Text".to_owned(), "All".to_owned(), "Pin".to_owned()];
+        store.set_category_order(order.clone()).unwrap();
+        drop(store);
+        let (store, _) = make_test_store(root.clone(), ClipboardPolicy::default());
+        assert_eq!(store.category_order(), order.as_slice());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg_attr(miri, ignore)]
+    #[test]
     fn parent_folder_import_excludes_store_root_and_bad_category_order_falls_back() {
         let parent = temp_store_root("parent_excl");
         let hist = parent.join("history");

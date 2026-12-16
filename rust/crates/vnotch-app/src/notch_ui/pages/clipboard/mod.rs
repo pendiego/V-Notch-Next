@@ -16,10 +16,12 @@
 //! Offscreen snapshots: `VNOTCH_CLIPBOARD_SNAPSHOT=<steps>` makes the first sync wait for the store and apply the
 //! comma-separated fixture steps listed in [`fixture`]; the data folder is `%LOCALAPPDATA%\V-Notch`.
 
+mod chip_reorder;
 mod dash;
 mod fields;
 mod fixture;
 mod layout;
+mod motion;
 #[cfg(windows)]
 mod listener;
 mod push;
@@ -57,20 +59,11 @@ const IDLE_WAKE: Duration = Duration::from_millis(120);
 const BUSY_FOR: Duration = Duration::from_millis(1500);
 /// Decoded thumbnails kept beyond the cards in view.
 const IMAGE_LIMIT: usize = 48;
-/// Movement that turns a press on the chip row into a drag (`SystemParameters.MinimumHorizontalDragDistance`).
-const DRAG_THRESHOLD: f32 = 4.0;
 
 /// An open card menu: what its commands act on and which command each row is.
 struct Menu {
     ids: Vec<EntryId>,
     actions: Vec<Option<MenuAction>>,
-}
-
-/// A press on the chip row: once it moves it scrolls the row; otherwise the release clicks the chip.
-struct ChipDrag {
-    start_x: f32,
-    start_offset: f32,
-    moved: bool,
 }
 
 /// What the Slint side of the page keeps between ticks.
@@ -101,7 +94,10 @@ struct Local {
     details: Option<(u64, bool)>,
     /// Search, label, PIN and reset fields.
     mirrors: [Mirror; 4],
-    chip_drag: Option<ChipDrag>,
+    /// The chip row's press, drag-reorder and landing.
+    chips: chip_reorder::Chips,
+    /// The card motion of the strip (leaving cards, glides, reveals).
+    strip: push::Strip,
 }
 
 /// The model and the Slint side's state, shared with the bridge callbacks.
@@ -195,7 +191,7 @@ impl Shared {
             local.last = None;
             local.row_ids.clear();
             local.busy_until = None;
-            local.chip_drag = None;
+            local.chips = chip_reorder::Chips::default();
             local.mirrors = Default::default();
         }
     }
@@ -204,6 +200,7 @@ impl Shared {
     fn clear_bridge(b: &ClipboardBridge<'_>) {
         push::close_menu(b);
         push::clear(b);
+        chip_reorder::clear_bridge(b);
         for field in FIELDS {
             write_field(b, field, ("", 0, 0));
         }
@@ -276,7 +273,7 @@ impl Shared {
         }
         let view = self.page.slint_view();
         let images = self.images_for(&view, scale);
-        let (last, menu_ids, thumbs_changed, busy) = {
+        let (last, menu_ids, thumbs_changed, busy, mut strip) = {
             let mut local = self.local.borrow_mut();
             let thumbs_changed = local.pushed_thumbs_rev != local.thumbs_rev;
             local.pushed_thumbs_rev = local.thumbs_rev;
@@ -284,9 +281,15 @@ impl Shared {
             local.row_ids = view.cards.iter().map(|c| c.id).collect();
             let menu_ids = local.menu.as_ref().map_or_else(Vec::new, |m| m.ids.clone());
             let busy = local.busy_until.is_some_and(|until| now < until);
-            (local.last.take(), menu_ids, thumbs_changed, busy)
+            (
+                local.last.take(),
+                menu_ids,
+                thumbs_changed,
+                busy,
+                std::mem::take(&mut local.strip),
+            )
         };
-        push::push_view(
+        let cards_moving = push::push_view(
             b,
             &view,
             last.as_ref(),
@@ -295,17 +298,23 @@ impl Shared {
                 menu_ids: &menu_ids,
                 thumbs_changed,
             },
+            &mut strip,
         );
         self.push_details(b, &view);
         self.push_fields(b);
-        let wake = if view.animating {
+        let chips_moving = self.tick_chips(b, now);
+        let wake = if view.animating || cards_moving || chips_moving {
             Wake::Frame
         } else if view.timed || busy {
             Wake::After(BUSY_WAKE)
         } else {
             Wake::After(IDLE_WAKE)
         };
-        self.local.borrow_mut().last = Some(view);
+        {
+            let mut local = self.local.borrow_mut();
+            local.last = Some(view);
+            local.strip = strip;
+        }
         wake
     }
 
@@ -427,37 +436,6 @@ impl Shared {
             _ => return,
         };
         self.page.slint_card_key(key);
-    }
-
-    fn chip_move(&self, x: f32) {
-        let mut local = self.local.borrow_mut();
-        let Some(drag) = local.chip_drag.as_mut() else {
-            return;
-        };
-        let dx = x - drag.start_x;
-        if !drag.moved && dx.abs() < DRAG_THRESHOLD {
-            return;
-        }
-        drag.moved = true;
-        let requested = drag.start_offset - dx;
-        drop(local);
-        self.page.slint_drag_chips(requested);
-    }
-
-    /// Ends a press on the chip row. A click (no drag) on a chip picks it; a click on the row's background returns its
-    /// window x, so the caller hands it to the shell like a press on the notch body.
-    fn chip_release(&self, index: i32) -> Option<f32> {
-        let drag = self.local.borrow_mut().chip_drag.take()?;
-        if drag.moved {
-            return None;
-        }
-        match usize::try_from(index) {
-            Ok(i) => {
-                self.press(Hit::Chip(i));
-                None
-            }
-            Err(_) => Some(drag.start_x),
-        }
     }
 
     fn delete_or_empty(&self) {
@@ -592,17 +570,9 @@ impl NotchPage for Clipboard {
         let l = link.clone();
         b.on_delete_or_empty(move || l.run(|s, _| s.delete_or_empty()));
         let l = link.clone();
-        b.on_chip_press(move |x| {
-            l.run(|s, _| {
-                s.local.borrow_mut().chip_drag = Some(ChipDrag {
-                    start_x: x,
-                    start_offset: s.page.slint_chip_pos(),
-                    moved: false,
-                });
-            });
-        });
+        b.on_chip_press(move |x, row_x, chip| l.run(|s, b| s.chip_press(b, x, row_x, chip)));
         let l = link.clone();
-        b.on_chip_move(move |x| l.run(|s, _| s.chip_move(x)));
+        b.on_chip_move(move |x, row_x, row_y| l.run(|s, b| s.chip_move(b, x, row_x, row_y)));
         let l = link.clone();
         let ui = cx.ui.as_weak();
         b.on_chip_release(move |i| {
@@ -618,6 +588,8 @@ impl NotchPage for Clipboard {
         });
         let l = link.clone();
         b.on_chips_width(move |w| l.run(|s, _| s.page.slint_chips_width(w)));
+        let l = link.clone();
+        b.on_chip_width(move |i, w| l.run(|s, _| s.chip_width(i, w)));
         let ui = cx.ui.as_weak();
         b.on_body_pointer(move |kind, button, x, y| {
             if let Some(ui) = ui.upgrade() {

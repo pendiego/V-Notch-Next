@@ -12,10 +12,12 @@ export component T inherits Text {
 }
 
 // Fades its children in (and lifts them `drift` DIPs) when it appears: the original tray's `AnimateLayer` entrance
-// (380 ms ease-out, 6 DIP drift). Slint drops a layer the moment its `if` ends, so the exit is not drawn.
+// (380 ms ease-out, 6 DIP drift). Slint drops a layer the moment its `if` ends, so Rust keeps the layer up and sets
+// `leaving` for the exit (180 ms ease-in fade); a leaving layer swallows input.
 export component Enter inherits Rectangle {
     in property <length> drift: 6px;
     in property <duration> wait: 0ms;
+    in property <bool> leaving;
     property <bool> landed: !ClipboardBridge.motion;
     // A first frame at rest, then the move: a timer, because a value set in `init` never animates.
     Timer {
@@ -25,11 +27,11 @@ export component Enter inherits Rectangle {
             root.landed = true;
         }
     }
-    opacity: root.landed ? 1.0 : 0.0;
+    opacity: root.landed && !root.leaving ? 1.0 : 0.0;
     animate opacity {
-        duration: Midnight.dur-enter;
-        delay: root.wait;
-        easing: Midnight.ease-out;
+        duration: root.leaving ? Midnight.dur-base : Midnight.dur-enter;
+        delay: root.leaving ? 0ms : root.wait;
+        easing: root.leaving ? Midnight.ease-in : Midnight.ease-out;
     }
     Rectangle {
         y: root.landed ? 0px : root.drift;
@@ -42,6 +44,7 @@ export component Enter inherits Rectangle {
         }
         @children
     }
+    if root.leaving: TouchArea { }
 }
 
 // A symbol from the 16-unit grid (`src/tray_icon_data.rs`, even-odd fill).

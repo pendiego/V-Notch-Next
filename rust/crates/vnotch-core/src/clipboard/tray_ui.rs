@@ -391,6 +391,117 @@ pub fn compute_category_gap_x(input: CategoryGapInput) -> f64 {
     }
 }
 
+/// Moves `id` in front of `before_id` (`None` for the end) in `order` (`ApplyCategoryMove`).
+/// Returns whether the order changed; an unknown `id` or `before_id` changes nothing.
+pub fn apply_category_move(order: &mut Vec<String>, id: &str, before_id: Option<&str>) -> bool {
+    let count = i32::try_from(order.len()).unwrap_or(i32::MAX);
+    let Some(source) = order.iter().position(|c| c == id) else {
+        return false;
+    };
+    let before = match before_id {
+        None => -1,
+        Some(b) => order
+            .iter()
+            .position(|c| c == b)
+            .map_or(count, |i| i32::try_from(i).unwrap_or(count)),
+    };
+    let (destination, changed) =
+        resolve_category_move(count, i32::try_from(source).unwrap_or(-1), before);
+    if !changed {
+        return false;
+    }
+    let item = order.remove(source);
+    order.insert(usize::try_from(destination).unwrap_or(0), item);
+    true
+}
+
+/// What the chip row shows for one pointer position while a chip is dragged (`UpdateCategoryReorder`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CategoryDragPlan {
+    /// The pointer is inside the chip row: dropping here moves the chip.
+    pub valid: bool,
+    /// Ghost position and opacity in the row's coordinates.
+    pub ghost_left: f64,
+    /// See [`Self::ghost_left`].
+    pub ghost_top: f64,
+    /// See [`Self::ghost_left`].
+    pub ghost_opacity: f64,
+    /// The chip the dragged one lands in front of; `None` for the end.
+    pub before: Option<usize>,
+    /// Where the dragged chip would sit after the drop.
+    pub destination: usize,
+    /// The x shift of every chip (the dragged one stays 0).
+    pub shifts: Vec<f64>,
+    /// Left edge of the marker that shows the free slot.
+    pub gap_x: f64,
+}
+
+/// Plans the chip row for a drag of chip `source`. `origins` and `widths` are the chips' slots in the
+/// row's viewport, `spacing` the gap between them, `grip_x` where the pointer holds the dragged chip.
+#[must_use]
+pub fn plan_category_drag(
+    origins: &[f64],
+    widths: &[f64],
+    spacing: f64,
+    source: usize,
+    (point_x, point_y): (f64, f64),
+    grip_x: f64,
+    (view_w, view_h): (f64, f64),
+) -> Option<CategoryDragPlan> {
+    let count = origins.len().min(widths.len());
+    if source >= count {
+        return None;
+    }
+    let ghost = eval_category_ghost(CategoryGhostInput {
+        point_x,
+        point_y,
+        grip_x,
+        scroll_width: view_w,
+        scroll_height: view_h,
+        source_height: view_h,
+        state_valid: true,
+    });
+    // The slots keep their pre-drag geometry, so crossing wide chips does not jitter.
+    let before = (0..count)
+        .filter(|&i| i != source)
+        .find(|&i| point_x < origins[i] + widths[i] / 2.0);
+    let before_index = before.map_or(-1, |i| i32::try_from(i).unwrap_or(-1));
+    let source_i = i32::try_from(source).unwrap_or(0);
+    let (destination, _) =
+        resolve_category_move(i32::try_from(count).unwrap_or(0), source_i, before_index);
+    let span = widths[source] + spacing;
+    let shifts = (0..count)
+        .map(|i| {
+            compute_category_preview_shift(
+                i32::try_from(i).unwrap_or(0),
+                source_i,
+                destination,
+                span,
+            )
+        })
+        .collect();
+    let last = count - 1;
+    let gap_x = compute_category_gap_x(CategoryGapInput {
+        source_index: source_i,
+        before_index,
+        before_origin_x: before.map_or(0.0, |i| origins[i]),
+        last_origin_x: origins[last],
+        last_width: widths[last],
+        last_margin_right: spacing,
+        span,
+    });
+    Some(CategoryDragPlan {
+        valid: ghost.reorder_valid,
+        ghost_left: ghost.ghost_left,
+        ghost_top: ghost.ghost_top,
+        ghost_opacity: ghost.ghost_opacity,
+        before,
+        destination: usize::try_from(destination).unwrap_or(source),
+        shifts,
+        gap_x,
+    })
+}
+
 /// Input parameters for [`step_category_frame`] and [`step_cards_frame`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScrollStepInput {
@@ -554,5 +665,77 @@ mod tests {
             })
             .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod category_drag_tests {
+    use super::*;
+
+    fn order(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn move_in_front_of_a_chip_and_to_the_end() {
+        let mut o = order(&["All", "Pin", "Text", "Image"]);
+        assert!(apply_category_move(&mut o, "All", Some("Image")));
+        assert_eq!(o, order(&["Pin", "Text", "All", "Image"]));
+        assert!(apply_category_move(&mut o, "Pin", None));
+        assert_eq!(o, order(&["Text", "All", "Image", "Pin"]));
+        assert!(apply_category_move(&mut o, "Pin", Some("Text")));
+        assert_eq!(o, order(&["Pin", "Text", "All", "Image"]));
+    }
+
+    #[test]
+    fn moves_that_change_nothing_are_refused() {
+        let mut o = order(&["All", "Pin", "Text"]);
+        assert!(!apply_category_move(&mut o, "Pin", Some("Pin")));
+        assert!(!apply_category_move(&mut o, "Pin", Some("Text")));
+        assert!(!apply_category_move(&mut o, "Text", None));
+        assert!(!apply_category_move(&mut o, "Nope", None));
+        assert!(!apply_category_move(&mut o, "Pin", Some("Nope")));
+        assert_eq!(o, order(&["All", "Pin", "Text"]));
+    }
+
+    #[test]
+    fn drag_plan_shifts_the_chips_between_and_marks_the_slot() {
+        // Four chips 60 wide with 8 between: origins 0, 68, 136, 204.
+        let origins = [0.0, 68.0, 136.0, 204.0];
+        let widths = [60.0; 4];
+        // Chip 0 held at its left edge, pointer over chip 2's left half: lands in front of chip 2.
+        let plan = plan_category_drag(&origins, &widths, 8.0, 0, (140.0, 12.0), 10.0, (400.0, 24.0))
+            .unwrap();
+        assert!(plan.valid);
+        assert_eq!(plan.before, Some(2));
+        assert_eq!(plan.destination, 1);
+        assert_eq!(plan.shifts, vec![0.0, -68.0, 0.0, 0.0]);
+        assert!((plan.gap_x - 68.0).abs() < 1e-9);
+        assert!((plan.ghost_left - 130.0).abs() < 1e-9);
+        // Past the last chip: the end slot.
+        let plan = plan_category_drag(&origins, &widths, 8.0, 0, (390.0, 12.0), 10.0, (400.0, 24.0))
+            .unwrap();
+        assert_eq!(plan.before, None);
+        assert_eq!(plan.destination, 3);
+        assert_eq!(plan.shifts, vec![0.0, -68.0, -68.0, -68.0]);
+        assert!((plan.gap_x - 204.0).abs() < 1e-9);
+        // Dragging a later chip to the front shifts the earlier ones right.
+        let plan = plan_category_drag(&origins, &widths, 8.0, 3, (5.0, 12.0), 10.0, (400.0, 24.0))
+            .unwrap();
+        assert_eq!(plan.before, Some(0));
+        assert_eq!(plan.destination, 0);
+        assert_eq!(plan.shifts, vec![68.0, 68.0, 68.0, 0.0]);
+        assert!(plan.gap_x.abs() < 1e-9);
+    }
+
+    #[test]
+    fn drag_plan_is_invalid_outside_the_row() {
+        let origins = [0.0, 68.0];
+        let widths = [60.0; 2];
+        let plan = plan_category_drag(&origins, &widths, 8.0, 0, (50.0, 80.0), 5.0, (400.0, 24.0))
+            .unwrap();
+        assert!(!plan.valid);
+        assert!((plan.ghost_opacity - 0.5).abs() < f64::EPSILON);
+        assert!(plan_category_drag(&origins, &widths, 8.0, 2, (1.0, 1.0), 0.0, (4.0, 4.0)).is_none());
     }
 }

@@ -6,14 +6,14 @@ import { MButton } from "../../../theme/components.slint";
 import { ClipboardBridge, ClipCard } from "bridge.slint";
 import { T, Glyph, ClipField } from "parts.slint";
 
-// One header button: a 16 DIP symbol centred on `cx`, a 28 DIP hit square. They sit on the navigation row, right of the
-// tabs: the board has no such buttons, so they keep their place and take the board's inks.
+// One header button: a 16 DIP symbol centred on `cx`, a 28 DIP hit square. They sit on the section row (y 48), left of
+// the search: the navigation row above carries the shell's status icons and the battery, which they used to cover.
 component HeaderButton inherits Rectangle {
     in property <length> cx;
     in property <string> d;
     callback clicked();
     x: root.cx - 14px;
-    y: 14.3px - 14px;
+    y: 48px;
     width: 28px;
     height: 28px;
     Glyph {
@@ -35,22 +35,23 @@ export component Header inherits Rectangle {
     // An empty tray has nothing to clear, so the search takes the button's place.
     property <bool> can-clear: !(ClipboardBridge.card-count == 0 && !ClipboardBridge.searching);
     property <length> search-right: root.can-clear ? 528px : 600px;
+    property <length> actions-right: root.search-right - 200px - 8px;
     HeaderButton {
-        cx: 491px;
+        cx: root.actions-right - 14px - 56px;
         d: ClipboardBridge.icons.add;
         clicked => {
             ClipboardBridge.add-label();
         }
     }
     HeaderButton {
-        cx: 523px;
+        cx: root.actions-right - 14px - 28px;
         d: ClipboardBridge.icons.select-all;
         clicked => {
             ClipboardBridge.select-all();
         }
     }
     HeaderButton {
-        cx: 555px;
+        cx: root.actions-right - 14px;
         d: ClipboardBridge.icons.delete;
         clicked => {
             ClipboardBridge.delete-or-empty();
@@ -199,7 +200,9 @@ component EdgeFade inherits Rectangle {
         : @linear-gradient(90deg, Midnight.notch.with-alpha(0) 0%, Midnight.notch.with-alpha(0.47) 52%, Midnight.notch.with-alpha(0.9) 100%);
 }
 
-// The category chips (`MChip`: 24 high, text width + 22), scrolled by the wheel and by dragging, with an elastic edge.
+// The category chips (`MChip`: 24 high, text width + 22), scrolled by the wheel and by dragging the row, with an elastic
+// edge. Dragging a chip reorders it: a ghost follows the pointer, the others slide aside (170 ms) and a marker shows
+// the free slot (`ClipboardTray.Reorder` / `ReorderMotion`); Rust decides where everything goes.
 export component ChipRow inherits Rectangle {
     clip: true;
     property <length> row-w: row.preferred-width;
@@ -211,14 +214,14 @@ export component ChipRow inherits Rectangle {
         pointer-event(e) => {
             if e.button == PointerEventButton.left {
                 if e.kind == PointerEventKind.down {
-                    ClipboardBridge.chip-press(self.absolute-position.x + self.mouse-x);
+                    ClipboardBridge.chip-press(self.absolute-position.x + self.mouse-x, self.absolute-position.x - root.absolute-position.x + self.mouse-x, -1);
                 } else if e.kind == PointerEventKind.up {
                     ClipboardBridge.chip-release(-1);
                 }
             }
         }
         moved => {
-            ClipboardBridge.chip-move(self.absolute-position.x + self.mouse-x);
+            ClipboardBridge.chip-move(self.absolute-position.x + self.mouse-x, self.absolute-position.x - root.absolute-position.x + self.mouse-x, self.absolute-position.y - root.absolute-position.y + self.mouse-y);
         }
         scroll-event(e) => {
             ClipboardBridge.wheel(0, e.delta-y / 60px);
@@ -232,46 +235,111 @@ export component ChipRow inherits Rectangle {
         spacing: Midnight.sp-8;
         alignment: start;
         for chip[i] in ClipboardBridge.chips: Rectangle {
-            property <bool> hov: chip-ta.has-hover;
+            // The slot in the layout; the chip inside slides without moving it, so the slots keep their geometry.
             width: chip-label.preferred-width + 22px;
-            border-radius: self.height / 2;
-            background: chip.selected ? Midnight.accent-soft : Midnight.s2;
-            animate background {
-                duration: Midnight.dur-base;
-                easing: Midnight.ease-out;
+            init => {
+                ClipboardBridge.chip-width(i, self.width);
             }
-            chip-label := Text {
+            changed width => {
+                ClipboardBridge.chip-width(i, self.width);
+            }
+            Rectangle {
+                property <bool> hov: chip-ta.has-hover;
+                x: ClipboardBridge.chip-shifts[i];
                 width: parent.width;
                 height: parent.height;
-                text: chip.label + " " + chip.count;
-                font-size: Midnight.small;
-                font-weight: chip.selected ? Midnight.bold : Midnight.regular;
-                color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
-                animate color {
+                opacity: ClipboardBridge.chip-hide == i ? 0 : 1;
+                border-radius: self.height / 2;
+                background: chip.selected ? Midnight.accent-soft : Midnight.s2;
+                animate x {
+                    duration: ClipboardBridge.chip-drag-src >= 0 ? Midnight.dur-slide : Midnight.dur-none;
+                    easing: Midnight.ease-out;
+                }
+                animate background {
                     duration: Midnight.dur-base;
                     easing: Midnight.ease-out;
                 }
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                chip-label := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: chip.label + " " + chip.count;
+                    font-size: Midnight.small;
+                    font-weight: chip.selected ? Midnight.bold : Midnight.regular;
+                    color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
+                    animate color {
+                        duration: Midnight.dur-base;
+                        easing: Midnight.ease-out;
+                    }
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
             chip-ta := TouchArea {
                 pointer-event(e) => {
                     if e.button == PointerEventButton.left {
                         if e.kind == PointerEventKind.down {
-                            ClipboardBridge.chip-press(self.absolute-position.x + self.mouse-x);
+                            ClipboardBridge.chip-press(self.absolute-position.x + self.mouse-x, self.absolute-position.x - root.absolute-position.x + self.mouse-x, i);
                         } else if e.kind == PointerEventKind.up {
                             ClipboardBridge.chip-release(i);
                         }
                     }
                 }
                 moved => {
-                    ClipboardBridge.chip-move(self.absolute-position.x + self.mouse-x);
+                    ClipboardBridge.chip-move(self.absolute-position.x + self.mouse-x, self.absolute-position.x - root.absolute-position.x + self.mouse-x, self.absolute-position.y - root.absolute-position.y + self.mouse-y);
                 }
                 scroll-event(e) => {
                     ClipboardBridge.wheel(0, e.delta-y / 60px);
                     accept
                 }
             }
+        }
+    }
+    // The slot the dragged chip would take.
+    if ClipboardBridge.chip-gap-on: Rectangle {
+        x: ClipboardBridge.chip-gap-x;
+        y: 0px;
+        width: ClipboardBridge.chip-ghost-w;
+        height: root.height;
+        border-radius: self.height / 2;
+        background: Midnight.white.transparentize(0.97);
+        border-width: Midnight.bw;
+        border-color: Midnight.white.transparentize(0.78);
+        animate x {
+            duration: Midnight.dur-slide;
+            easing: Midnight.ease-out;
+        }
+    }
+    // The chip under the pointer: lifted 1.04, then gliding into its slot when dropped.
+    if ClipboardBridge.chip-ghost-on: Rectangle {
+        x: ClipboardBridge.chip-ghost-x;
+        y: ClipboardBridge.chip-ghost-y;
+        width: ClipboardBridge.chip-ghost-w;
+        height: root.height;
+        opacity: ClipboardBridge.chip-ghost-opacity;
+        border-radius: self.height / 2;
+        background: Midnight.s3;
+        border-width: Midnight.bw;
+        border-color: Midnight.white.transparentize(0.62);
+        drop-shadow-color: Midnight.notch.with-alpha(0.4);
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 3px;
+        transform-scale: ClipboardBridge.chip-drag-src >= 0 && !ClipboardBridge.chip-landing ? 1.04 : 1;
+        animate x, y {
+            duration: ClipboardBridge.chip-landing ? Midnight.dur-land : Midnight.dur-none;
+            easing: Midnight.ease-out;
+        }
+        animate transform-scale {
+            duration: ClipboardBridge.chip-landing ? Midnight.dur-land : Midnight.dur-lift;
+            easing: Midnight.ease-out;
+        }
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: ClipboardBridge.chips[ClipboardBridge.chip-ghost-chip].label + " " + ClipboardBridge.chips[ClipboardBridge.chip-ghost-chip].count;
+            font-size: Midnight.small;
+            color: Midnight.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
     EdgeFade {
@@ -483,12 +551,19 @@ component Card inherits Rectangle {
     }
     property <bool> hov: ta.has-hover;
     property <bool> actions: hov || card.menu-open;
+    // The body dims to 0.45 while the copied mark shows (`CardContentGrid`).
+    property <float> content: root.card.copied ? 0.45 : 1.0;
+    animate content {
+        duration: Midnight.dur-pop;
+        easing: Midnight.ease-out;
+    }
     Preview {
         x: 6px;
         y: 6px;
         width: 124px;
         height: 88px;
         card: root.card;
+        opacity: root.content;
     }
     // The hover and selection washes of the original (`HoverFeedback` #0CFFFFFF, `SelectedFeedback` #18FFFFFF).
     Rectangle {
@@ -515,6 +590,7 @@ component Card inherits Rectangle {
         width: 112px;
         height: 16px;
         text: root.card.label;
+        opacity: root.content;
         font-size: Midnight.label;
         font-weight: Midnight.bold;
         color: Midnight.ink;
@@ -528,6 +604,7 @@ component Card inherits Rectangle {
         width: 112px;
         height: 14px;
         text: root.card.subtitle;
+        opacity: root.content;
         font-size: Midnight.caption;
         font-weight: Midnight.regular;
         color: Midnight.ink3;
@@ -630,6 +707,7 @@ component Card inherits Rectangle {
         ]
     }
     ta := TouchArea {
+        enabled: !root.card.leaving;
         property <bool> dragged;
         property <length> px;
         property <length> py;
@@ -739,14 +817,21 @@ export component Strip inherits Rectangle {
             wrap: word-wrap;
         }
     }
-    for card[i] in ClipboardBridge.cards: Card {
-        x: 20px + (ClipboardBridge.first-card + i) * 150px - ClipboardBridge.card-scroll;
-        y: 10px + self.rise;
-        opacity: self.shown;
-        card: card;
-        index: ClipboardBridge.first-card + i;
-        slot: i;
-        intro: root.intro;
+    for card[i] in ClipboardBridge.cards: Rectangle {
+        // The wrapper takes the motion Rust drives (glide, lift, scale, opacity); the card inside keeps its own press
+        // scale and entrance.
+        x: 20px + card.pos * 150px - ClipboardBridge.card-scroll + card.dx;
+        y: 10px + c.rise + card.dy;
+        width: 136px;
+        height: 144px;
+        opacity: c.shown * card.alpha;
+        transform-scale: card.scale;
+        c := Card {
+            card: card;
+            index: card.pos;
+            slot: i;
+            intro: root.intro;
+        }
     }
     EdgeFade {
         x: 0px;

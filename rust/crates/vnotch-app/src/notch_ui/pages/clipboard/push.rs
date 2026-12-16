@@ -1,7 +1,11 @@
 //! Pushes the Clipboard page's [`View`] into `ClipboardBridge`: only the parts that changed since the last push, so an
 //! idle page leaves Slint alone.
 
-use slint::{Color, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
+use std::collections::HashMap;
+
+use slint::{
+    Color, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
+};
 
 use super::layout::{bgra_to_rgba, focus_index, group_cells};
 use crate::clipboard_bitmaps::Bgra;
@@ -14,6 +18,9 @@ use crate::widgets::clipboard_page::slint_api::{
     CardView, DialogView, LockView, MenuRow, PanelView, View,
 };
 use vnotch_core::clipboard::model::{ClipboardKind, EntryId};
+
+use super::motion::{Frame, Motion};
+use crate::easing::now_ms;
 
 /// Left of the strip's cards, their step, and the stage inside a card (the card's top is 10): the dust is positioned in
 /// the strip's own coordinates.
@@ -120,11 +127,146 @@ fn card(view: &CardView, image: Option<&Image>, menu_open: bool) -> ClipCard {
         copied: view.copied,
         menu_open,
         fade: view.fade,
+        pos: 0,
+        dx: 0.0,
+        dy: 0.0,
+        scale: 1.0,
+        alpha: 1.0,
+        leaving: false,
     }
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
+}
+
+/// What the strip's card motion keeps between pushes: the plan, the cards that may still leave, and whether it needs
+/// another frame.
+#[derive(Default)]
+pub(super) struct Strip {
+    motion: Motion,
+    known: HashMap<EntryId, ClipCard>,
+    pub(super) active: bool,
+    leave: Leave,
+}
+
+/// How long a closed panel, dialog or toast stays up, fading out (`AnimateLayer` exit).
+const LEAVE_MS: f64 = 180.0;
+
+/// One layer of the page (a panel, a dialog, the approval, the toast): the code the bridge shows for it and when
+/// its exit ends. Slint drops a layer at once when its code goes to 0, so the code is held while it fades.
+#[derive(Default)]
+struct Slot {
+    pushed: i32,
+    until: Option<f64>,
+}
+
+impl Slot {
+    /// Whether the layer is leaving at `now`, and whether the bridge must be written: `want` is what the view shows.
+    fn step(&mut self, want: i32, changed: bool, now: f64, motion: bool) -> (bool, bool) {
+        if want != 0 || self.pushed == 0 || !motion {
+            self.until = None;
+            let write = changed || self.pushed != want;
+            self.pushed = want;
+            return (false, write);
+        }
+        let until = *self.until.get_or_insert(now + LEAVE_MS);
+        if now < until {
+            return (true, false);
+        }
+        self.until = None;
+        self.pushed = 0;
+        (false, true)
+    }
+}
+
+/// The exits of the page's layers.
+#[derive(Default)]
+struct Leave {
+    panel: Slot,
+    dialog: Slot,
+    approval: Slot,
+    status: Slot,
+}
+
+impl Leave {
+    fn leaving(&self) -> bool {
+        [&self.panel, &self.dialog, &self.approval, &self.status]
+            .iter()
+            .any(|s| s.until.is_some())
+    }
+}
+
+const fn panel_code(panel: &PanelView) -> i32 {
+    match panel {
+        PanelView::None => 0,
+        PanelView::Details { .. } => 1,
+        PanelView::Groups(_) => 2,
+        PanelView::Reset { .. } => 3,
+    }
+}
+
+const fn dialog_code(dialog: &DialogView) -> i32 {
+    match dialog {
+        DialogView::None => 0,
+        DialogView::Delete { .. } => 1,
+        DialogView::Label { .. } => 2,
+    }
+}
+
+impl Strip {
+    /// Applies the motion at `now` to `cards` (the view's cards, at rest) and appends the cards that are leaving.
+    fn animate(&mut self, now: f64, view: &View, cards: &mut Vec<ClipCard>) {
+        let ids: Vec<EntryId> = view.cards.iter().map(|c| c.id).collect();
+        for (id, c) in ids.iter().zip(cards.iter()) {
+            self.known.insert(*id, c.clone());
+        }
+        let step = self.motion.step(now, &ids, view.first, view.card_count);
+        for (c, f) in cards.iter_mut().zip(&step.frames) {
+            set_frame(c, f);
+        }
+        for l in &step.leaving {
+            if let Some(mut c) = self.known.get(&l.id).cloned() {
+                c.pos = i32::try_from(l.pos).unwrap_or(0);
+                c.leaving = true;
+                set_frame(&mut c, &l.frame);
+                cards.push(c);
+            }
+        }
+        self.known
+            .retain(|id, _| ids.contains(id) || step.leaving.iter().any(|l| l.id == *id));
+        self.active = step.active;
+    }
+}
+
+fn set_frame(c: &mut ClipCard, f: &Frame) {
+    c.dx = f.dx;
+    c.dy = f.dy;
+    c.scale = f.scale;
+    c.alpha = f.alpha;
+}
+
+/// Makes the bridge list `cards`, keeping the rows (and the cards drawn from them) that are already there: a new
+/// model would rebuild every card and restart their entrances.
+fn set_cards(b: &ClipboardBridge<'_>, cards: Vec<ClipCard>) {
+    let current = b.get_cards();
+    let Some(rows) = current.as_any().downcast_ref::<VecModel<ClipCard>>() else {
+        b.set_cards(model(cards));
+        return;
+    };
+    let len = cards.len();
+    for (i, card) in cards.into_iter().enumerate() {
+        if i < rows.row_count() {
+            if rows.row_data(i).as_ref() != Some(&card) {
+                rows.set_row_data(i, card);
+            }
+        } else {
+            rows.push(card);
+        }
+    }
+    while rows.row_count() > len {
+        rows.remove(rows.row_count() - 1);
+    }
 }
 
 /// The dust of the hidden sensitive cards, in the strip's own coordinates.
@@ -214,7 +356,19 @@ fn push_panel(b: &ClipboardBridge<'_>, panel: &PanelView) {
     clippy::too_many_lines,
     reason = "one guarded push per part of the view"
 )]
-pub(super) fn push_view(b: &ClipboardBridge<'_>, view: &View, last: Option<&View>, cx: &Ctx<'_>) {
+pub(super) fn push_view(
+    b: &ClipboardBridge<'_>,
+    view: &View,
+    last: Option<&View>,
+    cx: &Ctx<'_>,
+    strip: &mut Strip,
+) -> bool {
+    if last.is_none() {
+        strip.motion.reset();
+        strip.known.clear();
+        strip.active = false;
+        strip.leave = Leave::default();
+    }
     let same = |f: fn(&View) -> bool| last.is_some_and(|l| f(l) == f(view));
     if last.is_none_or(|l| l.focus != view.focus) {
         b.set_focus(focus_index(view.focus));
@@ -244,16 +398,31 @@ pub(super) fn push_view(b: &ClipboardBridge<'_>, view: &View, last: Option<&View
     if !same(|v| v.has_selection) {
         b.set_has_selection(view.has_selection);
     }
+    let motion_on = b.get_motion();
+    let now = now_ms();
+    if motion_on {
+        let chip = view.chips.iter().position(|c| c.selected);
+        strip.motion.note_key(now, format!("{chip:?}|{}", b.get_search()));
+    }
     let cards_changed =
         cx.thumbs_changed || last.is_none_or(|l| l.cards != view.cards || l.first != view.first);
-    if cards_changed {
-        b.set_cards(model(
-            view.cards
-                .iter()
-                .zip(cx.images)
-                .map(|(c, image)| card(c, image.as_ref(), cx.menu_ids.contains(&c.id)))
-                .collect(),
-        ));
+    if cards_changed || strip.active {
+        let mut cards: Vec<ClipCard> = view
+            .cards
+            .iter()
+            .zip(cx.images)
+            .enumerate()
+            .map(|(i, (c, image))| {
+                let mut card = card(c, image.as_ref(), cx.menu_ids.contains(&c.id));
+                card.pos = i32::try_from(view.first + i).unwrap_or(0);
+                card
+            })
+            .collect();
+        strip.active = false;
+        if motion_on {
+            strip.animate(now, view, &mut cards);
+        }
+        set_cards(b, cards);
         b.set_first_card(i32::try_from(view.first).unwrap_or(0));
     }
     if last.is_none_or(|l| l.card_count != view.card_count) {
@@ -274,19 +443,56 @@ pub(super) fn push_view(b: &ClipboardBridge<'_>, view: &View, last: Option<&View
     if last.is_none_or(|l| l.lock != view.lock) {
         push_lock(b, view.lock.as_ref());
     }
-    if last.is_none_or(|l| l.dialog != view.dialog) {
+    let motion = b.get_motion();
+    let t = now;
+    let leave = &mut strip.leave;
+    let (leaving, write) = leave.dialog.step(
+        dialog_code(&view.dialog),
+        last.is_none_or(|l| l.dialog != view.dialog),
+        t,
+        motion,
+    );
+    b.set_dialog_leaving(leaving);
+    if write {
         push_dialog(b, &view.dialog);
     }
-    if last.is_none_or(|l| l.panel != view.panel) {
+    let (leaving, write) = leave.panel.step(
+        panel_code(&view.panel),
+        last.is_none_or(|l| l.panel != view.panel),
+        t,
+        motion,
+    );
+    b.set_panel_leaving(leaving);
+    if write {
         push_panel(b, &view.panel);
     }
-    if last.is_none_or(|l| l.approval != view.approval) {
+    let (leaving, write) = leave.approval.step(
+        i32::from(view.approval.is_some()),
+        last.is_none_or(|l| l.approval != view.approval),
+        t,
+        motion,
+    );
+    b.set_approval_leaving(leaving);
+    if write {
         b.set_approval(view.approval.is_some());
-        b.set_approval_text(view.approval.as_deref().unwrap_or_default().into());
+        // The text stays while the prompt fades.
+        if let Some(text) = &view.approval {
+            b.set_approval_text(text.as_str().into());
+        } else if !motion {
+            b.set_approval_text(SharedString::new());
+        }
     }
-    if last.is_none_or(|l| l.status != view.status) {
+    let (leaving, write) = leave.status.step(
+        i32::from(view.status.is_some()),
+        last.is_none_or(|l| l.status != view.status),
+        t,
+        motion,
+    );
+    b.set_status_leaving(leaving);
+    if write {
         push_status(b, view.status.as_ref());
     }
+    let leaving = leave.leaving();
     if !same(|v| v.drop_hover) {
         b.set_drop_hover(view.drop_hover);
     }
@@ -297,6 +503,7 @@ pub(super) fn push_view(b: &ClipboardBridge<'_>, view: &View, last: Option<&View
         b.set_drop_badge(view.drop_badge.0);
         b.set_drop_badge_scale(view.drop_badge.1);
     }
+    strip.active || leaving
 }
 
 /// The status toast's text, state glyph and progress bar (an empty text hides it).
@@ -363,6 +570,31 @@ pub(super) fn close_menu(b: &ClipboardBridge<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_layer_stays_up_for_its_exit_then_goes() {
+        let mut slot = Slot::default();
+        // Opens: written, not leaving.
+        assert_eq!(slot.step(2, true, 0.0, true), (false, true));
+        // Closes at 1000: kept (nothing written) until the exit ends.
+        assert_eq!(slot.step(0, true, 1000.0, true), (true, false));
+        assert_eq!(slot.step(0, false, 1000.0 + LEAVE_MS - 1.0, true), (true, false));
+        assert_eq!(slot.step(0, false, 1000.0 + LEAVE_MS, true), (false, true));
+        // Gone: nothing more to write.
+        assert_eq!(slot.step(0, false, 2000.0, true), (false, false));
+    }
+
+    #[test]
+    fn reopening_or_switching_cancels_the_exit_and_no_motion_drops_at_once() {
+        let mut slot = Slot::default();
+        slot.step(1, true, 0.0, true);
+        assert_eq!(slot.step(0, true, 10.0, true), (true, false));
+        // A different panel opens mid-exit: shown at once.
+        assert_eq!(slot.step(3, true, 50.0, true), (false, true));
+        assert!(!slot.step(3, false, 60.0, true).0);
+        // Reduced motion: no exit.
+        assert_eq!(slot.step(0, true, 70.0, false), (false, true));
+    }
 
     #[test]
     fn symbol_paths_lose_their_fill_rule_marker() {
