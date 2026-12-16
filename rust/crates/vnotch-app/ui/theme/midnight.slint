@@ -29,8 +29,13 @@ export global Midnight {
 
     // Set from Rust (`slint_ui::sync_theme`): the active theme's accent, or the user's swatch.
     in-out property <color> accent: #6b9bff;
-    out property <color> accent-soft: accent.transparentize(0.82);
-    out property <color> accent-ink: accent.mix(#ffffff, 0.42);
+    // True while the settings window is in its light mode (the notch itself stays black).
+    in-out property <bool> light: false;
+    out property <color> accent-soft: light ? accent.transparentize(0.88) : accent.transparentize(0.82);
+    out property <color> accent-ink: light ? accent.darker(0.3) : accent.mix(#ffffff, 0.42);
+    out property <color> shadow: light ? #0f172a14 : #00000059;
+    // Non-text control boundary: >= 3:1 on both window backgrounds.
+    out property <color> edge: light ? #868e9b : #ffffff66;
 
     // Radius scale. Pills and circles use `self.height / 2` (or `r-pill`), never a literal.
     out property <length> r-hair: 2px;    // bar ends, tracks, tiny ticks

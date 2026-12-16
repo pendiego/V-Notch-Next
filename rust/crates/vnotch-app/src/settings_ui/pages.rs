@@ -346,8 +346,20 @@ fn sync_controls_tab(s: &mut NotchSettings) {
         super::value::csv_with_token(&s.visible_nav_tabs, "Controls", s.module_controls);
 }
 
+/// Look of the settings window, in the order of the preview cards.
+pub(super) const WINDOW_THEMES: &[(&str, &str)] = &[
+    ("dark", "settings.windowTheme.dark"),
+    ("light", "settings.windowTheme.light"),
+    ("system", "settings.windowTheme.system"),
+];
+
 const APPEARANCE: &[Row] = &[
     Row::section("settings.appearance"),
+    Row::choice(
+        "settings.windowTheme",
+        Store::Str(|s| &mut s.settings_window_theme),
+        Options::Fixed(WINDOW_THEMES),
+    ),
     Row::choice(
         "settings.theme",
         Store::Str(|s| &mut s.theme),
@@ -377,7 +389,7 @@ const APPEARANCE: &[Row] = &[
     )
     .when(island)
     .child(),
-    Row::section("settings.secTabs").open(),
+    Row::section("settings.secTabs"),
     Row::custom("settings.navTabs", Control::NavTabs),
     Row::button(
         "settings.tab.reset",
@@ -385,7 +397,7 @@ const APPEARANCE: &[Row] = &[
     )
     .hint(Hint::None)
     .child(),
-    Row::section("settings.secSize").open(),
+    Row::section("settings.secSize"),
     Row::slider(
         "settings.width",
         Num::Int(|s| &mut s.width),
@@ -412,7 +424,7 @@ const APPEARANCE: &[Row] = &[
         Button::new("settings.resetAppearance", reset_appearance).confirm(RESET_APPEARANCE_CONFIRM),
     )
     .hint(Hint::None),
-    Row::section("settings.skins").open(),
+    Row::section("settings.skins"),
     Row::choice(
         "settings.skin",
         Store::Str(|s| &mut s.notch_style),
@@ -1124,13 +1136,13 @@ pub const PAGES: &[Page] = &[
     Page {
         id: "aiusage",
         label: "nav.aiUsage",
-        tooltip: "aiUsage.hint",
+        tooltip: "tooltip.nav.aiusage",
         rows: ai_usage_page::ROWS,
     },
     Page {
         id: "translation",
         label: "translation.title",
-        tooltip: "translation.fromClipboard",
+        tooltip: "tooltip.nav.translation",
         rows: translation_page::ROWS,
     },
     Page {
@@ -1142,7 +1154,7 @@ pub const PAGES: &[Page] = &[
     Page {
         id: "filetray",
         label: "settings.trayAdvanced",
-        tooltip: "settings.trayAdvanced.hint",
+        tooltip: "tooltip.nav.filetray",
         rows: FILE_TRAY,
     },
     Page {

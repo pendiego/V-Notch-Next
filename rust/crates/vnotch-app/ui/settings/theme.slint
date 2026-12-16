@@ -31,12 +31,11 @@ export global Theme {
 
     out property <length> radius: Midnight.r-md;
 
-    out property <length> sidebar-w: 216px;
-    out property <length> content-pad-l: Midnight.sp-24;
-    out property <length> content-pad-r: 22px;
-    out property <length> view-top: 88px;
-    out property <length> footer-h: 72px;
-    out property <length> pad-x: Midnight.sp-18;
+    out property <length> sidebar-w: 232px;
+    out property <length> content-x: 260px;
+    out property <length> content-r: 28px;
+    out property <length> footer-h: 60px;
+    out property <length> pad-x: Midnight.sp-12;
     out property <length> pad-y: Midnight.sp-14;
     out property <length> row-gap: Midnight.sp-8;
     out property <length> min-row-h: 56px;
@@ -46,19 +45,39 @@ export global Theme {
     out property <length> slider-h: 20px;
     out property <length> slider-gap: Midnight.sp-10;
     out property <length> value-w: 72px;
-    out property <length> box-w: 230px;
+    out property <length> box-w: 220px;
     out property <length> text-w: 240px;
     out property <length> radio-w: 116px;
-    out property <length> swatch: 22px;
-    out property <length> swatch-gap: 9px;
+    out property <length> swatch: 28px;
+    out property <length> swatch-gap: 6px;
     out property <length> item-h: Midnight.h-row;
-    out property <length> list-pitch: 46px;
-    out property <length> child-indent: 22px;
+    out property <int> theme-cols: 5;
+    out property <length> list-pitch: 40px;
+    out property <length> child-indent: 20px;
     out property <length> gutter: Midnight.sp-12;
+    out property <length> ctrl-gap: Midnight.sp-24;
+    out property <length> scroll-gutter: 16px;
+    out property <length> nav-group-h: 28px;
+    out property <length> nav-item-h: 32px;
+    out property <length> theme-preview-h: 64px;
     out property <float> disabled-opacity: Midnight.disabled;
 
     out property <string> ui-font: Midnight.font;
     out property <string> mono-font: Midnight.mono;
+
+    public pure function button-w(caption-w: length) -> length {
+        return max(96px, caption-w + 36px);
+    }
+
+    out property <length> window-h: 720px;
+    out property <length> theme-name-h: 16px;
+    out property <int> theme-big-cols: 3;
+    out property <float> theme-big-ratio: 0.56;
+    out property <length> theme-big-name-h: 20px;
+    out property <length> tabs-y: 84px;
+    out property <length> tabs-h: 32px;
+    out property <length> header-rule-y: 88px;
+    out property <length> tabs-fade-w: 48px;
 
     public pure function tone(t: ToneKind) -> color {
         if (t == ToneKind.success) {

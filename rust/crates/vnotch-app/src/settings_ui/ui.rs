@@ -75,8 +75,16 @@ pub enum Target {
     Row(Entry),
     /// The red Quit row under the sidebar pages.
     Quit,
-    /// A sidebar sub-item: the section heading at this row of the current page.
-    Section(usize),
+    /// A tab of the current page, by its index in [`Ui::tabs`].
+    Tab(usize),
+}
+
+/// One tab of a page: its heading row (none for the leading rows of a page that does not start with
+/// a heading) and the rows it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabSpan {
+    pub heading: Option<usize>,
+    pub rows: std::ops::Range<usize>,
 }
 
 /// Which text the keyboard types into.
@@ -179,12 +187,11 @@ pub struct Ui {
     pub presets: Option<PresetSessionState>,
     /// The preset this PC's hardware fits (`-1` until detected).
     pub recommended: i32,
-    /// Foldable sections whose state differs from their default.
-    pub flipped: Vec<Entry>,
+    /// The selected tab of the current page, by its heading row (`None` for a first tab without one).
+    /// A row, not an index: rows that appear or vanish add or remove tabs before it.
+    pub tab: Option<usize>,
     /// The settings window (owner of dialogs).
     pub hwnd: HWND,
-    /// A section heading (row of the current page) the content must scroll to; the window takes it.
-    pub scroll_request: Option<usize>,
 }
 
 impl Ui {
@@ -192,8 +199,9 @@ impl Ui {
     #[must_use]
     pub fn new(page: usize, draft: NotchSettings, hwnd: HWND) -> Self {
         let presets = live::preset_status(&draft);
-        Self {
+        let mut ui = Self {
             page,
+            tab: None,
             query: TextBuf::default(),
             results: Vec::new(),
             index: None,
@@ -208,10 +216,10 @@ impl Ui {
             restart_banner: false,
             presets,
             recommended: -1,
-            flipped: Vec::new(),
             hwnd,
-            scroll_request: None,
-        }
+        };
+        ui.tab = ui.first_tab();
+        ui
     }
 
     /// Whether the content shows search results instead of a page.
@@ -224,6 +232,7 @@ impl Ui {
     pub fn research(&mut self) {
         if !self.searching() {
             self.results.clear();
+            self.tab = self.first_tab();
             return;
         }
         if !self.index.as_ref().is_some_and(Index::is_current) {
@@ -235,91 +244,97 @@ impl Ui {
             .map_or_else(Vec::new, |i| i.find(self.query.text()));
     }
 
-    /// Rows shown by the current view and allowed by their visibility rules.
+    /// Rows shown by the current view and allowed by their visibility rules. Outside search that is
+    /// the selected tab's rows; a page with several tabs omits the section headings (they label the
+    /// tabs), a single-tab page keeps them unless one repeats the page title.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
         let all: Vec<Entry> = if self.searching() {
             self.results.clone()
         } else {
-            (0..PAGES[self.page].rows.len())
-                .map(|row| Entry {
-                    page: self.page,
-                    row,
-                })
-                .collect()
+            let tabs = self.tabs();
+            let single = tabs.len() < 2;
+            let title = i18n::tr(PAGES[self.page].label);
+            let rows = tabs.get(self.selected_tab(&tabs)).map_or(0..0, |t| {
+                let start = if single { t.heading.map_or(t.rows.start, |h| h.min(t.rows.start)) } else { t.rows.start };
+                start..t.rows.end
+            });
+            rows.map(|row| Entry {
+                page: self.page,
+                row,
+            })
+            .filter(|e| match e.row().control {
+                Control::Section => single && i18n::tr(e.row().label) != title,
+                _ => true,
+            })
+            .collect()
         };
         all.into_iter().filter(|e| self.visible(*e)).collect()
+    }
+
+    /// The index into `tabs` of the tab shown: the selected one, or the first if the selection is gone.
+    #[must_use]
+    pub fn selected_tab(&self, tabs: &[TabSpan]) -> usize {
+        tabs.iter().position(|t| t.heading == self.tab).unwrap_or(0)
+    }
+
+    /// The heading row of the tab on screen, which differs from [`Ui::tab`] once that section vanished.
+    #[must_use]
+    pub fn shown_tab(&self) -> Option<usize> {
+        let tabs = self.tabs();
+        tabs.get(self.selected_tab(&tabs)).and_then(|t| t.heading)
+    }
+
+    fn first_tab(&self) -> Option<usize> {
+        self.tabs().first().and_then(|t| t.heading)
+    }
+
+    /// The tabs of the current page: the rows before its first later heading, then one per heading.
+    /// A tab whose rows are all hidden is left out; one holding only notes joins the next tab (the last
+    /// such tab joins the one before), so its text stays reachable.
+    #[must_use]
+    pub fn tabs(&self) -> Vec<TabSpan> {
+        let rows = PAGES[self.page].rows;
+        let is_heading = |row: usize| matches!(rows[row].control, Control::Section);
+        let mut starts: Vec<usize> = vec![0];
+        starts.extend((1..rows.len()).filter(|row| is_heading(*row)));
+        starts.push(rows.len());
+        let shown = |row: usize, controls_only: bool| {
+            let entry = Entry {
+                page: self.page,
+                row,
+            };
+            !(controls_only && matches!(entry.row().control, Control::Note | Control::Warning))
+                && self.visible(entry)
+        };
+        let mut out: Vec<TabSpan> = Vec::new();
+        let mut pending: Option<usize> = None;
+        for w in starts.windows(2) {
+            let heading = is_heading(w[0]).then_some(w[0]);
+            let span = TabSpan {
+                heading,
+                rows: w[0] + usize::from(heading.is_some())..w[1],
+            };
+            if span.rows.clone().any(|row| shown(row, true)) {
+                let start = pending.take().unwrap_or(span.rows.start);
+                out.push(TabSpan { rows: start..span.rows.end, ..span });
+            } else if span.rows.clone().any(|row| shown(row, false)) {
+                pending.get_or_insert(w[0]);
+            }
+        }
+        if let (Some(_), Some(last)) = (pending, out.last_mut()) {
+            last.rows.end = rows.len();
+        }
+        out
     }
 
     /// Whether `entry` is shown: its visibility rule holds, and a sub-option of a switched-off parent is
     /// hidden (outside search, where a match stays listed, dimmed).
     #[must_use]
     pub fn visible(&self, entry: Entry) -> bool {
-        if !self.shown(entry) {
-            return false;
-        }
-        if self.searching() {
-            return true;
-        }
-        if matches!(entry.row().control, Control::Section) {
-            return entry.row == 0 || self.section_len(entry) > 0;
-        }
-        !self.under_folded_section(entry)
-    }
-
-    /// `entry`'s own rules, ignoring folding.
-    fn shown(&self, entry: Entry) -> bool {
         let row = entry.row();
         row.visible.is_none_or(|p| p(&self.draft))
             && !(row.child && !self.searching() && !self.enabled(entry))
-    }
-
-    /// Whether the section heading `section` hides its rows: every section but a page's first (or one marked `open`) starts
-    /// folded and a click flips it. Search never folds.
-    #[must_use]
-    pub fn folded(&self, section: Entry) -> bool {
-        !self.searching()
-            && section.row > 0
-            && matches!(section.row().control, Control::Section)
-            && (section.row().open || section.row().open_if.is_some_and(|p| p(&self.draft)))
-                == self.flipped.contains(&section)
-    }
-
-    /// Foldable heading `section` (not a page's first row, and not while searching).
-    #[must_use]
-    pub fn foldable(&self, section: Entry) -> bool {
-        !self.searching() && section.row > 0
-    }
-
-    /// How many rows the section `section` holds.
-    #[must_use]
-    pub fn section_len(&self, section: Entry) -> usize {
-        (section.row + 1..PAGES[section.page].rows.len())
-            .map(|row| Entry {
-                page: section.page,
-                row,
-            })
-            .take_while(|e| !matches!(e.row().control, Control::Section))
-            .filter(|e| {
-                !matches!(e.row().control, Control::Note | Control::Warning) && self.shown(*e)
-            })
-            .count()
-    }
-
-    fn under_folded_section(&self, entry: Entry) -> bool {
-        let rows = PAGES[entry.page].rows;
-        if matches!(entry.row().control, Control::Section) {
-            return false;
-        }
-        rows[..entry.row]
-            .iter()
-            .rposition(|r| matches!(r.control, Control::Section))
-            .is_some_and(|row| {
-                self.folded(Entry {
-                    page: entry.page,
-                    row,
-                })
-            })
     }
 
     /// Whether `entry` accepts input (its enablement rule holds).
@@ -456,24 +471,20 @@ impl Ui {
             Target::Confirm(yes) => self.answer(yes),
             Target::Row(entry) if self.enabled(entry) => self.activate_row(entry),
             Target::Quit => self.request_quit(),
-            Target::Section(row) => self.go_to_section(row),
+            Target::Tab(index) => self.select_tab(index),
             Target::Control(..) | Target::Row(_) => Reaction::Redraw,
         }
     }
 
-    /// Unfolds the section heading at `row` (never folds it) and asks for it to be scrolled to the top.
-    fn go_to_section(&mut self, row: usize) -> Reaction {
-        let entry = Entry {
-            page: self.page,
-            row,
-        };
-        if self.searching() || !matches!(entry.row().control, Control::Section) {
+    /// Shows tab `index` of the current page; an index past the listed tabs does nothing.
+    fn select_tab(&mut self, index: usize) -> Reaction {
+        if self.searching() {
             return Reaction::None;
         }
-        if self.folded(entry) {
-            self.activate_control(entry, Part::Main);
-        }
-        self.scroll_request = Some(row);
+        let Some(tab) = self.tabs().get(index).map(|t| t.heading) else {
+            return Reaction::None;
+        };
+        self.tab = tab;
         Reaction::Redraw
     }
 
@@ -488,6 +499,7 @@ impl Ui {
         self.page = index;
         self.query = TextBuf::default();
         self.results.clear();
+        self.tab = self.first_tab();
         crate::log::info("SETTINGS", &format!("page {}", PAGES[index].id));
         if PAGES[index].id == "devices" {
             // Hardware may have changed since the window opened.
@@ -505,13 +517,6 @@ impl Ui {
         let row = entry.row();
         match (row.control, part) {
             (Control::Toggle { .. }, _) => self.flip(entry),
-            (Control::Section, Part::Main) => {
-                if let Some(i) = self.flipped.iter().position(|e| *e == entry) {
-                    self.flipped.remove(i);
-                } else {
-                    self.flipped.push(entry);
-                }
-            }
             (Control::Radio(..), Part::Option(i)) => {
                 edit::set_toggle(row, &mut self.draft, i == 1);
                 self.commit_draft();
@@ -908,48 +913,119 @@ pub const FOOTER_ENTRY: Entry = Entry {
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_open_section_starts_unfolded_and_folds_on_click() {
+    fn appearance() -> (usize, Ui) {
         let page = super::super::pages::index_of("appearance").expect("page");
-        let skins = (0..PAGES[page].rows.len())
-            .map(|row| Entry { page, row })
-            .find(|e| e.row().label == "settings.skins")
-            .expect("skins section");
-        let pill = (0..PAGES[page].rows.len())
-            .map(|row| Entry { page, row })
-            .find(|e| e.row().label == "settings.secPill")
-            .expect("pill section");
-        let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-        assert!(!ui.folded(skins), "marked open");
-        assert!(ui.folded(pill), "others stay folded");
-        ui.activate_control(skins, Part::Main);
-        assert!(ui.folded(skins));
-        ui.activate_control(pill, Part::Main);
-        assert!(!ui.folded(pill));
+        (page, Ui::new(page, live::baseline(), std::ptr::null_mut()))
     }
 
     #[test]
-    fn a_section_link_unfolds_a_folded_section_and_never_folds_one() {
-        let page = super::super::pages::index_of("appearance").expect("page");
-        let find = |label: &str| {
-            (0..PAGES[page].rows.len())
-                .map(|row| Entry { page, row })
-                .find(|e| e.row().label == label)
-                .expect("section")
+    fn a_page_splits_into_tabs_and_shows_only_the_selected_tab() {
+        let (page, mut ui) = appearance();
+        let tabs = ui.tabs();
+        assert!(tabs.len() > 1, "appearance has several sections");
+        assert_eq!(PAGES[page].rows[tabs[0].heading.expect("first heading")].label, "settings.appearance");
+        for (i, tab) in tabs.iter().enumerate() {
+            assert!(matches!(ui.activate(Target::Tab(i)), Reaction::Redraw));
+            assert_eq!(ui.selected_tab(&ui.tabs()), i);
+            let entries = ui.entries();
+            assert!(!entries.is_empty(), "tab {i} lists rows");
+            assert!(entries.iter().all(|e| tab.rows.contains(&e.row)), "tab {i} lists only its rows");
+            assert!(
+                entries.iter().all(|e| !matches!(e.row().control, Control::Section)),
+                "headings are the tabs, not rows"
+            );
+        }
+    }
+
+    #[test]
+    fn single_tab_pages_keep_headings_that_do_not_repeat_the_title() {
+        let headings = |id: &str| {
+            let page = super::super::pages::index_of(id).expect("page");
+            let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+            assert!(ui.tabs().len() < 2, "{id} has a single tab");
+            let title = i18n::tr(PAGES[page].label);
+            let shown: Vec<&str> = ui
+                .entries()
+                .iter()
+                .filter(|e| matches!(e.row().control, Control::Section))
+                .map(|e| e.row().label)
+                .collect();
+            assert!(shown.iter().all(|l| i18n::tr(l) != title), "{id} repeats its title");
+            shown
         };
-        let (skins, pill) = (find("settings.skins"), find("settings.secPill"));
-        let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-        assert!(ui.folded(pill));
-        assert!(matches!(ui.activate(Target::Section(pill.row)), Reaction::Redraw));
-        assert!(!ui.folded(pill), "a folded section opens");
-        assert_eq!(ui.scroll_request, Some(pill.row));
-        assert!(matches!(ui.activate(Target::Section(pill.row)), Reaction::Redraw));
-        assert!(!ui.folded(pill), "an open section stays open");
-        ui.scroll_request = None;
-        assert!(!ui.folded(skins));
-        ui.activate(Target::Section(skins.row));
-        assert!(!ui.folded(skins), "an open-by-default section stays open");
-        assert_eq!(ui.scroll_request, Some(skins.row));
+        assert!(headings("devices").contains(&"settings.section.devices"));
+        assert!(headings("speech").contains(&"settings.speech.models"));
+    }
+
+    #[test]
+    fn a_tab_resets_when_the_page_changes_or_the_search_clears() {
+        let (_, mut ui) = appearance();
+        ui.activate(Target::Tab(1));
+        ui.activate(Target::Nav(0));
+        assert_eq!(ui.selected_tab(&ui.tabs()), 0, "page change");
+        ui.activate(Target::Tab(1));
+        ui.set_query("pill");
+        assert!(ui.searching());
+        assert!(ui.entries().iter().all(|e| !matches!(e.row().control, Control::Section)));
+        ui.activate(Target::SearchClear);
+        assert_eq!(ui.selected_tab(&ui.tabs()), 0, "search cleared");
+    }
+
+    #[test]
+    fn the_selected_tab_survives_a_tab_appearing_before_it() {
+        let (_, mut ui) = appearance();
+        let span = |heading: Option<usize>, rows: std::ops::Range<usize>| TabSpan { heading, rows };
+        ui.tab = Some(5);
+        assert_eq!(ui.selected_tab(&[span(Some(5), 6..9)]), 0);
+        assert_eq!(ui.selected_tab(&[span(None, 0..5), span(Some(5), 0..9)]), 1, "stays on the same section");
+        assert_eq!(ui.selected_tab(&[span(None, 0..9)]), 0, "a vanished section falls back to the first tab");
+    }
+
+    #[test]
+    fn a_vanished_selection_shows_the_first_tab_without_forgetting_the_choice() {
+        let (_, mut ui) = appearance();
+        ui.tab = Some(usize::MAX);
+        assert_eq!(ui.shown_tab(), ui.tabs()[0].heading);
+        assert_eq!(ui.tab, Some(usize::MAX));
+    }
+
+    #[test]
+    fn an_unknown_tab_index_changes_nothing_visible() {
+        let (_, mut ui) = appearance();
+        let before = ui.entries();
+        ui.activate(Target::Tab(999));
+        assert_eq!(ui.entries(), before);
+    }
+
+    #[test]
+    fn every_listed_tab_has_a_visible_row() {
+        let (page, ui) = appearance();
+        for t in ui.tabs() {
+            assert!(
+                t.rows
+                    .map(|row| Entry { page, row })
+                    .any(|e| ui.visible(e) && !matches!(e.row().control, Control::Note | Control::Warning)),
+                "listed tab without a visible row"
+            );
+        }
+    }
+
+    #[test]
+    fn every_visible_row_is_in_some_tab() {
+        for page in 0..PAGES.len() {
+            let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+            let mut reachable = Vec::new();
+            for i in 0..ui.tabs().len() {
+                ui.activate(Target::Tab(i));
+                reachable.extend(ui.entries());
+            }
+            for row in 0..PAGES[page].rows.len() {
+                let e = Entry { page, row };
+                if !matches!(e.row().control, Control::Section) && ui.visible(e) {
+                    assert!(reachable.contains(&e), "{} on page {} has no tab", e.row().label, PAGES[page].id);
+                }
+            }
+        }
     }
 
     #[test]

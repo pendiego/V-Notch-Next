@@ -1,7 +1,7 @@
-//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] [--section <row>] <png>`:
+//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] [--tab <index>] <png>`:
 //! renders one page offscreen with Slint's software renderer, to a PNG. The window is never shown.
-//! `--confirm` opens the page's first button confirmation over it. `--section <row>` clicks the
-//! sidebar link of that section heading (unfolds it, scrolls it to the top).
+//! `--confirm` opens the page's first button confirmation over it. `--tab <index>` shows that tab
+//! of the page.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,7 +15,7 @@ use super::super::schema::{Button, Control};
 use super::super::search::Entry;
 use super::super::textbuf::TextBuf;
 use super::super::ui::{Pending, Target, Then, Ui};
-use super::session::{Mirror, WINDOW_SIZE, logo, request_scroll, sync};
+use super::session::{Mirror, WINDOW_SIZE, logo, sync};
 use crate::i18n;
 use crate::slint_ui::generated::SettingsWindow;
 use crate::slint_ui::offscreen;
@@ -30,7 +30,7 @@ struct Args {
     scroll: f32,
     scale: f32,
     confirm: bool,
-    section: Option<usize>,
+    tab: Option<usize>,
     path: PathBuf,
 }
 
@@ -42,7 +42,7 @@ fn parse(args: &[String]) -> Option<Args> {
         scroll: 0.0,
         scale: DEFAULT_SCALE,
         confirm: false,
-        section: None,
+        tab: None,
         path: PathBuf::new(),
     };
     let mut path = None;
@@ -53,7 +53,7 @@ fn parse(args: &[String]) -> Option<Args> {
             "--page" => out.page.clone_from(it.next()?),
             "--search" => out.search = Some(it.next()?.clone()),
             "--confirm" => out.confirm = true,
-            "--section" => out.section = Some(it.next()?.parse::<usize>().ok()?),
+            "--tab" => out.tab = Some(it.next()?.parse::<usize>().ok()?),
             "--scroll" => {
                 out.scroll = it.next()?.parse::<f32>().ok().filter(|s| *s >= 0.0)?;
             }
@@ -98,8 +98,8 @@ pub fn run(args: &[String]) -> ExitCode {
         };
         ui.confirm = Some(pending);
     }
-    if let Some(row) = opts.section {
-        ui.activate(Target::Section(row));
+    if let Some(tab) = opts.tab {
+        ui.activate(Target::Tab(tab));
     }
     match render(&window, &mut ui, &opts) {
         Ok(()) => ExitCode::SUCCESS,
@@ -131,18 +131,14 @@ fn first_confirm(page: usize) -> Option<Pending> {
 /// Lays out the window at `scale`, then renders it to `path`.
 fn render(window: &MinimalSoftwareWindow, ui: &mut Ui, opts: &Args) -> Result<(), String> {
     let view = SettingsWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_theme(&view);
+    crate::slint_ui::sync_settings_theme(&view, &ui.draft);
     view.set_logo(logo());
     let mut mirror = Mirror::new(&view);
-    let scroll = sync(ui, &view, &mut mirror);
+    sync(ui, &view, &mut mirror);
     view.set_initial_scroll(opts.scroll);
     offscreen::render_png_with(window, &view, WINDOW_SIZE, opts.scale, &opts.path, || {
-        // No event loop runs here: let the change handlers see the laid-out window, then ask.
+        // No event loop runs here: let the change handlers see the laid-out window.
         slint::platform::update_timers_and_animations();
-        if let Some(ordinal) = scroll {
-            request_scroll(&view, ordinal);
-            slint::platform::update_timers_and_animations();
-        }
     })
 }
 
@@ -174,12 +170,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_section_row() {
-        let args: Vec<String> = ["settings", "--section", "12", "out.png"]
+    fn parses_tab_index() {
+        let args: Vec<String> = ["settings", "--tab", "2", "out.png"]
             .map(str::to_owned)
             .to_vec();
-        assert_eq!(parse(&args).expect("valid").section, Some(12));
-        let bad: Vec<String> = ["settings", "--section", "x", "out.png"]
+        assert_eq!(parse(&args).expect("valid").tab, Some(2));
+        let bad: Vec<String> = ["settings", "--tab", "x", "out.png"]
             .map(str::to_owned)
             .to_vec();
         assert!(parse(&bad).is_none());

@@ -1,12 +1,11 @@
 import { Midnight } from "../theme/midnight.slint";
-// The settings window. Layout follows the Direct2D painter's geometry (paint.rs).
 import { ScrollView } from "std-widgets.slint";
 import { MButton } from "../theme/components.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
 import {
     ToneKind, RowKind, RowData, BlockData, NavData, Line, ListItem, TargetKind, PartKind, Tgt,
-    SectionLink, Seat,
+    Seat, ThemePreview,
 } from "types.slint";
 import { SettingsBridge } from "controls.slint";
 import { SettingRow } from "rows.slint";
@@ -14,49 +13,43 @@ import { SettingRow } from "rows.slint";
 
 export {
     Theme, SettingsBridge, RowData, BlockData, NavData, Tgt, RowKind, ToneKind, TargetKind, PartKind,
-    Line, ListItem, SectionLink, Seat,
+    Line, ListItem, Seat, ThemePreview,
 }
 
-// A run of consecutive cards drawn as one rounded card: the seat says which corners are round
-// and whether a hairline separates it from the row above.
-component Group inherits Rectangle {
-    in property <Seat> seat;
-    // A vertical hairline down the middle (a pair of columns).
-    in property <bool> split: false;
-    out property <bool> top: seat == Seat.lone || seat == Seat.first;
-    out property <bool> bottom: seat == Seat.lone || seat == Seat.last;
+component FootButton inherits Rectangle {
+    in property <string> label;
+    in property <int> kind: 1;
+    in property <bool> enabled: true;
+    callback clicked();
 
-    height: body.preferred-height;
-    background: Midnight.s1;
-    border-top-left-radius: top ? Midnight.r-md : 0px;
-    border-top-right-radius: top ? Midnight.r-md : 0px;
-    border-bottom-left-radius: bottom ? Midnight.r-md : 0px;
-    border-bottom-right-radius: bottom ? Midnight.r-md : 0px;
+    width: max(88px, probe.preferred-width + 2 * Midnight.sp-16);
+    height: Midnight.h-ctl;
 
-    body := VerticalLayout {
-        @children
+    probe := Text {
+        height: 0px;
+        text: root.label;
+        font-size: Midnight.ui;
+        font-weight: Midnight.bold;
     }
 
-    if seat == Seat.middle || seat == Seat.last : Rectangle {
-        y: 0px;
+    MButton {
         width: parent.width;
-        height: Midnight.bw;
-        background: Midnight.hair;
-    }
-
-    if split : Rectangle {
-        x: parent.width / 2;
-        width: Midnight.bw;
         height: parent.height;
-        background: Midnight.hair;
+        label: root.label;
+        kind: root.kind;
+        enabled: root.enabled;
+        radius: Midnight.r-ctl;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
 export component SettingsWindow inherits Window {
     min-width: 880px;
     max-width: 880px;
-    min-height: 720px;
-    max-height: 720px;
+    min-height: Theme.window-h;
+    max-height: Theme.window-h;
     background: Theme.bg;
     default-font-family: Midnight.font;
     title: root.window-title;
@@ -64,7 +57,6 @@ export component SettingsWindow inherits Window {
     // The header title is `heading`: `title` is Window's own property (the OS caption).
     in property <[NavData]> nav;
     in property <[BlockData]> blocks;
-    in property <[SectionLink]> sections;
     in property <image> logo;
 
     in property <string> brand;
@@ -100,11 +92,10 @@ export component SettingsWindow inherits Window {
     in property <bool> has-dialog;
     in property <bool> dialog-danger;
     in property <int> page;
-    // Index of the section whose heading is at the top of the content, -1 for the page top.
-    in-out property <int> current-section: -1;
-    // A request to scroll that section's heading to the top; `scroll-seq` changes with every request.
-    in property <int> scroll-section: -1;
+    in property <[string]> tabs;
+    in property <int> tab;
     in property <int> scroll-seq: 0;
+    property <length> hairline-y: root.tabs.length > 0 ? Theme.tabs-y + Theme.tabs-h + Midnight.sp-12 : Theme.header-rule-y;
     // Sidebar tooltip: the hovered page and its y (drawn above the nav list, which clips).
     property <int> tip-nav: -1;
     property <length> tip-y;
@@ -119,9 +110,7 @@ export component SettingsWindow inherits Window {
     }
 
     changed scroll-seq => {
-        if (root.scroll-section < 0) {
-            scroll.viewport-y = 0px;
-        }
+        scroll.viewport-y = 0px;
     }
 
     changed query => {
@@ -157,87 +146,30 @@ export component SettingsWindow inherits Window {
 
     // Content.
     scroll := ScrollView {
-        x: Theme.sidebar-w + Theme.content-pad-l;
-        y: Theme.view-top;
-        width: root.width - self.x - Theme.content-pad-r;
-        height: root.height - self.y - Theme.footer-h - 4px;
+        x: Theme.content-x - Theme.pad-x;
+        y: root.hairline-y + Midnight.bw;
+        width: root.width - self.x;
+        height: root.height - self.y - Theme.footer-h;
         visible: !root.empty-search;
 
         VerticalLayout {
-            width: scroll.width;
+            // An element with an explicit width is centred in its parent unless it has an x.
+            x: 0px;
+            width: scroll.width - Theme.scroll-gutter;
             alignment: start;
+            padding-top: Midnight.sp-8;
+            padding-bottom: Midnight.sp-16;
 
-            for b in root.blocks : block := VerticalLayout {
-                property <bool> above: b.section >= 0 && self.y + scroll.viewport-y <= 8px;
-                property <int> seq: root.scroll-seq;
-
+            for b[i] in root.blocks : VerticalLayout {
                 vertical-stretch: 0;
 
-                // Scroll-spy: the last heading that has reached the top is the current one.
-                changed above => {
-                    if (self.above && b.section > root.current-section) {
-                        root.current-section = b.section;
-                    } else if (!self.above && b.section <= root.current-section) {
-                        root.current-section = b.section - 1;
-                    }
+                SettingRow {
+                    data: b.row;
+                    avail-width: scroll.width - Theme.scroll-gutter;
+                    rule: (b.seat == Seat.free && b.row.kind == RowKind.section && i > 0) || b.seat == Seat.middle || b.seat == Seat.last;
                 }
 
-                changed seq => {
-                    if (b.section >= 0 && b.section == root.scroll-section) {
-                        scroll.viewport-y = -min(self.y, max(0px, scroll.viewport-height - scroll.visible-height));
-                    }
-                }
-
-                if b.seat == Seat.free : SettingRow { data: b.wide; avail-width: scroll.width; }
-
-                if b.seat != Seat.free && !b.pair : wide-group := Group {
-                    seat: b.seat;
-
-                    SettingRow {
-                        data: b.wide;
-                        avail-width: scroll.width;
-                        r-tl: wide-group.top ? Midnight.r-md : 0px;
-                        r-tr: wide-group.top ? Midnight.r-md : 0px;
-                        r-bl: wide-group.bottom ? Midnight.r-md : 0px;
-                        r-br: wide-group.bottom ? Midnight.r-md : 0px;
-                    }
-                }
-
-                if b.pair : pair-group := Group {
-                    seat: b.seat;
-                    split: true;
-
-                    pair-cols := HorizontalLayout {
-                        property <bool> left-tall: left-col.preferred-height >= right-col.preferred-height;
-                        property <bool> right-tall: right-col.preferred-height >= left-col.preferred-height;
-
-                        left-col := VerticalLayout {
-                            width: parent.width / 2;
-                            alignment: start;
-                            for r[j] in b.left : SettingRow {
-                                data: r;
-                                avail-width: scroll.width / 2;
-                                rule: j > 0;
-                                r-tl: j == 0 && pair-group.top ? Midnight.r-md : 0px;
-                                r-bl: j == b.left.length - 1 && pair-group.bottom && pair-cols.left-tall ? Midnight.r-md : 0px;
-                            }
-                        }
-
-                        right-col := VerticalLayout {
-                            width: parent.width / 2;
-                            alignment: start;
-                            for r[j] in b.right : SettingRow {
-                                data: r;
-                                avail-width: scroll.width / 2;
-                                rule: j > 0;
-                                r-tr: j == 0 && pair-group.top ? Midnight.r-md : 0px;
-                                r-br: j == b.right.length - 1 && pair-group.bottom && pair-cols.right-tall ? Midnight.r-md : 0px;
-                            }
-                        }
-                    }
-                }
-
-                if b.seat == Seat.free || b.seat == Seat.lone || b.seat == Seat.last : Rectangle {
+                if b.seat == Seat.free && (b.row.kind == RowKind.note || b.row.kind == RowKind.warning) : Rectangle {
                     height: Theme.row-gap;
                 }
             }
@@ -251,41 +183,63 @@ export component SettingsWindow inherits Window {
         height: scroll.height;
 
         VerticalLayout {
-            alignment: start;
-            padding-left: Midnight.sp-4;
-            padding-top: Midnight.sp-16;
+            alignment: center;
+            padding-left: Midnight.sp-24;
+            padding-right: Midnight.sp-24;
             spacing: Midnight.sp-8;
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: self.height / 2;
+                    background: Midnight.s2;
+
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 18px;
+                        d: Icons.search;
+                        stroke: Midnight.ink3;
+                    }
+                }
+            }
 
             Text {
                 text: root.empty-title;
                 font-size: Midnight.title;
                 font-weight: Midnight.bold;
                 color: Midnight.ink;
-                horizontal-alignment: left;
+                horizontal-alignment: center;
             }
 
             Text {
                 text: root.empty-query;
                 font-size: Midnight.body;
                 color: Midnight.ink2;
-                horizontal-alignment: left;
+                horizontal-alignment: center;
+                overflow: elide;
             }
 
             Text {
                 text: root.empty-hint;
-                font-size: Midnight.body;
-                color: Midnight.ink2;
-                horizontal-alignment: left;
+                font-size: Midnight.ui;
+                color: Midnight.ink3;
+                horizontal-alignment: center;
                 wrap: word-wrap;
             }
 
             HorizontalLayout {
-                alignment: start;
+                alignment: center;
 
                 MButton {
-                    width: 140px;
-                    height: 32px;
+                    width: 120px;
+                    height: Midnight.h-ctl;
                     label: root.empty-clear;
+                    radius: Midnight.r-ctl;
                     clicked => {
                         SettingsBridge.activate({ kind: TargetKind.search-clear, page: 0, row: 0, part: PartKind.main, index: 0 });
                     }
@@ -296,8 +250,8 @@ export component SettingsWindow inherits Window {
 
     // Header.
     Text {
-        x: Theme.sidebar-w + Theme.content-pad-l + 4px;
-        y: 16px;
+        x: Theme.content-x;
+        y: 22px;
         text: root.heading;
         font-size: Midnight.heading;
         font-weight: Midnight.bold;
@@ -305,53 +259,204 @@ export component SettingsWindow inherits Window {
     }
 
     Text {
-        x: Theme.sidebar-w + Theme.content-pad-l + 4px;
-        y: 52px;
+        x: Theme.content-x;
+        y: 56px;
+        width: root.width - Theme.content-x - Theme.content-r;
         text: root.subtitle;
         font-size: Midnight.body;
         color: Theme.tone(root.subtitle-tone);
+        overflow: elide;
     }
 
-    HorizontalLayout {
-        x: 560px;
-        y: 24px;
-        width: 298px;
-        height: 22px;
-        spacing: Midnight.sp-6;
-        alignment: end;
-        visible: root.dirty;
+    if root.tabs.length > 0 : tab-bar := Rectangle {
+        property <length> avail: root.width - Theme.content-x - Theme.content-r;
+        property <length> row-w: tab-inner.preferred-width;
+        property <length> max-off: max(0px, self.row-w - self.width);
+        property <length> off: 0px;
+        // The bar outlives a page change when both pages have tabs: start each page's strip at its left end.
+        property <int> page: root.page;
+        changed page => {
+            self.off = 0px;
+        }
+
+        // Scrolls the strip until the tab at `tx` is fully visible, clear of the fades over cut edges.
+        function reveal(tx: length, tw: length) {
+            if (tx + tw > self.off + self.width - Theme.tabs-fade-w) {
+                self.off = min(self.max-off, tx + tw - self.width + Theme.tabs-fade-w);
+            } else if (tx < self.off + Theme.tabs-fade-w) {
+                self.off = max(0px, tx - Theme.tabs-fade-w);
+            }
+        }
+
+        x: Theme.content-x;
+        y: Theme.tabs-y;
+        width: min(self.avail, self.row-w);
+        height: Theme.tabs-h;
+        border-radius: Midnight.r-ctl;
+        clip: true;
+
+        bar-fs := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.LeftArrow && root.tab > 0) {
+                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: root.tab - 1 });
+                    return accept;
+                } else if (event.text == Key.RightArrow && root.tab < root.tabs.length - 1) {
+                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: root.tab + 1 });
+                    return accept;
+                } else if (event.text == Key.Home && root.tab > 0) {
+                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: 0 });
+                    return accept;
+                } else if (event.text == Key.End && root.tab < root.tabs.length - 1) {
+                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: root.tabs.length - 1 });
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
+        // Beneath the tabs: their TouchAreas ignore the wheel, so it falls through to this one.
+        TouchArea {
+            scroll-event(e) => {
+                tab-bar.off = max(0px, min(tab-bar.max-off, tab-bar.off - (e.delta-x != 0px ? e.delta-x : e.delta-y)));
+                return accept;
+            }
+        }
+
+        tab-row := HorizontalLayout {
+            x: -min(tab-bar.off, tab-bar.max-off);
+            y: 0px;
+            width: max(parent.width, tab-bar.row-w);
+            height: parent.height;
+            alignment: start;
+
+            tab-inner := HorizontalLayout {
+                alignment: start;
+
+            for t[j] in root.tabs : Rectangle {
+                property <bool> sel: root.tab == j;
+
+                changed sel => {
+                    if (self.sel) {
+                        tab-bar.reveal(self.x, self.width);
+                    }
+                }
+
+                width: tab-probe.preferred-width + 2 * Midnight.sp-14;
+                background: sel ? Midnight.s2 : (tab-ta.has-hover ? Midnight.s1 : Midnight.s1.with-alpha(0.0));
+                animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+
+                // Widest form of the label (selected is semibold), so a selection never shifts its neighbours.
+                tab-probe := Text {
+                    height: 0px;
+                    overflow: elide;
+                    text: t;
+                    font-size: Midnight.ui;
+                    font-weight: Midnight.semibold;
+                }
+
+                Text {
+                    x: Midnight.sp-14;
+                    y: 0px;
+                    width: parent.width - 2 * Midnight.sp-14;
+                    height: parent.height;
+                    text: t;
+                    font-size: Midnight.ui;
+                    font-weight: sel ? Midnight.semibold : Midnight.regular;
+                    color: sel ? Midnight.ink : Midnight.ink2;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if j < root.tabs.length - 1 : Rectangle {
+                    x: parent.width - Midnight.bw;
+                    y: 0px;
+                    width: Midnight.bw;
+                    height: parent.height;
+                    background: Midnight.hair-strong;
+                }
+
+                tab-ta := TouchArea {
+                    clicked => {
+                        tab-bar.reveal(parent.x, parent.width);
+                        bar-fs.focus();
+                        SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: j });
+                    }
+                }
+            }
+            }
+        }
+
+        if min(tab-bar.off, tab-bar.max-off) > 0px : Rectangle {
+            x: 0px;
+            width: Theme.tabs-fade-w;
+            background: @linear-gradient(90deg, Theme.bg 45%, Theme.bg.with-alpha(0));
+
+            Icon {
+                x: Midnight.sp-8;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                d: Icons.chevron-left;
+                stroke: Midnight.ink2;
+            }
+
+            TouchArea {
+                clicked => {
+                    tab-bar.off = max(0px, tab-bar.off - tab-bar.width * 0.6);
+                }
+            }
+        }
+
+        if tab-bar.off < tab-bar.max-off - 1px : Rectangle {
+            x: parent.width - self.width;
+            width: Theme.tabs-fade-w;
+            background: @linear-gradient(90deg, Theme.bg.with-alpha(0), Theme.bg 55%);
+
+            Icon {
+                x: parent.width - self.width - Midnight.sp-8;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                d: Icons.chevron-right;
+                stroke: Midnight.ink2;
+            }
+
+            TouchArea {
+                clicked => {
+                    tab-bar.off = min(tab-bar.max-off, tab-bar.off + tab-bar.width * 0.6);
+                }
+            }
+        }
 
         Rectangle {
-            width: 6px;
-            height: 6px;
-            border-radius: self.height / 2;
-            y: (parent.height - self.height) / 2;
-            background: Midnight.warn;
+            border-radius: Midnight.r-ctl;
+            border-width: Midnight.bw;
+            border-color: bar-fs.has-focus ? Midnight.accent : Midnight.hair-strong;
         }
+    }
 
-        Text {
-            text: root.unsaved-label;
-            font-size: Midnight.caption;
-            color: Midnight.warn;
-            vertical-alignment: center;
-        }
+    Rectangle {
+        x: Theme.content-x;
+        y: root.hairline-y;
+        width: root.width - Theme.content-x - Theme.content-r;
+        height: Midnight.bw;
+        background: Midnight.hair;
     }
 
     // Banner above the footer.
     if root.has-banner : Rectangle {
-        x: Theme.sidebar-w + Theme.content-pad-l;
-        y: root.height - Theme.footer-h - 12px - 72px;
-        width: root.width - self.x - Theme.content-pad-r;
+        x: Theme.content-x;
+        y: root.height - Theme.footer-h - Midnight.sp-8 - 72px;
+        width: root.width - Theme.content-x - Theme.content-r;
         height: 72px;
-        border-radius: Midnight.r-md;
+        border-radius: Midnight.r-pane;
         background: Midnight.s1;
         border-width: Midnight.bw;
-        border-color: Midnight.hair;
+        border-color: Midnight.hair-strong;
 
         HorizontalLayout {
             padding: Midnight.sp-16;
             spacing: Midnight.sp-10;
-            alignment: center;
 
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -360,6 +465,7 @@ export component SettingsWindow inherits Window {
 
                 Text {
                     text: root.banner-title;
+                    overflow: elide;
                     font-size: Midnight.body;
                     font-weight: Midnight.bold;
                     color: Midnight.ink;
@@ -373,19 +479,17 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            MButton {
+            FootButton {
                 label: root.banner-later-label;
-                min-width: 104px;
                 horizontal-stretch: 0;
                 clicked => {
                     SettingsBridge.activate({ kind: TargetKind.banner-later, page: 0, row: 0, part: PartKind.main, index: 0 });
                 }
             }
 
-            MButton {
+            FootButton {
                 label: root.banner-now-label;
                 kind: 0;
-                min-width: 104px;
                 horizontal-stretch: 0;
                 clicked => {
                     SettingsBridge.activate({ kind: TargetKind.banner-now, page: 0, row: 0, part: PartKind.main, index: 0 });
@@ -406,38 +510,63 @@ export component SettingsWindow inherits Window {
             x: 0;
             y: 0;
             width: parent.width;
-            height: 1px;
-            background: Theme.border;
+            height: Midnight.bw;
+            background: Midnight.hair;
+        }
+
+        FootButton {
+            x: Theme.content-x - Theme.sidebar-w;
+            y: (parent.height - self.height) / 2;
+            label: root.reset-label;
+            kind: 3;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.footer-reset, page: 0, row: 0, part: PartKind.main, index: 0 });
+            }
         }
 
         HorizontalLayout {
-            x: Theme.content-pad-l;
-            y: 16px;
-            width: parent.width - Theme.content-pad-l - Theme.content-pad-r;
-            height: 40px;
-            spacing: Midnight.sp-10;
+            x: 0;
+            y: (parent.height - Midnight.h-ctl) / 2;
+            width: parent.width - Theme.content-r;
+            height: Midnight.h-ctl;
+            spacing: Midnight.sp-8;
+            alignment: end;
 
-            MButton {
-                label: root.reset-label;
-                horizontal-stretch: 1;
-                clicked => {
-                    SettingsBridge.activate({ kind: TargetKind.footer-reset, page: 0, row: 0, part: PartKind.main, index: 0 });
+            if root.dirty : HorizontalLayout {
+                spacing: Midnight.sp-6;
+                padding-right: Midnight.sp-4;
+
+                Rectangle {
+                    width: 6px;
+
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: self.height / 2;
+                        background: Midnight.warn;
+                    }
+                }
+
+                Text {
+                    text: root.unsaved-label;
+                    font-size: Midnight.caption;
+                    color: Midnight.warn;
+                    vertical-alignment: center;
                 }
             }
 
-            MButton {
+            FootButton {
                 label: root.apply-label;
-                horizontal-stretch: 1;
                 enabled: root.apply-enabled;
                 clicked => {
                     SettingsBridge.activate({ kind: TargetKind.footer-apply, page: 0, row: 0, part: PartKind.main, index: 0 });
                 }
             }
 
-            MButton {
+            FootButton {
                 label: root.save-label;
                 kind: 0;
-                horizontal-stretch: 1;
                 clicked => {
                     SettingsBridge.activate({ kind: TargetKind.footer-save, page: 0, row: 0, part: PartKind.main, index: 0 });
                 }
@@ -447,18 +576,18 @@ export component SettingsWindow inherits Window {
 
     // Sidebar.
     Rectangle {
-        x: Theme.sidebar-w - 1px;
+        x: Theme.sidebar-w - Midnight.bw;
         y: 0;
-        width: 1px;
+        width: Midnight.bw;
         height: root.height;
-        background: Theme.border;
+        background: Midnight.hair;
     }
 
     Rectangle {
-        x: 18px;
-        y: 18px;
-        width: 34px;
-        height: 34px;
+        x: 20px;
+        y: 20px;
+        width: 32px;
+        height: 32px;
         border-radius: Midnight.r-ctl;
         clip: true;
         background: Midnight.s1;
@@ -472,8 +601,8 @@ export component SettingsWindow inherits Window {
     }
 
     Text {
-        x: 64px;
-        y: 16px;
+        x: 62px;
+        y: 19px;
         text: root.brand;
         font-size: Midnight.title;
         font-weight: Midnight.bold;
@@ -481,22 +610,23 @@ export component SettingsWindow inherits Window {
     }
 
     Text {
-        x: 64px;
-        y: 38px;
+        x: 62px;
+        y: 39px;
         text: root.build;
         font-size: Midnight.caption;
         color: Midnight.ink3;
     }
 
     search-box := Rectangle {
-        x: 18px;
-        y: 64px;
-        width: Theme.sidebar-w - 36px;
-        height: 32px;
-        border-radius: self.height / 2;
-        background: Midnight.s2;
+        x: 16px;
+        y: 68px;
+        width: Theme.sidebar-w - 32px;
+        height: Midnight.h-ctl;
+        border-radius: Midnight.r-ctl;
+        background: Midnight.s1;
         border-width: Midnight.bw;
         border-color: search.has-focus ? Midnight.accent : Midnight.hair;
+        animate border-color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
         Icon {
             x: 10px;
@@ -508,8 +638,8 @@ export component SettingsWindow inherits Window {
         }
 
         search := TextInput {
-            x: 30px;
-            width: parent.width - 38px;
+            x: 32px;
+            width: parent.width - 32px - 28px;
             height: parent.height;
             font-size: Midnight.body;
             color: Midnight.ink;
@@ -523,47 +653,48 @@ export component SettingsWindow inherits Window {
         }
 
         if search.text == "" : Text {
-            x: 30px;
-            width: parent.width - 38px;
+            x: 32px;
+            width: parent.width - 32px - 28px;
             height: parent.height;
             text: root.search-placeholder;
             font-size: Midnight.body;
-            color: Midnight.ink3;
+            color: Midnight.ink2;
             vertical-alignment: center;
             overflow: elide;
         }
-    }
 
-    if root.query != "" : Rectangle {
-        x: Theme.sidebar-w - 18px - 22px;
-        y: 64px + 8px;
-        width: 16px;
-        height: 16px;
+        if root.query != "" : Rectangle {
+            x: parent.width - 26px;
+            y: (parent.height - self.height) / 2;
+            width: 20px;
+            height: 20px;
+            border-radius: Midnight.r-xs;
+            background: clear-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
 
-        Text {
-            width: parent.width;
-            height: parent.height;
-            text: "×";
-            font-size: Midnight.body-lg;
-            color: Midnight.ink2;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "×";
+                font-size: Midnight.body-lg;
+                color: Midnight.ink2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
 
-        TouchArea {
-            clicked => {
-                root.query = "";
-                SettingsBridge.search("");
+            clear-ta := TouchArea {
+                clicked => {
+                    root.query = "";
+                    SettingsBridge.search("");
+                }
             }
         }
     }
 
-    // The page list, with the selected page's sections under it. It scrolls: Quit stays below it.
     Flickable {
         x: 12px;
-        y: 112px;
+        y: 116px;
         width: Theme.sidebar-w - 24px;
-        height: root.height - 112px - 56px;
+        height: root.height - 116px - Theme.footer-h;
 
         VerticalLayout {
             width: parent.width;
@@ -573,27 +704,34 @@ export component SettingsWindow inherits Window {
             for n[i] in root.nav : VerticalLayout {
                 spacing: Midnight.sp-2;
 
-                if n.divider-before : Rectangle {
-                    height: 12px;
+                if n.group != "" : Rectangle {
+                    height: Theme.nav-group-h;
 
-                    Rectangle {
-                        y: 6px;
-                        width: parent.width;
-                        height: 1px;
-                        background: Theme.border;
+                    Text {
+                        x: 10px;
+                        y: 0px;
+                        width: parent.width - 10px;
+                        height: parent.height - Midnight.sp-6;
+                        text: n.group;
+                        font-size: Midnight.caption;
+                        font-weight: Midnight.semibold;
+                        letter-spacing: 0.6px;
+                        color: Midnight.ink2;
+                        vertical-alignment: bottom;
+                        overflow: elide;
                     }
                 }
 
                 item := Rectangle {
                     property <bool> sel: root.page == i;
 
-                    height: 34px;
+                    height: Theme.nav-item-h;
                     border-radius: Midnight.r-ctl;
                     background: sel ? Midnight.accent-soft : (ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0));
                     animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
                     Icon {
-                        x: 12px;
+                        x: 10px;
                         y: (parent.height - self.height) / 2;
                         width: 16px;
                         height: 16px;
@@ -602,21 +740,22 @@ export component SettingsWindow inherits Window {
                     }
 
                     Text {
-                        x: 38px;
-                        width: parent.width - 38px - 16px;
+                        x: 36px;
+                        width: parent.width - 36px - 20px;
                         height: parent.height;
                         text: n.label;
                         font-size: Midnight.body;
+                        font-weight: sel ? Midnight.semibold : Midnight.regular;
                         color: sel ? Midnight.accent-ink : Midnight.ink;
                         overflow: elide;
                         vertical-alignment: center;
                     }
 
                     if n.customized : Rectangle {
-                        x: parent.width - 16px;
+                        x: parent.width - 14px;
                         y: (parent.height - self.height) / 2;
-                        width: 4px;
-                        height: 4px;
+                        width: 5px;
+                        height: 5px;
                         border-radius: self.height / 2;
                         background: sel ? Midnight.accent-ink : Midnight.accent;
                     }
@@ -642,48 +781,29 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
-                if root.page == i : VerticalLayout {
-                    for s[j] in root.sections : Rectangle {
-                        property <bool> current: root.current-section == j;
-
-                        height: 26px;
-                        border-radius: Midnight.r-xs;
-                        background: sub-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
-                        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-
-                        Text {
-                            x: 38px;
-                            width: parent.width - 38px - 8px;
-                            height: parent.height;
-                            text: s.label;
-                            font-size: Midnight.label;
-                            color: current ? Midnight.accent-ink : Midnight.ink2;
-                            overflow: elide;
-                            vertical-alignment: center;
-                        }
-
-                        sub-ta := TouchArea {
-                            clicked => {
-                                SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: s.row, part: PartKind.main, index: j });
-                            }
-                        }
-                    }
-                }
             }
         }
     }
 
+    Rectangle {
+        x: 16px;
+        y: root.height - Theme.footer-h;
+        width: Theme.sidebar-w - 32px;
+        height: Midnight.bw;
+        background: Midnight.hair;
+    }
+
     quit := Rectangle {
         x: 12px;
-        y: root.height - 48px;
+        y: root.height - Theme.footer-h + 8px;
         width: Theme.sidebar-w - 24px;
-        height: 32px;
-        border-radius: self.height / 2;
+        height: 36px;
+        border-radius: Midnight.r-ctl;
         background: quit-ta.has-hover ? Theme.quit-wash : Theme.quit-wash.with-alpha(0.0);
         animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
         Icon {
-            x: 12px;
+            x: 10px;
             y: (parent.height - self.height) / 2;
             width: 16px;
             height: 16px;
@@ -692,8 +812,8 @@ export component SettingsWindow inherits Window {
         }
 
         Text {
-            x: 38px;
-            width: parent.width - 46px;
+            x: 36px;
+            width: parent.width - 44px;
             height: parent.height;
             text: root.quit-label;
             font-size: Midnight.body;
@@ -710,7 +830,7 @@ export component SettingsWindow inherits Window {
 
     if root.tip-nav >= 0 && root.tip-nav < root.nav.length && !root.has-dialog : Rectangle {
         x: Theme.sidebar-w - 2px;
-        y: root.tip-y + (34px - self.height) / 2;
+        y: root.tip-y + (Theme.nav-item-h - self.height) / 2;
         height: 26px;
         width: tip-t.preferred-width + 20px;
         border-radius: Midnight.r-xs;
@@ -747,7 +867,7 @@ export component SettingsWindow inherits Window {
             height: dialog-body.preferred-height;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            border-radius: Midnight.r-lg;
+            border-radius: Midnight.r-xl;
             background: Midnight.s1;
             border-width: Midnight.bw;
             border-color: Midnight.hair-strong;
@@ -809,7 +929,8 @@ export component SettingsWindow inherits Window {
                     MButton {
                         label: root.dialog-cancel-label;
                         width: dialog.button-w;
-                        height: 36px;
+                        height: Midnight.h-field;
+                        radius: Midnight.r-ctl;
                         clicked => {
                             SettingsBridge.activate({ kind: TargetKind.confirm-no, page: 0, row: 0, part: PartKind.main, index: 0 });
                         }
@@ -819,7 +940,8 @@ export component SettingsWindow inherits Window {
                         label: root.dialog-confirm-label;
                         kind: root.dialog-danger ? 2 : 0;
                         width: dialog.button-w;
-                        height: 36px;
+                        height: Midnight.h-field;
+                        radius: Midnight.r-ctl;
                         clicked => {
                             SettingsBridge.activate({ kind: TargetKind.confirm-yes, page: 0, row: 0, part: PartKind.main, index: 0 });
                         }

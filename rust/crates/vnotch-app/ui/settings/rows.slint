@@ -1,11 +1,10 @@
-// One settings row: a section heading, a note, or a card holding one control.
 import { Midnight } from "../theme/midnight.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
 import { RowData, RowKind, TargetKind, PartKind, Tgt } from "types.slint";
 import {
     SettingsBridge, Toggle, SliderCtl, Dropdown, Radio, TextField, SecretField,
-    HotkeyField, Swatches, RowButton, ListBlock, PresetList,
+    HotkeyField, Swatches, RowButton, ListBlock, PresetList, ThemeGrid,
 } from "controls.slint";
 
 export component SettingRow inherits VerticalLayout {
@@ -13,12 +12,6 @@ export component SettingRow inherits VerticalLayout {
     // Width this row is laid out in, set by the parent. Slint has no height-for-width, so
     // wrapping text gets an explicit width derived from this, and its height follows.
     in property <length> avail-width;
-    // Corner radii of the hover fill: the corners of the group this row sits on.
-    in property <length> r-tl: 0px;
-    in property <length> r-tr: 0px;
-    in property <length> r-br: 0px;
-    in property <length> r-bl: 0px;
-    // Draws a hairline on the row's top edge (a row after the first one in its column).
     in property <bool> rule: false;
 
     property <bool> is-card: data.kind != RowKind.section
@@ -26,14 +19,18 @@ export component SettingRow inherits VerticalLayout {
         && data.kind != RowKind.warning;
     property <bool> is-slider: data.kind == RowKind.slider;
     property <bool> is-list: data.kind == RowKind.nav-tabs || data.kind == RowKind.order;
-    property <bool> has-control: data.kind != RowKind.slider
+    property <bool> lone-button: data.kind == RowKind.button && data.caption == data.label && data.lines.length == 0;
+    property <bool> has-control: !lone-button
+        && data.kind != RowKind.slider
         && data.kind != RowKind.nav-tabs
-        && data.kind != RowKind.presets;
+        && data.kind != RowKind.presets
+        && data.kind != RowKind.themes;
 
     // Inline control width (0 when the row has none) and the gap before it.
     property <length> swatches-w: max(0px, data.swatches.length * Theme.swatch + (data.swatches.length - 1) * Theme.swatch-gap);
-    property <length> button-w: max(96px, button-probe.preferred-width + 2 * Theme.pad-x);
-    property <length> ctrl-w: data.kind == RowKind.toggle ? Theme.toggle-w
+    property <length> button-w: Theme.button-w(button-probe.preferred-width);
+    property <length> ctrl-w: lone-button ? 0px
+        : data.kind == RowKind.toggle ? Theme.toggle-w
         : data.kind == RowKind.dropdown ? Theme.box-w
         : data.kind == RowKind.radio ? 2 * Theme.radio-w
         : (data.kind == RowKind.text || data.kind == RowKind.color || data.kind == RowKind.hotkey || data.kind == RowKind.secret) ? Theme.text-w
@@ -42,18 +39,23 @@ export component SettingRow inherits VerticalLayout {
         : data.kind == RowKind.order ? 2 * 26px + 6px
         : data.kind == RowKind.slider ? Theme.value-w
         : 0px;
-    property <length> ctrl-gap: ctrl-w > 0px ? 12px : 0px;
+    property <length> ctrl-gap: ctrl-w > 0px ? Theme.ctrl-gap : 0px;
     property <length> badge-w: data.badge == "" ? 0px : badge-probe.preferred-width + 14px;
 
     property <length> indent: data.child ? Theme.child-indent : 0px;
-    property <length> text-col-w: avail-width - 2 * Theme.pad-x - indent - ctrl-w - ctrl-gap;
-    property <length> label-w: text-col-w - (badge-w > 0px ? badge-w + 8px : 0px);
+    property <length> text-col-w: max(0px, avail-width - 2 * Theme.pad-x - indent - ctrl-w - ctrl-gap);
+    property <length> label-max-w: max(0px, text-col-w - (badge-w > 0px ? badge-w + Midnight.sp-8 : 0px));
+    property <length> label-w: min(label-probe.preferred-width, label-max-w);
+    property <length> note-w: max(0px, avail-width - 2 * Theme.pad-x);
+    property <length> warn-text-w: max(0px, note-w - 2 * Theme.pad-x - 16px - Midnight.sp-8);
 
     vertical-stretch: 0;
 
-    // Measure the caption and the badge; never drawn.
+    // Measure the caption, the badge and the unwrapped label; never drawn. Elided, so a long label
+    // does not widen the row through its minimum width.
     button-probe := Text {
         height: 0px;
+        overflow: elide;
         text: data.caption;
         font-size: Midnight.ui;
         font-weight: Midnight.bold;
@@ -61,87 +63,120 @@ export component SettingRow inherits VerticalLayout {
 
     badge-probe := Text {
         height: 0px;
+        overflow: elide;
         text: data.badge;
         font-size: Midnight.caption;
     }
 
+    label-probe := Text {
+        height: 0px;
+        overflow: elide;
+        text: data.label;
+        font-size: Midnight.body-lg;
+        font-weight: Midnight.semibold;
+    }
+
     if data.kind == RowKind.section : Rectangle {
-        height: 28px;
+        height: 32px;
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
-        HorizontalLayout {
-            padding-left: Midnight.sp-4;
-            padding-right: Midnight.sp-4;
-            spacing: Midnight.sp-8;
-
-            Text {
-                text: data.label;
-                font-size: Midnight.label;
-                font-weight: Midnight.bold;
-                color: Midnight.ink3;
-                vertical-alignment: center;
-            }
-
-            if data.foldable : Text {
-                text: (data.count > 0 ? "\{data.count}  " : "") + (data.folded ? "+" : "-");
-                font-size: Midnight.body;
-                color: Midnight.ink3;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-        }
-
-        TouchArea {
-            enabled: data.enabled && data.foldable;
-            clicked => {
-                SettingsBridge.activate({ kind: TargetKind.control, page: data.page, row: data.row, part: PartKind.main, index: 0 });
-            }
+        Text {
+            x: Theme.pad-x;
+            y: 0px;
+            width: parent.width - 2 * Theme.pad-x;
+            height: parent.height - Midnight.sp-6;
+            text: data.label;
+            font-size: Midnight.caption;
+            font-weight: Midnight.semibold;
+            letter-spacing: 0.6px;
+            color: Midnight.ink3;
+            vertical-alignment: bottom;
+            overflow: elide;
         }
     }
 
-    if data.kind == RowKind.note : Text {
-        width: root.avail-width;
-        text: data.label;
-        font-size: Midnight.body;
-        color: Midnight.ink2;
-        wrap: word-wrap;
+    if data.kind == RowKind.note : VerticalLayout {
+        padding-left: Theme.pad-x;
+        padding-right: Theme.pad-x;
+        padding-top: Midnight.sp-6;
+        padding-bottom: Midnight.sp-6;
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+        Text {
+            width: root.note-w;
+            text: data.label;
+            font-size: Midnight.body;
+            color: Midnight.ink2;
+            wrap: word-wrap;
+        }
     }
 
-    if data.kind == RowKind.warning : Text {
-        width: root.avail-width;
-        text: data.label;
-        font-size: Midnight.body;
-        color: Midnight.warn;
-        wrap: word-wrap;
+    if data.kind == RowKind.warning : VerticalLayout {
+        padding-left: Theme.pad-x;
+        padding-right: Theme.pad-x;
+        padding-top: Midnight.sp-6;
+        padding-bottom: Midnight.sp-6;
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+        Rectangle {
+            height: warn-body.preferred-height;
+            border-radius: Midnight.r-ctl;
+            background: Midnight.warn-soft;
+
+            warn-body := HorizontalLayout {
+                padding-left: Theme.pad-x;
+                padding-right: Theme.pad-x;
+                padding-top: Midnight.sp-10;
+                padding-bottom: Midnight.sp-10;
+                spacing: Midnight.sp-8;
+
+                VerticalLayout {
+                    alignment: start;
+
+                    Icon {
+                        width: 16px;
+                        height: 16px;
+                        d: Icons.warning;
+                        stroke: Midnight.warn;
+                    }
+                }
+
+                Text {
+                    width: root.warn-text-w;
+                    text: data.label;
+                    font-size: Midnight.ui;
+                    color: Midnight.ink;
+                    wrap: word-wrap;
+                }
+            }
+        }
     }
 
     if is-card : Rectangle {
         // A Rectangle does not take its height from a child layout, so the card height is bound to it.
         height: max(Theme.min-row-h, card-body.preferred-height);
-        border-top-left-radius: root.r-tl;
-        border-top-right-radius: root.r-tr;
-        border-bottom-right-radius: root.r-br;
-        border-bottom-left-radius: root.r-bl;
-        background: card-ta.has-hover && data.kind == RowKind.toggle ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+        border-radius: Midnight.r-ctl;
+        background: card-ta.has-hover && data.kind == RowKind.toggle ? Midnight.s1 : Midnight.s1.with-alpha(0.0);
         animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+        // Only the label, badge and control dim when disabled; the secondary lines (why_off) stay readable.
 
-        // Declared first so every control inside sits above it.
-        card-ta := TouchArea {
-            enabled: data.enabled && data.kind == RowKind.toggle;
-            clicked => {
-                SettingsBridge.activate({ kind: TargetKind.row, page: data.page, row: data.row, part: PartKind.main, index: 0 });
-            }
+        if data.child : Rectangle {
+            x: Theme.pad-x + Midnight.sp-4;
+            y: Midnight.sp-6;
+            width: 2px;
+            height: parent.height - 2 * Midnight.sp-6;
+            border-radius: Midnight.r-hair;
+            background: Midnight.hair-strong;
         }
 
         card-body := VerticalLayout {
+            // One-line rows are stretched to the minimum height: keep their text centred with the control.
+            alignment: center;
             padding-left: Theme.pad-x + root.indent;
             padding-right: Theme.pad-x;
             padding-top: Theme.pad-y;
             padding-bottom: Theme.pad-y;
-            spacing: Midnight.sp-6;
+            spacing: Midnight.sp-10;
 
             HorizontalLayout {
                 spacing: root.ctrl-gap;
@@ -152,31 +187,45 @@ export component SettingRow inherits VerticalLayout {
                     spacing: Midnight.sp-4;
                     alignment: data.label == "" && data.badge == "" ? center : start;
 
-                    if data.label != "" || data.badge != "" : HorizontalLayout {
+                    if lone-button : HorizontalLayout {
+                        alignment: start;
+                        opacity: data.enabled ? 1 : Theme.disabled-opacity;
+
+                        RowButton { data: data; }
+                    }
+
+                    if !lone-button && (data.label != "" || data.badge != "") : HorizontalLayout {
                         spacing: Midnight.sp-8;
+                        alignment: start;
+                        opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
                         Text {
                             width: root.label-w;
                             text: data.label;
-                            font-size: Midnight.body;
+                            font-size: Midnight.body-lg;
+                            font-weight: Midnight.semibold;
                             color: Midnight.ink;
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
 
-                        if data.badge != "" : Rectangle {
-                            height: 18px;
-                            width: root.badge-w;
-                            border-radius: self.height / 2;
-                            background: Midnight.s2;
+                        if data.badge != "" : VerticalLayout {
+                            alignment: center;
 
-                            badge-t := Text {
-                                x: 7px;
-                                height: parent.height;
-                                text: data.badge;
-                                font-size: Midnight.caption;
-                                color: Midnight.ink2;
-                                vertical-alignment: center;
+                            Rectangle {
+                                height: 18px;
+                                width: root.badge-w;
+                                border-radius: self.height / 2;
+                                background: Midnight.accent-soft;
+
+                                Text {
+                                    x: 7px;
+                                    height: parent.height;
+                                    text: data.badge;
+                                    font-size: Midnight.caption;
+                                    color: Midnight.accent-ink;
+                                    vertical-alignment: center;
+                                }
                             }
                         }
                     }
@@ -188,15 +237,15 @@ export component SettingRow inherits VerticalLayout {
                         Text {
                             width: root.text-col-w;
                             text: l.text;
-                            font-size: Midnight.caption;
+                            font-size: Midnight.ui;
                             color: Theme.tone(l.tone);
                             wrap: word-wrap;
                         }
 
                         if l.progress >= 0 : Rectangle {
-                            height: 6px;
+                            height: 4px;
                             border-radius: self.height / 2;
-                            background: Midnight.s3;
+                            background: Midnight.s2;
 
                             Rectangle {
                                 x: 0px;
@@ -212,6 +261,7 @@ export component SettingRow inherits VerticalLayout {
                 if data.kind == RowKind.slider : VerticalLayout {
                     alignment: start;
 
+                    opacity: data.enabled ? 1 : Theme.disabled-opacity;
                     Text {
                         text: data.value-text;
                         width: Theme.value-w;
@@ -223,6 +273,7 @@ export component SettingRow inherits VerticalLayout {
 
                 if has-control : VerticalLayout {
                     alignment: center;
+                    opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
                     if data.kind == RowKind.toggle : Toggle { data: data; }
                     if data.kind == RowKind.dropdown : Dropdown { data: data; }
@@ -290,16 +341,28 @@ export component SettingRow inherits VerticalLayout {
 
             if is-slider : Rectangle {
                 height: Theme.slider-h;
+                opacity: data.enabled ? 1 : Theme.disabled-opacity;
                 SliderCtl { data: data; }
             }
 
-            if is-list : ListBlock { data: data; }
-            if data.kind == RowKind.presets : PresetList { data: data; }
+            if is-list : ListBlock { data: data; opacity: data.enabled ? 1 : Theme.disabled-opacity; }
+            if data.kind == RowKind.presets : PresetList { data: data; opacity: data.enabled ? 1 : Theme.disabled-opacity; }
+            if data.kind == RowKind.themes : ThemeGrid { data: data; width: root.avail-width - 2 * Theme.pad-x - root.indent; opacity: data.enabled ? 1 : Theme.disabled-opacity; }
+        }
+
+        // Over the whole toggle row, the switch included, so hover and click cover the row. A disabled
+        // TouchArea lets events through to the controls of other rows.
+        card-ta := TouchArea {
+            enabled: data.enabled && data.kind == RowKind.toggle;
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.row, page: data.page, row: data.row, part: PartKind.main, index: 0 });
+            }
         }
 
         if root.rule : Rectangle {
+            x: Theme.pad-x;
             y: 0px;
-            width: parent.width;
+            width: parent.width - 2 * Theme.pad-x;
             height: Midnight.bw;
             background: Midnight.hair;
         }

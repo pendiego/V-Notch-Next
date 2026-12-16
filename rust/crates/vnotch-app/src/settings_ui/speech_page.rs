@@ -63,10 +63,6 @@ fn installed_count() -> usize {
     (0..MODELS.len()).filter(|&i| is_installed(i)).count()
 }
 
-fn any_installed() -> bool {
-    installed_count() > 0
-}
-
 fn selected_installed(s: &NotchSettings) -> bool {
     matches!(model_state(&s.speech_to_text_model), InstallState::Installed)
 }
@@ -176,7 +172,7 @@ fn language_choices(_: &NotchSettings) -> Vec<Choice> {
 macro_rules! model_rows {
     ($($i:literal)*) => {
         &[
-            Row::section("settings.speech.title").open(),
+            Row::section("settings.speech.title"),
             Row::note("settings.speech.intro"),
             Row::toggle("settings.speech.enabled", |s| &mut s.speech_to_text_enabled)
                 .keywords("settings.speech.keywords")
@@ -205,7 +201,7 @@ macro_rules! model_rows {
             .shown(selected_installed)
             .when(typing_on)
             .child(),
-            Row::section("settings.speech.models").open_if(|_| !any_installed()),
+            Row::section("settings.speech.models"),
             Row::choice(
                 "settings.speech.model",
                 Store::Str(|s| &mut s.speech_to_text_model),

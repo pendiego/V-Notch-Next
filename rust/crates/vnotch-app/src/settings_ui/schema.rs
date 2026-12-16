@@ -304,10 +304,6 @@ pub struct Row {
     pub placeholder: Option<&'static str>,
     /// i18n key of the reason shown under the row while its enablement rule fails.
     pub off_hint: Option<&'static str>,
-    /// Section heading that starts unfolded (a page's first section always is).
-    pub open: bool,
-    /// Section heading that starts unfolded while this holds.
-    pub open_if: Option<Pred>,
 }
 
 impl Row {
@@ -325,15 +321,7 @@ impl Row {
             after: None,
             placeholder: None,
             off_hint: None,
-            open: false,
-            open_if: None,
         }
-    }
-
-    /// Whether this row can share a line with a neighbour: a plain toggle or slider.
-    #[must_use]
-    pub const fn pairable(&self) -> bool {
-        !self.child && matches!(self.control, Control::Toggle { .. } | Control::Slider(..))
     }
 
     /// Section heading.
@@ -498,21 +486,6 @@ impl Row {
     pub const fn why_off(self, key: &'static str) -> Self {
         Self {
             off_hint: Some(key),
-            ..self
-        }
-    }
-
-    /// A section heading that starts unfolded.
-    #[must_use]
-    pub const fn open(self) -> Self {
-        Self { open: true, ..self }
-    }
-
-    /// A section heading that starts unfolded only while `pred` holds.
-    #[must_use]
-    pub const fn open_if(self, pred: Pred) -> Self {
-        Self {
-            open_if: Some(pred),
             ..self
         }
     }

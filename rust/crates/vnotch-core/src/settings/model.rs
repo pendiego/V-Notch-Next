@@ -22,8 +22,19 @@ fn deserialize_null_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
     Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(|| DEFAULT_THEME.to_owned()))
 }
 
+/// An explicit `null` window theme is the default one, like an absent key.
+fn deserialize_null_window_theme<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?
+        .unwrap_or_else(|| DEFAULT_WINDOW_THEME.to_owned()))
+}
+
 /// Id of the default colour theme (`Midnight`).
 pub const DEFAULT_THEME: &str = "midnight";
+
+/// Default look of the settings window: `"dark"`, `"light"` or `"system"` (Windows' apps theme).
+pub const DEFAULT_WINDOW_THEME: &str = "dark";
 
 /// Current settings schema version matching `SettingsMigrator.CurrentVersion`.
 pub const CURRENT_SETTINGS_VERSION: i32 = 15;
@@ -274,6 +285,10 @@ pub struct NotchSettings {
     /// as the default theme.
     #[serde(deserialize_with = "deserialize_null_theme")]
     pub theme: String,
+    /// Look of the settings window: `"dark"`, `"light"` or `"system"`; anything else shows as dark. The notch stays
+    /// black.
+    #[serde(deserialize_with = "deserialize_null_window_theme")]
+    pub settings_window_theme: String,
     /// Accent color name or hex code.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub accent_color: String,
@@ -743,6 +758,7 @@ impl Default for NotchSettings {
             last_run_version: String::new(),
             accent_color: "default".to_owned(),
             theme: DEFAULT_THEME.to_owned(),
+            settings_window_theme: DEFAULT_WINDOW_THEME.to_owned(),
             width: 230,
             dynamic_island_width: 220,
             dynamic_island_height: 40,
@@ -1319,6 +1335,7 @@ impl NotchSettings {
         str_bytes_eq(&self.last_run_version, &o.last_run_version)
             && str_bytes_eq(&self.accent_color, &o.accent_color)
             && str_bytes_eq(&self.theme, &o.theme)
+            && str_bytes_eq(&self.settings_window_theme, &o.settings_window_theme)
             && str_bytes_eq(&self.monitor_device_id, &o.monitor_device_id)
             && str_bytes_eq(&self.clipboard_hotkey, &o.clipboard_hotkey)
             && str_bytes_eq(
@@ -1800,6 +1817,24 @@ mod tests {
         assert!((parsed.liquid_glass.blur_amount - 0.3).abs() < f64::EPSILON);
         assert_eq!(parsed.manual_city, "");
         assert!(NotchSettings::from_plain_json_str(r#"{"Width":null}"#).is_err());
+    }
+
+    #[test]
+    fn settings_window_theme_defaults_when_absent_or_null() {
+        for json in ["{}", r#"{"SettingsWindowTheme":null}"#] {
+            assert_eq!(
+                NotchSettings::from_plain_json_str(json)
+                    .unwrap()
+                    .settings_window_theme,
+                "dark"
+            );
+        }
+        assert_eq!(
+            NotchSettings::from_plain_json_str(r#"{"SettingsWindowTheme":"light"}"#)
+                .unwrap()
+                .settings_window_theme,
+            "light"
+        );
     }
 
     #[test]

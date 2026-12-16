@@ -18,6 +18,7 @@ export enum RowKind {
     presets,
     button,
     status,
+    themes,
 }
 
 export enum ToneKind {
@@ -45,6 +46,15 @@ export struct ListItem {
     separator-after: bool,
 }
 
+export struct ThemePreview {
+    bg: color,
+    side: color,
+    surface: color,
+    accent: color,
+    ink: color,
+    muted: color,
+}
+
 export struct RowData {
     page: int,
     row: int,
@@ -54,9 +64,6 @@ export struct RowData {
     label: string,
     badge: string,
     lines: [Line],
-    foldable: bool,
-    folded: bool,
-    count: int,
     on: bool,
     options: [string],
     value: float,
@@ -71,10 +78,12 @@ export struct RowData {
     swatches: [color],
     caption: string,
     primary: bool,
+    danger: bool,
     items: [ListItem],
+    previews: [ThemePreview],
 }
 
-// Where a block sits in a run of consecutive cards. `free` is not a card (heading, note, warning).
+// Where a block sits in a run of consecutive rows. `free` is not a control row (heading, note, warning).
 export enum Seat {
     free,
     lone,
@@ -83,19 +92,9 @@ export enum Seat {
     last,
 }
 
-export struct SectionLink {
-    label: string,
-    row: int,
-}
-
 export struct BlockData {
-    pair: bool,
     seat: Seat,
-    // Ordinal among the page's section links, -1 for every block that is not a foldable heading.
-    section: int,
-    wide: RowData,
-    left: [RowData],
-    right: [RowData],
+    row: RowData,
 }
 
 export struct NavData {
@@ -103,7 +102,7 @@ export struct NavData {
     tooltip: string,
     icon: string,
     customized: bool,
-    divider-before: bool,
+    group: string,
 }
 
 export enum TargetKind {

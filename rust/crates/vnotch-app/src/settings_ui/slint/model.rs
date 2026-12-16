@@ -14,17 +14,11 @@ use super::super::ui::{FOOTER_ENTRY, Focus, Ui};
 use super::super::{has_tr, tr_fmt};
 use crate::i18n::tr;
 
-/// Sidebar groups start at these pages: a divider goes above each.
-const NAV_GROUP_STARTS: [&str; 2] = ["behavior", "updates"];
-
-/// One item of a page's layout: a full-width row, or two rows side by side.
-#[derive(Clone, PartialEq, Debug)]
-pub enum Shape {
-    /// A row spanning the content width.
-    Wide(Entry),
-    /// Rows laid out in two columns, `(left, right)`.
-    Pair(Vec<Entry>, Vec<Entry>),
-}
+const NAV_GROUPS: [(&str, &str); 3] = [
+    ("appearance", "settings.nav.group.general"),
+    ("aiusage", "settings.nav.group.features"),
+    ("advanced", "settings.nav.group.advanced"),
+];
 
 /// Editor kind of a row, one per [`Control`] variant (text splits by [`TextKind`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,6 +29,7 @@ pub enum Kind {
     Toggle,
     Slider,
     Choice,
+    Themes,
     Radio,
     Text,
     Hotkey,
@@ -74,29 +69,35 @@ pub struct Item {
     pub separator_after: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Preview {
+    pub bg: Rgba,
+    pub side: Rgba,
+    pub surface: Rgba,
+    pub accent: Rgba,
+    pub ink: Rgba,
+    pub muted: Rgba,
+}
+
+pub type Rgba = (u8, u8, u8, u8);
+
 /// Everything one row shows. Fields not used by its [`Kind`] keep their empty values.
 #[derive(Clone, PartialEq, Debug)]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "independent row flags: enablement, indent, fold, toggle, focus, reveal and primary"
+    reason = "independent row flags: enablement, indent, toggle, focus, reveal and primary"
 )]
 pub struct RowView {
     pub entry: Entry,
     pub kind: Kind,
     pub enabled: bool,
     pub child: bool,
-    /// Label (upper-cased for sections); the paragraph for notes and warnings.
+    /// Label; the paragraph for notes and warnings.
     pub label: String,
     /// Translated badge, empty for none.
     pub badge: String,
     /// Status, hint and notice lines (empty for notes and warnings).
     pub lines: Vec<Line>,
-    /// Section: may be folded (not a page's first heading, not searching).
-    pub foldable: bool,
-    /// Section: its rows are hidden.
-    pub folded: bool,
-    /// Section: how many rows it holds.
-    pub count: usize,
     /// Toggle and radio: on state.
     pub on: bool,
     /// Radio: the `(off, on)` labels; choice: the option labels.
@@ -116,9 +117,12 @@ pub struct RowView {
     pub revealed: bool,
     /// Accent: swatch colours in order.
     pub swatches: Vec<(u8, u8, u8)>,
-    /// Button: caption and primary style.
+    /// Button: caption, primary style and whether its confirmation is a danger one.
     pub caption: String,
     pub primary: bool,
+    pub danger: bool,
+    /// Themes: one preview per option, in option order.
+    pub previews: Vec<Preview>,
     /// List kinds: items in display order.
     pub items: Vec<Item>,
 }
@@ -130,7 +134,8 @@ pub struct NavView {
     pub tooltip: String,
     pub icon: &'static str,
     pub customized: bool,
-    pub divider_before: bool,
+    /// Heading drawn above this page; empty when it continues the group above.
+    pub group: String,
 }
 
 /// The restart-required banner.
@@ -153,14 +158,6 @@ pub struct DialogView {
     pub confirm: String,
 }
 
-/// One foldable section of the current page, as a sidebar sub-item.
-#[derive(Clone, PartialEq, Debug)]
-pub struct SectionLink {
-    pub label: String,
-    /// Row of the heading in its page.
-    pub row: usize,
-}
-
 /// Window chrome: header, sidebar, search, footer, banners and dialogs.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Chrome {
@@ -170,8 +167,10 @@ pub struct Chrome {
     pub dirty: bool,
     pub unsaved_label: String,
     pub nav: Vec<NavView>,
-    /// The page's foldable sections shown under its sidebar entry; empty while searching.
-    pub sections: Vec<SectionLink>,
+    /// The page's tabs, in order; empty for a page with one tab and while searching.
+    pub tabs: Vec<String>,
+    /// Selected tab (an index into `tabs`), or `0`.
+    pub tab: i32,
     /// Selected page index, or `-1` while searching.
     pub page: i32,
     pub query: String,
@@ -194,36 +193,8 @@ pub struct Chrome {
     pub accent_strong: (u8, u8, u8),
 }
 
-/// Rows of the current view as alternating full-width and paired items.
-pub fn shapes(ui: &Ui) -> Vec<Shape> {
-    let rows: Vec<Entry> = ui
-        .entries()
-        .into_iter()
-        .filter(|e| shown_row(ui, *e))
-        .collect();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < rows.len() {
-        if !rows[i].row().pairable() {
-            out.push(Shape::Wide(rows[i]));
-            i += 1;
-            continue;
-        }
-        let mut end = i;
-        while end < rows.len() && rows[end].row().pairable() {
-            end += 1;
-        }
-        if end - i == 1 {
-            out.push(Shape::Wide(rows[i]));
-        } else {
-            let run = &rows[i..end];
-            let left = run.iter().copied().step_by(2).collect();
-            let right = run.iter().copied().skip(1).step_by(2).collect();
-            out.push(Shape::Pair(left, right));
-        }
-        i = end;
-    }
-    out
+fn rows(ui: &Ui) -> impl Iterator<Item = Entry> + '_ {
+    ui.entries().into_iter().filter(|e| shown_row(ui, *e))
 }
 
 /// A status row without text is hidden (the rest of the page keeps its rhythm).
@@ -233,19 +204,6 @@ fn shown_row(ui: &Ui, entry: Entry) -> bool {
         Control::Status(f) => f(&ui.draft).is_some() || !row.label.trim().is_empty(),
         _ => true,
     }
-}
-
-/// What a block holds.
-#[derive(Clone, PartialEq, Debug)]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "a row is stored inline: boxing it would add a pointer chase per row"
-)]
-pub enum Body {
-    /// A full-width row.
-    Wide(RowView),
-    /// Two columns of rows, `(left, right)`.
-    Pair(Vec<RowView>, Vec<RowView>),
 }
 
 /// Where a block sits in a run of consecutive cards, which are drawn as one rounded group.
@@ -260,20 +218,15 @@ pub enum Seat {
     Last,
 }
 
-/// One block of the page with the view of every row it holds.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Block {
-    pub body: Body,
+    pub row: RowView,
     pub seat: Seat,
 }
 
-impl Body {
-    /// Headings, notes and warnings are plain text; every other row, and every pair, is a card.
+impl RowView {
     fn is_card(&self) -> bool {
-        match self {
-            Self::Wide(v) => !matches!(v.kind, Kind::Section | Kind::Note | Kind::Warning),
-            Self::Pair(..) => true,
-        }
+        !matches!(self.kind, Kind::Section | Kind::Note | Kind::Warning)
     }
 }
 
@@ -304,37 +257,13 @@ fn seats(cards: &[bool]) -> Vec<Seat> {
 /// The blocks of the current page, in order. All rows read one scratch copy of the draft.
 pub fn blocks(ui: &Ui) -> Vec<Block> {
     let mut scratch = ui.draft.clone();
-    let mut view = |entry| row_view_in(ui, &mut scratch, entry);
-    let bodies: Vec<Body> = shapes(ui)
-        .into_iter()
-        .map(|shape| match shape {
-            Shape::Wide(entry) => Body::Wide(view(entry)),
-            Shape::Pair(left, right) => Body::Pair(
-                left.into_iter().map(&mut view).collect(),
-                right.into_iter().map(&mut view).collect(),
-            ),
-        })
+    let rows: Vec<RowView> = rows(ui)
+        .map(|entry| row_view_in(ui, &mut scratch, entry))
         .collect();
-    let seats = seats(&bodies.iter().map(Body::is_card).collect::<Vec<_>>());
-    bodies
-        .into_iter()
+    let seats = seats(&rows.iter().map(RowView::is_card).collect::<Vec<_>>());
+    rows.into_iter()
         .zip(seats)
-        .map(|(body, seat)| Block { body, seat })
-        .collect()
-}
-
-/// The ordinal of each block among the page's section links: `Some` for a foldable heading.
-pub fn section_ordinals(blocks: &[Block]) -> Vec<i32> {
-    let mut next = 0;
-    blocks
-        .iter()
-        .map(|b| match &b.body {
-            Body::Wide(v) if v.kind == Kind::Section && v.foldable => {
-                next += 1;
-                next - 1
-            }
-            _ => -1,
-        })
+        .map(|(row, seat)| Block { row, seat })
         .collect()
 }
 
@@ -354,9 +283,6 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
         label: rowtext::label_text(ui, entry),
         badge: rowtext::shown_badge(row, &ui.draft).map_or_else(String::new, tr),
         lines: Vec::new(),
-        foldable: false,
-        folded: false,
-        count: 0,
         on: false,
         options: Vec::new(),
         value: 0.0,
@@ -374,6 +300,8 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
         swatches: Vec::new(),
         caption: String::new(),
         primary: false,
+        danger: false,
+        previews: Vec::new(),
         items: Vec::new(),
     };
     if !matches!(
@@ -386,13 +314,7 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
             .collect();
     }
     match row.control {
-        Control::Section => {
-            view.label = view.label.to_uppercase();
-            view.foldable = ui.foldable(entry);
-            view.folded = ui.folded(entry);
-            view.count = ui.section_len(entry);
-        }
-        Control::Note | Control::Warning | Control::Status(_) => {}
+        Control::Section | Control::Note | Control::Warning | Control::Status(_) => {}
         Control::Toggle { .. } => {
             view.on = edit::toggled(row, scratch);
         }
@@ -411,6 +333,10 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
             let choices = edit::options(row, &ui.draft);
             view.selected = edit::selected_index(&choices, &edit::choice_value(row, scratch));
             view.options = choices.into_iter().map(|c| c.label).collect();
+            if let Some(palettes) = option_previews(row.label) {
+                view.kind = Kind::Themes;
+                view.previews = palettes.iter().map(preview).collect();
+            }
         }
         Control::Text(..) | Control::Secret(_) => {
             view.text = if focused {
@@ -483,9 +409,35 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
         Control::Button(b) => {
             view.caption = rowtext::caption(&b, &ui.draft);
             view.primary = b.primary;
+            view.danger = b.confirm.is_some_and(|c| c.danger);
         }
     }
     view
+}
+
+/// The palettes drawn as cards for the rows that pick a look: the colour theme and the settings window's mode.
+fn option_previews(label: &str) -> Option<Vec<crate::theme::Palette>> {
+    match label {
+        "settings.theme" => Some(crate::theme::PALETTES.to_vec()),
+        "settings.windowTheme" => {
+            let mut system = crate::theme::LIGHT;
+            system.win_sidebar = crate::theme::PALETTES[0].win_bg;
+            Some(vec![crate::theme::PALETTES[0], crate::theme::LIGHT, system])
+        }
+        _ => None,
+    }
+}
+
+fn preview(p: &crate::theme::Palette) -> Preview {
+    let c = |c: crate::draw::Color| (c.0, c.1, c.2, c.3);
+    Preview {
+        bg: c(p.win_bg),
+        side: c(p.win_sidebar),
+        surface: c(p.s1),
+        accent: c(p.accent),
+        ink: c(p.ink),
+        muted: c(p.ink3),
+    }
 }
 
 fn kind_of(control: Control) -> Kind {
@@ -519,6 +471,17 @@ pub fn chrome(ui: &Ui) -> Chrome {
     let searching = ui.searching();
     let (subtitle, subtitle_tone) = match ui.notice(FOOTER_ENTRY) {
         Some(n) => (n.text.clone(), n.tone),
+        None if searching && !ui.results.is_empty() => {
+            let n = ui.entries().len();
+            let q = ui.query.text().trim();
+            let text = match n {
+                0 => String::new(),
+                1 => tr_fmt("settings.search.result", &[q]),
+                _ => tr_fmt("settings.search.results", &[&n.to_string(), q]),
+            };
+            (text, Tone::Muted)
+        }
+        None if !searching => (tr(PAGES[ui.page].tooltip), Tone::Muted),
         None if has_tr("settings.header.subtitle") => (tr("settings.header.subtitle"), Tone::Muted),
         None => (String::new(), Tone::Muted),
     };
@@ -538,7 +501,10 @@ pub fn chrome(ui: &Ui) -> Chrome {
                 tooltip,
                 icon: pages::icon(page.id),
                 customized: is_customized,
-                divider_before: i > 0 && NAV_GROUP_STARTS.contains(&page.id),
+                group: NAV_GROUPS
+                    .iter()
+                    .find(|(id, _)| *id == page.id)
+                    .map_or_else(String::new, |(_, key)| tr(key).to_uppercase()),
             }
         })
         .collect();
@@ -556,7 +522,13 @@ pub fn chrome(ui: &Ui) -> Chrome {
         dirty: ui.dirty(),
         unsaved_label: tr("settings.unsaved"),
         nav,
-        sections: section_links(ui),
+        tabs: tab_labels(ui),
+        tab: if searching {
+            0
+        } else {
+            let tabs = ui.tabs();
+            ui.selected_tab(&tabs) as i32
+        },
         page: if searching { -1 } else { ui.page as i32 },
         empty_query: format!("“{query}”"),
         query,
@@ -583,17 +555,18 @@ pub fn chrome(ui: &Ui) -> Chrome {
     }
 }
 
-/// The visible foldable headings of the page; none while searching.
-fn section_links(ui: &Ui) -> Vec<SectionLink> {
-    if ui.searching() {
+/// The labels of the page's tabs; none for a page with a single tab and while searching.
+fn tab_labels(ui: &Ui) -> Vec<String> {
+    let tabs = ui.tabs();
+    if ui.searching() || tabs.len() < 2 {
         return Vec::new();
     }
-    (1..PAGES[ui.page].rows.len())
-        .map(|row| Entry { page: ui.page, row })
-        .filter(|e| matches!(e.row().control, Control::Section) && ui.visible(*e))
-        .map(|e| SectionLink {
-            label: rowtext::label_text(ui, e),
-            row: e.row,
+    tabs.iter()
+        .map(|t| {
+            t.heading.map_or_else(
+                || tr("settings.tab.general"),
+                |row| rowtext::label_text(ui, Entry { page: ui.page, row }),
+            )
         })
         .collect()
 }
@@ -634,68 +607,22 @@ mod tests {
         Ui::new(index, live::baseline(), std::ptr::null_mut())
     }
 
-    fn pairs_of(ui: &Ui) -> Vec<(Vec<Entry>, Vec<Entry>)> {
-        shapes(ui)
-            .into_iter()
-            .filter_map(|s| match s {
-                Shape::Pair(l, r) => Some((l, r)),
-                Shape::Wide(_) => None,
-            })
-            .collect()
-    }
-
     #[test]
-    fn appearance_pairs_group_toggles_and_size_sliders() {
+    fn theme_row_is_a_preview_picker_with_one_card_per_option() {
         let ui = ui_on("appearance");
-        let label = |e: &Entry| e.row().label;
-        let keys = |v: &[Entry]| v.iter().map(label).collect::<Vec<_>>();
-        let pairs = pairs_of(&ui);
-        let (left, right) = &pairs[0];
-        assert_eq!((keys(left), keys(right)), (vec!["settings.pillShowLine"], vec!["settings.dynamicIslandMode"]));
-        let (left, right) = &pairs[1];
-        assert_eq!(
-            (keys(left), keys(right)),
-            (
-                vec!["settings.width", "settings.pillRadius"],
-                vec!["settings.height"]
-            )
-        );
-    }
-
-    #[test]
-    fn island_mode_keeps_the_toggles_paired_with_its_sliders_below() {
-        let mut ui = ui_on("appearance");
-        ui.draft.enable_dynamic_island_mode = true;
-        let keys = |v: &[Entry]| v.iter().map(|e| e.row().label).collect::<Vec<_>>();
-        let shapes = shapes(&ui);
-        let at = shapes
+        let b = blocks(&ui);
+        let themes: Vec<_> = b
             .iter()
-            .position(|s| matches!(s, Shape::Pair(l, _) if l[0].row().label == "settings.pillShowLine"))
-            .expect("the line toggle opens a pair");
-        let Shape::Pair(left, right) = &shapes[at] else { unreachable!() };
-        assert_eq!((keys(left), keys(right)), (vec!["settings.pillShowLine"], vec!["settings.dynamicIslandMode"]));
-        assert!(matches!(&shapes[at + 1], Shape::Wide(e) if e.row().label == "settings.dynamicIslandWidth"));
-    }
-
-    #[test]
-    fn lone_pairable_row_is_wide() {
-        for page in 0..PAGES.len() {
-            let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-            let visible = ui.entries();
-            let lone = visible.windows(3).find_map(|w| {
-                let mid = w[1];
-                (mid.row().pairable() && !w[0].row().pairable() && !w[2].row().pairable())
-                    .then_some(mid)
-            });
-            if let Some(entry) = lone {
-                assert!(
-                    shapes(&ui).contains(&Shape::Wide(entry)),
-                    "lone pairable row {entry:?} must be Wide"
-                );
-                return;
-            }
+            .map(|b| &b.row)
+            .filter(|r| r.kind == Kind::Themes)
+            .collect();
+        // The window look (dark, light, system) comes first, then the colour theme.
+        assert_eq!(themes.len(), 2);
+        for r in &themes {
+            assert_eq!(r.previews.len(), r.options.len());
         }
-        panic!("no page has a pairable row between non-pairable rows");
+        assert_eq!(themes[0].options.len(), 3);
+        assert_eq!(themes[1].options.len(), crate::theme::PALETTES.len());
     }
 
     #[test]
@@ -704,7 +631,8 @@ mod tests {
             let ui = Ui::new(p, live::baseline(), std::ptr::null_mut());
             for (row, r) in page.rows.iter().enumerate() {
                 let view = row_view_in(&ui, &mut ui.draft.clone(), Entry { page: p, row });
-                assert_eq!(view.kind, kind_of(r.control));
+                let themed = view.kind == Kind::Themes && matches!(r.control, Control::Choice(..));
+                assert!(themed || view.kind == kind_of(r.control));
             }
         }
     }
@@ -724,23 +652,11 @@ mod tests {
     }
 
     #[test]
-    fn pairs_are_cards_and_headings_are_free() {
-        let ui = ui_on("appearance");
-        let blocks = blocks(&ui);
-        let mut saw_pair = false;
+    fn headings_are_free_and_rows_are_cards() {
+        let blocks = blocks(&ui_on("appearance"));
         for b in &blocks {
-            match &b.body {
-                Body::Pair(..) => {
-                    saw_pair = true;
-                    assert_ne!(b.seat, Seat::Free);
-                }
-                Body::Wide(v) if matches!(v.kind, Kind::Section | Kind::Note | Kind::Warning) => {
-                    assert_eq!(b.seat, Seat::Free);
-                }
-                Body::Wide(_) => assert_ne!(b.seat, Seat::Free),
-            }
+            assert_eq!(b.seat == Seat::Free, !b.row.is_card());
         }
-        assert!(saw_pair);
         // First..Last never starts a run in the middle: a run's first block follows a Free block or the start.
         for w in blocks.windows(2) {
             let ends_run = matches!(w[0].seat, Seat::Free | Seat::Lone | Seat::Last);
@@ -750,25 +666,39 @@ mod tests {
     }
 
     #[test]
-    fn sections_list_foldable_headings_except_the_first() {
-        let ui = ui_on("appearance");
-        let links = chrome(&ui).sections;
-        assert!(!links.is_empty());
-        assert!(links.iter().all(|l| l.row > 0));
-        let blocks = blocks(&ui);
-        let ordinals = section_ordinals(&blocks);
-        assert_eq!(ordinals.iter().filter(|o| **o >= 0).count(), links.len());
-        assert!(ordinals.iter().copied().filter(|o| *o >= 0).eq(0..links.len() as i32));
-        let first = PAGES[ui.page].rows.iter().position(|r| matches!(r.control, Control::Section));
-        assert_eq!(first, Some(0), "the first heading is not a link");
+    fn a_page_with_several_sections_lists_them_as_tabs_and_switching_changes_the_rows() {
+        let mut ui = ui_on("appearance");
+        let c = chrome(&ui);
+        assert!(c.tabs.len() > 1);
+        assert_eq!(c.tab, 0);
+        let first_rows: Vec<Entry> = blocks(&ui).iter().map(|b| b.row.entry).collect();
+        assert!(blocks(&ui).iter().all(|b| b.row.kind != Kind::Section), "no heading rows");
+        ui.activate(crate::settings_ui::ui::Target::Tab(1));
+        assert_eq!(chrome(&ui).tab, 1);
+        let second_rows: Vec<Entry> = blocks(&ui).iter().map(|b| b.row.entry).collect();
+        assert!(!second_rows.is_empty());
+        assert!(second_rows.iter().all(|e| !first_rows.contains(e)), "tabs hold different rows");
     }
 
     #[test]
-    fn no_sections_while_searching() {
+    fn tab_labels_are_the_section_headings() {
+        let ui = ui_on("appearance");
+        let c = chrome(&ui);
+        let spans = ui.tabs();
+        assert_eq!(c.tabs.len(), spans.len());
+        for (label, span) in c.tabs.iter().zip(&spans) {
+            let heading = span.heading.expect("appearance tabs start at a heading");
+            assert_eq!(*label, rowtext::label_text(&ui, Entry { page: ui.page, row: heading }));
+        }
+    }
+
+    #[test]
+    fn no_tabs_while_searching() {
         let mut ui = ui_on("appearance");
         ui.set_query("pill");
-        assert!(chrome(&ui).sections.is_empty());
-        assert!(section_ordinals(&blocks(&ui)).iter().all(|o| *o < 0));
+        let c = chrome(&ui);
+        assert!(c.tabs.is_empty());
+        assert_eq!(c.tab, 0);
     }
 
     #[test]

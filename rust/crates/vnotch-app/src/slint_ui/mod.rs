@@ -28,7 +28,38 @@ pub(crate) fn sync_theme<C: slint::ComponentHandle>(ui: &C)
 where
     for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
 {
-    let p = crate::theme::palette();
+    push_palette(ui, crate::theme::palette(), crate::theme::accent(), false);
+}
+
+/// Like [`sync_theme`] for the settings window: `draft.settings_window_theme` picks dark (the active theme), light
+/// (the light palette with the accent darkened to read on white) or the Windows apps setting.
+pub(crate) fn sync_settings_theme<C: slint::ComponentHandle>(
+    ui: &C,
+    draft: &vnotch_core::settings::model::NotchSettings,
+) where
+    for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
+{
+    let light = match draft.settings_window_theme.as_str() {
+        "light" => true,
+        "system" => crate::controls::theme::read_dark() == Some(false),
+        _ => false,
+    };
+    if light {
+        let accent = crate::theme::accent_on_light(crate::theme::accent());
+        push_palette(ui, &crate::theme::LIGHT, accent, true);
+    } else {
+        sync_theme(ui);
+    }
+}
+
+fn push_palette<C: slint::ComponentHandle>(
+    ui: &C,
+    p: &crate::theme::Palette,
+    accent: crate::draw::Color,
+    light: bool,
+) where
+    for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
+{
     let col = |c: crate::draw::Color| slint::Color::from_argb_u8(c.3, c.0, c.1, c.2);
     let m = ui.global::<generated::Midnight<'_>>();
     m.set_s1(col(p.s1));
@@ -46,5 +77,6 @@ where
     m.set_win_bg(col(p.win_bg));
     m.set_win_sidebar(col(p.win_sidebar));
     m.set_on_accent(col(p.on_accent));
-    m.set_accent(col(crate::theme::accent()));
+    m.set_accent(col(accent));
+    m.set_light(light);
 }
