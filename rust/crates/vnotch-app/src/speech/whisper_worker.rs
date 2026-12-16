@@ -4,11 +4,10 @@
 //! while the user is still talking. Protocol matches the `OpenVINO` worker: prints `ready <DEVICE>\n` once loaded,
 //! then answers requests from stdin (a kind byte, 0 partial or 1 final, a `u32` LE sample count and that many `f32`
 //! LE samples, 16 kHz mono) with the UTF-8 transcript as one line; the final request makes it exit 0. EOF before a
-//! request exits 0 silently. Exit codes: 2 bad arguments, 3 runtime or model
-//! did not load, 4 transcription failed.
+//! request exits 0 silently. Exit codes: 2 bad arguments, 3 runtime or model did not load, 4 transcription failed.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::process::ExitCode;
@@ -21,7 +20,7 @@ use windows_sys::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW, SetDllDirectoryW,
 };
 
-use super::transcribe::KIND_FINAL;
+use super::openvino::read_request;
 
 /// Command-line flag that starts the Whisper worker instead of the shell.
 pub(crate) const WORKER_FLAG: &str = "--speech-worker-whisper";
@@ -236,7 +235,6 @@ impl Api {
         })
     }
 
-    /// Initializes a Whisper context on `model` with `use_gpu` and `flash_attn`.
     fn init_context(&self, model: &CStr, use_gpu: bool) -> Result<ContextHandle, ()> {
         // SAFETY: Allocates default context params owned until `free_context_params`.
         let params_ptr = unsafe { (self.context_default_params)() };
@@ -374,34 +372,6 @@ fn preload_backends(runtime: &Path, backend_dir: &CStr) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Reads one request from stdin: whether it is the final one, and its audio. `None` on end of input before it.
-fn read_request() -> io::Result<Option<(bool, Vec<f32>)>> {
-    let mut stdin = io::stdin().lock();
-    let mut kind = [0u8; 1];
-    let mut count = [0u8; 4];
-    match stdin
-        .read_exact(&mut kind)
-        .and_then(|()| stdin.read_exact(&mut count))
-    {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-        Err(e) => return Err(e),
-    }
-    let bytes = u64::from(u32::from_le_bytes(count)) * 4;
-    let mut raw = Vec::new();
-    stdin.take(bytes).read_to_end(&mut raw)?;
-    if raw.len() as u64 != bytes {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    let samples = raw
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|b| f32::from_le_bytes(*b))
-        .collect();
-    Ok(Some((kind[0] == KIND_FINAL, samples)))
 }
 
 fn log_err(msg: &str) {

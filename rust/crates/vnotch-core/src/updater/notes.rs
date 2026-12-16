@@ -235,7 +235,7 @@ fn ordered_marker(line: &str) -> Option<&str> {
 }
 
 /// Strips a trailing ` ([#123](url))`, `` ([`abc1234`](url)) ``, or ` (abc1234)` / ` (#123)`
-/// reference suffix from a bullet line so desktop notes stay concise.
+/// reference suffix from a bullet line.
 fn strip_trailing_git_ref(line: &str) -> &str {
     let trimmed = line.trim_end();
     let Some(before_close) = trimmed.strip_suffix(')') else {
@@ -252,10 +252,7 @@ fn strip_trailing_git_ref(line: &str) -> &str {
 }
 
 fn is_git_ref_content(inside: &str) -> bool {
-    if let Some(label) = extract_markdown_link_label(inside) {
-        return is_pr_or_sha_token(label);
-    }
-    is_pr_or_sha_token(inside)
+    is_pr_or_sha_token(extract_markdown_link_label(inside).unwrap_or(inside))
 }
 
 fn extract_markdown_link_label(text: &str) -> Option<&str> {
@@ -342,10 +339,7 @@ fn step(chars: &[char], index: usize, out: &mut String) -> usize {
 
 /// Drops `![alt](target)` completely so badge images never leak raw alt/URL text.
 fn skip_image(chars: &[char], bang: usize) -> usize {
-    if let Some((_, after)) = link_span(chars, bang + 1) {
-        return after;
-    }
-    bang + 1
+    link_span(chars, bang + 1).map_or(bang + 1, |(_, after)| after)
 }
 
 /// `[text](target)` becomes its inner text (recursively stripped); a bracket without a target stays.

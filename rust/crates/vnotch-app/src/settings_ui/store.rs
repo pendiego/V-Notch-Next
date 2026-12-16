@@ -176,7 +176,7 @@ pub struct SettingsFile {
 impl SettingsFile {
     /// Opens the store for `path`, creating its folder when missing. Performance-preset backups go
     /// to `Presets\performance-user-backup.vns` next to it, as C# `PresetBackupDirectory`; they are
-    /// written only when the previewed preset is saved ([`Self::commit_preset`]).
+    /// written only when the previewed preset is saved ([`Self::flush_backup`]).
     ///
     /// # Errors
     /// Returns a message when the path is invalid or its folder cannot be created.

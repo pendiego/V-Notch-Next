@@ -1258,10 +1258,6 @@ pub fn wav_bytes(samples: &[i16]) -> Vec<u8> {
 
 /// Command-line arguments for one transcription run.
 #[must_use]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "signature fixed by the shared speech contract"
-)]
 pub fn cli_args(
     model: &Path,
     wav: &Path,

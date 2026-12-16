@@ -502,7 +502,6 @@ impl PillModel {
         }
     }
 
-    /// Whether the voice glance keeps its bars at rest: reduced motion or battery saver.
     fn voice_still(&self, input: &PillIn) -> bool {
         input.reduce_motion || self.battery_saver()
     }
@@ -511,7 +510,6 @@ impl PillModel {
         self.content() == PillContent::Pet && !input.reduce_motion
     }
 
-    /// How the send chip moves at `now_ms`.
     fn send_motion(&self, input: &PillIn, now_ms: f64) -> send_glance::Motion {
         send_glance::Motion {
             now_ms,
@@ -842,9 +840,10 @@ impl PillModel {
 
 /// Music replaces the resting content while a track shows, unless the AI rings are set to win.
 fn over_music(resting: PillContent, compact_shown: bool, ai_over_music: bool) -> PillContent {
-    match (compact_shown, resting == PillContent::Ai && ai_over_music) {
-        (false, _) | (true, true) => resting,
-        (true, false) => PillContent::Music,
+    if compact_shown && !(resting == PillContent::Ai && ai_over_music) {
+        PillContent::Music
+    } else {
+        resting
     }
 }
 

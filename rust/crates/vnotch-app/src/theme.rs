@@ -31,7 +31,6 @@ pub fn set_theme(id: &str) {
     THEME.store(index_of(id), Ordering::Relaxed);
 }
 
-/// The active theme's colours.
 #[must_use]
 pub fn palette() -> &'static Palette {
     &PALETTES[THEME.load(Ordering::Relaxed)]

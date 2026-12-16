@@ -918,7 +918,7 @@ fn push_dictation(bridge: &NotchBridge<'_>, content: bool, still: bool) -> Wake 
     bridge.set_dictating(true);
     bridge.set_dictation_busy(strip.busy);
     bridge.set_dictation_text(strip.text.into());
-    bridge.set_dictation_pulse(strip.pulse);
+    bridge.set_dictation_pulse(strip.opacity);
     bridge.set_dictation_l0(strip.levels[0]);
     bridge.set_dictation_l1(strip.levels[1]);
     bridge.set_dictation_l2(strip.levels[2]);

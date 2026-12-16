@@ -43,25 +43,17 @@ pub fn optimal_cpu_threads(cores: &[CoreInfo], gpu_offload: bool) -> usize {
 /// Fallback thread count when per-core topology cannot be probed, given total logical processors.
 #[must_use]
 pub const fn fallback_cpu_threads(logical_processors: usize, gpu_offload: bool) -> usize {
-    if gpu_offload {
-        if logical_processors <= 1 {
-            return 1;
-        }
-        if logical_processors >= 4 {
-            return 4;
-        }
-        return logical_processors;
-    }
-    if logical_processors <= 1 {
-        return 1;
-    }
-    let half = logical_processors / 2;
-    if half < 1 {
-        1
-    } else if half > 8 {
-        8
+    let (want, cap) = if gpu_offload {
+        (logical_processors, 4)
     } else {
-        half
+        (logical_processors / 2, 8)
+    };
+    if want < 1 {
+        1
+    } else if want > cap {
+        cap
+    } else {
+        want
     }
 }
 

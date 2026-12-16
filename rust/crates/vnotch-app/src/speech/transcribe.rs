@@ -34,7 +34,6 @@ const PARTIAL_WINDOW_SECS: usize = 30;
 /// Shortest audio, in 16 kHz samples, worth a partial (0.5 s).
 const PARTIAL_MIN: usize = 8_000;
 
-/// What one dictation is transcribed with.
 pub(super) struct Options {
     pub(super) model: &'static SpeechModel,
     /// Spoken language code, or `auto`.
@@ -45,11 +44,9 @@ pub(super) struct Options {
 pub(super) enum Pending {
     /// A speech worker loading its pipeline or model while the user talks. Dropping it kills the worker.
     Worker { backend: Backend, worker: Worker },
-    /// The worker did not start.
     Failed,
 }
 
-/// The running OpenVINO worker process.
 pub(super) struct Worker {
     pub(super) child: Child,
     /// Encoded requests for the writer thread that owns the worker's stdin, so no caller blocks on the pipe.
@@ -66,7 +63,6 @@ pub(super) struct Worker {
     partials_failed: bool,
 }
 
-/// What the worker's stdout delivered.
 enum Message {
     /// The `ready <DEVICE>` line.
     Ready(String),
@@ -399,10 +395,6 @@ impl Pending {
 ///
 /// # Errors
 /// Returns the i18n key of the failure: the engine did not run, or failed.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "keeps existing finish entry-point signature across speech callers"
-)]
 pub(super) fn finish(
     layout: &Layout,
     pending: Pending,
@@ -443,7 +435,6 @@ fn run_worker(
     worker.transcribe(pcm, timeout(model, pcm))
 }
 
-/// How long the engine may take on `pcm`.
 fn timeout(model: &SpeechModel, pcm: &[i16]) -> Duration {
     let audio_seconds = u32::try_from(pcm.len() / usize::try_from(SAMPLE_RATE).unwrap_or(16_000))
         .unwrap_or(u32::MAX);

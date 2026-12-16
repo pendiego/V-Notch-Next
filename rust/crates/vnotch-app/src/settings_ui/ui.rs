@@ -371,7 +371,6 @@ impl Ui {
         self.notices.push((entry, notice, Instant::now()));
     }
 
-    /// Drops the error notice under `entry`: the user acted on it.
     fn clear_error(&mut self, entry: Entry) {
         self.notices
             .retain(|(e, n, _)| !(*e == entry && n.tone == Tone::Error));

@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -128,7 +128,7 @@ fn remove_files(layout: &Layout, model: &SpeechModel) -> io::Result<()> {
 }
 
 fn invalidate() {
-    *CACHE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    *lock(&CACHE) = None;
 }
 
 fn worker(layout: &Layout, model: &'static SpeechModel) {
@@ -184,9 +184,8 @@ fn warm_up(layout: &Layout, model: &'static SpeechModel) {
         model,
         language: "auto".to_owned(),
     };
-    let mut worker = match transcribe::spawn_worker(layout, &options, false) {
-        Ok(worker) => worker,
-        Err(_) => return,
+    let Ok(mut worker) = transcribe::spawn_worker(layout, &options, false) else {
+        return;
     };
     let started = Instant::now();
     loop {
