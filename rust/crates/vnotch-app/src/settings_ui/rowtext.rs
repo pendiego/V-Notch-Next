@@ -58,6 +58,11 @@ pub(super) fn secondary(ui: &Ui, entry: Entry) -> Vec<(String, Tone, Option<u8>)
     {
         out.push((n.text, n.tone, n.progress));
     }
+    if let Control::Button(b) = r.control
+        && let Some(n) = b.status.and_then(|f| f(&ui.draft))
+    {
+        out.push((n.text, n.tone, n.progress));
+    }
     if let Some(h) = hint_text(r, &ui.draft) {
         out.push((h, Tone::Muted, None));
     }

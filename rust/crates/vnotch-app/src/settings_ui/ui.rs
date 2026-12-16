@@ -281,7 +281,8 @@ impl Ui {
         !self.searching()
             && section.row > 0
             && matches!(section.row().control, Control::Section)
-            && section.row().open == self.flipped.contains(&section)
+            && (section.row().open || section.row().open_if.is_some_and(|p| p(&self.draft)))
+                == self.flipped.contains(&section)
     }
 
     /// Foldable heading `section` (not a page's first row, and not while searching).
@@ -675,6 +676,9 @@ impl Ui {
             return;
         }
         let text = self.field.text().to_owned();
+        if super::hotkey::is_preview(&text) {
+            return;
+        }
         match edit::set_text(entry.row(), &mut self.draft, &text) {
             Ok(()) => {
                 self.clear_error(entry);

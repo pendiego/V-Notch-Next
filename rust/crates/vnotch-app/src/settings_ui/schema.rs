@@ -218,6 +218,8 @@ pub struct Button {
     pub confirm: Option<Confirm>,
     /// Accent-filled primary style.
     pub primary: bool,
+    /// Status line (optionally with a progress bar) shown under the label, in the button's own card.
+    pub status: Option<StatusFn>,
 }
 
 /// The editor on the right of (or under) a row.
@@ -304,6 +306,8 @@ pub struct Row {
     pub off_hint: Option<&'static str>,
     /// Section heading that starts unfolded (a page's first section always is).
     pub open: bool,
+    /// Section heading that starts unfolded while this holds.
+    pub open_if: Option<Pred>,
 }
 
 impl Row {
@@ -322,6 +326,7 @@ impl Row {
             placeholder: None,
             off_hint: None,
             open: false,
+            open_if: None,
         }
     }
 
@@ -503,6 +508,15 @@ impl Row {
         Self { open: true, ..self }
     }
 
+    /// A section heading that starts unfolded only while `pred` holds.
+    #[must_use]
+    pub const fn open_if(self, pred: Pred) -> Self {
+        Self {
+            open_if: Some(pred),
+            ..self
+        }
+    }
+
     /// The same row, indented under the previous one.
     #[must_use]
     pub const fn child(self) -> Self {
@@ -550,6 +564,16 @@ impl Button {
             run,
             confirm: None,
             primary: false,
+            status: None,
+        }
+    }
+
+    /// The same button with a status line under its row's label.
+    #[must_use]
+    pub const fn status(self, f: StatusFn) -> Self {
+        Self {
+            status: Some(f),
+            ..self
         }
     }
 
