@@ -75,8 +75,11 @@ fn run(
     let _ = tx.send(event);
 }
 
-/// The HTTP(S) client for one send: no proxy on the LAN, no overall timeout (large files take long).
-fn client(cert: Option<&cert::Cert>) -> Result<Client, &'static str> {
+/// The HTTP(S) client: no proxy on the LAN; `timeout` bounds each request (a send has none: large files take long).
+pub(super) fn client(
+    cert: Option<&cert::Cert>,
+    timeout: Option<Duration>,
+) -> Result<Client, &'static str> {
     // shortcut: the phone's self-signed certificate is accepted without pinning its SHA-256 to the fingerprint; no
     // protection against a MITM on the LAN. Pin it once devices are remembered.
     let mut builder = Client::builder()
@@ -84,7 +87,10 @@ fn client(cert: Option<&cert::Cert>) -> Result<Client, &'static str> {
         .tls_danger_accept_invalid_certs(true)
         .tls_danger_accept_invalid_hostnames(true)
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(None::<Duration>);
+        .timeout(timeout)
+        // LocalSend never redirects; reqwest would resend our register and prepare-upload JSON on a 307 to a host
+        // the user did not pick.
+        .redirect(reqwest::redirect::Policy::none());
     // Phones refuse an HTTPS handshake without a client certificate (see `cert`).
     if let Some(cert) = cert {
         match reqwest::Identity::from_pkcs12_der(&cert.pfx, cert::password()) {
@@ -107,7 +113,7 @@ fn send(
         fingerprint: cert.as_ref().map_or_else(|| me.fingerprint.clone(), |c| c.fingerprint.clone()),
         ..me.clone()
     };
-    let client = client(cert.as_ref())?;
+    let client = client(cert.as_ref(), None)?;
     let scheme = if target.https { "https" } else { "http" };
     let base = format!("{scheme}://{}:{}/api/localsend/v2", target.ip, target.port);
     let Some(session) = prepare(&client, &base, &items, me, cancelled)? else {

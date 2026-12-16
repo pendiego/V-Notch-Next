@@ -1,10 +1,12 @@
 //! Sending tray items to a phone that runs the LocalSend app (protocol v2), with no LocalSend installed on this PC:
-//! multicast discovery, the small HTTP server phones answer an announcement with (`register`), and the upload in
-//! [`send`]. Receiving is out of scope: `prepare-upload` from a phone is declined.
+//! multicast discovery, the small HTTP server phones answer an announcement with (`register`), the /24 scan in
+//! [`scan`] for when the firewall drops both, and the upload in [`send`]. Receiving is out of scope:
+//! `prepare-upload` from a phone is declined.
 
 mod cert;
 mod dto;
 pub mod hub;
+mod scan;
 pub mod send;
 mod server;
 
@@ -13,7 +15,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -86,23 +88,23 @@ impl DeviceKind {
     }
 }
 
+/// The next device id, never reused while the process runs.
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Devices heard, by fingerprint, with when they were last heard.
 #[derive(Default)]
 struct Store {
     seen: HashMap<String, (Phone, Instant)>,
-    next_id: u64,
 }
 
 impl Store {
     /// Records `info` heard from `ip`: a known fingerprint keeps its id, a new one gets the next.
     fn upsert(&mut self, info: &DeviceInfo, ip: Ipv4Addr) {
         self.seen.retain(|_, (_, at)| at.elapsed() < SEEN_FOR);
-        let id = if let Some((phone, _)) = self.seen.get(&info.fingerprint) {
-            phone.id
-        } else {
-            self.next_id += 1;
-            self.next_id
-        };
+        let id = self.seen.get(&info.fingerprint).map_or_else(
+            || NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            |(phone, _)| phone.id,
+        );
         let phone = Phone {
             id,
             alias: info.alias.clone(),
@@ -144,6 +146,7 @@ pub struct Discovery {
     lans: Vec<Ipv4Addr>,
     store: Arc<Mutex<Store>>,
     stop: Arc<AtomicBool>,
+    scanning: Arc<AtomicBool>,
 }
 
 impl Discovery {
@@ -166,6 +169,7 @@ impl Discovery {
             lans,
             store: Arc::default(),
             stop: Arc::default(),
+            scanning: Arc::default(),
         };
         discovery.spawn_threads(listener)?;
         log::info(
@@ -192,8 +196,15 @@ impl Discovery {
         Ok(())
     }
 
-    /// Announces this PC three times on a short thread; devices answer with `register`.
+    /// Announces this PC three times on a short thread and scans the local /24; devices answer with `register`.
     pub fn announce(&self) {
+        scan::spawn(
+            &self.lans,
+            self.me.clone(),
+            Arc::clone(&self.store),
+            Arc::clone(&self.stop),
+            Arc::clone(&self.scanning),
+        );
         let me = DeviceInfo {
             announce: Some(true),
             ..self.me.clone()
@@ -235,6 +246,13 @@ impl Discovery {
     #[must_use]
     pub fn me(&self) -> DeviceInfo {
         self.me.clone()
+    }
+
+    /// Whether this PC's private addresses changed since discovery started (another Wi-Fi), which leaves its group
+    /// joins and scan range stale.
+    #[must_use]
+    pub fn moved(&self) -> bool {
+        lan_ips() != self.lans
     }
 }
 
