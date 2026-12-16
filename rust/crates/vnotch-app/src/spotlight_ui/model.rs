@@ -161,6 +161,8 @@ pub struct Spotlight {
     rows_current: bool,
     /// Enter pressed while the search ran: run the first result when it arrives, for this query.
     pending_launch: Option<String>,
+    /// Text of every query sent to the engine; the engine numbers answers from 1 in the same order.
+    sent: Vec<String>,
     /// When the running shake started, and when the last one did, in `now_ms` time.
     shake_at: f64,
     last_shake: f64,
@@ -199,6 +201,7 @@ impl Spotlight {
             published_query: String::new(),
             rows_current: false,
             pending_launch: None,
+            sent: Vec::new(),
             shake_at: f64::NEG_INFINITY,
             last_shake: f64::NEG_INFINITY,
             searching_since: 0.0,
@@ -274,9 +277,10 @@ impl Spotlight {
         self.chip = chip_label(&settings.spotlight_hotkey);
     }
 
-    fn send_query(&self, text: &str) {
+    fn send_query(&mut self, text: &str) {
         if let Some(engine) = &self.engine {
             engine.query(text);
+            self.sent.push(text.to_owned());
         }
     }
 
@@ -433,6 +437,11 @@ impl Spotlight {
 
     /// Runs the selected row, or arms its confirmation when the action is destructive.
     fn activate(&mut self, reveal: bool) {
+        if !self.rows_current && self.pending && !self.query.trim().is_empty() {
+            // The rows answer an older query: wait for the current one instead of running a stale row.
+            self.pending_launch = Some(self.query.clone());
+            return;
+        }
         let Some(row) = self.selected_row().cloned() else {
             self.no_target();
             return;
@@ -512,7 +521,12 @@ impl Spotlight {
         } in events
         {
             if self.stale.accept(generation) {
-                self.set_results(items, is_final);
+                let answered = usize::try_from(generation)
+                    .ok()
+                    .and_then(|g| self.sent.get(g.checked_sub(1)?))
+                    .cloned()
+                    .unwrap_or_else(|| self.query.clone());
+                self.set_results(items, is_final, &answered);
             }
         }
         let outcomes = self.outcomes.as_ref().map_or_else(Vec::new, Mailbox::take);
@@ -524,8 +538,11 @@ impl Spotlight {
         }
     }
 
-    fn set_results(&mut self, items: Vec<SpotlightSearchItem>, is_final: bool) {
-        let query = self.query.trim().to_owned();
+    /// Shows the rows for `answered`, the text they were searched for. Only an answer to the current query completes it,
+    /// ends the search or runs a pending launch; an older answer is just shown until the newer one arrives.
+    fn set_results(&mut self, items: Vec<SpotlightSearchItem>, is_final: bool, answered: &str) {
+        let current = answered == self.query;
+        let query = answered.trim().to_owned();
         let mut rows: Vec<Row> = items
             .into_iter()
             .map(|item| Row::from_item(item, tr))
@@ -535,12 +552,14 @@ impl Spotlight {
         }
         self.rows = rows;
         self.list.set_len(self.rows.len());
-        self.pending = !is_final;
         self.rows_rev += 1;
         self.published_query.clone_from(&query);
-        self.rows_current = true;
+        self.rows_current = current;
         self.sync_gate();
-        self.run_pending_launch(is_final);
+        if current {
+            self.pending = !is_final;
+            self.run_pending_launch(is_final);
+        }
     }
 
     /// A fast type-and-Enter runs the first real result once it arrives; at the end of the search it runs the browser
@@ -837,7 +856,7 @@ mod tests {
         b.edited("zzz");
         b.activate(false);
         assert_eq!(b.pending_launch.as_deref(), Some("zzz"));
-        b.set_results(Vec::new(), true);
+        b.set_results(Vec::new(), true, "zzz");
         assert!(b.pending_launch.is_none());
         assert!(b.shake_at.is_finite(), "the finished empty search shook");
         let first = b.shake_at;
@@ -854,6 +873,7 @@ mod tests {
         b.set_results(
             vec![SpotlightSearchItem::new("a", Application, "Visual Studio", "a")],
             true,
+            "vis",
         );
         assert_eq!(b.completion(), Some(("ual Studio", "Visual Studio")));
         b.edited("visu");
@@ -866,10 +886,42 @@ mod tests {
         let item = |kind, title: &str| SpotlightSearchItem::new(title, kind, title, title);
         let mut b = bar();
         b.edited("x");
-        b.set_results(vec![item(Application, "a1"), item(File, "f")], true);
+        b.set_results(vec![item(Application, "a1"), item(File, "f")], true, "x");
         assert!(!b.key(Key::Digit(9), Mods { ctrl: true, shift: false }));
         assert!(b.key(Key::Down, Mods::default()));
         assert_eq!(b.selected_row().map(|r| r.title.as_str()), Some("f"));
         assert!((b.list_height() - 3.0 * 58.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn enter_before_the_current_results_waits_instead_of_running_a_stale_row() {
+        use vnotch_core::spotlight::SpotlightResultKind::Application;
+        let app = |t: &str| SpotlightSearchItem::new(t, Application, t, t);
+        let mut b = bar();
+        b.edited("");
+        b.set_results(vec![app("Pinned")], true, "");
+        b.edited("cal");
+        assert!(b.selected_row().is_some(), "the pinned row is still listed");
+        b.activate(false);
+        assert_eq!(b.pending_launch.as_deref(), Some("cal"));
+        assert!(!b.hide_requested);
+    }
+
+    #[test]
+    fn an_older_answer_neither_completes_nor_ends_the_search_nor_launches() {
+        use vnotch_core::spotlight::SpotlightResultKind::Application;
+        let app = |t: &str| SpotlightSearchItem::new(t, Application, t, t);
+        let mut b = bar();
+        b.edited("calc");
+        b.activate(false);
+        assert_eq!(b.pending_launch.as_deref(), Some("calc"));
+        b.set_results(vec![app("Calendar")], true, "cal");
+        assert!(b.pending, "the search for the current query still runs");
+        assert_eq!(b.pending_launch.as_deref(), Some("calc"), "no launch from a stale answer");
+        assert!(!b.rows_current);
+        assert_eq!(b.completion(), None);
+        b.set_results(vec![app("Calculator")], true, "calc");
+        assert!(b.rows_current && !b.pending);
+        assert!(b.pending_launch.is_none(), "the current answer ran the launch");
     }
 }
