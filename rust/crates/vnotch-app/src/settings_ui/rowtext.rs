@@ -49,23 +49,20 @@ pub(super) fn label_text(ui: &Ui, entry: Entry) -> String {
     }
 }
 
-/// Status, hint and notice lines of a row in drawing order, each with its tone.
-pub(super) fn secondary(ui: &Ui, entry: Entry) -> Vec<(String, Tone)> {
+/// Status, hint and notice lines of a row in drawing order, each with its tone and optional progress percent.
+pub(super) fn secondary(ui: &Ui, entry: Entry) -> Vec<(String, Tone, Option<u8>)> {
     let r = entry.row();
     let mut out = Vec::new();
-    let status = match r.control {
-        Control::Status(f) => Some(f),
-        Control::Button(b) => b.status,
-        _ => None,
-    };
-    if let Some(n) = status.and_then(|f| f(&ui.draft)) {
-        out.push((n.text, n.tone));
+    if let Control::Status(f) = r.control
+        && let Some(n) = f(&ui.draft)
+    {
+        out.push((n.text, n.tone, n.progress));
     }
     if let Some(h) = hint_text(r, &ui.draft) {
-        out.push((h, Tone::Muted));
+        out.push((h, Tone::Muted, None));
     }
     if let Some(n) = ui.notice(entry) {
-        out.push((n.text.clone(), n.tone));
+        out.push((n.text.clone(), n.tone, n.progress));
     }
     out
 }

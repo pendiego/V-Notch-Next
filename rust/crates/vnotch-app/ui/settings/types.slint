@@ -30,6 +30,8 @@ export enum ToneKind {
 export struct Line {
     text: string,
     tone: ToneKind,
+    // Percent of a bar under the text; -1 for none.
+    progress: int,
 }
 
 export struct ListItem {

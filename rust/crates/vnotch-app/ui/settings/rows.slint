@@ -181,12 +181,31 @@ export component SettingRow inherits VerticalLayout {
                         }
                     }
 
-                    for l in data.lines : Text {
+                    for l in data.lines : VerticalLayout {
                         width: root.text-col-w;
-                        text: l.text;
-                        font-size: Midnight.caption;
-                        color: Theme.tone(l.tone);
-                        wrap: word-wrap;
+                        spacing: Midnight.sp-4;
+
+                        Text {
+                            width: root.text-col-w;
+                            text: l.text;
+                            font-size: Midnight.caption;
+                            color: Theme.tone(l.tone);
+                            wrap: word-wrap;
+                        }
+
+                        if l.progress >= 0 : Rectangle {
+                            height: 6px;
+                            border-radius: self.height / 2;
+                            background: Midnight.s3;
+
+                            Rectangle {
+                                x: 0px;
+                                width: parent.width * l.progress / 100;
+                                height: parent.height;
+                                border-radius: parent.border-radius;
+                                background: Midnight.accent;
+                            }
+                        }
                     }
                 }
 

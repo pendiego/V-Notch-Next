@@ -482,6 +482,7 @@ fn row_data(v: &RowView) -> RowData {
         lines: model_of(v.lines.iter().map(|l| SlintLine {
             text: l.text.as_str().into(),
             tone: tone(l.tone),
+            progress: l.progress.map_or(-1, i32::from),
         })),
         foldable: v.foldable,
         folded: v.folded,

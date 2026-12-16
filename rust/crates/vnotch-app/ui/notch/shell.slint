@@ -61,6 +61,18 @@ export global NotchBridge {
     in property <string> placeholder;
     // Width the active tab's label adds to its slot, written here so Rust hit-tests the drawn layout.
     in-out property <length> label-extra;
+    // The dictation strip that replaces the navigation row while voice typing runs (`src/notch_ui/dictation.rs`).
+    // `busy`: the final transcription runs (no buttons, pulsing bars); `l0` is the newest microphone level, 0 to 1.
+    in property <bool> dictating;
+    in property <bool> dictation-busy;
+    in property <string> dictation-text;
+    in property <float> dictation-pulse: 1;
+    in property <float> dictation-l0;
+    in property <float> dictation-l1;
+    in property <float> dictation-l2;
+    // Types what was said / throws it away.
+    callback dictation-stop();
+    callback dictation-cancel();
     // Pointer events in window DIPs: kind is down, up, move or cancel; button is left, right, middle or other.
     callback pointer(string, string, float, float);
     // The wheel in window DIPs: vertical delta in logical pixels, then the pointer.
@@ -166,6 +178,112 @@ component NavRow {
             font-weight: Midnight.bold;
             color: Midnight.accent-ink;
             vertical-alignment: center;
+        }
+    }
+}
+
+// A round button of the dictation strip.
+component DictationButton inherits Rectangle {
+    callback clicked();
+    width: 22px;
+    height: 22px;
+    border-radius: self.height / 2;
+    background: ta.has-hover ? Midnight.hair-strong : Midnight.s3;
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Voice typing in progress: the microphone, live level bars, the tail of what was heard (or the time), and the cancel
+// and stop buttons. Mirrors the folded pill's voice glance. Its TouchArea keeps presses off the tabs hidden below it.
+component DictationStrip {
+    property <length> text-left: 72px;
+    property <length> buttons: NotchBridge.dictation-busy ? 8px : 62px;
+    Rectangle {
+        border-radius: self.height / 2;
+        background: Midnight.danger-soft;
+    }
+    TouchArea { }
+    Rectangle {
+        x: 12px;
+        y: 6px;
+        width: 6px;
+        height: 10px;
+        border-radius: self.width / 2;
+        border-width: 1.2px;
+        border-color: Midnight.danger;
+    }
+    Path {
+        x: 9px;
+        y: 10px;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M1.5 2 a4.5 4.5 0 0 0 9 0 M6 6.5 v4";
+        stroke: Midnight.danger;
+        stroke-width: 1.2px;
+        fill: transparent;
+    }
+    for i in [0, 1, 2, 3, 4]: Rectangle {
+        property <float> level: i == 2 ? NotchBridge.dictation-l0 : (i == 1 || i == 3) ? NotchBridge.dictation-l1 : NotchBridge.dictation-l2;
+        property <length> tall: i == 2 ? 18px : (i == 1 || i == 3) ? 15px : 10px;
+        width: 3px;
+        height: 3px + (tall - 3px) * level;
+        x: 28px + i * 6.5px;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Midnight.danger;
+        opacity: NotchBridge.dictation-pulse;
+    }
+    Rectangle {
+        x: text-left;
+        width: parent.width - text-left - buttons;
+        height: parent.height;
+        clip: true;
+        Text {
+            x: min(0px, parent.width - self.preferred-width);
+            height: parent.height;
+            text: NotchBridge.dictation-text;
+            color: Midnight.ink;
+            font-size: Midnight.body;
+            vertical-alignment: center;
+            wrap: no-wrap;
+        }
+    }
+    if !NotchBridge.dictation-busy: DictationButton {
+        x: parent.width - 3px - 22px - 4px - 22px;
+        y: (parent.height - self.height) / 2;
+        clicked => {
+            NotchBridge.dictation-cancel();
+        }
+        Path {
+            x: (parent.width - 8px) / 2;
+            y: (parent.height - 8px) / 2;
+            width: 8px;
+            height: 8px;
+            viewbox-width: 8;
+            viewbox-height: 8;
+            commands: "M0 0 L8 8 M8 0 L0 8";
+            stroke: Midnight.ink2;
+            stroke-width: 1.2px;
+        }
+    }
+    if !NotchBridge.dictation-busy: DictationButton {
+        x: parent.width - 3px - 22px;
+        y: (parent.height - self.height) / 2;
+        clicked => {
+            NotchBridge.dictation-stop();
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 9px;
+            height: 9px;
+            border-radius: Midnight.r-hair;
+            background: Midnight.danger;
         }
     }
 }
@@ -344,11 +462,17 @@ export component NotchShell {
                 wrap: word-wrap;
             }
 
-            NavRow {
+            if !NotchBridge.dictating: NavRow {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: parent.height;
+            }
+            if NotchBridge.dictating: DictationStrip {
+                x: Nav.left;
+                y: Nav.top;
+                width: max(120px, NotchBridge.notch-w - Nav.left - NotchBridge.pin-right - Nav.target / 2 - 8px);
+                height: Nav.slot;
             }
             StatusRow {
                 x: 0;

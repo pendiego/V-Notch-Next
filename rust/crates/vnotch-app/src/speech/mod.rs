@@ -16,6 +16,10 @@ pub(crate) mod openvino;
 #[cfg(all(test, windows))]
 mod smoke;
 #[cfg(windows)]
+mod ptt;
+#[cfg(windows)]
+pub use ptt::{hotkey_gesture as ptt_hotkey_gesture, press as push_to_talk};
+#[cfg(windows)]
 mod transcribe;
 #[cfg(windows)]
 mod typing;
@@ -105,26 +109,27 @@ pub fn install_state(settings: &NotchSettings) -> InstallState {
     install::state(selected(settings))
 }
 
-/// Bytes installing the selected model downloads: the model, plus the engine when it is not on disk yet.
+/// Where model `id`'s files stand, whichever model is selected.
 #[must_use]
 #[cfg(windows)]
-pub fn download_size(settings: &NotchSettings) -> u64 {
-    let model = selected(settings);
-    let backend = backend::detect();
-    if layout().is_some_and(|l| l.engine_installed(backend)) {
-        vnotch_core::speech::model_bytes(model, backend)
-    } else {
-        vnotch_core::speech::download_bytes(model, backend)
-    }
+pub fn model_state(id: &str) -> InstallState {
+    install::state(vnotch_core::speech::model(id))
 }
 
-/// Starts downloading and installing the speech engine (when missing) and the selected model in the background.
+/// Bytes model `id` takes on disk for the detected backend (what installing it downloads, engine apart).
+#[must_use]
+#[cfg(windows)]
+pub fn model_size(id: &str) -> u64 {
+    vnotch_core::speech::model_bytes(vnotch_core::speech::model(id), backend::detect())
+}
+
+/// Starts downloading and installing the speech engine (when missing) and model `id` in the background.
 ///
 /// # Errors
 /// Returns the i18n key of the reason: local-only mode blocks downloads, the Microsoft Visual C++ runtime the engine
 /// needs is missing, or a download or dictation is running.
 #[cfg(windows)]
-pub fn start_install(settings: &NotchSettings) -> Result<(), &'static str> {
+pub fn start_install_model(settings: &NotchSettings, id: &str) -> Result<(), &'static str> {
     if settings.enable_local_only_mode {
         return Err("speech.install.localOnly");
     }
@@ -134,7 +139,7 @@ pub fn start_install(settings: &NotchSettings) -> Result<(), &'static str> {
     if !matches!(*lock(&PHASE), Phase::Idle) {
         return Err("speech.install.busy");
     }
-    install::start(selected(settings))
+    install::start(vnotch_core::speech::model(id))
 }
 
 /// Whether the 64-bit Microsoft Visual C++ runtime DLLs whisper.cpp links against are in System32.
@@ -159,17 +164,17 @@ pub fn cancel_install() {
     install::cancel();
 }
 
-/// Deletes the selected model, and the engine with it once no model is left.
+/// Deletes model `id` only, and the engine with it once no model is left.
 ///
 /// # Errors
 /// Returns the i18n key of the reason: dictation or a download is running, or the files could not be deleted.
 #[cfg(windows)]
-pub fn remove(settings: &NotchSettings) -> Result<(), &'static str> {
+pub fn remove(id: &str) -> Result<(), &'static str> {
     let phase = lock(&PHASE);
     if !matches!(*phase, Phase::Idle) {
         return Err("speech.install.busy");
     }
-    install::remove(selected(settings))
+    install::remove(vnotch_core::speech::model(id))
 }
 
 /// Whether the microphone is being recorded.
@@ -385,20 +390,23 @@ mod stub {
         InstallState::Missing
     }
 
-    /// The engine and the selected model, since nothing is installed on this platform.
+    /// Nothing is installed on this platform.
     #[must_use]
-    pub fn download_size(settings: &NotchSettings) -> u64 {
-        vnotch_core::speech::download_bytes(
-            vnotch_core::speech::model(&settings.speech_to_text_model),
-            vnotch_core::speech::Backend::WhisperCpp,
-        )
+    pub const fn model_state(_id: &str) -> InstallState {
+        InstallState::Missing
+    }
+
+    /// The model's catalog size.
+    #[must_use]
+    pub fn model_size(id: &str) -> u64 {
+        vnotch_core::speech::model(id).asset.size_bytes
     }
 
     /// Voice typing needs Windows.
     ///
     /// # Errors
     /// Always fails on this platform.
-    pub const fn start_install(_settings: &NotchSettings) -> Result<(), &'static str> {
+    pub const fn start_install_model(_settings: &NotchSettings, _id: &str) -> Result<(), &'static str> {
         Err("speech.install.failed")
     }
 
@@ -409,7 +417,7 @@ mod stub {
     ///
     /// # Errors
     /// Always fails on this platform.
-    pub const fn remove(_settings: &NotchSettings) -> Result<(), &'static str> {
+    pub const fn remove(_id: &str) -> Result<(), &'static str> {
         Err("speech.remove.failed")
     }
 
@@ -446,6 +454,6 @@ mod stub {
 
 #[cfg(not(windows))]
 pub use stub::{
-    apply_settings, cancel, cancel_install, download_size, hotkey_gesture, install_state, is_listening,
-    remove, start_install, stop, take_notices, toggle,
+    apply_settings, cancel, cancel_install, hotkey_gesture, install_state, is_listening,
+    model_size, model_state, remove, start_install_model, stop, take_notices, toggle,
 };

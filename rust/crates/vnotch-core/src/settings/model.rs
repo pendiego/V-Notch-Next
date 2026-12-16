@@ -714,6 +714,9 @@ pub struct NotchSettings {
     pub speech_to_text_enabled: bool,
     /// Global shortcut that starts and stops dictation.
     pub speech_to_text_hotkey: String,
+    /// Global push-to-talk shortcut: dictation runs while it is held. Empty = off.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub speech_to_text_ptt_hotkey: String,
     /// Spoken language code (`auto` or one of `speech::LANGUAGES`).
     pub speech_to_text_language: String,
     /// Whisper model id (one of `speech::MODELS`).
@@ -755,7 +758,7 @@ impl Default for NotchSettings {
             pill_show_ai: false,
             pill_ai_weekly: false,
             pill_ai_percent: true,
-            pill_ai_over_music: true,
+            pill_ai_over_music: false,
             pill_pet: false,
             pill_garland: false,
             pill_clock_seconds: false,
@@ -940,6 +943,7 @@ impl Default for NotchSettings {
             calendar_hide_titles: false,
             speech_to_text_enabled: false,
             speech_to_text_hotkey: crate::speech::DEFAULT_HOTKEY.to_owned(),
+            speech_to_text_ptt_hotkey: String::new(),
             speech_to_text_language: "auto".to_owned(),
             speech_to_text_model: crate::speech::DEFAULT_MODEL.to_owned(),
             extension_data: BTreeMap::new(),
@@ -1260,6 +1264,7 @@ impl NotchSettings {
             && self.calendar_hide_titles == o.calendar_hide_titles
             && self.speech_to_text_enabled == o.speech_to_text_enabled
             && self.speech_to_text_hotkey == o.speech_to_text_hotkey
+            && self.speech_to_text_ptt_hotkey == o.speech_to_text_ptt_hotkey
             && self.speech_to_text_language == o.speech_to_text_language
             && self.speech_to_text_model == o.speech_to_text_model
     }
