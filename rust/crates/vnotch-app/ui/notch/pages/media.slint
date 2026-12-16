@@ -696,7 +696,7 @@ component Lyrics {
                     height: parent.height;
                     text: layer.text;
                     color: Midnight.ink.with-alpha(0.75);
-                    font-size: 12.5px;
+                    font-size: Midnight.body;
                     font-weight: Midnight.bold;
                     line-height-factor: 1.48;
                     wrap: word-wrap;
@@ -718,7 +718,7 @@ component Lyrics {
                         height: parent.height;
                         text: row.text;
                         color: Midnight.ink.with-alpha(0.39);
-                        font-size: 12.5px;
+                        font-size: Midnight.body;
                         font-weight: Midnight.bold;
                         vertical-alignment: center;
                     }
@@ -735,7 +735,7 @@ component Lyrics {
                             height: 18.5px;
                             text: row.text;
                             color: Midnight.ink;
-                            font-size: 12.5px;
+                            font-size: Midnight.body;
                             font-weight: Midnight.bold;
                             vertical-alignment: center;
                         }
@@ -758,7 +758,7 @@ component Lyrics {
                 text: MediaBridge.lyric-search.text;
                 opacity: MediaBridge.lyric-search.opacity;
                 color: @linear-gradient(90deg, self.dim self.p0, self.lit self.p1, self.dim self.p2);
-                font-size: 11.5px;
+                font-size: Midnight.label;
                 font-weight: Midnight.semibold;
                 vertical-alignment: center;
             }
@@ -774,7 +774,7 @@ component Lyrics {
                     Text {
                         text: MediaBridge.lyric-title.text;
                         color: Midnight.ink.with-alpha(0.93);
-                        font-size: 12.5px;
+                        font-size: Midnight.body;
                         font-weight: Midnight.bold;
                         line-height-factor: 1.4;
                         wrap: word-wrap;
@@ -785,7 +785,7 @@ component Lyrics {
                     Text {
                         text: MediaBridge.lyric-artist.text;
                         color: Midnight.ink2;
-                        font-size: 10.5px;
+                        font-size: Midnight.caption;
                         font-weight: Midnight.semibold;
                         overflow: elide;
                         horizontal-alignment: right;
