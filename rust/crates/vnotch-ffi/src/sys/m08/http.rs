@@ -16,7 +16,7 @@ use vnotch_core::clipboard::ssrf::is_public_ip_bytes;
 
 const HTTP_TIMEOUT_SECS: u64 = 20;
 const MAX_REDIRECT_HOPS: usize = 5;
-const USER_AGENT: &str = "V-Notch-Clipboard/2.4";
+const USER_AGENT: &str = concat!("V-Notch-Next/", env!("CARGO_PKG_VERSION"));
 
 struct SsrfSafeDnsResolver;
 
