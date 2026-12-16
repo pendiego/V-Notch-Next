@@ -75,6 +75,8 @@ pub enum Target {
     Row(Entry),
     /// The red Quit row under the sidebar pages.
     Quit,
+    /// A sidebar sub-item: the section heading at this row of the current page.
+    Section(usize),
 }
 
 /// Which text the keyboard types into.
@@ -181,6 +183,8 @@ pub struct Ui {
     pub flipped: Vec<Entry>,
     /// The settings window (owner of dialogs).
     pub hwnd: HWND,
+    /// A section heading (row of the current page) the content must scroll to; the window takes it.
+    pub scroll_request: Option<usize>,
 }
 
 impl Ui {
@@ -206,6 +210,7 @@ impl Ui {
             recommended: -1,
             flipped: Vec::new(),
             hwnd,
+            scroll_request: None,
         }
     }
 
@@ -450,8 +455,25 @@ impl Ui {
             Target::Confirm(yes) => self.answer(yes),
             Target::Row(entry) if self.enabled(entry) => self.activate_row(entry),
             Target::Quit => self.request_quit(),
+            Target::Section(row) => self.go_to_section(row),
             Target::Control(..) | Target::Row(_) => Reaction::Redraw,
         }
+    }
+
+    /// Unfolds the section heading at `row` (never folds it) and asks for it to be scrolled to the top.
+    fn go_to_section(&mut self, row: usize) -> Reaction {
+        let entry = Entry {
+            page: self.page,
+            row,
+        };
+        if self.searching() || !matches!(entry.row().control, Control::Section) {
+            return Reaction::None;
+        }
+        if self.folded(entry) {
+            self.activate_control(entry, Part::Main);
+        }
+        self.scroll_request = Some(row);
+        Reaction::Redraw
     }
 
     fn activate_row(&mut self, entry: Entry) -> Reaction {
@@ -900,6 +922,30 @@ mod tests {
         assert!(ui.folded(skins));
         ui.activate_control(pill, Part::Main);
         assert!(!ui.folded(pill));
+    }
+
+    #[test]
+    fn a_section_link_unfolds_a_folded_section_and_never_folds_one() {
+        let page = super::super::pages::index_of("appearance").expect("page");
+        let find = |label: &str| {
+            (0..PAGES[page].rows.len())
+                .map(|row| Entry { page, row })
+                .find(|e| e.row().label == label)
+                .expect("section")
+        };
+        let (skins, pill) = (find("settings.skins"), find("settings.secPill"));
+        let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+        assert!(ui.folded(pill));
+        assert!(matches!(ui.activate(Target::Section(pill.row)), Reaction::Redraw));
+        assert!(!ui.folded(pill), "a folded section opens");
+        assert_eq!(ui.scroll_request, Some(pill.row));
+        assert!(matches!(ui.activate(Target::Section(pill.row)), Reaction::Redraw));
+        assert!(!ui.folded(pill), "an open section stays open");
+        ui.scroll_request = None;
+        assert!(!ui.folded(skins));
+        ui.activate(Target::Section(skins.row));
+        assert!(!ui.folded(skins), "an open-by-default section stays open");
+        assert_eq!(ui.scroll_request, Some(skins.row));
     }
 
     #[test]

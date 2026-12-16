@@ -31,11 +31,11 @@ use super::super::schema::Tone;
 use super::super::search::Entry;
 use super::super::ui::{BannerKey, Focus, Footer, Part, Reaction, Target, Ui};
 use super::super::window;
-use super::model::{self, Block, Chrome, NavView, RowView};
+use super::model::{self, Block, Body, Chrome, NavView, RowView, SectionLink as SectionView, Seat};
 use crate::log;
 use crate::slint_ui::generated::{
-    BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SettingsBridge,
-    SettingsWindow, TargetKind, Tgt, ToneKind, Midnight,
+    BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SectionLink,
+    Seat as SlintSeat, SettingsBridge, SettingsWindow, TargetKind, Tgt, ToneKind, Midnight,
 };
 use crate::slint_ui::{native, runtime};
 
@@ -246,7 +246,18 @@ fn edit(f: impl FnOnce(&mut Ui)) {
 
 /// Redraws the open window from its state.
 fn refresh(s: &mut Session) {
-    sync(&mut s.ui, &s.view, &mut s.mirror);
+    if let Some(ordinal) = sync(&mut s.ui, &s.view, &mut s.mirror) {
+        // The rebuilt blocks exist only after the layout ran: ask on a later turn.
+        Timer::single_shot(Duration::ZERO, move || {
+            with_session(|s| request_scroll(&s.view, ordinal));
+        });
+    }
+}
+
+/// Asks the content to scroll the section with this ordinal (`-1`: the page top) to the top.
+pub(super) fn request_scroll(view: &SettingsWindow, ordinal: i32) {
+    view.set_scroll_section(ordinal);
+    view.set_scroll_seq(view.get_scroll_seq().wrapping_add(1));
 }
 
 /// The live settings changed elsewhere: takes them into the open window.
@@ -362,6 +373,7 @@ fn target(t: &Tgt) -> Target {
         TargetKind::ConfirmNo => Target::Confirm(false),
         TargetKind::Row => Target::Row(e),
         TargetKind::Quit => Target::Quit,
+        TargetKind::Section => Target::Section(idx(t.row)),
     }
 }
 
@@ -492,9 +504,21 @@ fn row_data(v: &RowView) -> RowData {
     }
 }
 
-fn wide_block(view: &RowView) -> BlockData {
+fn seat(seat: Seat) -> SlintSeat {
+    match seat {
+        Seat::Free => SlintSeat::Free,
+        Seat::Lone => SlintSeat::Lone,
+        Seat::First => SlintSeat::First,
+        Seat::Middle => SlintSeat::Middle,
+        Seat::Last => SlintSeat::Last,
+    }
+}
+
+fn wide_block(view: &RowView, seat_of: Seat, section: i32) -> BlockData {
     BlockData {
         pair: false,
+        seat: seat(seat_of),
+        section,
         wide: row_data(view),
         ..BlockData::default()
     }
@@ -529,12 +553,15 @@ fn nav_data(n: &NavView) -> NavData {
 /// Whether two layouts put the same rows in the same places, so their models can be updated in place.
 fn same_layout(a: &[Block], b: &[Block]) -> bool {
     a.len() == b.len()
-        && a.iter().zip(b).all(|pair| match pair {
-            (Block::Wide(x), Block::Wide(y)) => x.entry == y.entry,
-            (Block::Pair(l1, r1), Block::Pair(l2, r2)) => {
-                same_entries(l1, l2) && same_entries(r1, r2)
-            }
-            _ => false,
+        && a.iter().zip(b).all(|(x, y)| {
+            x.seat == y.seat
+                && match (&x.body, &y.body) {
+                    (Body::Wide(x), Body::Wide(y)) => x.entry == y.entry,
+                    (Body::Pair(l1, r1), Body::Pair(l2, r2)) => {
+                        same_entries(l1, l2) && same_entries(r1, r2)
+                    }
+                    _ => false,
+                }
         })
 }
 
@@ -559,6 +586,9 @@ pub(super) struct Mirror {
     views: Vec<Block>,
     nav: Rc<VecModel<NavData>>,
     nav_views: Vec<NavView>,
+    sections: Vec<SectionView>,
+    /// The page last shown (`-1` while searching); `None` before the first sync.
+    page: Option<i32>,
 }
 
 impl Mirror {
@@ -574,6 +604,8 @@ impl Mirror {
             views: Vec::new(),
             nav,
             nav_views: Vec::new(),
+            sections: Vec::new(),
+            page: None,
         }
     }
 
@@ -609,16 +641,19 @@ impl Mirror {
     fn rebuild(&mut self, blocks: Vec<Block>) {
         let mut data = Vec::with_capacity(blocks.len());
         self.slots.clear();
-        for block in &blocks {
-            match block {
-                Block::Wide(view) => {
-                    data.push(wide_block(view));
+        let ordinals = model::section_ordinals(&blocks);
+        for (block, section) in blocks.iter().zip(ordinals) {
+            match &block.body {
+                Body::Wide(view) => {
+                    data.push(wide_block(view, block.seat, section));
                     self.slots.push(Slot::Wide);
                 }
-                Block::Pair(left, right) => {
+                Body::Pair(left, right) => {
                     let (l, r) = (column(left), column(right));
                     data.push(BlockData {
                         pair: true,
+                        seat: seat(block.seat),
+                        section,
                         left: ModelRc::from(l.clone()),
                         right: ModelRc::from(r.clone()),
                         ..BlockData::default()
@@ -633,13 +668,17 @@ impl Mirror {
 
     /// Writes only the rows that changed, in the layout the models already have.
     fn update(&mut self, blocks: Vec<Block>) {
+        let ordinals = model::section_ordinals(&blocks);
         for (i, (new, old)) in blocks.iter().zip(&self.views).enumerate() {
             if new == old {
                 continue;
             }
-            match (new, &self.slots[i], old) {
-                (Block::Wide(view), Slot::Wide, _) => self.outer.set_row_data(i, wide_block(view)),
-                (Block::Pair(left, right), Slot::Pair(l, r), Block::Pair(old_left, old_right)) => {
+            match (&new.body, &self.slots[i], &old.body) {
+                (Body::Wide(view), Slot::Wide, _) => {
+                    self.outer
+                        .set_row_data(i, wide_block(view, new.seat, ordinals[i]));
+                }
+                (Body::Pair(left, right), Slot::Pair(l, r), Body::Pair(old_left, old_right)) => {
                     push_changed(l, left, old_left);
                     push_changed(r, right, old_right);
                 }
@@ -651,13 +690,40 @@ impl Mirror {
     }
 }
 
-/// Pushes the state of `ui` into `view`.
-pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) {
+/// Pushes the state of `ui` into `view`. Returns the ordinal of the section to scroll to: a
+/// section link was clicked, or the page changed (`-1`, the top). The caller asks for the scroll
+/// once the new layout exists.
+pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) -> Option<i32> {
     ui.recommended = window::recommended_tier();
     let chrome = model::chrome(ui);
     set_chrome(view, &chrome);
     mirror.sync_nav(&chrome.nav);
+    if chrome.sections != mirror.sections {
+        view.set_sections(model_of(chrome.sections.iter().map(|s| SectionLink {
+            label: s.label.as_str().into(),
+            row: int(s.row),
+        })));
+    }
     mirror.sync_blocks(model::blocks(ui));
+    let clicked = ui.scroll_request.take().and_then(|row| {
+        chrome
+            .sections
+            .iter()
+            .position(|s| s.row == row)
+            .map(int)
+    });
+    let page_changed = mirror.page.is_some_and(|p| p != chrome.page);
+    mirror.page = Some(chrome.page);
+    mirror.sections = chrome.sections;
+    if let Some(ordinal) = clicked {
+        view.set_current_section(ordinal);
+        return Some(ordinal);
+    }
+    if page_changed {
+        view.set_current_section(-1);
+        return Some(-1);
+    }
+    None
 }
 
 #[allow(

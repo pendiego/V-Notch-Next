@@ -6,6 +6,7 @@ import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
 import {
     ToneKind, RowKind, RowData, BlockData, NavData, Line, ListItem, TargetKind, PartKind, Tgt,
+    SectionLink, Seat,
 } from "types.slint";
 import { SettingsBridge } from "controls.slint";
 import { SettingRow } from "rows.slint";
@@ -13,7 +14,42 @@ import { SettingRow } from "rows.slint";
 
 export {
     Theme, SettingsBridge, RowData, BlockData, NavData, Tgt, RowKind, ToneKind, TargetKind, PartKind,
-    Line, ListItem,
+    Line, ListItem, SectionLink, Seat,
+}
+
+// A run of consecutive cards drawn as one rounded card: the seat says which corners are round
+// and whether a hairline separates it from the row above.
+component Group inherits Rectangle {
+    in property <Seat> seat;
+    // A vertical hairline down the middle (a pair of columns).
+    in property <bool> split: false;
+    out property <bool> top: seat == Seat.lone || seat == Seat.first;
+    out property <bool> bottom: seat == Seat.lone || seat == Seat.last;
+
+    height: body.preferred-height;
+    background: Midnight.s1;
+    border-top-left-radius: top ? Midnight.r-md : 0px;
+    border-top-right-radius: top ? Midnight.r-md : 0px;
+    border-bottom-left-radius: bottom ? Midnight.r-md : 0px;
+    border-bottom-right-radius: bottom ? Midnight.r-md : 0px;
+
+    body := VerticalLayout {
+        @children
+    }
+
+    if seat == Seat.middle || seat == Seat.last : Rectangle {
+        y: 0px;
+        width: parent.width;
+        height: Midnight.bw;
+        background: Midnight.hair;
+    }
+
+    if split : Rectangle {
+        x: parent.width / 2;
+        width: Midnight.bw;
+        height: parent.height;
+        background: Midnight.hair;
+    }
 }
 
 export component SettingsWindow inherits Window {
@@ -28,6 +64,7 @@ export component SettingsWindow inherits Window {
     // The header title is `heading`: `title` is Window's own property (the OS caption).
     in property <[NavData]> nav;
     in property <[BlockData]> blocks;
+    in property <[SectionLink]> sections;
     in property <image> logo;
 
     in property <string> brand;
@@ -63,12 +100,26 @@ export component SettingsWindow inherits Window {
     in property <bool> has-dialog;
     in property <bool> dialog-danger;
     in property <int> page;
+    // Index of the section whose heading is at the top of the content, -1 for the page top.
+    in-out property <int> current-section: -1;
+    // A request to scroll that section's heading to the top; `scroll-seq` changes with every request.
+    in property <int> scroll-section: -1;
+    in property <int> scroll-seq: 0;
+    // Sidebar tooltip: the hovered page and its y (drawn above the nav list, which clips).
+    property <int> tip-nav: -1;
+    property <length> tip-y;
     in-out property <string> query;
     // Snapshot fixture: the content is scrolled by this much on open.
     in property <length> initial-scroll;
 
     changed initial-scroll => {
         scroll.viewport-y = -root.initial-scroll;
+    }
+
+    changed scroll-seq => {
+        if (root.scroll-section < 0) {
+            scroll.viewport-y = 0px;
+        }
     }
 
     changed query => {
@@ -114,22 +165,78 @@ export component SettingsWindow inherits Window {
             width: scroll.width;
             alignment: start;
 
-            for b in root.blocks : VerticalLayout {
+            for b in root.blocks : block := VerticalLayout {
+                property <bool> above: b.section >= 0 && self.y + scroll.viewport-y <= 8px;
+                property <int> seq: root.scroll-seq;
+
                 vertical-stretch: 0;
-                if !b.pair : SettingRow { data: b.wide; avail-width: scroll.width; }
-                if b.pair : HorizontalLayout {
-                    spacing: Theme.gutter;
-                    vertical-stretch: 0;
-                    VerticalLayout {
-                        width: (parent.width - Theme.gutter) / 2;
-                        alignment: start;
-                        for r in b.left : SettingRow { data: r; avail-width: (scroll.width - Theme.gutter) / 2; }
+
+                // Scroll-spy: the last heading that has reached the top is the current one.
+                changed above => {
+                    if (self.above && b.section > root.current-section) {
+                        root.current-section = b.section;
+                    } else if (!self.above && b.section <= root.current-section) {
+                        root.current-section = b.section - 1;
                     }
-                    VerticalLayout {
-                        width: (parent.width - Theme.gutter) / 2;
-                        alignment: start;
-                        for r in b.right : SettingRow { data: r; avail-width: (scroll.width - Theme.gutter) / 2; }
+                }
+
+                changed seq => {
+                    if (b.section >= 0 && b.section == root.scroll-section) {
+                        scroll.viewport-y = -min(self.y, max(0px, scroll.viewport-height - scroll.visible-height));
                     }
+                }
+
+                if b.seat == Seat.free : SettingRow { data: b.wide; avail-width: scroll.width; }
+
+                if b.seat != Seat.free && !b.pair : wide-group := Group {
+                    seat: b.seat;
+
+                    SettingRow {
+                        data: b.wide;
+                        avail-width: scroll.width;
+                        r-tl: wide-group.top ? Midnight.r-md : 0px;
+                        r-tr: wide-group.top ? Midnight.r-md : 0px;
+                        r-bl: wide-group.bottom ? Midnight.r-md : 0px;
+                        r-br: wide-group.bottom ? Midnight.r-md : 0px;
+                    }
+                }
+
+                if b.pair : pair-group := Group {
+                    seat: b.seat;
+                    split: true;
+
+                    pair-cols := HorizontalLayout {
+                        property <bool> left-tall: left-col.preferred-height >= right-col.preferred-height;
+                        property <bool> right-tall: right-col.preferred-height >= left-col.preferred-height;
+
+                        left-col := VerticalLayout {
+                            width: parent.width / 2;
+                            alignment: start;
+                            for r[j] in b.left : SettingRow {
+                                data: r;
+                                avail-width: scroll.width / 2;
+                                rule: j > 0;
+                                r-tl: j == 0 && pair-group.top ? Midnight.r-md : 0px;
+                                r-bl: j == b.left.length - 1 && pair-group.bottom && pair-cols.left-tall ? Midnight.r-md : 0px;
+                            }
+                        }
+
+                        right-col := VerticalLayout {
+                            width: parent.width / 2;
+                            alignment: start;
+                            for r[j] in b.right : SettingRow {
+                                data: r;
+                                avail-width: scroll.width / 2;
+                                rule: j > 0;
+                                r-tr: j == 0 && pair-group.top ? Midnight.r-md : 0px;
+                                r-br: j == b.right.length - 1 && pair-group.bottom && pair-cols.right-tall ? Midnight.r-md : 0px;
+                            }
+                        }
+                    }
+                }
+
+                if b.seat == Seat.free || b.seat == Seat.lone || b.seat == Seat.last : Rectangle {
+                    height: Theme.row-gap;
                 }
             }
         }
@@ -449,137 +556,173 @@ export component SettingsWindow inherits Window {
         }
     }
 
-    VerticalLayout {
+    // The page list, with the selected page's sections under it. It scrolls: Quit stays below it.
+    Flickable {
         x: 12px;
         y: 112px;
         width: Theme.sidebar-w - 24px;
-        spacing: Midnight.sp-2;
+        height: root.height - 112px - 56px;
 
-        for n[i] in root.nav : VerticalLayout {
-            if n.divider-before : Rectangle {
-                height: 12px;
+        VerticalLayout {
+            width: parent.width;
+            spacing: Midnight.sp-2;
+            alignment: start;
 
-                Rectangle {
-                    y: 6px;
-                    width: parent.width;
-                    height: 1px;
-                    background: Theme.border;
-                }
-            }
+            for n[i] in root.nav : VerticalLayout {
+                spacing: Midnight.sp-2;
 
-            item := Rectangle {
-                property <bool> tip: false;
-                property <bool> sel: root.page == i;
+                if n.divider-before : Rectangle {
+                    height: 12px;
 
-                height: 34px;
-                border-radius: Midnight.r-ctl;
-                background: sel ? Midnight.accent-soft : (ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0));
-                animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-
-                Icon {
-                    x: 12px;
-                    y: (parent.height - self.height) / 2;
-                    width: 16px;
-                    height: 16px;
-                    d: n.icon;
-                    stroke: sel ? Midnight.accent-ink : Midnight.ink2;
+                    Rectangle {
+                        y: 6px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border;
+                    }
                 }
 
-                Text {
-                    x: 38px;
-                    width: parent.width - 38px - 16px;
-                    height: parent.height;
-                    text: n.label;
-                    font-size: Midnight.body;
-                    color: sel ? Midnight.accent-ink : Midnight.ink;
-                    overflow: elide;
-                    vertical-alignment: center;
-                }
+                item := Rectangle {
+                    property <bool> sel: root.page == i;
 
-                if n.customized : Rectangle {
-                    x: parent.width - 16px;
-                    y: (parent.height - self.height) / 2;
-                    width: 4px;
-                    height: 4px;
-                    border-radius: self.height / 2;
-                    background: sel ? Midnight.accent-ink : Midnight.accent;
-                }
+                    height: 34px;
+                    border-radius: Midnight.r-ctl;
+                    background: sel ? Midnight.accent-soft : (ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0));
+                    animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
-                if item.tip && !root.has-dialog : Rectangle {
-                    x: item.width + 10px;
-                    y: (item.height - self.height) / 2;
-                    height: 26px;
-                    width: tip-t.preferred-width + 20px;
-                    border-radius: Midnight.r-xs;
-                    background: Midnight.s2;
-                    border-width: Midnight.bw;
-                    border-color: Midnight.hair;
+                    Icon {
+                        x: 12px;
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        d: n.icon;
+                        stroke: sel ? Midnight.accent-ink : Midnight.ink2;
+                    }
 
-                    tip-t := Text {
-                        x: 10px;
+                    Text {
+                        x: 38px;
+                        width: parent.width - 38px - 16px;
                         height: parent.height;
-                        text: n.tooltip;
+                        text: n.label;
                         font-size: Midnight.body;
-                        color: Midnight.ink;
+                        color: sel ? Midnight.accent-ink : Midnight.ink;
+                        overflow: elide;
                         vertical-alignment: center;
                     }
-                }
 
-                Timer {
-                    interval: 500ms;
-                    running: ta.has-hover && !item.tip;
-                    triggered => {
-                        item.tip = true;
+                    if n.customized : Rectangle {
+                        x: parent.width - 16px;
+                        y: (parent.height - self.height) / 2;
+                        width: 4px;
+                        height: 4px;
+                        border-radius: self.height / 2;
+                        background: sel ? Midnight.accent-ink : Midnight.accent;
                     }
-                }
 
-                ta := TouchArea {
-                    changed has-hover => {
-                        if (!self.has-hover) {
-                            item.tip = false;
+                    Timer {
+                        interval: 500ms;
+                        running: ta.has-hover && root.tip-nav != i;
+                        triggered => {
+                            root.tip-nav = i;
+                            root.tip-y = item.absolute-position.y;
                         }
                     }
-                    clicked => {
-                        SettingsBridge.activate({ kind: TargetKind.nav, page: 0, row: 0, part: PartKind.main, index: i });
+
+                    ta := TouchArea {
+                        changed has-hover => {
+                            if (!self.has-hover && root.tip-nav == i) {
+                                root.tip-nav = -1;
+                            }
+                        }
+                        clicked => {
+                            SettingsBridge.activate({ kind: TargetKind.nav, page: 0, row: 0, part: PartKind.main, index: i });
+                        }
+                    }
+                }
+
+                if root.page == i : VerticalLayout {
+                    for s[j] in root.sections : Rectangle {
+                        property <bool> current: root.current-section == j;
+
+                        height: 26px;
+                        border-radius: Midnight.r-xs;
+                        background: sub-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+                        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+
+                        Text {
+                            x: 38px;
+                            width: parent.width - 38px - 8px;
+                            height: parent.height;
+                            text: s.label;
+                            font-size: Midnight.label;
+                            color: current ? Midnight.accent-ink : Midnight.ink2;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+
+                        sub-ta := TouchArea {
+                            clicked => {
+                                SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: s.row, part: PartKind.main, index: j });
+                            }
+                        }
                     }
                 }
             }
         }
+    }
 
-        Rectangle {
-            height: 6px;
+    quit := Rectangle {
+        x: 12px;
+        y: root.height - 48px;
+        width: Theme.sidebar-w - 24px;
+        height: 32px;
+        border-radius: self.height / 2;
+        background: quit-ta.has-hover ? Theme.quit-wash : Theme.quit-wash.with-alpha(0.0);
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+
+        Icon {
+            x: 12px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            d: Icons.power;
+            stroke: Theme.quit;
         }
 
-        quit := Rectangle {
-            height: 32px;
-            border-radius: self.height / 2;
-            background: quit-ta.has-hover ? Theme.quit-wash : Theme.quit-wash.with-alpha(0.0);
-            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        Text {
+            x: 38px;
+            width: parent.width - 46px;
+            height: parent.height;
+            text: root.quit-label;
+            font-size: Midnight.body;
+            color: Midnight.danger;
+            vertical-alignment: center;
+        }
 
-            Icon {
-                x: 12px;
-                y: (parent.height - self.height) / 2;
-                width: 16px;
-                height: 16px;
-                d: Icons.power;
-                stroke: Theme.quit;
+        quit-ta := TouchArea {
+            clicked => {
+                SettingsBridge.activate({ kind: TargetKind.quit, page: 0, row: 0, part: PartKind.main, index: 0 });
             }
+        }
+    }
 
-            Text {
-                x: 38px;
-                width: parent.width - 46px;
-                height: parent.height;
-                text: root.quit-label;
-                font-size: Midnight.body;
-                color: Midnight.danger;
-                vertical-alignment: center;
-            }
+    if root.tip-nav >= 0 && root.tip-nav < root.nav.length && !root.has-dialog : Rectangle {
+        x: Theme.sidebar-w - 2px;
+        y: root.tip-y + (34px - self.height) / 2;
+        height: 26px;
+        width: tip-t.preferred-width + 20px;
+        border-radius: Midnight.r-xs;
+        background: Midnight.s2;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
 
-            quit-ta := TouchArea {
-                clicked => {
-                    SettingsBridge.activate({ kind: TargetKind.quit, page: 0, row: 0, part: PartKind.main, index: 0 });
-                }
-            }
+        tip-t := Text {
+            x: 10px;
+            height: parent.height;
+            text: root.nav[root.tip-nav].tooltip;
+            font-size: Midnight.body;
+            color: Midnight.ink;
+            vertical-alignment: center;
         }
     }
 

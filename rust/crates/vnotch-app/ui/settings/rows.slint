@@ -13,6 +13,13 @@ export component SettingRow inherits VerticalLayout {
     // Width this row is laid out in, set by the parent. Slint has no height-for-width, so
     // wrapping text gets an explicit width derived from this, and its height follows.
     in property <length> avail-width;
+    // Corner radii of the hover fill: the corners of the group this row sits on.
+    in property <length> r-tl: 0px;
+    in property <length> r-tr: 0px;
+    in property <length> r-br: 0px;
+    in property <length> r-bl: 0px;
+    // Draws a hairline on the row's top edge (a row after the first one in its column).
+    in property <bool> rule: false;
 
     property <bool> is-card: data.kind != RowKind.section
         && data.kind != RowKind.note
@@ -38,11 +45,10 @@ export component SettingRow inherits VerticalLayout {
     property <length> ctrl-gap: ctrl-w > 0px ? 12px : 0px;
     property <length> badge-w: data.badge == "" ? 0px : badge-probe.preferred-width + 14px;
 
-    property <length> card-w: avail-width - (data.child ? Theme.child-indent : 0px);
-    property <length> text-col-w: card-w - 2 * Theme.pad-x - ctrl-w - ctrl-gap;
+    property <length> indent: data.child ? Theme.child-indent : 0px;
+    property <length> text-col-w: avail-width - 2 * Theme.pad-x - indent - ctrl-w - ctrl-gap;
     property <length> label-w: text-col-w - (badge-w > 0px ? badge-w + 8px : 0px);
 
-    padding-left: data.child ? Theme.child-indent : 0px;
     vertical-stretch: 0;
 
     // Measure the caption and the badge; never drawn.
@@ -114,8 +120,11 @@ export component SettingRow inherits VerticalLayout {
     if is-card : Rectangle {
         // A Rectangle does not take its height from a child layout, so the card height is bound to it.
         height: max(Theme.min-row-h, card-body.preferred-height);
-        border-radius: Midnight.r-md;
-        background: card-ta.has-hover && data.kind == RowKind.toggle ? Midnight.s2 : Midnight.s1;
+        border-top-left-radius: root.r-tl;
+        border-top-right-radius: root.r-tr;
+        border-bottom-right-radius: root.r-br;
+        border-bottom-left-radius: root.r-bl;
+        background: card-ta.has-hover && data.kind == RowKind.toggle ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
         animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
@@ -128,7 +137,7 @@ export component SettingRow inherits VerticalLayout {
         }
 
         card-body := VerticalLayout {
-            padding-left: Theme.pad-x;
+            padding-left: Theme.pad-x + root.indent;
             padding-right: Theme.pad-x;
             padding-top: Theme.pad-y;
             padding-bottom: Theme.pad-y;
@@ -268,9 +277,12 @@ export component SettingRow inherits VerticalLayout {
             if is-list : ListBlock { data: data; }
             if data.kind == RowKind.presets : PresetList { data: data; }
         }
-    }
 
-    Rectangle {
-        height: Theme.row-gap;
+        if root.rule : Rectangle {
+            y: 0px;
+            width: parent.width;
+            height: Midnight.bw;
+            background: Midnight.hair;
+        }
     }
 }
