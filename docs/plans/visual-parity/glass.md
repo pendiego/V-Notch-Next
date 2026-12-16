@@ -1,0 +1,33 @@
+# Visual parity: Liquid Glass
+
+Reference: `Windows/MainWindow.LiquidGlass.cs`, `Controllers/LiquidGlassController*.cs`,
+`Controllers/MagnifierCaptureSource.cs`, `Windows/MainWindow.xaml` (glass stack, lines 897-945),
+`Windows/SettingsWindow.xaml` (sliders, lines 2494-2568), `Windows/SettingsWindow.GlassSettings.cs`, GIF `liquid-glass`.
+Ours: `src/glass.rs`, `src/glass_backdrop.rs` (new), `ui/notch/shell.slint` glass layer, `src/settings_ui/pages.rs`.
+
+Before this branch the port drew "smoked glass": a tinted, semi-opaque fill with an outline and a sheen, because
+`src/glass.rs` assumed the notch could not sample the desktop. It can: the Rust port of the original's native
+capture and optics code already lives in this repo (`vnotch-ffi::sys::m12::{magcap, backdrop_composite}`,
+`vnotch-core::glass::{blur, refraction, policy, hash}`), it was just never wired to the Slint notch.
+
+| element | original (file:line, value) | ours before | action | status |
+|---|---|---|---|---|
+| Backdrop source | `LiquidGlassController.Capture.cs:258` Magnifier (notch in `MagSetWindowFilterList` exclude list), fallback `CaptureCompositeFrame` (wallpaper + windows), BitBlt with `WDA_EXCLUDEFROMCAPTURE` only in Ghost mode | none (smoked fill) | `glass_backdrop.rs`: `MagnifierSource` excluding the notch hwnd, `backdrop_composite::composite_frame` fallback; the notch stays visible in screenshots | done |
+| Missed Magnifier frames | `Capture.cs:274` keep the last frame, 60 misses in a row disable Magnifier, retry after 3 s | none | same rule (`MAG_MISSES_TO_DROP` 60, retry 10 s) | done |
+| Capture rectangle | `Capture.cs:150-175` notch rect + sampling margin, origin clamped to the virtual desktop, shift fed to the map | none | same: `compute_rim_width`, `compute_sampling_margin`, `clamp_capture_origin`, `capture_shift_*` | done |
+| Blur | `LiquidGlassController.cs:464` sigma = 28 * BlurAmount^2 * dpi; `GaussianBoxRadii(sigma, 3)`; H then V box pass x3 | none | same (`Optics::sigma`, `gaussian_box_radii`, `box_blur_horizontal_parallel` + `box_blur_vertical`) | done |
+| Refraction + chromatic split + distortion | `CpuRenderer.cs:170-225` LUT 512, `ScaleRefractionB/D` (`Geometry.cs:11-15`), refraction map with top/bottom radii, flat-top lift | none | same core kernels: `build_refraction_lut`, `build_refraction_rows_parallel` (cached per geometry/params), `refract_gather_parallel` | done |
+| Saturation / brightness | `CpuRenderer.cs:110` sat factor 1+Saturation, bright add Brightness*255 in the gather | tint mix on the fill | applied in the gather on the real backdrop | done |
+| Backdrop opacity | `MainWindow.LiquidGlass.cs:199` `GlassBackdropHost.Opacity = Opacity` | fill alpha = Opacity, floor 25 % | image opacity = Opacity; smoked fill only until the first frame / when capture fails | done |
+| Tint overlay | `MainWindow.xaml:926` gradient #0CFFFFFF 0, #06FFFFFF 0.5, #160A0E14 1; opacity `clamp(0.42 + Blur*0.42 - Brightness*0.85, 0.14, 0.96)`, Variant 1: 0.16 (`MainWindow.LiquidGlass.cs:200`) | none | same gradient and opacity over the backdrop | done |
+| Shape clip | `GlassContourBorder` CornerRadius 0,0,20,20 (top corners flat under the screen edge) | body rect | backdrop clipped by the body rectangle (same radius, flat top unless island/garland) | done |
+| Outline / sheen | rim stack `MainWindow.xaml:940+` (depth rim, spectral split, Fresnel, glint) | edge + sheen approximation | kept; outline redrawn above the backdrop | partial (rim stack not ported) |
+| Grain overlay | `MainWindow.LiquidGlass.cs:211` opacity Noise*1.5 (CPU path) | none | not ported: needs a grain texture asset | open |
+| Touch light / interaction | `LiquidGlassInteractionController.cs` | none | not ported | open, needs pointer feed into the glass layer |
+| Idle cost | `Scheduling.cs` frame history, unchanged frames not re-presented, paused when hidden | n/a | frame hash (`frame_hash_128`): unchanged frames are not reprocessed, probe drops to 5 Hz after 3 unchanged frames; worker parks while the skin is off or the notch hidden; cap 30 fps | done |
+| GPU path (`UseGpuRefraction`, `UseUltimateGpu`, D3D9/D3D11 presenter) | `LiquidGlassController.DesktopGpu.cs`, `Shaders/LiquidGlassRefraction.hlsl` | none | not ported: the Slint notch renders through femtovg/software, there is no D3D surface to present into; the CPU path is the original's own fallback | open |
+| Settings rows | `SettingsWindow.xaml:2496-2538` Blur 0-100, Refraction 0-150, Edge Bend 0-1000, Chrom 0-100, Distortion 0-100, Opacity 0-100 | removed ("needs a backdrop") | restored with the original ranges; Opacity back to 0-100 | done |
+| Hide from screen capture | `LiquidGlassController.cs:169` legacy, only Ghost mode hides windows | n/a | not needed: Magnifier/composite exclude the notch without hiding it | done (by design) |
+
+Runtime proof (notebook, 2880x1800 @ 200 %): `/home/diego/refs/shots/glass/` (`glass-folded.png`,
+`glass-expanded.png`, `desktop-top.png`, logs). See the branch report for the CPU numbers.
