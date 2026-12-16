@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "Sembunyikan notifikasi secara otomatis setelah durasi yang diatur.",
   "aiUsage.title": "Langganan AI",
   "aiUsage.enable": "Pantau batas akun AI",
-  "aiUsage.hint": "Membaca batas langganan Codex dan Claude Code. Codex memakai login yang sudah ada; Claude memerlukan penghubung lokal di bawah. Izin AI online mengatur pemeriksaan Codex.",
+  "aiUsage.hint": "Menampilkan batas akun Codex, Claude Code, dan Antigravity yang sudah login. V-Notch membacanya dengan menjalankan perintah usage tiap alat di latar belakang: tidak ada jendela yang terbuka, tidak ada yang dikirim ke model, dan proses ini tidak pernah memperbarui alatnya.",
   "aiUsage.trackCodex": "Gunakan akun yang masuk ke Codex",
   "aiUsage.trackClaude": "Baca batas Claude Code",
   "aiUsage.refresh": "Perbarui batas",

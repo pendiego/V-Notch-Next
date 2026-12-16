@@ -7,6 +7,7 @@ use super::markdown::{self, Block};
 
 const TERMS_EN: &str = include_str!("../../../../../docs/TERMS_OF_SERVICE.md");
 const TERMS_VI: &str = include_str!("../../../../../docs/TERMS_OF_SERVICE_VI.md");
+const TERMS_PT: &str = include_str!("../../../../../docs/TERMS_OF_SERVICE_PT.md");
 
 /// Where the terms page keeps its document, reading progress and agreement.
 pub struct Terms {
@@ -38,6 +39,8 @@ impl Terms {
         }
         let source = if language.eq_ignore_ascii_case("vi") {
             TERMS_VI
+        } else if language.eq_ignore_ascii_case("pt") {
+            TERMS_PT
         } else {
             TERMS_EN
         };

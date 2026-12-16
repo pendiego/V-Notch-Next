@@ -143,14 +143,12 @@ impl Sensors {
     fn poll_battery(&self, now: f64) {
         self.battery_polled_ms.set(now);
         let system = power::battery_now();
-        let snapshot = select_battery_source(
-            &system,
-            &self.battery_device_id.borrow(),
-            &self.bluetooth.devices(),
-        );
+        let devices = power::fake_bluetooth_devices(crate::local_time::now_unix_sec())
+            .unwrap_or_else(|| self.bluetooth.devices());
+        let snapshot = select_battery_source(&system, &self.battery_device_id.borrow(), &devices);
         *self.system_battery.borrow_mut() = system;
         self.battery.update(&snapshot);
-        self.glance.observe(&snapshot, self.can_glance.get());
+        self.glance.observe(&self.system_battery.borrow(), self.can_glance.get());
         *self.battery_now.borrow_mut() = snapshot;
     }
 

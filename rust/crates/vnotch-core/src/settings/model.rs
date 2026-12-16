@@ -853,7 +853,7 @@ impl Default for NotchSettings {
             enable_gesture_controls: true,
             enable_hello_greeting: true,
             enable_spotlight: true,
-            enable_spotify_lyrics: true,
+            enable_spotify_lyrics: false,
             lyrics_provider_priority: DEFAULT_LYRICS_PROVIDER_PRIORITY.to_owned(),
             enable_spotify_canvas: false,
             spotify_canvas_consent_version: 0,

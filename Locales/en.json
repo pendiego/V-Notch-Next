@@ -1258,7 +1258,7 @@
   "tooltip.autoDismissNotify": "Automatically hide notifications after the configured time.",
   "aiUsage.title": "AI Subscriptions",
   "aiUsage.enable": "Track subscription limits",
-  "aiUsage.hint": "Automatically show limits for your signed-in Codex and Claude Code accounts.",
+  "aiUsage.hint": "Shows the limits of your signed-in Codex, Claude Code and Antigravity accounts. V-Notch reads them by running each tool's usage command in the background: no window opens, nothing is sent to the models, and these runs never update the tools.",
   "aiUsage.trackCodex": "Use signed-in Codex account",
   "aiUsage.trackClaude": "Read Claude Code limits",
   "aiUsage.refresh": "Refresh limits",
