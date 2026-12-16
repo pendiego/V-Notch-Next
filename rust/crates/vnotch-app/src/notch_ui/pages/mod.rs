@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use slint::{Model, VecModel};
+use slint::{Model, ModelRc, VecModel};
 use vnotch_core::platform::shell_state::NotchView;
 
 use super::bridge::{FrameRequest, Wake};
@@ -88,6 +88,21 @@ pub(crate) fn set_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows
         }
     }
     model.extend(rows);
+}
+
+/// [`set_rows`] on the `VecModel` already behind a bridge property, so a repeated item that did not change keeps its
+/// element (and its running animations) instead of being rebuilt. Returns a fresh model to set when `current` is not
+/// a `VecModel` yet (the property's initial value), and `None` once the rows are in.
+pub(crate) fn put_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+) -> Option<ModelRc<T>> {
+    if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
+        set_rows(model, rows);
+        None
+    } else {
+        Some(ModelRc::new(VecModel::from(rows)))
+    }
 }
 
 /// Every page ported to Slint. A wave-N1 page adds its constructor here.

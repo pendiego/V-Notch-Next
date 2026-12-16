@@ -118,6 +118,8 @@ export component MSlider inherits Rectangle {
 export component MProgress inherits Rectangle {
     in property <float> value;
     in property <color> fill: Midnight.accent;
+    // A reading's bar: the fill follows a new value over 300 ms and a new tone over 200 ms (C# battery fill).
+    in property <bool> animated: false;
 
     height: 4px;
     border-radius: self.height / 2;
@@ -127,6 +129,8 @@ export component MProgress inherits Rectangle {
         width: max(root.height, root.width * clamp(root.value, 0, 1));
         border-radius: root.height / 2;
         background: root.fill;
+        animate width { duration: root.animated ? Midnight.dur-fill : Midnight.dur-none; easing: Midnight.ease-in-out; }
+        animate background { duration: root.animated ? Midnight.dur-tone : Midnight.dur-none; easing: Midnight.ease-in-out; }
     }
 }
 
@@ -222,5 +226,145 @@ export component MField inherits Rectangle {
         font-size: Midnight.body;
         vertical-alignment: center;
         overflow: elide;
+    }
+}
+
+// A popup row reveal (C# status-menu rows): 10 px rise and fade, 280 ms, `order` x 20 ms apart, played when the row is
+// created. Place the row's content inside; the component itself is not moved.
+export component MReveal inherits Rectangle {
+    in property <int> order;
+    in property <length> rise: 10px;
+    property <bool> shown: false;
+    init => {
+        self.shown = true;
+    }
+    Rectangle {
+        y: root.shown ? 0px : root.rise;
+        opacity: root.shown ? 1.0 : 0.0;
+        animate y, opacity {
+            duration: Midnight.dur-reveal;
+            delay: root.order * Midnight.dur-reveal-step;
+            easing: Midnight.ease-exp-out;
+        }
+        @children
+    }
+}
+
+// A popup surface opening like the C# `MenuSurfaceSpring`: scale 0.92 and fade in with a small overshoot.
+export component MMenuSpring inherits Rectangle {
+    property <bool> shown: false;
+    init => {
+        self.shown = true;
+    }
+    Rectangle {
+        opacity: root.shown ? 1.0 : 0.0;
+        transform-scale: root.shown ? 1.0 : 0.92;
+        animate opacity, transform-scale {
+            duration: Midnight.dur-slow;
+            easing: Midnight.ease-back;
+        }
+        @children
+    }
+}
+
+// One place of a rolling number: a reel of digits moving the way `NumberFlowText` does. `pos` is the reel position;
+// a change of the number moves it to the nearest equal digit in the direction the number moved (up or down), so 9 wraps
+// to 0 while counting up. The digit is the number's place-value digit at `place` (1, 10, 100).
+component MFlowDigit inherits Rectangle {
+    in property <int> value;
+    in property <int> place;
+    in property <length> size;
+    in property <int> weight;
+    in property <color> ink;
+    property <int> digit: Math.mod(Math.floor(root.value / root.place), 10);
+    // `goal` is where the reel is going; it only moves in `changed value`, so a change never snaps `pos`.
+    property <float> goal;
+    property <float> pos: root.goal;
+    property <int> last;
+    property <int> first: Math.floor(root.pos);
+    property <length> pitch: root.height * 1.12;
+    property <float> landing: Math.floor(root.goal / 10) * 10 + root.digit;
+    clip: true;
+    animate pos { duration: Midnight.dur-flow; easing: Midnight.ease-ui-out; }
+    init => {
+        root.goal = root.digit;
+        root.last = root.value;
+    }
+    changed value => {
+        // The landing digit in the current cycle of ten, pushed one cycle along the direction of the change.
+        root.goal = root.landing + ((root.value > root.last && root.landing < root.goal - 0.001) ? 10
+            : (root.value < root.last && root.landing > root.goal + 0.001) ? -10 : 0);
+        root.last = root.value;
+    }
+    for k in [0, 1]: Text {
+        property <int> ri: root.first + k;
+        y: (ri - root.pos) * root.pitch;
+        width: 100%;
+        height: root.height;
+        text: "\{Math.mod(Math.mod(ri, 10) + 10, 10)}";
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        opacity: Math.max(0.0, Math.min(1.0, 1 - Math.abs(ri - root.pos) * 0.65));
+    }
+}
+
+// A percentage whose digits roll when `value` changes (C# `NumberFlowText`: 500 ms ease-out, place-value reels, 0.65
+// opacity falloff). `value` below 0 shows `fallback` as plain text. Up to three digits; digits take the width of a "0".
+export component MFlowPercent inherits Rectangle {
+    in property <int> value;
+    in property <string> fallback;
+    in property <string> suffix: "%";
+    in property <length> size: Midnight.body;
+    in property <int> weight: Midnight.regular;
+    in property <color> ink: Midnight.ink;
+    in property <TextHorizontalAlignment> align: left;
+    property <int> shown: Math.max(0, root.value);
+    property <length> dw: zero.preferred-width;
+    property <int> n: root.shown >= 100 ? 3 : root.shown >= 10 ? 2 : 1;
+    // The drawn width of the number, so a neighbour can sit against it.
+    out property <length> total: root.value < 0 ? fb.preferred-width : root.n * root.dw + sfx.preferred-width;
+    property <length> start: root.align == TextHorizontalAlignment.right ? root.width - root.total
+        : root.align == TextHorizontalAlignment.center ? (root.width - root.total) / 2 : 0px;
+    zero := Text {
+        text: "0";
+        font-size: root.size;
+        font-weight: root.weight;
+        visible: false;
+    }
+    fb := Text {
+        width: 100%;
+        height: 100%;
+        text: root.value < 0 ? root.fallback : "";
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.ink;
+        horizontal-alignment: root.align;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    for j in [0, 1, 2]: MFlowDigit {
+        visible: root.value >= 0;
+        x: root.start + (root.n - 1 - j) * root.dw;
+        width: root.dw;
+        height: root.height;
+        value: root.shown;
+        place: j == 0 ? 1 : j == 1 ? 10 : 100;
+        size: root.size;
+        weight: root.weight;
+        ink: root.ink;
+        opacity: root.value >= 0 && (j == 0 || root.shown >= (j == 1 ? 10 : 100)) ? 1.0 : 0.0;
+        animate opacity { duration: Midnight.dur-reveal; easing: Midnight.ease-ui-out; }
+    }
+    sfx := Text {
+        x: root.start + root.n * root.dw;
+        height: 100%;
+        text: root.value >= 0 ? root.suffix : "";
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.ink;
+        vertical-alignment: center;
     }
 }

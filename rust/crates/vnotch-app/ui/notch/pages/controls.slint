@@ -1,5 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
-import { MProgress } from "../../theme/components.slint";
+import { MProgress, MReveal, MMenuSpring, MFlowPercent } from "../../theme/components.slint";
 // The Controls page (`src/notch_ui/pages/controls.rs`): four tiles (Wi-Fi, Bluetooth, dark theme, battery), a system
 // strip (CPU, memory, GPU, network), the brightness of each external monitor or an open list of networks / paired
 // devices, and four power buttons. Coordinates are DIPs from the page's top-left, the same numbers as the old
@@ -40,6 +40,8 @@ export struct ControlsDisplay {
     name: string,
     percent: string,
     fraction: float,
+    // The percentage as a number, -1 without a reading: the rolling digits read it.
+    pct: int,
 }
 
 export struct ControlsRow {
@@ -131,10 +133,12 @@ component TileCard {
     y: Grid.tile-top;
     width: Grid.tile-w;
     height: 112px;
+    property <bool> lit: area.has-hover && !list-area.has-hover && root.tile.clickable;
     Rectangle {
         border-radius: Midnight.r-lg;
         // The list button above takes the pointer, so the tile is not hovered while it is.
         background: (area.has-hover && !list-area.has-hover) ? Midnight.s2 : Midnight.s1;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     }
     area := TouchArea {
         enabled: root.tile.clickable;
@@ -142,19 +146,30 @@ component TileCard {
             ControlsBridge.tile-clicked(root.index);
         }
     }
+    // The icon swells to 1.12 under the pointer (back-out, 240 ms; 280 ms back) and dips to 0.90 while pressed, like the
+    // C# status buttons.
     Rectangle {
         x: 16px;
         y: 16px;
         width: 32px;
         height: 32px;
-        border-radius: self.height / 2;
-        background: root.tile.on ? Midnight.accent : (area.has-hover && !list-area.has-hover) ? Midnight.s3 : Midnight.s2;
-    }
-    Glyph {
-        x: 22px;
-        y: 22px;
-        g: root.tile.glyph;
-        tint: root.tile.on ? Midnight.on-accent : Midnight.ink2;
+        transform-scale: (root.lit && area.pressed) ? 0.9 : root.lit ? 1.12 : 1.0;
+        animate transform-scale {
+            duration: (root.lit && area.pressed) ? Midnight.dur-press : root.lit ? Midnight.dur-pop-in : Midnight.dur-pop-out;
+            easing: root.lit ? Midnight.ease-back : Midnight.ease-out;
+        }
+        Rectangle {
+            border-radius: self.height / 2;
+            background: root.tile.on ? Midnight.accent : (area.has-hover && !list-area.has-hover) ? Midnight.s3 : Midnight.s2;
+            animate background { duration: Midnight.dur-base; easing: Midnight.ease-in-out; }
+        }
+        Glyph {
+            x: 6px;
+            y: 6px;
+            g: root.tile.glyph;
+            tint: root.tile.on ? Midnight.on-accent : Midnight.ink2;
+            animate tint { duration: Midnight.dur-base; easing: Midnight.ease-in-out; }
+        }
     }
     Line {
         x: 16px;
@@ -194,7 +209,8 @@ component TileCard {
         width: 24px;
         height: 24px;
         border-radius: self.height / 2;
-        background: root.tile.list-open ? Midnight.s3 : Midnight.s2;
+        background: root.tile.list-open ? Midnight.s3 : list-area.has-hover ? Midnight.s3 : Midnight.s2;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         for k in [0, 1, 2]: Rectangle {
             x: 7px;
             y: 7.25px + k * 4px;
@@ -237,6 +253,7 @@ component StripColumn {
         y: 24px;
         width: root.width;
         value: root.stat.share;
+        animated: true;
     }
     if root.stat.detail != "": Line {
         y: 25px;
@@ -262,17 +279,27 @@ component DisplayColumn {
         ink: Midnight.ink2;
         value: root.display.name;
     }
-    Line {
+    MFlowPercent {
         x: root.width - 48px;
         y: 217px;
         width: 48px;
+        height: 18px;
         size: Midnight.label;
         weight: Midnight.bold;
-        value: root.display.percent;
+        value: root.display.pct;
+        fallback: root.display.percent;
         align: right;
     }
+    // The track and thumb swell under the pointer like the audio mixer's slider: 1.75x and 1.18x, 350 ms out / 250 ms back.
+    property <bool> engaged: touch.has-hover || touch.pressed;
+    property <float> swell: root.engaged ? 1.0 : 0.0;
+    animate swell {
+        duration: root.engaged ? Midnight.dur-swell-in : Midnight.dur-swell-out;
+        easing: root.engaged ? cubic-bezier(0.0, 0.0, 0.0, 1.0) : cubic-bezier(0.215, 0.61, 0.355, 1);
+    }
     MProgress {
-        y: 240px;
+        y: 242px - self.height / 2;
+        height: 4px * (1 + 0.75 * root.swell);
         width: root.width;
         value: max(0, root.display.fraction);
         fill: root.display.fraction >= 0 ? Midnight.accent : transparent;
@@ -284,9 +311,10 @@ component DisplayColumn {
         height: 12px;
         border-radius: self.height / 2;
         background: Midnight.white;
+        transform-scale: 1 + 0.18 * root.swell;
     }
     // The pointer band is taller than the 4 DIP track; the press captures the pointer, so a drag may leave it.
-    TouchArea {
+    touch := TouchArea {
         x: 0px;
         y: 230px;
         width: root.width;
@@ -315,31 +343,38 @@ component ListRow {
     y: 164px + index * 26px;
     width: 560px;
     height: 24px;
-    Rectangle {
-        border-radius: Midnight.r-sm;
-        background: area.has-hover ? Midnight.s2 : Midnight.s1;
-    }
-    area := TouchArea {
-        clicked => {
-            ControlsBridge.row-clicked(root.index);
+    // Rows rise in one after another like the C# popup menu rows.
+    MReveal {
+        order: root.index;
+        width: 100%;
+        height: 100%;
+        Rectangle {
+            border-radius: Midnight.r-sm;
+            background: area.has-hover ? Midnight.s2 : Midnight.s1;
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         }
-    }
-    Line {
-        x: 14px;
-        y: 3px;
-        width: root.width - 28px - 130px;
-        weight: Midnight.bold;
-        value: root.item.name;
-        ink: root.item.connected ? Midnight.accent-ink : Midnight.ink;
-    }
-    Line {
-        x: root.width - 14px - 120px;
-        y: 4px;
-        width: 120px;
-        size: Midnight.caption;
-        ink: Midnight.ink2;
-        value: root.item.detail;
-        align: right;
+        area := TouchArea {
+            clicked => {
+                ControlsBridge.row-clicked(root.index);
+            }
+        }
+        Line {
+            x: 14px;
+            y: 3px;
+            width: root.width - 28px - 130px;
+            weight: Midnight.bold;
+            value: root.item.name;
+            ink: root.item.connected ? Midnight.accent-ink : Midnight.ink;
+        }
+        Line {
+            x: root.width - 14px - 120px;
+            y: 4px;
+            width: 120px;
+            size: Midnight.caption;
+            ink: Midnight.ink2;
+            value: root.item.detail;
+            align: right;
+        }
     }
 }
 
@@ -358,6 +393,7 @@ component PowerButton {
             : root.danger ? Midnight.danger-soft
             : area.pressed ? Midnight.s1
             : area.has-hover ? Midnight.s3 : Midnight.s2;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     }
     area := TouchArea {
         clicked => {
@@ -419,7 +455,7 @@ export component ControlsPage {
         ink: Midnight.ink2;
         value: ControlsBridge.rows-empty;
     }
-    if ControlsBridge.list-open: Rectangle {
+    if ControlsBridge.list-open: MMenuSpring {
         for row[i] in ControlsBridge.rows: ListRow {
             item: row;
             index: i;

@@ -45,8 +45,8 @@ const CONTENT_DELAY: f64 = 55.0;
 const CONTENT_IN: Anim = Anim::new(0.0, 1.0, 360.0, Ease::ExpOut(5.0));
 const LOADING_OUT: Anim = Anim::new(0.0, 1.0, 180.0, Ease::CubicIn);
 const SECTION_TOGGLE: Anim = Anim::new(0.0, 1.0, 260.0, Ease::CubicInOut);
-const HOVER_IN: Anim = Anim::new(0.0, 1.0, 200.0, Ease::ExpOut(6.0));
-const HOVER_OUT: Anim = Anim::new(0.0, 1.0, 160.0, Ease::CubicOut);
+const HOVER_IN: Anim = Anim::new(0.0, 1.0, 350.0, Ease::ExpOut(6.0));
+const HOVER_OUT: Anim = Anim::new(0.0, 1.0, 250.0, Ease::CubicOut);
 const MENU_OPEN: Anim = Anim::new(0.0, 1.0, 160.0, Ease::CubicOut);
 const EDGE_FADE: Anim = Anim::new(0.0, 1.0, 180.0, Ease::QuadOut);
 /// Shimmer sweep of the loading line.
@@ -1281,6 +1281,7 @@ impl Audio {
             kind: row.kind,
             label: row.label.into(),
             label_max: row.label_max,
+            pct: row.percent.trim_end_matches('%').parse().unwrap_or(-1),
             percent: row.percent.into(),
             muted: row.muted,
             fill_w: row.fill_w,

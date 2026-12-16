@@ -18,7 +18,7 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::power::battery::BatterySnapshot;
 
@@ -209,6 +209,7 @@ fn display(d: &Display) -> ControlsDisplay {
             .percent
             .map_or_else(|| "—".into(), |p| format!("{p}%").into()),
         fraction: d.percent.map_or(-1.0, |p| f32::from(p) / 100.0),
+        pct: d.percent.map_or(-1, i32::from),
     }
 }
 
@@ -527,16 +528,22 @@ impl Controls {
 /// Pushes `snap` and `battery` to the page's bridge.
 fn push(cx: &PageCx<'_>, snap: &Snapshot, battery: &BatterySnapshot, key: Key) {
     let bridge = cx.ui.global::<ControlsBridge<'_>>();
-    bridge.set_tiles(ModelRc::new(VecModel::from(tiles(snap, battery, key.list))));
+    if let Some(model) = super::put_rows(&bridge.get_tiles(), tiles(snap, battery, key.list)) {
+        bridge.set_tiles(model);
+    }
     bridge.set_list_open(key.list.is_some());
-    bridge.set_stats(ModelRc::new(VecModel::from(stats(snap))));
-    bridge.set_displays(ModelRc::new(VecModel::from(
-        snap.displays
-            .iter()
-            .take(MAX_DISPLAYS)
-            .map(display)
-            .collect::<Vec<_>>(),
-    )));
+    if let Some(model) = super::put_rows(&bridge.get_stats(), stats(snap)) {
+        bridge.set_stats(model);
+    }
+    let shown_displays = snap
+        .displays
+        .iter()
+        .take(MAX_DISPLAYS)
+        .map(display)
+        .collect::<Vec<_>>();
+    if let Some(model) = super::put_rows(&bridge.get_displays(), shown_displays) {
+        bridge.set_displays(model);
+    }
     bridge.set_no_display(i18n::tr("controls.noDisplay").into());
     let list_rows = key.list.map_or_default(|list| rows(snap, list));
     let empty = match key.list {
@@ -545,8 +552,12 @@ fn push(cx: &PageCx<'_>, snap: &Snapshot, battery: &BatterySnapshot, key: Key) {
         None => String::new(),
     };
     bridge.set_rows_empty(empty.into());
-    bridge.set_rows(ModelRc::new(VecModel::from(list_rows)));
-    bridge.set_powers(ModelRc::new(VecModel::from(powers(key.armed))));
+    if let Some(model) = super::put_rows(&bridge.get_rows(), list_rows) {
+        bridge.set_rows(model);
+    }
+    if let Some(model) = super::put_rows(&bridge.get_powers(), powers(key.armed)) {
+        bridge.set_powers(model);
+    }
     bridge.set_error(snap.error.map_or_default(i18n::tr).into());
 }
 
