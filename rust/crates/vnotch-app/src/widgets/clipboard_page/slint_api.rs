@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use vnotch_core::clipboard::model::{
     ClipboardCapture, ClipboardEntry, ClipboardKind, ClipboardSearchCard, EntryId, UtcTicks,
 };
+use vnotch_core::clipboard::presentation::compute_age_bucket;
 use vnotch_core::foundation::particles::DustParticle;
 
 pub(crate) use super::Focus;
@@ -345,7 +346,9 @@ fn subtitle(card: &ClipboardSearchCard) -> String {
     } else {
         entry.source_app.clone()
     };
-    let age = age_label(card.presentation.age_bucket, card.presentation.age_value);
+    // Against the clock now, not the search that made the card: the age keeps counting while the page stays open.
+    let (bucket, value) = compute_age_bucket(now_ticks(), entry.copied_utc.0);
+    let age = age_label(bucket, value);
     format!("{source} · {age}")
 }
 

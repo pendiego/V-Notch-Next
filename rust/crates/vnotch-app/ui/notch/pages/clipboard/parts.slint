@@ -11,6 +11,39 @@ export component T inherits Text {
     overflow: elide;
 }
 
+// Fades its children in (and lifts them `drift` DIPs) when it appears: the original tray's `AnimateLayer` entrance
+// (380 ms ease-out, 6 DIP drift). Slint drops a layer the moment its `if` ends, so the exit is not drawn.
+export component Enter inherits Rectangle {
+    in property <length> drift: 6px;
+    in property <duration> wait: 0ms;
+    property <bool> landed: !ClipboardBridge.motion;
+    // A first frame at rest, then the move: a timer, because a value set in `init` never animates.
+    Timer {
+        interval: 16ms;
+        running: !root.landed;
+        triggered => {
+            root.landed = true;
+        }
+    }
+    opacity: root.landed ? 1.0 : 0.0;
+    animate opacity {
+        duration: Midnight.dur-enter;
+        delay: root.wait;
+        easing: Midnight.ease-out;
+    }
+    Rectangle {
+        y: root.landed ? 0px : root.drift;
+        width: parent.width;
+        height: parent.height;
+        animate y {
+            duration: Midnight.dur-enter;
+            delay: root.wait;
+            easing: Midnight.ease-out;
+        }
+        @children
+    }
+}
+
 // A symbol from the 16-unit grid (`src/tray_icon_data.rs`, even-odd fill).
 export component Glyph inherits Rectangle {
     in property <string> d;
