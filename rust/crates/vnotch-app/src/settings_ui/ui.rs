@@ -272,7 +272,6 @@ impl Ui {
         all.into_iter().filter(|e| self.visible(*e)).collect()
     }
 
-    /// The index into `tabs` of the tab shown: the selected one, or the first if the selection is gone.
     #[must_use]
     pub fn selected_tab(&self, tabs: &[TabSpan]) -> usize {
         tabs.iter().position(|t| t.heading == self.tab).unwrap_or(0)

@@ -415,7 +415,6 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
     view
 }
 
-/// The palettes drawn as cards for the rows that pick a look: the colour theme and the settings window's mode.
 fn option_previews(label: &str) -> Option<Vec<crate::theme::Palette>> {
     match label {
         "settings.theme" => Some(crate::theme::PALETTES.to_vec()),
@@ -555,7 +554,6 @@ pub fn chrome(ui: &Ui) -> Chrome {
     }
 }
 
-/// The labels of the page's tabs; none for a page with a single tab and while searching.
 fn tab_labels(ui: &Ui) -> Vec<String> {
     let tabs = ui.tabs();
     if ui.searching() || tabs.len() < 2 {

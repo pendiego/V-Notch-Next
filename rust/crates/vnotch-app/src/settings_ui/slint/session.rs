@@ -255,7 +255,6 @@ fn refresh(s: &mut Session) {
     }
 }
 
-/// Asks the content to scroll back to its top (a page or tab change).
 pub(super) fn request_scroll(view: &SettingsWindow) {
     view.set_scroll_seq(view.get_scroll_seq().wrapping_add(1));
 }
@@ -754,8 +753,7 @@ fn round_corners(img: &mut image::RgbaImage, radius: f32) {
 
 #[cfg(test)]
 mod tests {
-    //! Drives the real window with pointer events: tab switching through the session and the sidebar
-    //! list's own scrolling. Slint's platform is per thread, so the test thread owns it.
+    //! Slint's platform is per thread, so the test thread owns it.
 
     use super::*;
     use crate::settings_ui::live;
