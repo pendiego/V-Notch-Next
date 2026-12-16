@@ -79,6 +79,8 @@ pub(crate) const PLAIN_PASTE_ID: i32 = 0x5651;
 pub(crate) const RECORDING_ID: i32 = 0x5652;
 /// Hotkey id of the voice-typing shortcut (Ctrl+Alt+Shift+D by default).
 pub(crate) const SPEECH_ID: i32 = 0x5671;
+/// Hotkey id of the push-to-talk voice-typing shortcut (hold to dictate).
+pub(crate) const SPEECH_PTT_ID: i32 = 0x5672;
 /// Hotkey id of the Spotlight search bar shortcut (Alt+Space by default).
 pub(crate) const SPOTLIGHT_ID: i32 = 0x5670;
 /// The virtual key of `I`.
@@ -100,6 +102,7 @@ pub struct Hotkeys {
     spotlight: RefCell<String>,
     recording: RefCell<String>,
     speech: RefCell<String>,
+    speech_ptt: RefCell<String>,
 }
 
 /// Registers the Invisible-mode shortcut (Ctrl+Alt+Shift+I) on the notch window.
@@ -163,6 +166,12 @@ impl Hotkeys {
             );
             apply_gesture(
                 hwnd,
+                SPEECH_PTT_ID,
+                &self.speech_ptt,
+                &crate::speech::ptt_hotkey_gesture(cfg),
+            );
+            apply_gesture(
+                hwnd,
                 SPOTLIGHT_ID,
                 &self.spotlight,
                 &crate::spotlight_ui::hotkey_gesture(cfg),
@@ -189,6 +198,8 @@ pub(crate) enum Action {
     Spotlight,
     /// Start or stop voice typing.
     Speech,
+    /// Dictate while the shortcut is held.
+    SpeechPtt,
     /// A screen-capture shortcut, by its id ([`crate::capture::hotkeys::on_hotkey`]).
     Capture(i32),
 }
@@ -204,6 +215,7 @@ pub(crate) const fn action(id: i32) -> Action {
         NOTES_ID => Action::Notes,
         SPOTLIGHT_ID => Action::Spotlight,
         SPEECH_ID => Action::Speech,
+        SPEECH_PTT_ID => Action::SpeechPtt,
         other => Action::Capture(other),
     }
 }
@@ -354,6 +366,7 @@ pub(crate) unsafe fn release(hwnd: HWND) {
         UnregisterHotKey(hwnd, RECORDING_ID);
         UnregisterHotKey(hwnd, SPOTLIGHT_ID);
         UnregisterHotKey(hwnd, SPEECH_ID);
+        UnregisterHotKey(hwnd, SPEECH_PTT_ID);
         UnregisterHotKey(hwnd, INVISIBLE_ID);
         crate::capture::hotkeys::release(hwnd);
         UnregisterHotKey(hwnd, NOTES_ID);
