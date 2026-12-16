@@ -17,8 +17,8 @@ use std::ptr::null_mut;
 use vnotch_core::speech::{WHISPER_DLL, normalize_language};
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
-    LoadLibraryExW, SetDllDirectoryW,
+    GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW, SetDllDirectoryW,
 };
 
 use super::transcribe::KIND_FINAL;
@@ -151,7 +151,11 @@ type FullFn =
     unsafe extern "C" fn(ContextHandle, WhisperFullParams, *const f32, c_int) -> c_int;
 type FullNSegmentsFn = unsafe extern "C" fn(ContextHandle) -> c_int;
 type FullGetSegmentTextFn = unsafe extern "C" fn(ContextHandle, c_int) -> *const c_char;
-type PrintSystemInfoFn = unsafe extern "C" fn() -> *const c_char;
+type DevCountFn = unsafe extern "C" fn() -> usize;
+type DevGetFn = unsafe extern "C" fn(usize) -> *mut c_void;
+type DevTypeFn = unsafe extern "C" fn(*mut c_void) -> c_int;
+/// `GGML_BACKEND_DEVICE_TYPE_CPU`; every other device this build loads is the Vulkan GPU.
+const GGML_DEVICE_CPU: c_int = 0;
 
 struct Api {
     context_default_params: ContextDefaultParamsByRefFn,
@@ -163,7 +167,6 @@ struct Api {
     full: FullFn,
     n_segments: FullNSegmentsFn,
     segment_text: FullGetSegmentTextFn,
-    system_info: PrintSystemInfoFn,
 }
 
 fn wide(path: &Path) -> Vec<u16> {
@@ -230,7 +233,6 @@ impl Api {
             full: bind!("whisper_full"),
             n_segments: bind!("whisper_full_n_segments"),
             segment_text: bind!("whisper_full_get_segment_text"),
-            system_info: bind!("whisper_print_system_info"),
         })
     }
 
@@ -254,18 +256,6 @@ impl Api {
         // SAFETY: `model` is NUL-terminated; `params` was initialized from `whisper.dll`.
         let ctx = unsafe { (self.init_from_file)(model.as_ptr(), params) };
         if ctx.is_null() { Err(()) } else { Ok(ctx) }
-    }
-
-    /// Reports whether the loaded `ggml` registry has Vulkan enabled.
-    fn has_vulkan_backend(&self) -> bool {
-        // SAFETY: Returns a static C string pointer owned by `whisper.dll`.
-        let ptr = unsafe { (self.system_info)() };
-        if ptr.is_null() {
-            return false;
-        }
-        // SAFETY: `ptr` points to a NUL-terminated C string.
-        let info = unsafe { CStr::from_ptr(ptr) }.to_string_lossy();
-        info.contains("Vulkan")
     }
 
     /// Transcribes 16 kHz mono `samples` using `job` settings.
@@ -318,6 +308,40 @@ impl Api {
         }
         out
     }
+}
+
+/// Whether ggml's device registry, loaded with `whisper.dll`, lists a device other than the CPU: the one a
+/// `use_gpu` context runs on.
+fn has_gpu_device() -> bool {
+    // SAFETY: the types match `ggml_backend_dev_count`, `ggml_backend_dev_get` and `ggml_backend_dev_type`.
+    let found = unsafe {
+        (
+            ggml_symbol::<DevCountFn>(b"ggml_backend_dev_count\0"),
+            ggml_symbol::<DevGetFn>(b"ggml_backend_dev_get\0"),
+            ggml_symbol::<DevTypeFn>(b"ggml_backend_dev_type\0"),
+        )
+    };
+    let (Some(count), Some(get), Some(kind)) = found else {
+        return false;
+    };
+    // SAFETY: indexes below the registry's count give live device handles.
+    (0..unsafe { count() }).any(|i| unsafe { kind(get(i)) } != GGML_DEVICE_CPU)
+}
+
+/// Looks up `name` in the ggml DLLs already loaded with `whisper.dll` (the Whisper.net or the whisper.cpp names).
+///
+/// # Safety
+/// `T` must be the function pointer type matching the export's real signature.
+unsafe fn ggml_symbol<T: Copy>(name: &'static [u8]) -> Option<T> {
+    ["ggml-whisper.dll", "ggml-base-whisper.dll", "ggml.dll", "ggml-base.dll"]
+        .iter()
+        .find_map(|module| {
+            let module: Vec<u16> = module.encode_utf16().chain([0]).collect();
+            // SAFETY: NUL-terminated wide name; only looks up an already loaded module.
+            let lib = unsafe { GetModuleHandleW(module.as_ptr()) };
+            // SAFETY: the caller vouches for `T`.
+            (!lib.is_null()).then(|| unsafe { symbol::<T>(lib, name) }).flatten()
+        })
 }
 
 struct TranscribeJob<'a> {
@@ -444,7 +468,7 @@ fn relative_paths(runtime: &Path, model: &Path) -> (String, String) {
 fn open_context(api: &Api, model_c: &CStr, want_gpu: bool) -> Option<(&'static str, ContextHandle)> {
     if want_gpu {
         if let Ok(ctx) = api.init_context(model_c, true) {
-            let label = if api.has_vulkan_backend() {
+            let label = if has_gpu_device() {
                 "VULKAN"
             } else {
                 "CPU"
