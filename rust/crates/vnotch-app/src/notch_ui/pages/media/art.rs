@@ -37,7 +37,7 @@ pub(super) fn image_of(art: &Artwork) -> Image {
 
 /// The alpha (`0..=1`) of `mask` at distance `t` (fractions of its radius): linear between its stops, clamped at the
 /// ends, like the former radial gradient the old page used as an opacity brush.
-fn mask_alpha(mask: &RadialMask, t: f64) -> f64 {
+pub(super) fn mask_alpha(mask: &RadialMask, t: f64) -> f64 {
     let stops = &mask.stops;
     if t <= stops[0].0 {
         return f64::from(stops[0].1) / 255.0;

@@ -89,6 +89,8 @@ pub struct MediaConfig {
     pub subject_blur: bool,
     /// Fetches a `YouTube` thumbnail when the player gives none (`EnableOnlineArtworkLookup`, never in local-only mode).
     pub online_artwork: bool,
+    /// Spotify Canvas lookups: `NetworkPrivacy.Allows(Canvas)` with the Spotify lyrics on.
+    pub canvas: bool,
 }
 
 impl MediaConfig {
@@ -101,6 +103,9 @@ impl MediaConfig {
             smart_crop: cfg.enable_smart_crop,
             subject_blur: cfg.enable_subject_blur,
             online_artwork: cfg.enable_online_artwork_lookup && !cfg.enable_local_only_mode,
+            canvas: crate::media_lyrics::network_allows(cfg, crate::media_canvas::FEATURE_CANVAS)
+                && cfg.enable_spotify_lyrics
+                && cfg.enable_online_lyrics,
             lyrics: LyricsConfig::from_settings(cfg),
         }
     }
@@ -136,6 +141,8 @@ pub struct MediaState {
     pub track_generation: u64,
     /// Lyrics of the shown track.
     pub lyrics: LyricsState,
+    /// The shown Spotify track's downloaded Canvas video.
+    pub canvas: Option<Arc<str>>,
     art_key: String,
 }
 
@@ -470,6 +477,7 @@ struct Worker {
     config: MediaConfig,
     tracker: TrackTracker,
     lyrics: LyricsCoordinator,
+    canvas: crate::media_canvas::CanvasCoordinator,
     art: Sender<ArtRequest>,
     art_key: String,
 }
@@ -486,6 +494,7 @@ impl Worker {
             log::error("MEDIA", &format!("artwork thread failed: {e}"));
         }
         Self {
+            canvas: crate::media_canvas::CanvasCoordinator::new(config.canvas, engine.session),
             lyrics: LyricsCoordinator::new(config.lyrics.clone(), engine.session),
             shared,
             config,
@@ -536,6 +545,9 @@ impl Worker {
                 if self.lyrics.on_event(&other) {
                     let lyrics = self.lyrics.state().clone();
                     update(&self.shared, |st| st.lyrics = lyrics);
+                } else if self.canvas.on_event(&other) {
+                    let canvas = self.canvas.canvas();
+                    update(&self.shared, |st| st.canvas = canvas);
                 }
             }
         }
@@ -545,6 +557,7 @@ impl Worker {
     fn clear(&mut self) {
         self.tracker.clear();
         self.lyrics.on_media(None, MediaPlatform::Unknown);
+        self.canvas.on_media(None, MediaPlatform::Unknown);
         self.art_key.clear();
         let lyrics = self.lyrics.state().clone();
         update(&self.shared, |st| {
@@ -572,6 +585,7 @@ impl Worker {
         });
         let platform = platform_of(&s, &shown);
         self.lyrics.on_media(Some(&s), platform);
+        self.canvas.on_media(Some(&s), platform);
         let art_request = self.art_request(&s, platform);
         if shown.is_new_track {
             log::info(
@@ -588,6 +602,7 @@ impl Worker {
             platform,
             shown,
             lyrics: self.lyrics.state().clone(),
+            canvas: self.canvas.canvas(),
             art_key: self.art_key.clone(),
             art_requested: art_request.is_some(),
         };
@@ -644,10 +659,12 @@ impl Worker {
             Command::Configure(config) => {
                 host.set_browser_url_inspection(config.browser_url_inspection);
                 self.lyrics.configure(config.lyrics.clone());
+                self.canvas.configure(config.canvas);
                 self.config = config;
             }
             Command::LyricsVisible(visible) => {
                 self.lyrics.set_visible(visible);
+                self.canvas.set_visible(visible);
             }
         }
     }
@@ -732,6 +749,7 @@ struct Published {
     shown: DisplayUpdate,
     display: DisplayText,
     lyrics: LyricsState,
+    canvas: Option<Arc<str>>,
     art_key: String,
     art_requested: bool,
 }
@@ -759,6 +777,7 @@ impl Published {
         st.source = self.shown.source;
         st.display = self.display;
         st.lyrics = self.lyrics;
+        st.canvas = self.canvas;
         st.polled = true;
     }
 }

@@ -55,6 +55,8 @@ pub(super) fn state() -> MediaState {
         Ok("search") => st.lyrics.searching = true,
         _ => {}
     }
+    // `VNOTCH_MEDIA_CANVAS=<mp4>`: that clip plays as the track's Spotify Canvas (it shows with the lyrics on).
+    st.canvas = std::env::var("VNOTCH_MEDIA_CANVAS").ok().map(Arc::from);
     st
 }
 
