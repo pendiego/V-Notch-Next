@@ -74,6 +74,15 @@ export global MediaBridge {
     // The cover blurred over the right column (`LyricsBlurBackground`), its mask baked into the alpha.
     in property <image> lyric-bg;
     in property <MediaBox> lyric-bg-box;
+    // How much of the blurred cover shows under the Spotify Canvas (`HideBlurFallback` fades it out under the video).
+    in property <float> lyric-bg-mix: 1;
+    // The Spotify Canvas (`LyricsCanvasBackground`): one composed frame with the radial mask and the brightness
+    // overlay baked in, its box and its fade.
+    in property <image> canvas;
+    in property <MediaBox> canvas-box;
+    in property <float> canvas-alpha;
+    // The notch's bottom corner radius: the video is clipped to the page with it (the border's `CornerRadius="0,0,20,20"`).
+    in property <length> canvas-radius: 20px;
     // Cover.
     in property <bool> has-art;
     in property <image> art;
@@ -837,7 +846,7 @@ export component MediaPage {
         height: MediaBridge.lyric-bg-box.h;
         source: MediaBridge.lyric-bg;
         image-fit: fill;
-        opacity: MediaBridge.lyric-alpha;
+        opacity: MediaBridge.lyric-alpha * MediaBridge.lyric-bg-mix;
     }
     Rectangle {
         x: 0;
@@ -846,6 +855,26 @@ export component MediaPage {
         height: root.height;
         background: Midnight.notch;
         opacity: MediaBridge.dim;
+    }
+    // Spotify Canvas over the blurred cover and the dim, under the lyrics; clipped to the page's sides and bottom.
+    Rectangle {
+        visible: MediaBridge.canvas-alpha > 0.001;
+        x: 0;
+        y: MediaBridge.canvas-box.y;
+        width: root.width;
+        height: root.height - self.y;
+        clip: true;
+        border-bottom-left-radius: MediaBridge.canvas-radius;
+        border-bottom-right-radius: MediaBridge.canvas-radius;
+        Image {
+            x: MediaBridge.canvas-box.x;
+            y: 0;
+            width: MediaBridge.canvas-box.w;
+            height: MediaBridge.canvas-box.h;
+            source: MediaBridge.canvas;
+            image-fit: fill;
+            opacity: MediaBridge.canvas-alpha;
+        }
     }
 
     // Cover (92 DIP at 20, 44), its halo and its pin badge; the fallback glyph without artwork.

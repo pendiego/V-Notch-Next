@@ -15,24 +15,33 @@ already ported with the C# board's numbers (`media.slint`, `widgets/media_*`); t
 | Lyrics blur bg | `LyricsBlurBackground`, radial mask .75/.6, opacity .55 | footprint/mask existed, unused | drawn as third backdrop layer | done |
 | Word karaoke | `KaraokeLyricsPresenter.cs`: per word a gradient brush, sung opaque / pending alpha 100, soft head 28 % of the word, linear progress (`karaoke_progress`); line slide starts at y 6 when the line has words (Lyrics.cs:1080); lookups ask `findWordTiming: true` | none; request sent `false` | `findWordTiming` now true; `media/karaoke.rs` wraps the line with DirectWrite advances, each row drawn dim + bright inside a clip as wide as the sung part. Hard edge instead of the soft head; slide start stays 14 (not 6) | partial |
 | Edge fade mask during line slide | `CreateLyricsLayerFadeMask` (Lyrics.cs:1188): vertical alpha mask 0→1 at 8 %, 1→0 at 92 % | none | Slint has no opacity mask: notch-black gradient strips (10 DIP) over top/bottom of the clip box, alpha = slide distance / 14 | done (approximation) |
-| Spotify Canvas video | `LyricsCanvasBackground` + two `MediaElement`s (`SpotifyCanvasPresenter.cs`, 871 lines: active/standby swap for gapless loop, brightness overlay 1-brightness with brightness clamped .2..1, fade in/out) | none | missing feature, needs backend (see below) | open |
+| Spotify Canvas video | `LyricsCanvasBackground` (xaml 2480: margins -60,-20,-20,-30, radial mask .75/.6 r .55/.6 stops EE/AA/44/00 at 0/.35/.7/.98) + two `MediaElement`s (`SpotifyCanvasPresenter.cs`: pre-roll `min(520 ms, 45 %)` before the end, 150 ms hidden, 220 ms SineInOut crossfade, swap; brightness overlay `1 - clamp(b, .2, 1)`; fade in 520 CubicOut, out 240 QuadIn; blur fallback out 480 CubicInOut, back 350 ExpOut(4)) | none | `media_canvas.rs` (lookup via `SpotifyCanvasHost`, 16 MiB download into `canvas_cache`), `pages/media/canvas.rs` (MF decoder thread, two readers, composed bitmap with mask + brightness baked), `canvas` layer in `media.slint` | done |
 | Notch widens with lyrics | `SyncExpandedMediaWidth` | no | shell-motion/size tiers area | open |
 | Artwork/typography/bar/transport/volume | board numbers | already ported | no change | n/a |
 
 Snapshot: `VNOTCH_MEDIA_SAMPLE=1 VNOTCH_MEDIA_LYRICS=1 vnotch.exe --snapshot-window notch out.png --expanded --view media`.
 
-## Spotify Canvas: what it needs
+## Spotify Canvas: how it is built
 
-Original flow: `SpotifyCanvasController` -> `SpotifyCanvasService.FetchCanvasAsync(track, artist, duration)` -> Rust ABI
-`vn_spotify_canvas_fetch_async` (resolves the track, builds the `EntityCanvazRequest` protobuf, authenticates with a TOTP
-token, parses `EntityCanvazResponse`) -> an `https://canvaz.scdn.co/...mp4` URL (host, scheme, default port and no userinfo are
-re-checked) -> `DownloadSafeHandle.DownloadAsync` (15 s, 16 MiB cap) into a memory stream -> two `MediaElement`s loop it.
-Gated by `EnableSpotifyCanvas`, `AllowOnlineCanvas`, consent version and `NetworkFeature.Canvas`.
+Same flow as the C# build, gated the same way (`NetworkPrivacy.Allows(Canvas)` = `AllowOnlineCanvas` + `EnableSpotifyCanvas`
++ consent, with the Spotify lyrics on; brightness `SpotifyCanvasBrightness`).
 
-In our tree: settings fields and `LyricsConfig.{allow_online_canvas,enable_spotify_canvas,canvas_consent_accepted}` exist, and
-`vnotch-core/src/media/spotify.rs` has `build_canvas_request`, `parse_canvas_response`, `generate_totp`, `is_valid_canvas_url`;
-`vnotch-ffi` exports `vn_spotify_canvas_{create,destroy,fetch_async,clear_cache}`. Nothing in `vnotch-app` calls them (no
-fetch path, no event type for the result), and Slint has no video element. Not implemented. Needed: (1) a `CanvasCoordinator`
-beside `LyricsCoordinator` that submits the fetch job and receives the URL event, (2) the HTTPS download, (3) an H.264/MP4
-decoder (Media Foundation `IMFSourceReader`, or ffmpeg) producing BGRA frames at the video's rate into `slint::Image`
-(`SharedPixelBuffer`), looped with a 2-source crossfade, (4) a `canvas` image + brightness overlay layer under the lyrics.
+- Lookup (`src/media_canvas.rs`, media worker): `CanvasCoordinator` beside `LyricsCoordinator`. While the Media page is open
+  and a Spotify track (not an ad) is on screen it submits `SpotifyCanvasHost::fetch_async`; the host resolves the Canvas,
+  downloads the `.mp4` capped at 16 MiB (`MAX_CANVAS_VIDEO_BYTES`) into `%APPDATA%\V-Notch\canvas_cache` (the folder the
+  settings' clear-cache already empties) and answers `CanvasCompleted` on the media queue. Only a local `.mp4` is played;
+  the host's remote-URL fallback (download failed) counts as no Canvas. `MediaState.canvas` carries the file.
+- Playback (`src/notch_ui/pages/media/canvas.rs`, page): a `vn-canvas` thread per file+box decodes with Media Foundation
+  (`pages/media/canvas_video.rs`, moved from `vnotch-ffi` where nothing used it; RGB32 scaled near the box, with `duration()` and `rewind()`), composes each frame into the
+  box (cover crop, the xaml radial mask, the brightness overlay, premultiplied) and hands it to the page. The loop is the
+  presenter's two-player swap with its numbers. Paused playback keeps its frame. The thread runs only while the page shows
+  the lyrics column; folding the notch or leaving the page stops it (`hide`). A decode failure restores the blurred cover.
+- Page: `canvas`/`canvas-box`/`canvas-alpha` drawn over the dim, under the lyrics; `lyric-bg-mix` fades the blurred cover.
+
+Snapshot: `VNOTCH_MEDIA_SAMPLE=1 VNOTCH_MEDIA_LYRICS=1 VNOTCH_MEDIA_CANVAS=<mp4> vnotch.exe --snapshot-window notch out.png --expanded --view media`.
+Decode proof: `VNOTCH_CANVAS_SAMPLE=<mp4> VNOTCH_CANVAS_OUT=<dir> <vnotch test exe> canvas_smoke --ignored --nocapture`.
+- Settings: "Spotify Canvas" (experimental badge) under Advanced after the lyrics provider list, with the "Canvas brightness"
+  slider (20-100 %) as its child, and "Spotify Canvas (experimental)" in Privacy → Network after subtitles. Switching on asks
+  the C# opt-in notice (title + hint + Spotify user-guidelines link); accepting sets `EnableSpotifyCanvas`,
+  `AllowOnlineCanvas` and `SpotifyCanvasConsentVersion = 1` together, switching off revokes all three (`TryEnable`/`Revoke`).
+  The hint text is rewritten for our pipeline (the original's "canvasdownloader.com, no video files saved" is not true here).

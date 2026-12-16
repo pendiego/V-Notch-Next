@@ -5,12 +5,13 @@ use std::sync::LazyLock;
 
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFMediaBuffer, IMFMediaType, IMFSample, IMFSourceReader, MF_MT_DEFAULT_STRIDE,
-    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_PD_DURATION,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-    MF_VERSION, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
-    MFMediaType_Video, MFSTARTUP_LITE, MFStartup, MFVideoFormat_RGB32,
+    MF_SOURCE_READER_MEDIASOURCE, MF_VERSION, MFCreateAttributes, MFCreateMediaType,
+    MFCreateSourceReaderFromURL, MFMediaType_Video, MFSTARTUP_LITE, MFStartup, MFVideoFormat_RGB32,
 };
-use windows::core::PCWSTR;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::core::{GUID, PCWSTR};
 
 /// `MF_SOURCE_READERF_ENDOFSTREAM`.
 const END_OF_STREAM: u32 = 0x2;
@@ -71,6 +72,37 @@ impl CanvasVideo {
             height,
             stride,
         })
+    }
+
+    /// Length of the stream in 100 ns ticks (`MF_PD_DURATION`), `None` when the source does not report one.
+    #[must_use]
+    pub fn duration(&self) -> Option<i64> {
+        // SAFETY: `MF_SOURCE_READER_MEDIASOURCE` asks the reader's own media source; the result is owned here.
+        let value = unsafe {
+            self.reader.GetPresentationAttribute(
+                MF_SOURCE_READER_MEDIASOURCE.0.cast_unsigned(),
+                &MF_PD_DURATION,
+            )
+        }
+        .ok()?;
+        u64::try_from(&value)
+            .ok()
+            .and_then(|t| i64::try_from(t).ok())
+            .filter(|&t| t > 0)
+    }
+
+    /// Seeks back to the first frame, so the next [`Self::next_frame`] starts the stream again.
+    ///
+    /// # Errors
+    /// Returns the `HRESULT` of `SetCurrentPosition`.
+    pub fn rewind(&mut self) -> Result<(), i32> {
+        let start = PROPVARIANT::from(0_i64);
+        // SAFETY: `GUID_NULL` selects 100 ns units; `start` outlives the call.
+        unsafe {
+            self.reader
+                .SetCurrentPosition(&GUID::zeroed(), &raw const start)
+        }
+        .map_err(|e| e.code().0)
     }
 
     /// The next frame, or `Ok(None)` at the end of the stream.

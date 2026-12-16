@@ -71,6 +71,7 @@ mod log;
 mod mailbox;
 mod media_art;
 mod media_online_art;
+mod media_canvas;
 mod media_display;
 mod media_feed;
 mod media_lyrics;

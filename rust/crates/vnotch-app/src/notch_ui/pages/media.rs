@@ -8,6 +8,9 @@
 //! (the pill agent owns that). The system monitor, AI usage and weather slots are in [`slots`].
 
 mod art;
+mod canvas;
+#[cfg(windows)]
+mod canvas_video;
 mod face;
 mod karaoke;
 mod lyrics;
@@ -174,6 +177,10 @@ struct State {
     measure: Measure,
     rows: Option<Rows>,
     lyrics: lyrics::Lyrics,
+    /// The Spotify Canvas video behind the lyrics column.
+    canvas: canvas::Canvas,
+    /// A Canvas bitmap is on the bridge.
+    canvas_set: bool,
     seen_snapshot: Option<Arc<EngineSnapshot>>,
     track_generation: u64,
     volume_track: u64,
@@ -234,6 +241,8 @@ impl State {
             measure: Measure::new(),
             rows: None,
             lyrics: lyrics::Lyrics::new(),
+            canvas: canvas::Canvas::default(),
+            canvas_set: false,
             seen_snapshot: None,
             track_generation: 0,
             volume_track: 0,
@@ -321,6 +330,7 @@ impl State {
         }
         self.refresh = true;
         self.feed.set_lyrics_visible(false);
+        self.canvas.hide();
     }
 
     /// The page shows (first tick after it was hidden): lyrics may be fetched and the volume row reads the session.
@@ -383,7 +393,19 @@ impl State {
         let volume_busy = self.push_volume(&bridge, now);
         let slot_wake = self.push_slot(&bridge, now);
         let pin_busy = self.push_pin(&bridge, now);
-        let busy = rows_busy || lyrics_busy || bar_busy || transport_busy || volume_busy || pin_busy;
+        let (canvas_fading, canvas_running) = self.push_canvas(ui, &bridge, &state, now);
+        let busy = rows_busy
+            || lyrics_busy
+            || bar_busy
+            || transport_busy
+            || volume_busy
+            || pin_busy
+            || canvas_fading;
+        let slot_wake = if canvas_running {
+            slot_wake.min(Wake::After(canvas::TICK))
+        } else {
+            slot_wake
+        };
         if busy {
             Wake::Frame
         } else if state.is_playing() {
@@ -391,6 +413,51 @@ impl State {
         } else {
             slot_wake.min(Wake::After(IDLE_POLL))
         }
+    }
+
+    /// The Spotify Canvas behind the lyrics column, while the lyrics show; returns whether it fades and whether its
+    /// video runs (C# `IsSpotifyCanvasSurfaceVisible` gates the presenter the same way).
+    fn push_canvas(
+        &mut self,
+        ui: &NotchWindow,
+        bridge: &MediaBridge<'_>,
+        st: &MediaState,
+        now: f64,
+    ) -> (bool, bool) {
+        let brightness = self
+            .cfg
+            .as_ref()
+            .map_or(0.7, |c| c.spotify_canvas_brightness);
+        let want = st
+            .canvas
+            .as_ref()
+            .filter(|_| self.lyrics.active())
+            .map(|path| {
+                let (w, h) = page_size(ui);
+                let r = canvas::canvas_box(media_tint::footprint(f64::from(w), f64::from(h)).lyrics);
+                bridge.set_canvas_box(MediaBox {
+                    x: r.x as f32,
+                    y: r.y as f32,
+                    w: r.width.ceil() as f32,
+                    h: r.height.ceil() as f32,
+                });
+                bridge.set_canvas_radius(ui.global::<NotchBridge<'_>>().get_radius());
+                let scale = f64::from(ui.window().scale_factor());
+                let px = |v: f64| ((v * scale).ceil() as u32).max(1);
+                (Arc::clone(path), (px(r.width), px(r.height)), brightness)
+            });
+        let view = self
+            .canvas
+            .sync(want, st.is_playing(), ui.get_snapshot(), now);
+        if let Some(image) = view.image {
+            bridge.set_canvas(image);
+            self.canvas_set = true;
+        } else if view.clear && std::mem::take(&mut self.canvas_set) {
+            bridge.set_canvas(Image::default());
+        }
+        bridge.set_canvas_alpha(view.alpha);
+        bridge.set_lyric_bg_mix(view.blur);
+        (view.busy, view.running)
     }
 
     /// Feeds the bar the media update (when the snapshot changed) and the engine's frame.
