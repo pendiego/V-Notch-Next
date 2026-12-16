@@ -825,3 +825,181 @@ fn round_corners(img: &mut image::RgbaImage, radius: f32) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Drives the real window with pointer events: sidebar index click, scroll-spy by wheel, and
+    //! the sidebar list's own scrolling. Slint's platform is per thread, so the test thread owns it.
+
+    use super::*;
+    use crate::settings_ui::live;
+    use crate::settings_ui::pages::{PAGES, index_of};
+    use crate::slint_ui::offscreen;
+    use slint::platform::software_renderer::MinimalSoftwareWindow;
+    use slint::platform::{PointerEventButton, WindowEvent, update_timers_and_animations};
+    use slint::{LogicalPosition, PhysicalSize, Rgb8Pixel};
+
+    const SIDEBAR_X: f32 = 112.0;
+    const NAV_TOP: f32 = 112.0;
+    const NAV_H: f32 = 720.0 - 112.0 - 56.0;
+    const CONTENT_X: f32 = 216.0 + 24.0 + 200.0;
+    const CONTENT_Y: f32 = 300.0;
+
+    struct Rig {
+        window: Rc<MinimalSoftwareWindow>,
+        view: slint::Weak<SettingsWindow>,
+        pixels: Vec<Rgb8Pixel>,
+    }
+
+    impl Rig {
+        /// Lets timers, change handlers and layout settle, then draws.
+        fn pump(&mut self) {
+            for _ in 0..3 {
+                update_timers_and_animations();
+                self.window.request_redraw();
+                let w = WINDOW_SIZE.0 as usize;
+                self.window.draw_if_needed(|r| {
+                    r.render(&mut self.pixels, w);
+                });
+            }
+        }
+
+        fn at(x: f32, y: f32) -> LogicalPosition {
+            LogicalPosition::new(x, y)
+        }
+
+        fn click(&mut self, x: f32, y: f32) {
+            let position = Self::at(x, y);
+            self.window.dispatch_event(WindowEvent::PointerMoved { position });
+            self.window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            self.window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+            self.pump();
+        }
+
+        fn wheel(&mut self, x: f32, y: f32, delta_y: f32) {
+            let position = Self::at(x, y);
+            self.window.dispatch_event(WindowEvent::PointerMoved { position });
+            self.window.dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y,
+            });
+            self.pump();
+        }
+
+        fn content_y(&self) -> f32 {
+            self.view.upgrade().expect("view").get_content_y()
+        }
+
+        fn current(&self) -> i32 {
+            self.view.upgrade().expect("view").get_current_section()
+        }
+
+        fn page(&self) -> usize {
+            with_session(|s| s.ui.page).expect("session")
+        }
+    }
+
+    fn rig() -> Rig {
+        let window = offscreen::install().expect("fresh slint platform on this thread");
+        let settings = live::baseline();
+        crate::i18n::init(&settings.language);
+        let page = index_of("appearance").expect("page");
+        let mut ui = Ui::new(page, settings, null_mut());
+        let view = SettingsWindow::new().expect("window");
+        view.set_logo(logo());
+        let mut mirror = Mirror::new(&view);
+        sync(&mut ui, &view, &mut mirror);
+        wire(&view);
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+        window.set_size(PhysicalSize::new(WINDOW_SIZE.0 as u32, WINDOW_SIZE.1 as u32));
+        view.show().expect("show");
+        let session = Session {
+            ui,
+            view,
+            hwnd: null_mut(),
+            mirror,
+            _notice_timer: Timer::default(),
+            closed: false,
+        };
+        SESSION.with(|cell| *cell.borrow_mut() = Some(session));
+        let pixels = vec![Rgb8Pixel::default(); WINDOW_SIZE.0 as usize * WINDOW_SIZE.1 as usize];
+        let view = with_session(|s| s.view.as_weak()).expect("session");
+        let mut rig = Rig { window, view, pixels };
+        rig.pump();
+        rig
+    }
+
+    #[test]
+    fn sidebar_index_scroll_spy_and_nav_scroll_work_through_pointer_events() {
+        let mut rig = rig();
+        let page = rig.page();
+        let (pill_ordinal, pill_row) = with_session(|s| {
+            let links = model::chrome(&s.ui).sections;
+            let j = links
+                .iter()
+                .position(|l| PAGES[page].rows[l.row].label == "settings.secPill")
+                .expect("pill link");
+            (j, links[j].row)
+        })
+        .expect("session");
+        let pill = Entry { page, row: pill_row };
+        assert!(with_session(|s| s.ui.folded(pill)).unwrap(), "starts folded");
+        assert_eq!(rig.current(), -1);
+        assert!(rig.content_y().abs() < 0.5);
+
+        // 1. Click the sub-item: first nav entry (34 px) + gap (2 px), then 26 px per link.
+        let y = NAV_TOP + 34.0 + 2.0 + 26.0 * pill_ordinal as f32 + 13.0;
+        rig.click(SIDEBAR_X, y);
+        assert!(!with_session(|s| s.ui.folded(pill)).unwrap(), "link unfolds the section");
+        assert_eq!(rig.current(), pill_ordinal as i32);
+        assert!(rig.content_y() < -1.0, "content scrolled, y = {}", rig.content_y());
+
+        // 2. The wheel back to the top clears the spy.
+        rig.wheel(CONTENT_X, CONTENT_Y, 10_000.0);
+        assert!(rig.content_y().abs() < 0.5, "at the top, y = {}", rig.content_y());
+        assert_eq!(rig.current(), -1);
+
+        // 3. Unfold every section so there is room, then wheel down past two headings.
+        let rows: Vec<usize> =
+            with_session(|s| model::chrome(&s.ui).sections.iter().map(|l| l.row).collect())
+                .expect("session");
+        assert!(rows.len() >= 3);
+        for (j, _) in rows.iter().enumerate() {
+            rig.click(SIDEBAR_X, NAV_TOP + 34.0 + 2.0 + 26.0 * j as f32 + 13.0);
+        }
+        rig.wheel(CONTENT_X, CONTENT_Y, 100_000.0);
+        assert_eq!(rig.current(), -1, "back at the top");
+        let mut seen = -1;
+        for _ in 0..200 {
+            rig.wheel(CONTENT_X, CONTENT_Y, -40.0);
+            assert!(rig.current() >= seen, "spy only advances while scrolling down");
+            seen = rig.current();
+            if seen >= 2 {
+                break;
+            }
+        }
+        assert!(seen >= 2, "scrolled past two headings, current = {seen}, y = {}", rig.content_y());
+        assert!(rig.content_y() < 0.0);
+
+        // 4. The sidebar list scrolls: the last page is below its visible part until the wheel.
+        let last = PAGES.len() - 1;
+        let (navs, dividers, links) = with_session(|s| {
+            let c = model::chrome(&s.ui);
+            (c.nav.len(), c.nav.iter().filter(|n| n.divider_before).count(), c.sections.len())
+        })
+        .expect("session");
+        let list_h = navs as f32 * 36.0 + dividers as f32 * 14.0 + links as f32 * 26.0;
+        assert!(list_h > NAV_H, "the nav list overflows ({list_h} > {NAV_H})");
+        assert_ne!(rig.page(), last);
+        rig.wheel(SIDEBAR_X, NAV_TOP + 100.0, -10_000.0);
+        rig.click(SIDEBAR_X, NAV_TOP + NAV_H - 17.0);
+        assert_eq!(rig.page(), last, "Updates is reachable after scrolling the list");
+    }
+}

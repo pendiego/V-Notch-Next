@@ -111,6 +111,8 @@ export component SettingsWindow inherits Window {
     in-out property <string> query;
     // Snapshot fixture: the content is scrolled by this much on open.
     in property <length> initial-scroll;
+    // The content's scroll offset (zero at the top, negative below it).
+    out property <length> content-y: scroll.content-y;
 
     changed initial-scroll => {
         scroll.viewport-y = -root.initial-scroll;
