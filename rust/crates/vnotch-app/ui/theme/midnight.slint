@@ -108,6 +108,10 @@ export global Midnight {
     out property <duration> dur-fade: 280ms;   // a card fading in
     out property <duration> dur-enter: 380ms;  // a panel entering
     out property <duration> dur-jump: 400ms;   // a card rising into place
+    out property <duration> dur-none: 0ms;     // a move that must not animate
+    out property <duration> dur-slide: 170ms;  // chips sliding aside during a reorder
+    out property <duration> dur-land: 150ms;   // a dropped chip landing in its slot
+    out property <duration> dur-lift: 130ms;   // a chip lifting off the row
     out property <easing> ease-in: cubic-bezier(0.32, 0, 0.67, 0);
     out property <easing> ease-spring: cubic-bezier(0.34, 1.28, 0.64, 1);  // soft overshoot, BackEase 0.28
     out property <easing> ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);

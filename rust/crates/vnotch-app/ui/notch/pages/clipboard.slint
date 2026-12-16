@@ -100,6 +100,7 @@ export component ClipboardPage inherits FocusScope {
         }
     }
     if ClipboardBridge.panel == 1: Enter {
+        leaving: ClipboardBridge.panel-leaving;
         x: 12px;
         y: 116px;
         width: 596px;
@@ -110,6 +111,7 @@ export component ClipboardPage inherits FocusScope {
         }
     }
     if ClipboardBridge.panel == 2: Enter {
+        leaving: ClipboardBridge.panel-leaving;
         x: 12px;
         y: 116px;
         width: 596px;
@@ -120,6 +122,7 @@ export component ClipboardPage inherits FocusScope {
         }
     }
     if ClipboardBridge.panel == 3: Enter {
+        leaving: ClipboardBridge.panel-leaving;
         width: root.width;
         height: root.height;
         drift: 0px;
@@ -129,6 +132,7 @@ export component ClipboardPage inherits FocusScope {
         }
     }
     if ClipboardBridge.approval: Enter {
+        leaving: ClipboardBridge.approval-leaving;
         x: 12px;
         y: 116px;
         width: 596px;
@@ -138,8 +142,11 @@ export component ClipboardPage inherits FocusScope {
             height: parent.height;
         }
     }
-    if ClipboardBridge.status-text != "": StatusToast { }
+    if ClipboardBridge.status-text != "": StatusToast {
+        leaving: ClipboardBridge.status-leaving;
+    }
     if ClipboardBridge.dialog == 1: Enter {
+        leaving: ClipboardBridge.dialog-leaving;
         width: root.width;
         height: root.height;
         drift: 0px;
@@ -149,6 +156,7 @@ export component ClipboardPage inherits FocusScope {
         }
     }
     if ClipboardBridge.dialog == 2: Enter {
+        leaving: ClipboardBridge.dialog-leaving;
         width: root.width;
         height: root.height;
         drift: 0px;

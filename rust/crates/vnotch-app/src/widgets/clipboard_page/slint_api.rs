@@ -11,6 +11,7 @@ use vnotch_core::clipboard::model::{
     ClipboardCapture, ClipboardEntry, ClipboardKind, ClipboardSearchCard, EntryId, UtcTicks,
 };
 use vnotch_core::clipboard::presentation::compute_age_bucket;
+use vnotch_core::clipboard::tray_ui::apply_category_move;
 use vnotch_core::foundation::particles::DustParticle;
 
 pub(crate) use super::Focus;
@@ -757,6 +758,39 @@ impl ClipboardPage {
     /// Drags the chip row to `requested`; past either end it stretches.
     pub(crate) fn slint_drag_chips(&self, requested: f32) {
         self.drag_chips(requested);
+    }
+
+    /// Scrolls the chip row by `delta` DIPs, stopping at its ends (the auto-scroll of a chip drag).
+    pub(crate) fn slint_scroll_chips(&self, delta: f32) {
+        let mut st = self.state.borrow_mut();
+        let to = (st.chip_scroll.pos + delta).clamp(0.0, st.chip_scroll.max);
+        st.chip_scroll.jump(to);
+    }
+
+    /// How many chips the row holds.
+    pub(crate) fn slint_chip_count(&self) -> usize {
+        self.state.borrow().chips.len()
+    }
+
+    /// Moves chip `from` in front of chip `before` (the end for `None`): the row shows the new order at once
+    /// and the store saves it (`CommitCategoryReorderAsync`). Returns the chip's new index when it moved.
+    pub(crate) fn slint_move_chip(&self, from: usize, before: Option<usize>) -> Option<usize> {
+        let mut st = self.state.borrow_mut();
+        let keys: Vec<String> = st.chips.iter().map(|c| c.key.clone()).collect();
+        let id = keys.get(from)?.clone();
+        let before_id = before.and_then(|b| keys.get(b)).map(String::as_str);
+        let mut order = keys.clone();
+        if !apply_category_move(&mut order, &id, before_id) {
+            return None;
+        }
+        st.chips
+            .sort_by_key(|c| order.iter().position(|k| *k == c.key));
+        st.order_pending += 1;
+        st.order_override = Some(order.clone());
+        drop(st);
+        self.feed.send(Job::SetCategoryOrder(order.clone()));
+        self.dirty.set(true);
+        order.iter().position(|k| *k == id)
     }
 
     /// The row of chips is `width` DIPs wide, which is how far it scrolls.

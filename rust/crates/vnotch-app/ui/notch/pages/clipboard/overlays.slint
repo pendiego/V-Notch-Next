@@ -418,6 +418,7 @@ export component ApprovalPanel inherits Surface {
 // The status toast at the bottom of the strip (`send_toast`): a leading 16 DIP state glyph, the text (two lines at most)
 // and a trailing 72x4 bar. Tones: 0 plain (no glyph), 1 waiting, 2 progress, 3 done, 4 warning, 5 failed.
 export component StatusToast inherits Rectangle {
+    in property <bool> leaving;
     property <int> tone: ClipboardBridge.status-tone;
     property <bool> bar: root.tone == 1 || (root.tone == 2 && ClipboardBridge.status-progress >= 0);
     property <length> lead: root.tone == 0 ? 0px : 26px;
@@ -437,8 +438,12 @@ export component StatusToast inherits Rectangle {
             root.landed = true;
         }
     }
-    opacity: root.landed ? 1.0 : 0.0;
-    animate opacity, y {
+    opacity: root.landed && !root.leaving ? 1.0 : 0.0;
+    animate opacity {
+        duration: root.leaving ? Midnight.dur-base : Midnight.dur-enter;
+        easing: root.leaving ? Midnight.ease-in : Midnight.ease-out;
+    }
+    animate y {
         duration: Midnight.dur-enter;
         easing: Midnight.ease-out;
     }

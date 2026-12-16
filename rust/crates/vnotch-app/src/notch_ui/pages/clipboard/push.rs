@@ -147,6 +147,71 @@ pub(super) struct Strip {
     motion: Motion,
     known: HashMap<EntryId, ClipCard>,
     pub(super) active: bool,
+    leave: Leave,
+}
+
+/// How long a closed panel, dialog or toast stays up, fading out (`AnimateLayer` exit).
+const LEAVE_MS: f64 = 180.0;
+
+/// One layer of the page (a panel, a dialog, the approval, the toast): the code the bridge shows for it and when
+/// its exit ends. Slint drops a layer at once when its code goes to 0, so the code is held while it fades.
+#[derive(Default)]
+struct Slot {
+    pushed: i32,
+    until: Option<f64>,
+}
+
+impl Slot {
+    /// Whether the layer is leaving at `now`, and whether the bridge must be written: `want` is what the view shows.
+    fn step(&mut self, want: i32, changed: bool, now: f64, motion: bool) -> (bool, bool) {
+        if want != 0 || self.pushed == 0 || !motion {
+            self.until = None;
+            let write = changed || self.pushed != want;
+            self.pushed = want;
+            return (false, write);
+        }
+        let until = *self.until.get_or_insert(now + LEAVE_MS);
+        if now < until {
+            return (true, false);
+        }
+        self.until = None;
+        self.pushed = 0;
+        (false, true)
+    }
+}
+
+/// The exits of the page's layers.
+#[derive(Default)]
+struct Leave {
+    panel: Slot,
+    dialog: Slot,
+    approval: Slot,
+    status: Slot,
+}
+
+impl Leave {
+    fn leaving(&self) -> bool {
+        [&self.panel, &self.dialog, &self.approval, &self.status]
+            .iter()
+            .any(|s| s.until.is_some())
+    }
+}
+
+const fn panel_code(panel: &PanelView) -> i32 {
+    match panel {
+        PanelView::None => 0,
+        PanelView::Details { .. } => 1,
+        PanelView::Groups(_) => 2,
+        PanelView::Reset { .. } => 3,
+    }
+}
+
+const fn dialog_code(dialog: &DialogView) -> i32 {
+    match dialog {
+        DialogView::None => 0,
+        DialogView::Delete { .. } => 1,
+        DialogView::Label { .. } => 2,
+    }
 }
 
 impl Strip {
@@ -302,6 +367,7 @@ pub(super) fn push_view(
         strip.motion.reset();
         strip.known.clear();
         strip.active = false;
+        strip.leave = Leave::default();
     }
     let same = |f: fn(&View) -> bool| last.is_some_and(|l| f(l) == f(view));
     if last.is_none_or(|l| l.focus != view.focus) {
@@ -377,19 +443,56 @@ pub(super) fn push_view(
     if last.is_none_or(|l| l.lock != view.lock) {
         push_lock(b, view.lock.as_ref());
     }
-    if last.is_none_or(|l| l.dialog != view.dialog) {
+    let motion = b.get_motion();
+    let t = now;
+    let leave = &mut strip.leave;
+    let (leaving, write) = leave.dialog.step(
+        dialog_code(&view.dialog),
+        last.is_none_or(|l| l.dialog != view.dialog),
+        t,
+        motion,
+    );
+    b.set_dialog_leaving(leaving);
+    if write {
         push_dialog(b, &view.dialog);
     }
-    if last.is_none_or(|l| l.panel != view.panel) {
+    let (leaving, write) = leave.panel.step(
+        panel_code(&view.panel),
+        last.is_none_or(|l| l.panel != view.panel),
+        t,
+        motion,
+    );
+    b.set_panel_leaving(leaving);
+    if write {
         push_panel(b, &view.panel);
     }
-    if last.is_none_or(|l| l.approval != view.approval) {
+    let (leaving, write) = leave.approval.step(
+        i32::from(view.approval.is_some()),
+        last.is_none_or(|l| l.approval != view.approval),
+        t,
+        motion,
+    );
+    b.set_approval_leaving(leaving);
+    if write {
         b.set_approval(view.approval.is_some());
-        b.set_approval_text(view.approval.as_deref().unwrap_or_default().into());
+        // The text stays while the prompt fades.
+        if let Some(text) = &view.approval {
+            b.set_approval_text(text.as_str().into());
+        } else if !motion {
+            b.set_approval_text(SharedString::new());
+        }
     }
-    if last.is_none_or(|l| l.status != view.status) {
+    let (leaving, write) = leave.status.step(
+        i32::from(view.status.is_some()),
+        last.is_none_or(|l| l.status != view.status),
+        t,
+        motion,
+    );
+    b.set_status_leaving(leaving);
+    if write {
         push_status(b, view.status.as_ref());
     }
+    let leaving = leave.leaving();
     if !same(|v| v.drop_hover) {
         b.set_drop_hover(view.drop_hover);
     }
@@ -400,7 +503,7 @@ pub(super) fn push_view(
         b.set_drop_badge(view.drop_badge.0);
         b.set_drop_badge_scale(view.drop_badge.1);
     }
-    strip.active
+    strip.active || leaving
 }
 
 /// The status toast's text, state glyph and progress bar (an empty text hides it).
@@ -467,6 +570,31 @@ pub(super) fn close_menu(b: &ClipboardBridge<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_layer_stays_up_for_its_exit_then_goes() {
+        let mut slot = Slot::default();
+        // Opens: written, not leaving.
+        assert_eq!(slot.step(2, true, 0.0, true), (false, true));
+        // Closes at 1000: kept (nothing written) until the exit ends.
+        assert_eq!(slot.step(0, true, 1000.0, true), (true, false));
+        assert_eq!(slot.step(0, false, 1000.0 + LEAVE_MS - 1.0, true), (true, false));
+        assert_eq!(slot.step(0, false, 1000.0 + LEAVE_MS, true), (false, true));
+        // Gone: nothing more to write.
+        assert_eq!(slot.step(0, false, 2000.0, true), (false, false));
+    }
+
+    #[test]
+    fn reopening_or_switching_cancels_the_exit_and_no_motion_drops_at_once() {
+        let mut slot = Slot::default();
+        slot.step(1, true, 0.0, true);
+        assert_eq!(slot.step(0, true, 10.0, true), (true, false));
+        // A different panel opens mid-exit: shown at once.
+        assert_eq!(slot.step(3, true, 50.0, true), (false, true));
+        assert!(!slot.step(3, false, 60.0, true).0);
+        // Reduced motion: no exit.
+        assert_eq!(slot.step(0, true, 70.0, false), (false, true));
+    }
 
     #[test]
     fn symbol_paths_lose_their_fill_rule_marker() {

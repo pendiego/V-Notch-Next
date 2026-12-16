@@ -237,6 +237,9 @@ struct State {
     ticket: u64,
     awaiting: Option<(u64, bool)>,
     chips: Vec<Chip>,
+    /// Chip order writes not yet saved, and the order the page shows until they are.
+    order_pending: u32,
+    order_override: Option<Vec<String>>,
     labels: Vec<ClipboardLabel>,
     cards: Vec<ClipboardSearchCard>,
     has_more: bool,
@@ -275,6 +278,8 @@ impl State {
             ticket: 0,
             awaiting: None,
             chips: Vec::new(),
+            order_pending: 0,
+            order_override: None,
             labels: Vec::new(),
             cards: Vec::new(),
             has_more: false,
@@ -548,6 +553,13 @@ impl ClipboardPage {
             }
             Reply::EmptyTray(ids) => self.confirm_delete(ids, true),
             Reply::Label(result) => self.apply_label(result),
+            Reply::OrderSaved => {
+                let mut st = self.state.borrow_mut();
+                st.order_pending = st.order_pending.saturating_sub(1);
+                if st.order_pending == 0 {
+                    st.order_override = None;
+                }
+            }
             Reply::Unlock(result) => self.apply_unlock(result),
             Reply::Approval(capture, size) => self.request_approval(capture, size),
             Reply::PendingPersonalDrop(payload) => self.queue_personal_drop(*payload),
@@ -596,7 +608,8 @@ impl ClipboardPage {
         }
         st.has_more = page.has_more;
         st.next_offset = page.next_offset;
-        st.chips = build_chips(&labels, order, &page.category_counts);
+        let order = st.order_override.clone().unwrap_or_else(|| order.to_vec());
+        st.chips = build_chips(&labels, &order, &page.category_counts);
         st.labels = labels;
         let ids = st.card_ids();
         st.sel.retain(&ids);

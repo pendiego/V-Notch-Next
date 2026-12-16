@@ -21,19 +21,19 @@ states are ported. Durations are tokens in `ui/theme/midnight.slint` (`dur-edge/
 | Chip hover / select | state colours | instant | 180 ms colour animation | done |
 | Search focus ring | style trigger | instant | 120 ms border colour | done |
 | Clear-search button | `AnimateLayer` 180 ms, drift 3 | instant | fade + 3 DIP drift | done |
-| Panels (details, groups, approval) | `AnimateLayer` 380 ms fade, 6 DIP drift | instant | `Enter` wrapper | done (enter only) |
-| Lock, reset, delete, label dialogs | full-bleed scrim fade 380 ms, no drift | instant | `Enter` drift 0 | done (enter only) |
-| Status toast | `AnimateLayer` 380 ms in, 180 out | instant | fade + 6 DIP drift in | done (enter only) |
+| Panels (details, groups, approval) | `AnimateLayer` 380 ms fade, 6 DIP drift | instant | `Enter` wrapper; on close the bridge keeps the panel up and `panel-leaving` fades it out (180 ms ease-in, input swallowed), `push.rs` `Slot` | done |
+| Lock, reset, delete, label dialogs | full-bleed scrim fade 380 ms, no drift | instant | `Enter` drift 0; same `dialog-leaving` exit | done |
+| Status toast | `AnimateLayer` 380 ms in, 180 out | instant | fade + 6 DIP drift in; `status-leaving` fades it out 180 ms | done |
 | Card menu | `MenuSurfaceSpring`: scale .95-.98, offset +-6/4, opacity spring | instant | scale 0.96 -> 1 + fade, soft-spring easing, centre origin | done (approx.) |
 | Menu row press | opacity 0.7 | none | row opacity + 120 ms hover colour | done |
 | Card exit (`AnimateCardLifecycle` exit 160 ms, scale .96 + 6 DIP, fade) | animated | instant | `motion.rs` keeps the removed card as a `leaving` row at its old slot for 160 ms (fade, scale .96, +6 DIP, no input) | done |
-| Layer exit (`DismissTransientLayer`) | animated | instant | Slint drops an `if` item at once | missing, panels/dialogs still leave instantly |
+| Layer exit (`DismissTransientLayer`) | animated | instant | Slint drops an `if` item at once | `push.rs` `Slot::step` holds the layer's code on the bridge for 180 ms after the view closes it and sets `panel/dialog/approval/status-leaving`; `Enter` and `StatusToast` fade out (ease-in); reduced motion drops at once. The lock screen still leaves at once | done |
 | Delete and label dialog card drift | `AnimateModalCardDrift` 6 DIP | none | the card (not the scrim) rises 6 DIP over 380 ms | done (enter only) |
 | Survivor reflow on delete/insert/pin | `AnimateCardPositions` 240 ms slide | cards jump | `motion.rs` compares each card's slot by entry id between pushes and glides it from the old x (240 ms, tray ease-out); a card mid-glide restarts from its rendered offset | done |
 | Card added to the tray | `AnimateCardLifecycle` entering fresh: 0.96, 8 DIP, 260 ms | pops in | arrive effect, same values | done |
 | Results reveal on search/category change | `RevealResults` stagger (base 0) | none | a changed search text or category arms the reveal; the next different result list rises 18 DIP (BackEase .28, 400 ms) and fades (280 ms), 40 ms apart, at most 8 steps | done |
 | Card reorder (pin moves a card to the front) | `AnimateCardPositions` | jump | covered by the survivor glide | done |
-| Category chip drag-reorder (ghost 1.04, neighbours slide, landing) | `Reorder.cs`, `ReorderMotion.cs` | not ported: no chip drag, no persisted category order in the store | the chips have no reorder gesture to animate | missing feature, needs backend (store category order + a drag gesture on `ChipRow`; the reorder maths exists in `vnotch-core` `tray_ui.rs`) |
+| Category chip drag-reorder (ghost 1.04, neighbours slide, landing) | `Reorder.cs`, `ReorderMotion.cs` | no chip drag (a drag on the row only scrolled) | press a chip and drag: ghost (1.04 lift 130 ms, drop shadow, 0.5 opacity outside the row), neighbours slide 170 ms, slot marker, landing 150 ms; order saved by `Job::SetCategoryOrder` (`setCategoryOrder`, `category-order.json`), shown at once while the write is pending. A drag from the row background still scrolls; edge auto-scroll while holding a chip. Maths: `plan_category_drag`/`apply_category_move` in `vnotch-core` `tray_ui.rs`, glue `chip_reorder.rs` | done (no Alt+Left/Right keyboard move: the chips take no focus) |
 | Header buttons (add label, select all, delete) | row 0 of the tray, right of the search (`ClipboardHeaderActions`) | on the shell's navigation row at y 0, covering the status row's battery % | moved to the section row, left of the search (y 48), 28 DIP squares | done |
 | Header/search/chips entrance on tab open | `BeginEntrance` 300/320 ms stagger | shell page transition | belongs to shell-motion | not mine |
 | Copy peek in the pill | `PlayClipboardPeek`: pill bounce (x +0.06, y 0.95, 100 + 400 ms) + "Copied" text slides in 8 DIP (250/350 ms) over the music visualiser for 1600 ms | none; `clipboard_feed::subscribe()` has no consumer | lives in `pill.slint` / notch pill state (owned by ParityPill) | missing, handed off to ParityPill (see report) |
