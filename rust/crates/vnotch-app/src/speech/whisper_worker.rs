@@ -2,8 +2,9 @@
 //!
 //! Runs in a separate process so a failing GPU driver cannot crash the shell, and so the model loads into RAM/VRAM
 //! while the user is still talking. Protocol matches the `OpenVINO` worker: prints `ready <DEVICE>\n` once loaded,
-//! reads a `u32` LE sample count and that many `f32` LE samples (16 kHz mono) from stdin, prints the UTF-8
-//! transcript and exits 0. EOF before the count exits 0 silently. Exit codes: 2 bad arguments, 3 runtime or model
+//! then answers requests from stdin (a kind byte, 0 partial or 1 final, a `u32` LE sample count and that many `f32`
+//! LE samples, 16 kHz mono) with the UTF-8 transcript as one line; the final request makes it exit 0. EOF before a
+//! request exits 0 silently. Exit codes: 2 bad arguments, 3 runtime or model
 //! did not load, 4 transcription failed.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -19,6 +20,8 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
     LoadLibraryExW, SetDllDirectoryW,
 };
+
+use super::transcribe::KIND_FINAL;
 
 /// Command-line flag that starts the Whisper worker instead of the shell.
 pub(crate) const WORKER_FLAG: &str = "--speech-worker-whisper";
@@ -349,10 +352,15 @@ fn preload_backends(runtime: &Path, backend_dir: &CStr) -> Result<(), String> {
     Ok(())
 }
 
-fn read_audio() -> io::Result<Option<Vec<f32>>> {
+/// Reads one request from stdin: whether it is the final one, and its audio. `None` on end of input before it.
+fn read_request() -> io::Result<Option<(bool, Vec<f32>)>> {
     let mut stdin = io::stdin().lock();
+    let mut kind = [0u8; 1];
     let mut count = [0u8; 4];
-    match stdin.read_exact(&mut count) {
+    match stdin
+        .read_exact(&mut kind)
+        .and_then(|()| stdin.read_exact(&mut count))
+    {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
@@ -363,13 +371,13 @@ fn read_audio() -> io::Result<Option<Vec<f32>>> {
     if raw.len() as u64 != bytes {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    Ok(Some(
-        raw.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .collect(),
-    ))
+    let samples = raw
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    Ok(Some((kind[0] == KIND_FINAL, samples)))
 }
 
 fn log_err(msg: &str) {
@@ -466,30 +474,37 @@ fn serve(api: &Api, cfg: &ServeCfg<'_>, out: &mut impl Write) -> ExitCode {
     {
         return ExitCode::SUCCESS;
     }
-    let samples = match read_audio() {
-        Ok(Some(samples)) => samples,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(e) => {
-            log_err(&format!("audio: {e}"));
-            return ExitCode::from(4);
-        }
-    };
-    let job = TranscribeJob {
-        samples: &samples,
-        language: cfg.language,
-        threads: cfg.threads,
-    };
-    match api.transcribe(cfg.ctx, &job) {
-        Ok(text) => {
-            let line = text.replace(['\r', '\n'], " ");
-            if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+    loop {
+        let (last, samples) = match read_request() {
+            Ok(Some(request)) => request,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(e) => {
+                log_err(&format!("audio: {e}"));
                 return ExitCode::from(4);
             }
-            ExitCode::SUCCESS
+        };
+        let job = TranscribeJob {
+            samples: &samples,
+            language: cfg.language,
+            threads: cfg.threads,
+        };
+        let line = match api.transcribe(cfg.ctx, &job) {
+            Ok(text) => text.replace(['\r', '\n'], " "),
+            // A failed partial is answered with an empty line: the final request still gets its chance.
+            Err(e) if !last => {
+                log_err(&e);
+                String::new()
+            }
+            Err(e) => {
+                log_err(&e);
+                return ExitCode::from(4);
+            }
+        };
+        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+            return ExitCode::from(4);
         }
-        Err(e) => {
-            log_err(&e);
-            ExitCode::from(4)
+        if last {
+            return ExitCode::SUCCESS;
         }
     }
 }

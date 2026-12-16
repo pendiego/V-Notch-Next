@@ -8,6 +8,7 @@ mod backend;
 mod hardware;
 #[cfg(windows)]
 mod install;
+mod live;
 #[cfg(windows)]
 mod mic;
 #[cfg(windows)]
@@ -38,6 +39,7 @@ use crate::banner::AppNotice;
 #[cfg(windows)]
 use crate::{i18n, log};
 
+pub use live::{Live, LivePhase, is_live, live};
 pub use vnotch_core::speech::InstallState;
 
 /// Flags the shortcut and the settings set on a running dictation.
@@ -212,13 +214,7 @@ fn listen(settings: &NotchSettings) -> Option<Arc<Control>> {
         language: settings.speech_to_text_language.clone(),
     };
     match start_session(options) {
-        Ok(control) => {
-            notify(
-                &i18n::tr("speech.listening.title"),
-                &i18n::tr("speech.listening.body"),
-            );
-            Some(control)
-        }
+        Ok(control) => Some(control),
         Err(reason) => {
             log::error("SPEECH", &format!("microphone not started: {reason}"));
             notify(
@@ -230,15 +226,28 @@ fn listen(settings: &NotchSettings) -> Option<Arc<Control>> {
     }
 }
 
-/// Follows a settings change: switching voice typing off throws away a recording in progress.
+/// Ends the recording in progress; what was said is transcribed and typed (the pill's stop button).
 #[cfg(windows)]
-pub fn apply_settings(settings: &NotchSettings) {
-    if settings.speech_to_text_enabled {
-        return;
+pub fn stop() {
+    if let Phase::Listening { control, .. } = &*lock(&PHASE) {
+        control.stop.store(true, Ordering::Release);
     }
+}
+
+/// Throws the recording in progress away (the pill's cancel button, and voice typing switched off).
+#[cfg(windows)]
+pub fn cancel() {
     if let Phase::Listening { control, .. } = &*lock(&PHASE) {
         control.discard.store(true, Ordering::Release);
         control.stop.store(true, Ordering::Release);
+    }
+}
+
+/// Follows a settings change: switching voice typing off throws away a recording in progress.
+#[cfg(windows)]
+pub fn apply_settings(settings: &NotchSettings) {
+    if !settings.speech_to_text_enabled {
+        cancel();
     }
 }
 
@@ -299,14 +308,23 @@ fn session(
             return;
         }
     };
+    let mut pending = pending;
+    let rate = capture.rate();
+    let mut meter = live::Meter::new();
+    live::begin();
     let _ = ready.send(Ok(()));
-    let recorded = capture.record(&control.stop);
+    let recorded = capture.record(&control.stop, |samples, from| {
+        let levels = meter.feed(&samples[from..]);
+        live::update(levels, pending.partial(samples, rate));
+    });
     if control.discard.load(Ordering::Acquire) {
-        log::info("SPEECH", "voice typing switched off; recording discarded");
+        log::info("SPEECH", "recording discarded");
     } else {
         *lock(&PHASE) = Phase::Transcribing;
+        live::transcribing();
         deliver(transcribe_recording(layout, pending, options, recorded));
     }
+    live::end();
     *lock(&PHASE) = Phase::Idle;
     crate::settings_ui::live::refresh_subscribers();
 }
@@ -320,7 +338,6 @@ fn transcribe_recording(
 ) -> Result<String, &'static str> {
     match recorded {
         Ok((samples, rate)) => {
-            notify(&i18n::tr("speech.transcribing"), "");
             transcribe::finish(layout, pending, &samples, rate, options)
         }
         Err(reason) => {
@@ -405,6 +422,12 @@ mod stub {
     /// No shortcut action on this platform.
     pub const fn toggle(_settings: &NotchSettings) {}
 
+    /// Nothing records on this platform.
+    pub const fn stop() {}
+
+    /// Nothing records on this platform.
+    pub const fn cancel() {}
+
     /// No dictation to follow on this platform.
     pub const fn apply_settings(_settings: &NotchSettings) {}
 
@@ -423,6 +446,6 @@ mod stub {
 
 #[cfg(not(windows))]
 pub use stub::{
-    apply_settings, cancel_install, download_size, hotkey_gesture, install_state, is_listening,
-    remove, start_install, take_notices, toggle,
+    apply_settings, cancel, cancel_install, download_size, hotkey_gesture, install_state, is_listening,
+    remove, start_install, stop, take_notices, toggle,
 };

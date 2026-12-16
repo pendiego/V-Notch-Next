@@ -1,10 +1,11 @@
 //! The OpenVINO speech worker: `vnotch.exe --speech-worker <runtime_dir> <model_dir> <cache_dir> <language>`.
 //!
 //! It is a separate process so a failing Intel driver cannot take the notch down, and so it can load the model while
-//! the user is still talking. Protocol: it prints `ready <DEVICE>\n` once the pipeline is loaded, reads a `u32` LE
-//! sample count and that many `f32` LE samples (16 kHz mono) from stdin, prints the UTF-8 transcript as one line and
-//! exits 0.
-//! End of input before the count (dictation discarded, or the install's warm-up compile) exits 0 silently. Exit
+//! the user is still talking. Protocol: it prints `ready <DEVICE>\n` once the pipeline is loaded, then serves
+//! requests from stdin: a kind byte (0 partial, 1 final), a `u32` LE sample count and that many `f32` LE samples
+//! (16 kHz mono). Each is answered with the UTF-8 transcript as one line; a partial keeps the worker waiting, the
+//! final one makes it exit 0.
+//! End of input before a request (dictation discarded, or the install's warm-up compile) exits 0 silently. Exit
 //! codes: 2 bad arguments, 3 runtime or pipeline did not load, 4 reading the audio, transcribing or writing failed.
 
 use std::ffi::{CString, c_char, c_void};
@@ -20,6 +21,8 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
     LoadLibraryExW, SetDllDirectoryW,
 };
+
+use super::transcribe::KIND_FINAL;
 
 /// Command-line flag that makes the exe run as the worker instead of the shell.
 pub(crate) const WORKER_FLAG: &str = "--speech-worker";
@@ -186,11 +189,15 @@ impl Api {
     }
 }
 
-/// Reads the audio from stdin: `None` on end of input before the count.
-fn read_audio() -> io::Result<Option<Vec<f32>>> {
+/// Reads one request from stdin: whether it is the final one, and its audio. `None` on end of input before it.
+fn read_request() -> io::Result<Option<(bool, Vec<f32>)>> {
     let mut stdin = io::stdin().lock();
+    let mut kind = [0u8; 1];
     let mut count = [0u8; 4];
-    match stdin.read_exact(&mut count) {
+    match stdin
+        .read_exact(&mut kind)
+        .and_then(|()| stdin.read_exact(&mut count))
+    {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
@@ -201,13 +208,13 @@ fn read_audio() -> io::Result<Option<Vec<f32>>> {
     if raw.len() as u64 != bytes {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    Ok(Some(
-        raw.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| f32::from_le_bytes(*b))
-            .collect(),
-    ))
+    let samples = raw
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    Ok(Some((kind[0] == KIND_FINAL, samples)))
 }
 
 /// Entry point of the worker; `args` follow the flag. Returns the process exit code.
@@ -269,7 +276,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     code
 }
 
-/// Announces the loaded device, then transcribes the audio that follows on stdin.
+/// Announces the loaded device, then answers the requests that follow on stdin until the final one.
 fn serve(
     api: &Api,
     pipeline: Handle,
@@ -285,26 +292,33 @@ fn serve(
     {
         return ExitCode::SUCCESS;
     }
-    let samples = match read_audio() {
-        Ok(Some(samples)) => samples,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("audio: {e}");
-            return ExitCode::from(4);
-        }
-    };
     let language = whisper_language_token(language).and_then(|t| CString::new(t).ok());
-    match api.transcribe(pipeline, &samples, language.as_ref()) {
-        Ok(text) => {
-            let line = text.replace(['\r', '\n'], " ");
-            if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+    loop {
+        let (last, samples) = match read_request() {
+            Ok(Some(request)) => request,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("audio: {e}");
                 return ExitCode::from(4);
             }
-            ExitCode::SUCCESS
+        };
+        let line = match api.transcribe(pipeline, &samples, language.as_ref()) {
+            Ok(text) => text.replace(['\r', '\n'], " "),
+            // A failed partial is answered with an empty line: the final request still gets its chance.
+            Err(e) if !last => {
+                eprintln!("{e}");
+                String::new()
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(4);
+            }
+        };
+        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+            return ExitCode::from(4);
         }
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::from(4)
+        if last {
+            return ExitCode::SUCCESS;
         }
     }
 }

@@ -109,8 +109,6 @@
   "settings.speech.remove": "Remover este modelo",
   "settings.speech.remove.title": "Remover este modelo de fala?",
   "settings.speech.remove.confirm": "Isso apaga o modelo escolhido deste PC. O mecanismo de fala também é apagado quando nenhum outro modelo está instalado. Você pode instalá-lo de novo depois.",
-  "speech.listening.title": "Ouvindo…",
-  "speech.listening.body": "Fale agora e pressione o atalho de novo para digitar.",
   "speech.transcribing": "Transcrevendo…",
   "speech.noSpeech": "Nenhuma fala reconhecida.",
   "speech.error.title": "Falha na digitação por voz",

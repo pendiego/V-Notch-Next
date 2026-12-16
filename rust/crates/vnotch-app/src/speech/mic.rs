@@ -70,14 +70,27 @@ impl Capture {
         })
     }
 
+    /// The capture rate in Hz.
+    pub(super) const fn rate(&self) -> u32 {
+        self.rate
+    }
+
     /// Records until `stop` is set or the maximum length is reached; returns the mono samples and their rate.
-    pub(super) fn record(self, stop: &AtomicBool) -> Result<(Vec<f32>, u32), String> {
+    /// `each(samples, from)` runs every 10 ms with all samples so far and the index where the new ones start.
+    pub(super) fn record(
+        self,
+        stop: &AtomicBool,
+        mut each: impl FnMut(&[f32], usize),
+    ) -> Result<(Vec<f32>, u32), String> {
         let max = usize::try_from(self.rate)
             .unwrap_or(0)
             .saturating_mul(MAX_RECORDING_SECS as usize);
         let mut samples = Vec::new();
         while !stop.load(Ordering::Acquire) && samples.len() < max {
-            if !self.drain(&mut samples)? {
+            let from = samples.len();
+            let got = self.drain(&mut samples)?;
+            each(&samples, from);
+            if !got {
                 thread::sleep(POLL_INTERVAL);
             }
         }

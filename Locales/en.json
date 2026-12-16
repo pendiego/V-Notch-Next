@@ -109,8 +109,6 @@
   "settings.speech.remove": "Remove this model",
   "settings.speech.remove.title": "Remove this speech model?",
   "settings.speech.remove.confirm": "This deletes the selected model from this PC. The speech engine is deleted too when no other model is installed. You can install it again later.",
-  "speech.listening.title": "Listening…",
-  "speech.listening.body": "Speak now, then press the shortcut again to type it.",
   "speech.transcribing": "Transcribing…",
   "speech.noSpeech": "No speech recognized.",
   "speech.error.title": "Voice typing failed",

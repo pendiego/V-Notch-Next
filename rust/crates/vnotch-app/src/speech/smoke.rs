@@ -68,6 +68,73 @@ fn detected_npu_latency() {
     run_latency_smoke(None, Backend::OpenVino);
 }
 
+/// Two partial requests (the first half of the recording, then all of it), then the real partial driver, then a
+/// final that races an in-flight partial.
+#[test]
+#[ignore = "downloads several hundred MB and runs the OpenVINO worker"]
+#[allow(
+    clippy::panic,
+    clippy::print_stdout,
+    reason = "ignored manual smoke test panics on setup errors and prints timings"
+)]
+fn openvino_partials() {
+    // SAFETY: the test harness runs this single-threaded (`--test-threads=1`) before anything reads the variable.
+    unsafe { std::env::set_var("VNOTCH_SPEECH_BACKEND", "openvino") };
+    assert_eq!(backend::detect(), Backend::OpenVino, "run this test on its own");
+    let small = install_small_model();
+    let Some(samples) = sample_recording() else {
+        panic!("VNOTCH_SPEECH_WAV must name a readable WAV file");
+    };
+    let Some(layout) = layout() else {
+        panic!("LOCALAPPDATA is not set");
+    };
+    let options = transcribe::Options {
+        model: small,
+        language: "auto".to_owned(),
+    };
+    let mut pending = transcribe::prepare(&layout, &options);
+    let transcribe::Pending::Worker { worker, .. } = &mut pending else {
+        panic!("worker did not start");
+    };
+    let Ok(device) = worker.wait_ready(Duration::from_mins(5)) else {
+        panic!("worker not ready");
+    };
+    println!("device: {device}");
+    let fast = device.ends_with("NPU") || device.ends_with("VULKAN");
+    let pcm = vnotch_core::speech::to_mono_16k(&samples, 1, 16_000);
+    for (name, audio) in [("first half", &pcm[..pcm.len() / 2]), ("all", &pcm[..])] {
+        let begun = Instant::now();
+        let Ok(text) = worker.partial_blocking(audio, Duration::from_mins(1)) else {
+            panic!("partial {name} failed");
+        };
+        println!("partial {name}: {}ms text={text:?}", begun.elapsed().as_millis());
+    }
+    // The non-blocking driver the session uses: asks after a second, answers on a later call. CPU devices get none.
+    if fast {
+        let begun = Instant::now();
+        let driven = loop {
+            if let Some(text) = pending.partial(&samples, 16_000) {
+                break text;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(30), "driver never answered");
+            thread::sleep(Duration::from_millis(20));
+        };
+        println!("driver partial after {}ms: {driven:?}", begun.elapsed().as_millis());
+        // A partial in flight when the final goes out must not become the final text.
+        thread::sleep(Duration::from_millis(1_100));
+        assert_eq!(pending.partial(&samples[..16_000], 16_000), None);
+    } else {
+        assert_eq!(pending.partial(&samples, 16_000), None);
+    }
+    let finished = Instant::now();
+    let Ok(text) = transcribe::finish(&layout, pending, &samples, 16_000, &options) else {
+        panic!("engine failed");
+    };
+    println!("final: {}ms text={text:?}", finished.elapsed().as_millis());
+    assert!(text.to_lowercase().contains(JFK), "{text}");
+    assert_eq!(install::remove(small), Ok(()));
+}
+
 #[test]
 #[ignore = "downloads ~100 MB and runs the Vulkan GPU Whisper worker"]
 fn whisper_vulkan_latency() {
@@ -170,7 +237,7 @@ fn microphone_records() {
             thread::sleep(Duration::from_millis(500));
             stop.store(true, Ordering::Release);
         });
-        capture.record(&stop)
+        capture.record(&stop, |_, _| {})
     })
     .unwrap_or_default();
     assert!(rate > 0);

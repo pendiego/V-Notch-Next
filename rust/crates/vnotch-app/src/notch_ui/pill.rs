@@ -45,7 +45,7 @@ use crate::widgets::{
     agents_glance, idle_pill, music_pill, pill_garland, pill_pet, privacy_dot, recording_glance,
     send_glance,
 };
-use crate::{icon_data, local_time, recorder};
+use crate::{icon_data, local_time, recorder, speech};
 
 /// The countdown's text while the Timer page's timer runs, for the pill's timer row.
 static TIMER_TEXT: Mutex<Option<String>> = Mutex::new(None);
@@ -223,6 +223,7 @@ impl PillModel {
         self.media_playing()
             || timer_text().is_some()
             || recorder::elapsed().is_some()
+            || speech::is_live()
             || self.send().is_some()
     }
 
@@ -240,6 +241,9 @@ impl PillModel {
     pub(crate) fn content(&self) -> PillContent {
         if let Some(sample) = debug_samples::pill_sample() {
             return sample;
+        }
+        if speech::is_live() {
+            return PillContent::Voice;
         }
         if self.bluetooth.borrow().is_visible() || self.sensors.glance_visible() {
             return PillContent::Charging;
@@ -488,6 +492,7 @@ impl PillModel {
             || self.content() == PillContent::Garland
             || self.pet_gaze_live(input)
             || self.send_moving(input, now_ms)
+            || (speech::is_live() && !self.voice_still(input))
         {
             wake = wake.min(Wake::After(Duration::from_millis(33)));
         }
@@ -496,6 +501,11 @@ impl PillModel {
             thumb,
             wake,
         }
+    }
+
+    /// Whether the voice glance keeps its bars at rest: reduced motion or battery saver.
+    fn voice_still(&self, input: &PillIn) -> bool {
+        input.reduce_motion || self.battery_saver()
     }
 
     fn pet_gaze_live(&self, input: &PillIn) -> bool {
@@ -598,7 +608,9 @@ impl PillModel {
     /// one did.
     fn takeover(&self, scene: &Scene<'_>) -> Result<bool> {
         let (cx, area) = (scene.cx, scene.area);
-        if self.bluetooth.borrow().is_visible() {
+        if recording_glance::active() == Some(recording_glance::Glance::Voice) {
+            recording_glance::draw_voice_glance(cx, area, self.voice_still(scene.input))?;
+        } else if self.bluetooth.borrow().is_visible() {
             self.bluetooth.borrow().draw(cx, area, scene.now)?;
         } else if self.sensors.glance_visible() {
             self.sensors.draw_glance(cx, area)?;
