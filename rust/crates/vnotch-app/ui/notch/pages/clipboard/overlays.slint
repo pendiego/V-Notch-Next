@@ -539,6 +539,16 @@ component Backdrop inherits Rectangle {
 
 // Delete or Empty tray confirmation (`DeleteConfirmationPanel`).
 export component DeleteDialog inherits Rectangle {
+    // The card drifts up 6 DIPs as it appears (`AnimateModalCardDrift`); the scrim does not move.
+    property <bool> landed: !ClipboardBridge.motion;
+    // A first frame at rest, then the move: a timer, because a value set in `init` never animates.
+    Timer {
+        interval: 16ms;
+        running: !root.landed;
+        triggered => {
+            root.landed = true;
+        }
+    }
     Backdrop {
         background: Midnight.scrim;
     }
@@ -548,7 +558,11 @@ export component DeleteDialog inherits Rectangle {
         x: 90px;
         width: 440px;
         height: 16px + self.body-h + 14px + 30px + 16px;
-        y: (302px - self.height) / 2;
+        y: (302px - self.height) / 2 + (root.landed ? 0px : 6px);
+        animate y {
+            duration: Midnight.dur-enter;
+            easing: Midnight.ease-out;
+        }
         background: Midnight.s2;
         border-color: Midnight.danger.with-alpha(0.4);
         border-width: Midnight.bw-strong;
@@ -602,6 +616,16 @@ export component DeleteDialog inherits Rectangle {
 export component LabelDialog inherits Rectangle {
     property <length> hint-h: hint.preferred-height;
     property <length> error-h: ClipboardBridge.label-error != "" ? 8px + err.preferred-height : 0px;
+    // The card drifts up 6 DIPs as it appears (`AnimateModalCardDrift`); the scrim does not move.
+    property <bool> landed: !ClipboardBridge.motion;
+    // A first frame at rest, then the move: a timer, because a value set in `init` never animates.
+    Timer {
+        interval: 16ms;
+        running: !root.landed;
+        triggered => {
+            root.landed = true;
+        }
+    }
     Backdrop {
         background: Midnight.notch.with-alpha(0.69);
     }
@@ -609,7 +633,11 @@ export component LabelDialog inherits Rectangle {
         x: 100px;
         width: 420px;
         height: 16px + 20px + 6px + root.hint-h + 14px + 34px + root.error-h + 14px + 32px + 16px;
-        y: (302px - self.height) / 2;
+        y: (302px - self.height) / 2 + (root.landed ? 0px : 6px);
+        animate y {
+            duration: Midnight.dur-enter;
+            easing: Midnight.ease-out;
+        }
         background: Midnight.s2;
         Text {
             x: 18px;

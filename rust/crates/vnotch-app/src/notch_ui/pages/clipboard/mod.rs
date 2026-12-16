@@ -20,6 +20,7 @@ mod dash;
 mod fields;
 mod fixture;
 mod layout;
+mod motion;
 #[cfg(windows)]
 mod listener;
 mod push;
@@ -102,6 +103,8 @@ struct Local {
     /// Search, label, PIN and reset fields.
     mirrors: [Mirror; 4],
     chip_drag: Option<ChipDrag>,
+    /// The card motion of the strip (leaving cards, glides, reveals).
+    strip: push::Strip,
 }
 
 /// The model and the Slint side's state, shared with the bridge callbacks.
@@ -276,7 +279,7 @@ impl Shared {
         }
         let view = self.page.slint_view();
         let images = self.images_for(&view, scale);
-        let (last, menu_ids, thumbs_changed, busy) = {
+        let (last, menu_ids, thumbs_changed, busy, mut strip) = {
             let mut local = self.local.borrow_mut();
             let thumbs_changed = local.pushed_thumbs_rev != local.thumbs_rev;
             local.pushed_thumbs_rev = local.thumbs_rev;
@@ -284,9 +287,15 @@ impl Shared {
             local.row_ids = view.cards.iter().map(|c| c.id).collect();
             let menu_ids = local.menu.as_ref().map_or_else(Vec::new, |m| m.ids.clone());
             let busy = local.busy_until.is_some_and(|until| now < until);
-            (local.last.take(), menu_ids, thumbs_changed, busy)
+            (
+                local.last.take(),
+                menu_ids,
+                thumbs_changed,
+                busy,
+                std::mem::take(&mut local.strip),
+            )
         };
-        push::push_view(
+        let cards_moving = push::push_view(
             b,
             &view,
             last.as_ref(),
@@ -295,17 +304,22 @@ impl Shared {
                 menu_ids: &menu_ids,
                 thumbs_changed,
             },
+            &mut strip,
         );
         self.push_details(b, &view);
         self.push_fields(b);
-        let wake = if view.animating {
+        let wake = if view.animating || cards_moving {
             Wake::Frame
         } else if view.timed || busy {
             Wake::After(BUSY_WAKE)
         } else {
             Wake::After(IDLE_WAKE)
         };
-        self.local.borrow_mut().last = Some(view);
+        {
+            let mut local = self.local.borrow_mut();
+            local.last = Some(view);
+            local.strip = strip;
+        }
         wake
     }
 

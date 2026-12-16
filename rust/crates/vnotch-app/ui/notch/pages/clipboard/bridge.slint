@@ -30,6 +30,14 @@ export struct ClipCard {
     menu-open: bool,
     // 1 shows the body as is; less hides a sensitive card's body (the old blur).
     fade: float,
+    // The absolute place of the card in the strip, and the motion Rust drives frame by frame: a glide offset, the lift,
+    // the scale and the opacity of an arriving, leaving or revealed card. A leaving card is only drawn.
+    pos: int,
+    dx: length,
+    dy: length,
+    scale: float,
+    alpha: float,
+    leaving: bool,
 }
 
 export struct ClipDot {

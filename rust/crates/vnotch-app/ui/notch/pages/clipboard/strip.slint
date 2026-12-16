@@ -6,14 +6,14 @@ import { MButton } from "../../../theme/components.slint";
 import { ClipboardBridge, ClipCard } from "bridge.slint";
 import { T, Glyph, ClipField } from "parts.slint";
 
-// One header button: a 16 DIP symbol centred on `cx`, a 28 DIP hit square. They sit on the navigation row, right of the
-// tabs: the board has no such buttons, so they keep their place and take the board's inks.
+// One header button: a 16 DIP symbol centred on `cx`, a 28 DIP hit square. They sit on the section row (y 48), left of
+// the search: the navigation row above carries the shell's status icons and the battery, which they used to cover.
 component HeaderButton inherits Rectangle {
     in property <length> cx;
     in property <string> d;
     callback clicked();
     x: root.cx - 14px;
-    y: 14.3px - 14px;
+    y: 48px;
     width: 28px;
     height: 28px;
     Glyph {
@@ -35,22 +35,23 @@ export component Header inherits Rectangle {
     // An empty tray has nothing to clear, so the search takes the button's place.
     property <bool> can-clear: !(ClipboardBridge.card-count == 0 && !ClipboardBridge.searching);
     property <length> search-right: root.can-clear ? 528px : 600px;
+    property <length> actions-right: root.search-right - 200px - 8px;
     HeaderButton {
-        cx: 491px;
+        cx: root.actions-right - 14px - 56px;
         d: ClipboardBridge.icons.add;
         clicked => {
             ClipboardBridge.add-label();
         }
     }
     HeaderButton {
-        cx: 523px;
+        cx: root.actions-right - 14px - 28px;
         d: ClipboardBridge.icons.select-all;
         clicked => {
             ClipboardBridge.select-all();
         }
     }
     HeaderButton {
-        cx: 555px;
+        cx: root.actions-right - 14px;
         d: ClipboardBridge.icons.delete;
         clicked => {
             ClipboardBridge.delete-or-empty();
@@ -483,12 +484,19 @@ component Card inherits Rectangle {
     }
     property <bool> hov: ta.has-hover;
     property <bool> actions: hov || card.menu-open;
+    // The body dims to 0.45 while the copied mark shows (`CardContentGrid`).
+    property <float> content: root.card.copied ? 0.45 : 1.0;
+    animate content {
+        duration: Midnight.dur-pop;
+        easing: Midnight.ease-out;
+    }
     Preview {
         x: 6px;
         y: 6px;
         width: 124px;
         height: 88px;
         card: root.card;
+        opacity: root.content;
     }
     // The hover and selection washes of the original (`HoverFeedback` #0CFFFFFF, `SelectedFeedback` #18FFFFFF).
     Rectangle {
@@ -515,6 +523,7 @@ component Card inherits Rectangle {
         width: 112px;
         height: 16px;
         text: root.card.label;
+        opacity: root.content;
         font-size: Midnight.label;
         font-weight: Midnight.bold;
         color: Midnight.ink;
@@ -528,6 +537,7 @@ component Card inherits Rectangle {
         width: 112px;
         height: 14px;
         text: root.card.subtitle;
+        opacity: root.content;
         font-size: Midnight.caption;
         font-weight: Midnight.regular;
         color: Midnight.ink3;
@@ -630,6 +640,7 @@ component Card inherits Rectangle {
         ]
     }
     ta := TouchArea {
+        enabled: !root.card.leaving;
         property <bool> dragged;
         property <length> px;
         property <length> py;
@@ -739,14 +750,21 @@ export component Strip inherits Rectangle {
             wrap: word-wrap;
         }
     }
-    for card[i] in ClipboardBridge.cards: Card {
-        x: 20px + (ClipboardBridge.first-card + i) * 150px - ClipboardBridge.card-scroll;
-        y: 10px + self.rise;
-        opacity: self.shown;
-        card: card;
-        index: ClipboardBridge.first-card + i;
-        slot: i;
-        intro: root.intro;
+    for card[i] in ClipboardBridge.cards: Rectangle {
+        // The wrapper takes the motion Rust drives (glide, lift, scale, opacity); the card inside keeps its own press
+        // scale and entrance.
+        x: 20px + card.pos * 150px - ClipboardBridge.card-scroll + card.dx;
+        y: 10px + c.rise + card.dy;
+        width: 136px;
+        height: 144px;
+        opacity: c.shown * card.alpha;
+        transform-scale: card.scale;
+        c := Card {
+            card: card;
+            index: card.pos;
+            slot: i;
+            intro: root.intro;
+        }
     }
     EdgeFade {
         x: 0px;
