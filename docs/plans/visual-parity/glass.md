@@ -24,7 +24,7 @@ capture and optics code already lives in this repo (`vnotch-ffi::sys::m12::{magc
 | Outline / sheen | rim stack `MainWindow.xaml:940+` (depth rim, spectral split, Fresnel, glint) | edge + sheen approximation | kept; outline redrawn above the backdrop | partial (rim stack not ported) |
 | Grain overlay | `MainWindow.LiquidGlass.cs:211` opacity Noise*1.5 (CPU path) | none | not ported: needs a grain texture asset | open |
 | Touch light / interaction | `LiquidGlassInteractionController.cs` | none | not ported | open, needs pointer feed into the glass layer |
-| Idle cost | `Scheduling.cs` frame history, unchanged frames not re-presented, paused when hidden | n/a | frame hash (`frame_hash_128`): unchanged frames are not reprocessed, probe drops to 5 Hz after 3 unchanged frames; worker parks while the skin is off or the notch hidden; cap 30 fps | done |
+| Idle cost | `Scheduling.cs` frame history, unchanged frames not re-presented, paused when hidden | n/a | frame hash (`frame_hash_128`): unchanged frames are not reprocessed, probe drops to 5 Hz after 3 unchanged frames; worker parks while the skin is off or the notch hidden; cap 30 fps; with any frost (sigma >= 2 px) blur, refraction and upload run at half resolution, on the worker thread, with reused buffers (see "Per-frame cost") | done |
 | GPU path (`UseGpuRefraction`, `UseUltimateGpu`, D3D9/D3D11 presenter) | `LiquidGlassController.DesktopGpu.cs`, `Shaders/LiquidGlassRefraction.hlsl` | none | not ported: the Slint notch renders through femtovg/software, there is no D3D surface to present into; the CPU path is the original's own fallback | open |
 | Settings rows | `SettingsWindow.xaml:2496-2538` Blur 0-100, Refraction 0-150, Edge Bend 0-1000, Chrom 0-100, Distortion 0-100, Opacity 0-100 | removed ("needs a backdrop") | restored with the original ranges; Opacity back to 0-100 | done |
 | Hide from screen capture | `LiquidGlassController.cs:169` legacy, only Ghost mode hides windows | n/a | not needed: Magnifier/composite exclude the notch without hiding it | done (by design) |
@@ -44,5 +44,27 @@ the raw capture dumped with `VNOTCH_GLASS_DUMP`), so the 33 reprocessed frames w
 shows the notch is not in its own capture: the Magnification API excludes the notch window
 (`MagSetWindowFilterList`, the original's mechanism), so a self-capture loop cannot start.
 
-Open: process at half resolution (capture full, downsample before blur, let Slint scale the image up) to cut the
-per-frame cost (~30 ms CPU for a 1088x460 source) while the background keeps changing.
+## Per-frame cost (offline benchmark, notebook Core Ultra 7 256V)
+
+Why glass cost 15.3 % vs 5.6 %: the run-3 log shows 33 processed frames in 10 s, and one processed frame cost
+30.7 ms of process CPU (17.5 ms wall, rayon threads in parallel), so 3.3 frames/s x 30.7 ms = ~100 ms/s, the
+~10 % of a core the glass added. 14 of the 17.5 ms wall were the blur over the full 1088x460 capture: three
+horizontal passes on rayon and three vertical passes on the scalar, single-threaded kernel.
+
+Benchmark: `t.exe glass_backdrop::tests::bench --ignored --nocapture` with `VNOTCH_GLASS_BENCH=<capture png>`
+(input `refs/shots/glass/run3/capture-raw.png`, 1088x460 -> notch 960x332 at 200 %, default optics, sigma
+5.04 px), 200 frames, dev-fast build. Live per-stage totals: `VNOTCH_GLASS_STATS=1` (logged every 10 s).
+
+| ms/frame | wall | process CPU | blur | gather | convert | halve |
+|---|---|---|---|---|---|---|
+| before (full res, scalar vertical blur, new buffer per frame) | 17.5-20.0 | 30.7-33.4 | 13.7-15.7 | 2.1-2.4 | 1.5-1.6 | - |
+| full res, AVX2 + rayon kernels, reused buffer | 4.8-5.4 | 17.4-20.4 | 2.9-3.3 | 1.1-1.3 | 0.55-0.59 | - |
+| half res, kernels on rayon | 2.9-3.1 | 7.8-8.0 | 1.0-1.1 | 0.4 | 0.14-0.17 | 1.0-1.3 |
+| after: half res, kernels on the worker thread | 4.5-5.8 | 4.5-5.5 | 2.2-2.8 | 1.0-1.4 | 0.12-0.16 | 0.95-1.2 |
+
+The shipped path is the last row: it spends the least CPU (rayon's spin-wait cost more than it saved on a
+544x230 frame). Visual check on the same capture: the old pipeline's output is byte-identical to the new
+full-res path; half res vs full res differs by a mean 0.20/255 per channel, 0.024 % of channels by more than 8
+(`refs/shots/glass-perf/`). Below sigma 2 px (Blur under ~0.19 at 200 %) the full-res path stays, since a clear
+glass would visibly soften. Expected idle effect for run 3 [inference, not measured live]: 3.3 frames/s x
+~25 ms saved = ~8 % of a core less.
