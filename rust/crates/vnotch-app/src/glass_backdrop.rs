@@ -421,6 +421,10 @@ impl Worker {
                 if let Some(mag) = &self.mag {
                     mag.set_capture_enabled(false);
                 }
+                if is_live() {
+                    // A stale frame must not show when the notch comes back.
+                    self.post_live(false);
+                }
                 self.sample_rev = None;
                 sleep = Duration::MAX;
                 continue;
