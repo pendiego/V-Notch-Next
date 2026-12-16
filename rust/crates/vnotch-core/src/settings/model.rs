@@ -742,7 +742,7 @@ impl Default for NotchSettings {
             pill_show_ai: false,
             pill_ai_weekly: false,
             pill_ai_percent: true,
-            pill_ai_over_music: true,
+            pill_ai_over_music: false,
             pill_pet: false,
             pill_garland: false,
             pill_clock_seconds: false,

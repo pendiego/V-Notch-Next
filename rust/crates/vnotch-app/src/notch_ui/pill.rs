@@ -255,16 +255,11 @@ impl PillModel {
             return PillContent::Send;
         }
         let resting = self.resting_content();
-        if self.compact_shown.get() {
-            let rings = resting == PillContent::Ai
-                && crate::settings_ui::live::current().pill_ai_over_music;
-            return if rings {
-                PillContent::Ai
-            } else {
-                PillContent::Music
-            };
-        }
-        resting
+        over_music(
+            resting,
+            self.compact_shown.get(),
+            crate::settings_ui::live::current().pill_ai_over_music,
+        )
     }
 
     fn ai_pill_on(&self, cfg: &NotchSettings) -> bool {
@@ -386,6 +381,10 @@ impl PillModel {
         flags: crate::bluetooth_feed::NotchFlags,
         banner_active: bool,
     ) -> bool {
+        // Compact state follows the media, never the draw path: a takeover row skips `compact`.
+        if !flags.expanded {
+            self.update_compact(now_ms);
+        }
         self.sensors.tick();
         let mut changed = self.status.take_changed() | self.status.counting();
         {
@@ -740,7 +739,7 @@ impl PillModel {
     )]
     fn compact(&self, scene: &Scene<'_>) -> Result<Option<Thumb>> {
         let (cx, area) = (scene.cx, scene.area);
-        if !self.update_compact(scene.now) {
+        if !self.compact_shown.get() {
             return Ok(None);
         }
         let s = cx.scale();
@@ -842,5 +841,26 @@ impl PillModel {
         let music_drawn = self.content() == PillContent::Music;
         visualizer.set_visible(music_drawn);
         self.compact_shown.get()
+    }
+}
+
+/// Music replaces the resting content while a track shows, unless the AI rings are set to win.
+fn over_music(resting: PillContent, compact_shown: bool, ai_over_music: bool) -> PillContent {
+    match (compact_shown, resting == PillContent::Ai && ai_over_music) {
+        (false, _) | (true, true) => resting,
+        (true, false) => PillContent::Music,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn music_beats_ai_rings_unless_the_setting_says_otherwise() {
+        assert_eq!(over_music(PillContent::Ai, true, false), PillContent::Music);
+        assert_eq!(over_music(PillContent::Ai, true, true), PillContent::Ai);
+        assert_eq!(over_music(PillContent::Ai, false, false), PillContent::Ai);
+        assert_eq!(over_music(PillContent::Idle, true, true), PillContent::Music);
     }
 }
