@@ -74,6 +74,10 @@ const PROGRESS_MOVE: Anim = Anim::new(0.0, 1.0, 340.0, Ease::ExpOut(6.0));
 const CHIP_SLIDE: Anim = Anim::new(0.0, 1.0, 280.0, TRAY_OUT);
 const KNOB_SLIDE: Anim = Anim::new(0.0, 1.0, 180.0, Ease::CubicOut);
 const FILL_SLIDE: Anim = Anim::new(0.0, 1.0, 160.0, Ease::CubicOut);
+/// Volume bar thickness while hovered or dragged (C# `AnimateVolumeBarHover`: 1.5x in 200 ms, back in 160 ms).
+const BAR_IN: Anim = Anim::new(0.0, 1.0, 200.0, Ease::CubicOut);
+const BAR_OUT: Anim = Anim::new(0.0, 1.0, 160.0, Ease::CubicOut);
+const BAR_HOVER: f64 = 1.5;
 /// Caret blink half-period (Windows default).
 const CARET_BLINK_MS: f64 = 530.0;
 /// Step highlight opacity while hovered, and at the peak of a press flash.
@@ -221,6 +225,7 @@ struct StripMotion {
     knob: Motion,
     sync: Option<bool>,
     fill: Motion,
+    bar: Motion,
 }
 
 impl Default for StripMotion {
@@ -233,6 +238,7 @@ impl Default for StripMotion {
             knob: Motion::at(0.0),
             sync: None,
             fill: Motion::at(-1.0),
+            bar: Motion::at(1.0),
         }
     }
 }
@@ -374,12 +380,25 @@ impl TimerPage {
     /// The pointer is over `(x, y)` (DIPs from the notch's top-left) on the Timer page; returns
     /// whether a hovered control changed.
     pub fn hover(&self, x: f32, y: f32) -> bool {
-        self.set_hover(countdown_hit(x, y), noise_at(x, y))
+        let bar = self.hover_bar(in_volume(x, y));
+        self.set_hover(countdown_hit(x, y), noise_at(x, y)) || bar
+    }
+
+    /// Eases the volume bar's thickness toward its hovered (or dragged) or rest value; returns whether it moved.
+    fn hover_bar(&self, over: bool) -> bool {
+        let target = if over || self.dragging_volume.get() { BAR_HOVER } else { 1.0 };
+        let mut s = self.strip.borrow_mut();
+        if (s.bar.target() - target).abs() < 1e-9 {
+            return false;
+        }
+        let timing = if target > 1.0 { BAR_IN } else { BAR_OUT };
+        s.bar.to(now_ms(), target, timing);
+        true
     }
 
     /// The pointer left the page; returns whether a hover was cleared.
     pub fn leave(&self) -> bool {
-        let page = self.set_hover(None, None);
+        let page = self.set_hover(None, None) | self.hover_bar(false);
         let scaled = self.hover_pill_scale(false);
         self.hover_completion_button(None) || page || scaled
     }
@@ -618,6 +637,7 @@ impl TimerPage {
             s.selection_height,
             s.knob,
             s.fill,
+            s.bar,
         ]
         .iter()
         .any(|a| !a.done(now))

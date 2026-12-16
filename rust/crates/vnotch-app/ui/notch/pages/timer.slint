@@ -36,6 +36,8 @@ export struct TimerLook {
     fill: float,
     sync-on: bool,
     knob: length,
+    // Volume bar thickness factor.
+    bar: float,
 }
 
 export struct TimerChip {
@@ -539,9 +541,9 @@ export component TimerPage {
     }
     Rectangle {
         x: 46px;
-        y: 334px;
+        y: 336px - 2px * look.bar;
         width: 310px;
-        height: 4px;
+        height: 4px * look.bar;
         border-radius: self.height / 2;
         background: Midnight.track;
         if look.fill > 0: Rectangle {

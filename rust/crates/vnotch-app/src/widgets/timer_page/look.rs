@@ -62,6 +62,8 @@ pub(crate) struct Look {
     pub sync_on: bool,
     /// The sync knob's travel in DIPs.
     pub knob: f32,
+    /// Volume bar thickness factor, `1..=1.5`.
+    pub bar: f32,
 }
 
 /// The countdown-complete overlay at one instant, in DIPs relative to the pill's top-left.
@@ -171,6 +173,7 @@ impl TimerPage {
             fill,
             sync_on: state.sync_with_timer,
             knob,
+            bar: self.strip.borrow().bar.value(now) as f32,
         }
     }
 

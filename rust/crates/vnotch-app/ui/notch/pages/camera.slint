@@ -137,7 +137,9 @@ export component CameraPage {
         width: 36px;
         height: 36px;
         border-radius: self.height / 2;
-        background: Midnight.accent;
+        background: capture-ta.pressed ? Midnight.accent.darker(0.1) : capture-ta.has-hover ? Midnight.accent.brighter(0.1) : Midnight.accent;
+        transform-scale: capture-ta.pressed ? 0.92 : capture-ta.has-hover ? 1.04 : 1.0;
+        animate background, transform-scale { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         Rectangle {
             x: 11px;
             y: 11px;
@@ -146,7 +148,7 @@ export component CameraPage {
             border-radius: self.height / 2;
             background: Midnight.on-accent;
         }
-        TouchArea {
+        capture-ta := TouchArea {
             clicked => {
                 CameraBridge.capture();
             }
@@ -160,7 +162,9 @@ export component CameraPage {
         width: 32px;
         height: 32px;
         border-radius: self.height / 2;
-        background: Midnight.s2;
+        background: flip-ta.pressed ? Midnight.s1 : flip-ta.has-hover ? Midnight.s3 : Midnight.s2;
+        transform-scale: flip-ta.pressed ? 0.92 : 1.0;
+        animate background, transform-scale { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         Path {
             x: 8px;
             y: 8px;
@@ -171,7 +175,7 @@ export component CameraPage {
             commands: "M 2.5,6.85 L 10.4,6.85 L 7.8,4.25 A 1.15,1.15 0 0 1 9.4,2.65 L 13.95,7.2 A 1.15,1.15 0 0 1 13.95,8.8 L 9.4,13.35 A 1.15,1.15 0 0 1 7.8,11.75 L 10.4,9.15 L 2.5,9.15 A 1.15,1.15 0 0 1 2.5,6.85 Z";
             fill: Midnight.ink;
         }
-        TouchArea {
+        flip-ta := TouchArea {
             clicked => {
                 CameraBridge.flip();
             }
