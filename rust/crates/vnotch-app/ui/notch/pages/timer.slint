@@ -184,6 +184,8 @@ export component TimerPage {
         height: 218px;
         border-radius: Midnight.r-md;
         background: Midnight.s1;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
     }
     Text {
         x: 36px;
@@ -299,7 +301,18 @@ export component TimerPage {
             width: max(4px, parent.width * look.progress);
             height: 4px;
             border-radius: self.height / 2;
-            background: Midnight.accent;
+            background: @linear-gradient(90deg, Midnight.accent.mix(Midnight.white, 0.2) 0%, Midnight.accent 100%);
+            // The glowing head dot, only while a countdown has progress.
+            if look.progress > 0.001: Rectangle {
+                x: parent.width - 3px;
+                y: -0.5px;
+                width: 5px;
+                height: 5px;
+                border-radius: self.width / 2;
+                background: Midnight.accent.mix(Midnight.white, 0.4);
+                drop-shadow-color: Midnight.accent.transparentize(0.1);
+                drop-shadow-blur: 8px;
+            }
         }
     }
     // Start / pause.
@@ -309,7 +322,11 @@ export component TimerPage {
         width: 104px;
         height: 36px;
         border-radius: Midnight.r-md;
-        background: look.running ? Midnight.accent-soft : Midnight.accent;
+        background: look.running ? Midnight.accent-soft : @linear-gradient(180deg, Midnight.accent.mix(Midnight.white, 0.18) 0%, Midnight.accent 100%);
+        border-width: Midnight.bw;
+        border-color: look.running ? transparent : Midnight.hair-strong;
+        drop-shadow-color: look.running ? transparent : Midnight.accent.transparentize(0.6);
+        drop-shadow-blur: 16px;
         transform-scale: look.start-scale;
         Text {
             width: parent.width;
@@ -330,6 +347,8 @@ export component TimerPage {
         height: 36px;
         border-radius: self.width / 2;
         background: Midnight.s2;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair-strong;
         transform-scale: look.reset-scale;
         Rectangle {
             x: 12px;
@@ -351,6 +370,8 @@ export component TimerPage {
         Rectangle {
             border-radius: Midnight.r-md;
             background: Midnight.s2;
+            border-width: Midnight.bw;
+            border-color: Midnight.hair;
         }
         Rectangle {
             x: 0;
@@ -405,6 +426,8 @@ export component TimerPage {
         height: 218px;
         border-radius: Midnight.r-md;
         background: Midnight.s1;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
     }
     FlowRow {
         x: 326px;
