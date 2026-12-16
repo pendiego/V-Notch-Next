@@ -141,10 +141,10 @@ def over(c, bg):
     return mix(bg, c[:3], c[3] / 255)
 
 
-def alpha_for(c, bg, ratio, start):
-    """The lowest alpha from `start` at which `c` over `bg` reaches `ratio`."""
+def alpha_for(c, bgs, ratio, start):
+    """The lowest alpha from `start` at which `c` reaches `ratio` over every surface in `bgs`."""
     al = start
-    while al < 255 and contrast(over(c + (al,), bg), bg) < ratio:
+    while al < 255 and any(contrast(over(c + (al,), bg), bg) < ratio for bg in bgs):
         al += 1
     return al
 
@@ -173,13 +173,12 @@ def build(tid, t):
     accent = rgb(grad[0] if grad and grad[0].strip() else get(tid, t, "sidebar_title"))
     blk = (0, 0, 0)
     a = lambda c, al: c + (al,)
-    s2 = mix(s1, fg, .08)
+    s2, s3 = mix(s1, fg, .08), mix(s1, fg, .16)
     p = dict(
         id=tid, name=name,
-        s1=a(s1, 255), s2=a(s2, 255), s3=a(mix(s1, fg, .16), 255),
+        s1=a(s1, 255), s2=a(s2, 255), s3=a(s3, 255),
         hair=a(ink, 0x12), hair_strong=a(ink, 0x24), ink=a(ink, 255),
-        # Midnight's alphas where they read; more where a dimmer ink would fall under 4.5:1 / 3:1 on a raised surface.
-        ink2=a(ink, alpha_for(ink, s2, 4.5, 0xA6)), ink3=a(ink, alpha_for(ink, s2, 3.0, 0x5C)), track=a(ink, 0x1F),
+        ink2=a(ink, alpha_for(ink, (s1, s2, s3), 4.5, 0xA6)), ink3=a(ink, alpha_for(ink, (s1, s2, s3), 3.0, 0x5C)), track=a(ink, 0x1F),
         accent=a(accent, 255), on_accent=a(mix(s1, blk, .6), 255),
         ok=a(rgb(get(tid, t, "correct")), 255), warn=a(rgb(warn_hex), 255),
         danger=a(rgb(get(tid, t, "error")), 255),
@@ -187,14 +186,16 @@ def build(tid, t):
     )
     for key, (hex_, _) in OVERRIDES.get(tid, {}).items():
         p[key] = a(rgb(hex_), 255)
-    # Error text sits on cards: lift a dark theme red until it reads.
-    p["danger"] = a(lift(p["danger"][:3], s2, 4.5), 255)
+    danger = p["danger"][:3]
+    for bg in (s1, s2, s3):
+        danger = lift(danger, bg, 4.5)
+    p["danger"] = a(danger, 255)
     return p
 
 
 def color(c):
-    white = c[:3] == W  # pure white is written 255, as in the hand-written Midnight row
-    parts = [("255" if white else f"0x{v:02x}") for v in c[:3]]
+    write_255 = c[:3] == W
+    parts = [("255" if write_255 else f"0x{v:02x}") for v in c[:3]]
     parts.append("255" if c[3] == 255 else f"0x{c[3]:02x}")
     return f"Color({', '.join(parts)})"
 
@@ -212,10 +213,11 @@ def check(rows):
     assert len(set(ids)) == len(ids), "duplicate ids"
     for r in rows:
         assert contrast(r["ink"][:3], r["s1"][:3]) >= 7.0, f'{r["id"]}: ink contrast < 7:1'
-        s2 = r["s2"][:3]
-        assert contrast(over(r["ink2"], s2), s2) >= 4.5, f'{r["id"]}: ink2 on s2 < 4.5:1'
-        assert contrast(over(r["ink3"], s2), s2) >= 3.0, f'{r["id"]}: ink3 on s2 < 3:1'
-        assert contrast(r["danger"][:3], s2) >= 4.5, f'{r["id"]}: danger on s2 < 4.5:1'
+        for f in ("s1", "s2", "s3"):
+            bg = r[f][:3]
+            assert contrast(over(r["ink2"], bg), bg) >= 4.5, f'{r["id"]}: ink2 on {f} < 4.5:1'
+            assert contrast(over(r["ink3"], bg), bg) >= 3.0, f'{r["id"]}: ink3 on {f} < 3:1'
+            assert contrast(r["danger"][:3], bg) >= 4.5, f'{r["id"]}: danger on {f} < 4.5:1'
         assert all(0 <= v <= 255 for f in FIELDS for v in r[f]), r["id"]
 
 
@@ -230,7 +232,6 @@ def main():
     rows.sort(key=lambda r: r["name"].lower())
     rows.insert(0, MIDNIGHT)
     check(rows)
-    # warn source notes live in THEMES; emit them as comments above each row
     parts = []
     for r in rows:
         note = THEMES.get(r["id"])

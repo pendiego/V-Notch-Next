@@ -15,16 +15,26 @@ use crate::draw::Color;
 /// Index into [`PALETTES`] of the active theme.
 static THEME: AtomicUsize = AtomicUsize::new(0);
 
+/// Index into [`PALETTES`] of the theme `id`; an unknown id is Midnight's.
+fn index_of(id: &str) -> usize {
+    PALETTES.iter().position(|p| p.id.eq_ignore_ascii_case(id)).unwrap_or(0)
+}
+
+/// The colours of the theme `id`; an unknown id is Midnight.
+#[must_use]
+pub fn by_id(id: &str) -> &'static Palette {
+    &PALETTES[index_of(id)]
+}
+
 /// Activates the theme `id`; an unknown id falls back to Midnight.
 pub fn set_theme(id: &str) {
-    let at = PALETTES.iter().position(|p| p.id.eq_ignore_ascii_case(id)).unwrap_or(0);
-    THEME.store(at, Ordering::Relaxed);
+    THEME.store(index_of(id), Ordering::Relaxed);
 }
 
 /// The active theme's colours.
 #[must_use]
 pub fn palette() -> &'static Palette {
-    &PALETTES[THEME.load(Ordering::Relaxed).min(PALETTES.len() - 1)]
+    &PALETTES[THEME.load(Ordering::Relaxed)]
 }
 
 /// Primary text and icons.

@@ -13,6 +13,10 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+use super::base64::{protect_string, unprotect_string};
+use crate::error::VnCoreError;
+use crate::seam::SecretProtector;
+
 /// An explicit `null` theme is the default one, like an absent key.
 fn deserialize_null_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(|| DEFAULT_THEME.to_owned()))
@@ -20,10 +24,6 @@ fn deserialize_null_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<
 
 /// Id of the default colour theme (`Midnight`).
 pub const DEFAULT_THEME: &str = "midnight";
-
-use super::base64::{protect_string, unprotect_string};
-use crate::error::VnCoreError;
-use crate::seam::SecretProtector;
 
 /// Current settings schema version matching `SettingsMigrator.CurrentVersion`.
 pub const CURRENT_SETTINGS_VERSION: i32 = 15;

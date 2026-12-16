@@ -418,14 +418,10 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
             };
         }
         Control::Accent => {
-            // The Default swatch is the draft theme's own accent.
-            let themes = crate::theme::PALETTES;
-            let theme = themes
-                .iter()
-                .find(|p| p.id.eq_ignore_ascii_case(&ui.draft.theme))
-                .unwrap_or(&themes[0]);
+            let theme_accent = crate::theme::by_id(&ui.draft.theme).accent;
             view.swatches = edit::ACCENTS.iter().map(|(_, rgb)| *rgb).collect();
-            view.swatches[0] = (theme.accent.0, theme.accent.1, theme.accent.2);
+            view.swatches[edit::accent_index("default")] =
+                (theme_accent.0, theme_accent.1, theme_accent.2);
             view.selected = edit::accent_index(&ui.draft.accent_color);
         }
         Control::NavTabs => {
