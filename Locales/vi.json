@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "Tự động đóng thông báo sau thời gian đã thiết lập.",
   "aiUsage.title": "Gói đăng ký AI",
   "aiUsage.enable": "Theo dõi hạn mức AI",
-  "aiUsage.hint": "Tự động hiển thị hạn mức của tài khoản đã đăng nhập Codex và Claude Code.",
+  "aiUsage.hint": "Hiển thị hạn mức của các tài khoản Codex, Claude Code và Antigravity đã đăng nhập. V-Notch đọc chúng bằng cách chạy lệnh usage của từng công cụ ở chế độ nền: không mở cửa sổ nào, không gửi gì tới mô hình và các lần chạy này không bao giờ cập nhật công cụ.",
   "aiUsage.trackCodex": "Dùng tài khoản đã đăng nhập Codex",
   "aiUsage.trackClaude": "Đọc hạn mức Claude Code",
   "aiUsage.refresh": "Cập nhật hạn mức",

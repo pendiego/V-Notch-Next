@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "Benachrichtigungen nach der festgelegten Zeit automatisch ausblenden.",
   "aiUsage.title": "KI-Abonnements",
   "aiUsage.enable": "KI-Kontolimits verfolgen",
-  "aiUsage.hint": "Liest Abolimits von Codex und Claude Code. Codex nutzt die bestehende Anmeldung; Claude benötigt die lokale Brücke unten. Die Online-KI-Berechtigung steuert Codex-Abfragen.",
+  "aiUsage.hint": "Zeigt die Limits deiner angemeldeten Codex-, Claude-Code- und Antigravity-Konten. V-Notch liest sie, indem es den Usage-Befehl jedes Tools im Hintergrund ausführt: Es öffnet sich kein Fenster, nichts wird an die Modelle gesendet, und diese Aufrufe aktualisieren die Tools nie.",
   "aiUsage.trackCodex": "Angemeldetes Codex-Konto nutzen",
   "aiUsage.trackClaude": "Claude-Code-Limits lesen",
   "aiUsage.refresh": "Limits aktualisieren",

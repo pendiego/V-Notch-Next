@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "तय समय के बाद सूचनाओं को अपने आप छिपाएं।",
   "aiUsage.title": "AI सदस्यताएँ",
   "aiUsage.enable": "AI खातों की सीमाएँ ट्रैक करें",
-  "aiUsage.hint": "Codex और Claude Code की सदस्यता सीमाएँ पढ़ें। Codex मौजूदा साइन-इन का उपयोग करता है; Claude को नीचे दिया स्थानीय ब्रिज चाहिए। ऑनलाइन AI अनुमति Codex की जाँच नियंत्रित करती है।",
+  "aiUsage.hint": "आपके साइन-इन किए गए Codex, Claude Code और Antigravity खातों की सीमाएँ दिखाता है। V-Notch हर टूल का उपयोग कमांड पृष्ठभूमि में चलाकर इन्हें पढ़ता है: कोई विंडो नहीं खुलती, मॉडल को कुछ नहीं भेजा जाता, और ये रन टूल को कभी अपडेट नहीं करते।",
   "aiUsage.trackCodex": "साइन-इन किए गए Codex खाते का उपयोग करें",
   "aiUsage.trackClaude": "Claude Code की सीमाएँ पढ़ें",
   "aiUsage.refresh": "सीमाएँ ताज़ा करें",

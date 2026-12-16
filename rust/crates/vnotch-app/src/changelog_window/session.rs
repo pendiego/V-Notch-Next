@@ -13,11 +13,13 @@ use windows_sys::Win32::Foundation::HWND;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_RESTORE, SetForegroundWindow, ShowWindow};
 
+use vnotch_core::updater::{NoteBlockKind, NoteTone};
+
 use super::model::Scene;
 use super::page::WhatsNew;
 use crate::i18n;
 use crate::log;
-use crate::slint_ui::generated::{WhatsNewBridge, WhatsNewWindow};
+use crate::slint_ui::generated::{NoteBlockItem, WhatsNewBridge, WhatsNewWindow};
 use crate::slint_ui::native;
 use crate::updates::UpdateService;
 
@@ -175,7 +177,26 @@ pub(super) fn apply(view: &WhatsNewWindow, scene: &Scene) {
     let badges: Vec<SharedString> = scene.badges.iter().map(|b| b.as_str().into()).collect();
     view.set_badges(ModelRc::new(VecModel::from(badges)));
     view.set_date(scene.date.as_str().into());
-    view.set_notes(scene.notes.as_str().into());
+    let note_blocks: Vec<NoteBlockItem> = scene
+        .note_blocks
+        .iter()
+        .map(|block| NoteBlockItem {
+            kind: match block.kind {
+                NoteBlockKind::Heading => 0,
+                NoteBlockKind::Bullet => 1,
+                NoteBlockKind::Paragraph => 2,
+            },
+            tone: match block.tone {
+                NoteTone::Neutral => 0,
+                NoteTone::Accent => 1,
+                NoteTone::Ok => 2,
+                NoteTone::Warn => 3,
+                NoteTone::Danger => 4,
+            },
+            text: block.text.as_str().into(),
+        })
+        .collect();
+    view.set_note_blocks(ModelRc::new(VecModel::from(note_blocks)));
     view.set_has_list(scene.has_list);
     view.set_counter(scene.counter.as_str().into());
     view.set_newer_enabled(scene.newer_enabled);

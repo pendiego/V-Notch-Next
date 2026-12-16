@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "Ayarlanan süreden sonra bildirimleri otomatik olarak gizler.",
   "aiUsage.title": "AI Abonelikleri",
   "aiUsage.enable": "Yapay zekâ hesap limitlerini izle",
-  "aiUsage.hint": "Codex ve Claude Code abonelik limitlerini okur. Codex mevcut oturumu kullanır; Claude aşağıdaki yerel köprüyü gerektirir. Çevrimiçi yapay zekâ izni Codex sorgularını denetler.",
+  "aiUsage.hint": "Oturum açılmış Codex, Claude Code ve Antigravity hesaplarınızın limitlerini gösterir. V-Notch bunları her aracın kullanım komutunu arka planda çalıştırarak okur: hiçbir pencere açılmaz, modellere hiçbir şey gönderilmez ve bu çalıştırmalar araçları asla güncellemez.",
   "aiUsage.trackCodex": "Oturum açılmış Codex hesabını kullan",
   "aiUsage.trackClaude": "Claude Code limitlerini oku",
   "aiUsage.refresh": "Limitleri yenile",

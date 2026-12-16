@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "إخفاء الإشعارات تلقائياً بعد الوقت المحدد.",
   "aiUsage.title": "اشتراكات الذكاء الاصطناعي",
   "aiUsage.enable": "تتبع حدود حسابات الذكاء الاصطناعي",
-  "aiUsage.hint": "قراءة حدود اشتراك Codex وClaude Code. يستخدم Codex تسجيل الدخول الحالي؛ ويحتاج Claude إلى الجسر المحلي أدناه. يتحكم إذن الذكاء الاصطناعي عبر الإنترنت في استعلامات Codex.",
+  "aiUsage.hint": "يعرض حدود حساباتك المسجّلة في Codex وClaude Code وAntigravity. يقرأها V-Notch بتشغيل أمر الاستخدام لكل أداة في الخلفية: لا تُفتح أي نافذة، ولا يُرسل شيء إلى النماذج، ولا تُحدِّث هذه العمليات الأدوات أبدًا.",
   "aiUsage.trackCodex": "استخدام حساب Codex المسجل",
   "aiUsage.trackClaude": "قراءة حدود Claude Code",
   "aiUsage.refresh": "تحديث الحدود",

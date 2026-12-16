@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "設定した時間の経過後に通知を自動で非表示にします。",
   "aiUsage.title": "AI サブスクリプション",
   "aiUsage.enable": "AI アカウントの上限を追跡",
-  "aiUsage.hint": "Codex と Claude Code のプラン上限を表示します。Codex は既存のログインを使い、Claude は下記のローカルブリッジが必要です。Codex の更新にはオンライン AI の許可が必要です。",
+  "aiUsage.hint": "サインイン済みの Codex、Claude Code、Antigravity アカウントの上限を表示します。V-Notch は各ツールの使用量コマンドをバックグラウンドで実行して読み取ります。ウィンドウは開かず、モデルには何も送信されず、この実行でツールが更新されることもありません。",
   "aiUsage.trackCodex": "ログイン済みの Codex アカウントを使う",
   "aiUsage.trackClaude": "Claude Code の上限を取得",
   "aiUsage.refresh": "上限を更新",

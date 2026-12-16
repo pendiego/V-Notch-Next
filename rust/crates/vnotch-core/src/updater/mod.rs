@@ -2,6 +2,7 @@
 
 pub mod changelog;
 pub mod feed;
+pub mod notes;
 pub mod security;
 pub mod version;
 
@@ -14,6 +15,7 @@ pub use feed::{
     parse_atom_feed, parse_atom_feed_to_json, parse_atom_releases, parse_github_releases_json,
     select_release_assets,
 };
+pub use notes::{NoteBlock, NoteBlockKind, NoteTone, parse_release_notes};
 pub use security::{
     MANIFEST_SIGNATURE_BYTES, MANIFEST_SUFFIX, MAXIMUM_INSTALLER_BYTES, MAXIMUM_MANIFEST_BYTES,
     ManifestVerifyContext, ManifestVerifyInput, SIGNATURE_SUFFIX, SignedUpdateManifest,

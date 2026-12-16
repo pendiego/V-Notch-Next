@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "Oculta las notificaciones automáticamente tras el tiempo configurado.",
   "aiUsage.title": "Suscripciones de IA",
   "aiUsage.enable": "Seguir límites de cuentas de IA",
-  "aiUsage.hint": "Lee los límites de Codex y Claude Code. Codex usa tu sesión actual; Claude necesita el puente local de abajo. El permiso de IA en línea controla las consultas a Codex.",
+  "aiUsage.hint": "Muestra los límites de tus cuentas de Codex, Claude Code y Antigravity. V-Notch los lee ejecutando el comando de uso de cada herramienta en segundo plano: no se abre ninguna ventana, no se envía nada a los modelos y estas ejecuciones nunca actualizan las herramientas.",
   "aiUsage.trackCodex": "Usar la cuenta conectada a Codex",
   "aiUsage.trackClaude": "Leer límites de Claude Code",
   "aiUsage.refresh": "Actualizar límites",

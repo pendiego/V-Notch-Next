@@ -1195,7 +1195,7 @@
   "tooltip.autoDismissNotify": "Verberg meldingen automatisch na de ingestelde tijd.",
   "aiUsage.title": "AI-abonnementen",
   "aiUsage.enable": "Limieten van AI-accounts volgen",
-  "aiUsage.hint": "Leest abonnementslimieten van Codex en Claude Code. Codex gebruikt je bestaande aanmelding; Claude heeft de lokale brug hieronder nodig. Online-AI-toestemming regelt Codex-verzoeken.",
+  "aiUsage.hint": "Toont de limieten van je aangemelde Codex-, Claude Code- en Antigravity-accounts. V-Notch leest ze door het usage-commando van elke tool op de achtergrond uit te voeren: er opent geen venster, er gaat niets naar de modellen en deze runs werken de tools nooit bij.",
   "aiUsage.trackCodex": "Aangemeld Codex-account gebruiken",
   "aiUsage.trackClaude": "Claude Code-limieten lezen",
   "aiUsage.refresh": "Limieten vernieuwen",

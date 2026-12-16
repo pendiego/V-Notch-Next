@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use vnotch_core::updater::{ChangelogEntry, ReleaseInfo};
+use vnotch_core::updater::{ChangelogEntry, NoteBlock, ReleaseInfo};
 
 use crate::i18n;
 use crate::updates::{CheckState, DownloadState, UpdateState};
@@ -194,8 +194,8 @@ pub(super) struct Scene {
     pub badges: Vec<String>,
     /// Short date of the selected release; empty when unknown.
     pub date: String,
-    /// Plain-text notes of the selected release.
-    pub notes: String,
+    /// Structured release-note blocks of the selected release.
+    pub note_blocks: Vec<NoteBlock>,
     /// Whether the changelog has at least one release; the release header and footer show only then.
     pub has_list: bool,
     /// `n/total`, with `+` while more pages exist; empty without entries.
@@ -210,8 +210,8 @@ pub(super) struct Scene {
 pub(super) struct Input<'a> {
     /// Index of the selected release.
     pub selected: usize,
-    /// Plain-text notes of the selected release.
-    pub notes: &'a str,
+    /// Structured release-note blocks of the selected release.
+    pub note_blocks: &'a [NoteBlock],
     /// Failure of the latest update action, if any.
     pub action_error: Option<&'a str>,
     /// Whether local-only mode is on.
@@ -240,7 +240,7 @@ pub(super) fn scene(state: &UpdateState, input: &Input<'_>) -> Scene {
         date: entry
             .and_then(|entry| entry.date.as_deref())
             .map_or_else(String::new, |iso| short_date(iso).to_owned()),
-        notes: input.notes.to_owned(),
+        note_blocks: input.note_blocks.to_vec(),
         has_list: len > 0,
         counter: counter(len, input.selected, next_page),
         newer_enabled: input.selected > 0,
@@ -298,12 +298,12 @@ mod tests {
 
     #[test]
     fn counter_and_arrows_follow_the_selection() {
-        let last = show(&listed(&["v3", "v2", "v1"], 0), 2, "", false);
+        let last = show(&listed(&["v3", "v2", "v1"], 0), 2, &[], false);
         assert_eq!(last.counter, "3/3");
         assert!(last.newer_enabled);
         assert!(!last.older_enabled);
 
-        let more = show(&listed(&["v3", "v2", "v1"], 2), 2, "", false);
+        let more = show(&listed(&["v3", "v2", "v1"], 2), 2, &[], false);
         assert_eq!(more.counter, "3/3+");
         assert!(more.older_enabled);
     }
@@ -311,20 +311,25 @@ mod tests {
     #[test]
     fn message_is_empty_when_an_entry_is_selected() {
         let state = listed(&["v1"], 0);
-        assert_eq!(show(&state, 0, "notes for v1", false).message, "");
+        assert_eq!(show(&state, 0, &[], false).message, "");
     }
 
     #[test]
     fn local_only_replaces_the_body_with_a_message() {
-        let shown = show(&UpdateState::default(), 0, "", true);
+        let shown = show(&UpdateState::default(), 0, &[], true);
         assert_ne!(shown.message, "");
         assert!(!shown.has_list);
     }
 
-    fn show(state: &UpdateState, selected: usize, notes: &str, local_only: bool) -> Scene {
+    fn show(
+        state: &UpdateState,
+        selected: usize,
+        note_blocks: &[NoteBlock],
+        local_only: bool,
+    ) -> Scene {
         let input = Input {
             selected,
-            notes,
+            note_blocks,
             action_error: None,
             local_only,
         };

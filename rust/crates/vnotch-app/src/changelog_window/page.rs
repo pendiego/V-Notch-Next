@@ -6,9 +6,8 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
-use vnotch_core::updater::ReleaseInfo;
+use vnotch_core::updater::{NoteBlock, ReleaseInfo, parse_release_notes};
 
-use super::markdown;
 use super::model::{self, Scene, UpdateAction};
 use super::request_page;
 use crate::updates::{self, CheckState, UpdateService, UpdateState};
@@ -28,11 +27,11 @@ pub(super) struct WhatsNew {
     action_error: RefCell<Option<String>>,
 }
 
-/// Plain-text notes of the selected release, keyed by selection and list length.
+/// Parsed release-note blocks of the selected release, keyed by selection and list length.
 #[derive(Default)]
 struct NotesCache {
     key: Option<(usize, usize)>,
-    text: String,
+    blocks: Vec<NoteBlock>,
 }
 
 impl WhatsNew {
@@ -107,11 +106,11 @@ impl WhatsNew {
             return;
         }
         cache.key = Some((selected, len));
-        cache.text = state
+        cache.blocks = state
             .changelog
             .as_ref()
             .and_then(|list| list.entries.get(selected))
-            .map_or_else(String::new, |entry| markdown::plain_text(&entry.content));
+            .map_or_else(Vec::new, |entry| parse_release_notes(&entry.content));
     }
 
     fn log_check_transition(&self, state: &UpdateState) {
@@ -167,7 +166,7 @@ impl WhatsNew {
         let error = self.action_error.borrow();
         let input = model::Input {
             selected: self.selected.get(),
-            notes: &notes.text,
+            note_blocks: &notes.blocks,
             action_error: error.as_deref(),
             local_only: self.local_only,
         };

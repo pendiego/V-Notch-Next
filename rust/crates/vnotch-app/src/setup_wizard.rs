@@ -156,11 +156,23 @@ fn page_index(key: &str) -> std::result::Result<usize, String> {
 }
 
 /// Docs installed next to the staged `V-Notch.exe`, embedded so a standalone setup exe (no files
-/// beside it) installs the same set as the portable zip and keeps an upgrade from pruning them.
-const PAYLOAD_DOCS: [(&str, &[u8]); 3] = [
+/// beside it) installs the same set as the portable zip and keeps an upgrade from pruning them. The
+/// legal texts keep the repository's `docs/` layout so their relative links resolve.
+const PAYLOAD_DOCS: [(&str, &[u8]); 14] = [
     ("LICENSE", include_bytes!("../../../../LICENSE")),
     ("NOTICE", include_bytes!("../../../../NOTICE")),
     ("README.md", include_bytes!("../../../../README.md")),
+    ("docs/THIRD_PARTY_NOTICES.md", include_bytes!("../../../../docs/THIRD_PARTY_NOTICES.md")),
+    ("docs/PRIVACY_POLICY.md", include_bytes!("../../../../docs/PRIVACY_POLICY.md")),
+    ("docs/PRIVACY_POLICY_PT.md", include_bytes!("../../../../docs/PRIVACY_POLICY_PT.md")),
+    ("docs/PRIVACY_POLICY_VI.md", include_bytes!("../../../../docs/PRIVACY_POLICY_VI.md")),
+    ("docs/TERMS_OF_SERVICE.md", include_bytes!("../../../../docs/TERMS_OF_SERVICE.md")),
+    ("docs/TERMS_OF_SERVICE_PT.md", include_bytes!("../../../../docs/TERMS_OF_SERVICE_PT.md")),
+    ("docs/TERMS_OF_SERVICE_VI.md", include_bytes!("../../../../docs/TERMS_OF_SERVICE_VI.md")),
+    ("docs/wireless-protocol-sources.md", include_bytes!("../../../../docs/wireless-protocol-sources.md")),
+    ("docs/licenses/Lucide-ISC.txt", include_bytes!("../../../../docs/licenses/Lucide-ISC.txt")),
+    ("docs/licenses/PhosphorIcons-MIT.txt", include_bytes!("../../../../docs/licenses/PhosphorIcons-MIT.txt")),
+    ("docs/licenses/RUST_CRATES.txt", include_bytes!("../../../../docs/licenses/RUST_CRATES.txt")),
 ];
 
 /// A staging directory the wizard removes when it is dropped, whichever way it exits.
@@ -228,7 +240,11 @@ pub fn stage_payload(exe: &Path, temp_root: &Path) -> io::Result<PathBuf> {
 fn copy_payload(exe: &Path, dir: &Path) -> io::Result<()> {
     fs::copy(exe, dir.join(APP_EXE_NAME))?;
     for (name, bytes) in PAYLOAD_DOCS {
-        fs::write(dir.join(name), bytes)?;
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, bytes)?;
     }
     Ok(())
 }
