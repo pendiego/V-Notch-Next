@@ -187,6 +187,8 @@ export component TranslationWindow inherits Window {
     in property <[string]> buttons;
     // The window is up and its entrance may run.
     in property <bool> go;
+    // The window is fading out; Rust hides it once that is over (C# `Dismiss`: 140 ms fade, 10 DIPs to the left).
+    in property <bool> leaving;
 
     // Gives the input the keyboard focus.
     public function focus-input() {
@@ -212,9 +214,27 @@ export component TranslationWindow inherits Window {
     property <float> intro: root.go ? 1 : 0;
     // ds-allow: C# popup entrance 260 ms
     animate intro { duration: root.go ? 260ms : 0ms; easing: Midnight.ease-out; }
+    property <float> exit: root.leaving ? 1 : 0;
+    // ds-allow: C# popup exit 140 ms
+    animate exit { duration: root.leaving ? 140ms : 0ms; easing: Midnight.ease-out; }
+    // A new result fades and rises in (C# `TextReveal`, as one beat instead of per chunk): Rust bumps `result-rev`,
+    // the text drops to its start state, and 30 ms later eases to rest.
+    property <bool> revealed: true;
+    changed result-rev => {
+        root.revealed = false;
+        settle.running = true;
+    }
+    settle := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            root.revealed = true;
+            self.running = false;
+        }
+    }
     Rectangle {
-        x: (root.intro - 1) * 24px;
-        opacity: root.intro;
+        x: (root.intro - 1) * 24px - root.exit * 10px;
+        opacity: root.intro * (1 - root.exit);
         Rectangle {
             // ds-allow: translation window corner, one-off
             border-radius: 22px;
@@ -466,36 +486,68 @@ export component TranslationWindow inherits Window {
                 }
             }
 
-            if root.has-result : Flickable {
-                // Scrolls back to the top for every new result.
-                property <int> rev: root.result-rev;
-
-                changed rev => {
-                    self.content-y = 0px;
-                }
-
+            if root.has-result : Rectangle {
                 x: 14px;
                 y: 30px;
                 width: parent.width - 28px;
                 height: 56px;
-                content-width: self.width;
-                content-height: max(result-text.preferred-height, self.height);
+                clip: true;
+                flick := Flickable {
+                    // Scrolls back to the top for every new result.
+                    property <int> rev: root.result-rev;
+                    property <float> reveal: root.revealed ? 1 : 0;
+                    // ds-allow: C# text reveal
+                    animate reveal { duration: root.revealed ? 260ms : 0ms; easing: Midnight.ease-out; }
+                    opacity: self.reveal;
 
-                result-text := Text {
-                    width: parent.content-width;
-                    text: root.result;
-                    wrap: word-wrap;
-                    color: Midnight.ink;
-                    font-size: root.result-long ? Midnight.body : Midnight.title;
-                    font-weight: Midnight.bold;
-                }
-
-                TouchArea {
-                    width: parent.content-width;
-                    height: parent.content-height;
-                    clicked => {
-                        TranslationBridge.copy-result();
+                    changed rev => {
+                        self.content-y = 0px;
                     }
+
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: self.width;
+                    content-height: max(result-text.preferred-height, self.height);
+
+                    result-text := Text {
+                        y: (1 - flick.reveal) * 6px;
+                        width: parent.content-width;
+                        text: root.result;
+                        wrap: word-wrap;
+                        color: Midnight.ink;
+                        font-size: root.result-long ? Midnight.body : Midnight.title;
+                        font-weight: Midnight.bold;
+                    }
+
+                    TouchArea {
+                        width: parent.content-width;
+                        height: parent.content-height;
+                        clicked => {
+                            TranslationBridge.copy-result();
+                        }
+                    }
+                }
+                // Edge fades over a result that scrolls (C# `ScrollFades`: 28 DIPs, 180 ms).
+                property <float> fade-top: flick.content-y < -0.5px ? 1 : 0;
+                property <float> fade-bottom: flick.content-y + flick.content-height - flick.height > 0.5px ? 1 : 0;
+                // ds-allow: C# scroll fades 180 ms
+                animate fade-top { duration: 180ms; easing: ease-in-out-sine; }
+                // ds-allow: C# scroll fades 180 ms
+                animate fade-bottom { duration: 180ms; easing: ease-in-out-sine; }
+                Rectangle {
+                    width: parent.width;
+                    height: 28px;
+                    opacity: parent.fade-top;
+                    background: @linear-gradient(180deg, Midnight.s2 0%, transparent 100%);
+                }
+                Rectangle {
+                    y: parent.height - 28px;
+                    width: parent.width;
+                    height: 28px;
+                    opacity: parent.fade-bottom;
+                    background: @linear-gradient(0deg, Midnight.s2 0%, transparent 100%);
                 }
             }
         }
