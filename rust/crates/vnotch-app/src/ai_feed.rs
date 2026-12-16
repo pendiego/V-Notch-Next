@@ -509,6 +509,8 @@ fn start_agy_usage() -> Option<(std::process::Child, std::sync::mpsc::Receiver<S
 
     let spawned = Command::new(agy_executable())
         .args(["-p", "/usage", "--print-timeout", "30s"])
+        // The updater agy starts every 15 min gets its own console, which pops up a terminal window.
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
