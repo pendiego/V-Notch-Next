@@ -453,6 +453,26 @@ const APPEARANCE: &[Row] = &[
         .shown(ultimate)
         .child(),
     glass_slider!(
+        "settings.glass.blur",
+        blur_amount,
+        glass_percent(0.0, 100.0, 5.0)
+    ),
+    glass_slider!(
+        "settings.glass.refraction",
+        refraction,
+        glass_percent(0.0, 150.0, 5.0)
+    ),
+    glass_slider!(
+        "settings.glass.edgeBend",
+        edge_bend,
+        glass_percent(0.0, 1000.0, 10.0)
+    ),
+    glass_slider!(
+        "settings.glass.chrom",
+        chromatic_aberration,
+        glass_percent(0.0, 100.0, 2.0)
+    ),
+    glass_slider!(
         "settings.glass.edgeHighlight",
         edge_highlight,
         glass_percent(0.0, 100.0, 2.0)
@@ -468,6 +488,11 @@ const APPEARANCE: &[Row] = &[
         glass_percent(0.0, 100.0, 2.0)
     ),
     glass_slider!(
+        "settings.glass.distortion",
+        distortion,
+        glass_percent(0.0, 100.0, 2.0)
+    ),
+    glass_slider!(
         "settings.glass.zRadius",
         z_radius,
         glass_percent(5.0, 60.0, 1.0)
@@ -475,7 +500,7 @@ const APPEARANCE: &[Row] = &[
     glass_slider!(
         "settings.glass.opacity",
         opacity,
-        glass_percent(crate::glass::MIN_BODY_ALPHA * 100.0, 100.0, 5.0)
+        glass_percent(0.0, 100.0, 5.0)
     ),
     glass_slider!(
         "settings.glass.saturation",
