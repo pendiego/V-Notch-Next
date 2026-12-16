@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::power::battery::BatterySnapshot;
 
@@ -111,6 +111,7 @@ fn row_data(row: &BatteryRow) -> BatteryRowData {
         },
         is_pc: row.kind == BatteryKind::Pc,
         fill: row.percent.map_or(-1.0, |p| f32::from(p) / 100.0),
+        pct: row.percent.map_or(-1, i32::from),
         device_icon: device_icon(row).into(),
         level_icon: level_icon(row).into(),
     }
@@ -192,7 +193,9 @@ impl NotchPage for Battery {
             let bridge = cx.ui.global::<BatteryBridge<'_>>();
             let data: Vec<BatteryRowData> = visible.iter().map(row_data).collect();
             let wide = self.rows.len() <= PER_COLUMN;
-            bridge.set_rows(ModelRc::new(VecModel::from(data)));
+            if let Some(model) = super::put_rows(&bridge.get_rows(), data) {
+                bridge.set_rows(model);
+            }
             bridge.set_wide(wide);
             bridge.set_loading(self.loading);
             bridge.set_searching(self.searching);

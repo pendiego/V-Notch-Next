@@ -109,6 +109,13 @@ export global Midnight {
     out property <duration> dur-swell-out: 250ms;
     out property <duration> dur-press: 75ms;
     out property <duration> dur-none: 0ms;
+    // C# `NumberFlowText` (`_dur500`, `_easeUiOut`), the popup row reveal (280 ms, 20 ms step) and the popup spring.
+    out property <duration> dur-flow: 500ms;
+    out property <duration> dur-reveal: 280ms;
+    out property <duration> dur-reveal-step: 20ms;
+    out property <easing> ease-ui-out: cubic-bezier(0.23, 1, 0.32, 1);
+    // ExpOut5: `1 - 2^(-5t)` approximated by the same cubic the audio mixer reveal uses.
+    out property <easing> ease-exp-out: cubic-bezier(0.16, 1, 0.3, 1);
     out property <easing> ease-out: cubic-bezier(0.32, 0.72, 0, 1);
     // WPF `CubicEase` in-out and `BackEase` out (amplitude 0.32): a fill following a reading; an icon swelling under the pointer.
     out property <easing> ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);

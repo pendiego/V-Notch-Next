@@ -1281,6 +1281,7 @@ impl Audio {
             kind: row.kind,
             label: row.label.into(),
             label_max: row.label_max,
+            pct: row.percent.trim_end_matches('%').parse().unwrap_or(-1),
             percent: row.percent.into(),
             muted: row.muted,
             fill_w: row.fill_w,
