@@ -60,7 +60,7 @@ Around the pages:
 - **Folded pill:** shows what matters at a glance (music, timer, charging, weather, privacy indicators) with a liquid animation.
 - **Dynamic Island mode** and a **Liquid Glass** skin with adjustable bevel and refraction.
 - **Spotlight search**, **live translation** (see [Translation](docs/TRANSLATION_LITE.md): offline, CPU-only) and an **agent card** that answers Claude Code / Codex permission requests from the notch.
-- **Voice typing:** press a shortcut, speak, and the text is typed into the active app. Runs on this PC with Whisper (whisper.cpp); you pick a model (Tiny to Large v3 Turbo, 30 to 570 MB) and it is installed from Settings only after you confirm.
+- **Voice typing:** press a shortcut, speak, and the text is typed into the active app. Runs on this PC with Whisper (OpenVINO on an Intel NPU from `storage.openvinotoolkit.org`, whisper.cpp with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` from `api.nuget.org` on Vulkan 1.2+ GPUs, or topology-tuned whisper.cpp on CPU from GitHub, with models from Hugging Face); you pick a model (Tiny to Large v3 Turbo, 30 to 570 MB) and it is installed from Settings only after you confirm.
 - **Settings window** with content presets (Minimal, Balanced, Everything), backup and transfer, accent colour and per-feature privacy switches.
 - **17 languages**: Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish and Vietnamese.
 

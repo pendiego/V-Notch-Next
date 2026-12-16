@@ -1,5 +1,8 @@
-//! Real-system smoke tests of voice typing. They download about 70 MB, run the whisper.cpp engine and open the
-//! microphone, so they are `#[ignore]`d. Point `LOCALAPPDATA` at a scratch folder (the speech files land in
+//! Real-system smoke tests of voice typing. They download about 70 MB (the OpenVINO ones several hundred), run the
+//! speech engine and open the microphone, so they are `#[ignore]`d. The engine is whatever `backend::detect` picks;
+//! `VNOTCH_SPEECH_BACKEND=whisper|openvino` forces one. The OpenVINO tests start the worker from a real exe: point
+//! `VNOTCH_SPEECH_WORKER_EXE` at a built `vnotch.exe`, and run `openvino_latency` on its own (the backend is
+//! decided once per process). Point `LOCALAPPDATA` at a scratch folder (the speech files land in
 //! `%LOCALAPPDATA%\V-Notch\speech`) and `VNOTCH_SPEECH_WAV` at a 16 kHz mono PCM16 WAV of the words "ask not what
 //! your country can do for you" (whisper.cpp's `samples/jfk.wav`), then run
 //! `vnotch-<hash>.exe speech::smoke --ignored --test-threads=1 --nocapture`.
@@ -8,9 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vnotch_core::speech::model;
+use vnotch_core::speech::{Backend, model};
 
-use super::{InstallState, install, layout, mic, transcribe};
+use super::{InstallState, backend, install, layout, mic, transcribe};
 
 const INSTALL_WAIT: Duration = Duration::from_mins(30);
 /// Bytes before the samples in a canonical WAV file.
@@ -39,18 +42,106 @@ fn install_then_transcribe() {
         model: base,
         language: "auto".to_owned(),
     };
-    let text = transcribe::run(&layout, &samples, 16_000, &options);
+    let pending = transcribe::prepare(&layout, &options);
+    let text = transcribe::finish(&layout, pending, &samples, 16_000, &options);
     let Ok(text) = text else {
         panic!("engine failed: {text:?}");
     };
-    assert!(
-        text.to_lowercase()
-            .contains("ask not what your country can do for you"),
-        "{text}"
-    );
+    assert!(text.to_lowercase().contains(JFK), "{text}");
     assert_eq!(install::remove(base), Ok(()));
     assert_eq!(install::state(base), InstallState::Missing);
     assert!(!layout.root().exists(), "engine kept after its last model");
+}
+
+const JFK: &str = "ask not what your country can do for you";
+
+#[test]
+#[ignore = "downloads several hundred MB and runs the OpenVINO worker"]
+fn openvino_latency() {
+    run_latency_smoke(Some("openvino"), Backend::OpenVino);
+}
+
+/// On a PC with an Intel NPU, detection alone must pick OpenVINO and the worker must load on the NPU.
+#[test]
+#[ignore = "downloads several hundred MB; needs an Intel NPU"]
+fn detected_npu_latency() {
+    run_latency_smoke(None, Backend::OpenVino);
+}
+
+#[test]
+#[ignore = "downloads ~100 MB and runs the Vulkan GPU Whisper worker"]
+fn whisper_vulkan_latency() {
+    run_latency_smoke(Some("vulkan"), Backend::WhisperVulkan);
+}
+
+#[test]
+#[ignore = "downloads ~70 MB and runs the CPU Whisper worker"]
+fn whisper_cpu_latency() {
+    run_latency_smoke(Some("whisper"), Backend::WhisperCpp);
+}
+
+#[allow(
+    clippy::panic,
+    clippy::print_stdout,
+    reason = "ignored manual latency smoke test panics on setup errors and prints timings"
+)]
+/// Installs `small` and times three dictations. With `backend_env` set the backend is forced; without it, detection
+/// must pick `expected`, and an OpenVINO worker must load on the NPU.
+fn run_latency_smoke(backend_env: Option<&str>, expected: Backend) {
+    if let Some(backend_env) = backend_env {
+        // SAFETY: the test harness runs this single-threaded (`--test-threads=1`) before anything reads the variable.
+        unsafe { std::env::set_var("VNOTCH_SPEECH_BACKEND", backend_env) };
+    }
+    assert_eq!(backend::detect(), expected, "run this test on its own");
+    let small = install_small_model();
+    let Some(samples) = sample_recording() else {
+        panic!("VNOTCH_SPEECH_WAV must name a readable WAV file");
+    };
+    let Some(layout) = layout() else {
+        panic!("LOCALAPPDATA is not set");
+    };
+    let options = transcribe::Options {
+        model: small,
+        language: "auto".to_owned(),
+    };
+    for run in 1..=3 {
+        let begun = Instant::now();
+        let mut pending = transcribe::prepare(&layout, &options);
+        let transcribe::Pending::Worker { worker, .. } = &mut pending else {
+            panic!("worker did not start");
+        };
+        let Ok(device) = worker.wait_ready(Duration::from_mins(5)) else {
+            panic!("worker not ready");
+        };
+        println!("run {run}: {device}");
+        if backend_env.is_none() && expected == Backend::OpenVino {
+            assert_eq!(device, "ready NPU");
+        }
+        let ready_ms = begun.elapsed().as_millis();
+        let finished = Instant::now();
+        let Ok(text) = transcribe::finish(&layout, pending, &samples, 16_000, &options) else {
+            panic!("engine failed");
+        };
+        println!(
+            "run {run}: ready_ms={ready_ms} finish_ms={} text={text:?}",
+            finished.elapsed().as_millis()
+        );
+        assert!(text.to_lowercase().contains(JFK), "{text}");
+    }
+    assert_eq!(install::remove(small), Ok(()));
+}
+
+#[allow(clippy::panic, reason = "ignored manual latency smoke test helper")]
+fn install_small_model() -> &'static vnotch_core::speech::SpeechModel {
+    let small = model("small");
+    assert_eq!(install::start(small), Ok(()));
+    let started = Instant::now();
+    while matches!(install::state(small), InstallState::Downloading { .. }) {
+        assert!(started.elapsed() < INSTALL_WAIT, "install still running");
+        thread::sleep(Duration::from_millis(500));
+    }
+    assert_eq!(install::state(small), InstallState::Installed);
+    small
 }
 
 /// The samples of the WAV file `VNOTCH_SPEECH_WAV` names, as floats; `None` when it is unset or unreadable.

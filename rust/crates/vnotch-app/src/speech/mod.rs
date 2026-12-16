@@ -1,16 +1,25 @@
-//! On-device voice typing: whisper.cpp transcribes the default microphone and the text is typed into the focused
-//! window. The speech engine and model are downloaded on request into `%LOCALAPPDATA%\V-Notch\speech`.
+//! On-device voice typing: whisper.cpp, or OpenVINO on an Intel NPU, transcribes the default microphone and the text
+//! is typed into the focused window. The speech engine and model are downloaded on request into
+//! `%LOCALAPPDATA%\V-Notch\speech`.
 
+#[cfg(windows)]
+mod backend;
+#[cfg(windows)]
+mod hardware;
 #[cfg(windows)]
 mod install;
 #[cfg(windows)]
 mod mic;
+#[cfg(windows)]
+pub(crate) mod openvino;
 #[cfg(all(test, windows))]
 mod smoke;
 #[cfg(windows)]
 mod transcribe;
 #[cfg(windows)]
 mod typing;
+#[cfg(windows)]
+pub(crate) mod whisper_worker;
 
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -99,10 +108,11 @@ pub fn install_state(settings: &NotchSettings) -> InstallState {
 #[cfg(windows)]
 pub fn download_size(settings: &NotchSettings) -> u64 {
     let model = selected(settings);
-    if layout().is_some_and(|l| l.engine_installed()) {
-        model.asset.size_bytes
+    let backend = backend::detect();
+    if layout().is_some_and(|l| l.engine_installed(backend)) {
+        vnotch_core::speech::model_bytes(model, backend)
     } else {
-        vnotch_core::speech::download_bytes(model)
+        vnotch_core::speech::download_bytes(model, backend)
     }
 }
 
@@ -280,6 +290,8 @@ fn session(
     control: &Control,
     ready: &mpsc::SyncSender<Result<(), String>>,
 ) {
+    // The engine starts loading now, so it is ready by the time the user stops talking.
+    let pending = transcribe::prepare(layout, options);
     let capture = match mic::Capture::open() {
         Ok(capture) => capture,
         Err(e) => {
@@ -293,7 +305,7 @@ fn session(
         log::info("SPEECH", "voice typing switched off; recording discarded");
     } else {
         *lock(&PHASE) = Phase::Transcribing;
-        deliver(transcribe_recording(layout, options, recorded));
+        deliver(transcribe_recording(layout, pending, options, recorded));
     }
     *lock(&PHASE) = Phase::Idle;
     crate::settings_ui::live::refresh_subscribers();
@@ -302,13 +314,14 @@ fn session(
 #[cfg(windows)]
 fn transcribe_recording(
     layout: &Layout,
+    pending: transcribe::Pending,
     options: &transcribe::Options,
     recorded: Result<(Vec<f32>, u32), String>,
 ) -> Result<String, &'static str> {
     match recorded {
         Ok((samples, rate)) => {
             notify(&i18n::tr("speech.transcribing"), "");
-            transcribe::run(layout, &samples, rate, options)
+            transcribe::finish(layout, pending, &samples, rate, options)
         }
         Err(reason) => {
             log::error("SPEECH", &format!("recording failed: {reason}"));
@@ -358,9 +371,10 @@ mod stub {
     /// The engine and the selected model, since nothing is installed on this platform.
     #[must_use]
     pub fn download_size(settings: &NotchSettings) -> u64 {
-        vnotch_core::speech::download_bytes(vnotch_core::speech::model(
-            &settings.speech_to_text_model,
-        ))
+        vnotch_core::speech::download_bytes(
+            vnotch_core::speech::model(&settings.speech_to_text_model),
+            vnotch_core::speech::Backend::WhisperCpp,
+        )
     }
 
     /// Voice typing needs Windows.

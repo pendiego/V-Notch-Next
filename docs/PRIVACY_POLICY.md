@@ -41,7 +41,7 @@ This policy uses the following terms:
 | **Update check, download & release integrity** | Standard HTTP headers (`V-Notch-Updater`, `V-Notch-Integrity-Checker`) | Yes: GitHub Releases API, Atom feed & release asset hosts | Version info in memory; installer in temp directory on update |
 | **Spotlight AI (opt-in)** | Submitted messages, recent context, API key, selected model | Yes: selected AI provider (§4.8) | Keys and chat history encrypted locally (§5.6) |
 | **Live translation (opt-in)** | Selected text exposed by UI Automation; clipboard text only on an explicit command | No text upload; optional GGUF model download contacts `huggingface.co` (`*.huggingface.co`, `*.hf.co`) | Model/configuration only (SHA-256 verified locally); translation cache stays in RAM |
-| **Voice typing (opt-in)** | Default-microphone audio, recorded only between two presses of the voice-typing shortcut; the transcript is typed into the focused window | No audio or text upload; the one-time engine and model download contacts `github.com` (whisper.cpp release asset) and `huggingface.co` (Whisper model) | Engine and model under `%LOCALAPPDATA%\V-Notch\speech\` (SHA-256 verified); the recording and transcript are temporary files there, deleted after each dictation |
+| **Voice typing (opt-in)** | Default-microphone audio, recorded only between two presses of the voice-typing shortcut; the transcript is typed into the focused window | No audio or text upload; the one-time engine and model download contacts `github.com` (whisper.cpp CPU release asset) or `api.nuget.org` (`Whisper.net.Runtime.Vulkan` on PCs with a Vulkan 1.2+ GPU and AVX2 CPU) and `huggingface.co` (Whisper model); on PCs with an Intel NPU it contacts `storage.openvinotoolkit.org` (OpenVINO runtime) and `huggingface.co` (OpenVINO Whisper models) instead | Engine and model under `%LOCALAPPDATA%\V-Notch\speech\` (SHA-256 verified); the recording and transcript are temporary files there, deleted after each dictation |
 | **Spotlight search & launcher** | Local app names, local file metadata (native indexer / Windows Search / Everything), math & currency expressions | No for local search/math; currency conversion queries `api.frankfurter.dev` when online (§4.6) | Recent launch frequency stored locally (max 100 entries, see §5) |
 | **Liquid Glass backdrop capture** | Screen pixels directly under the notch area (DXGI / Magnification API) | No | No (processed per-frame on GPU/CPU and discarded immediately) |
 | **System hardware monitor** | CPU usage, RAM usage, GPU utilization (Windows performance counters / DXGI) | No | No (transient in memory) |
@@ -61,12 +61,14 @@ This policy uses the following terms:
 
 | Service | Purpose |
 | --- | --- |
-| GitHub Releases API & Asset Hosts (`api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | Update checks (`V-Notch-Updater`) and background release binary integrity verification (`V-Notch-Integrity-Checker`); optional one-time whisper.cpp engine download for voice typing |
+| GitHub Releases API & Asset Hosts (`api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | Update checks (`V-Notch-Updater`) and background release binary integrity verification (`V-Notch-Integrity-Checker`); optional one-time whisper.cpp CPU engine download for voice typing |
+| NuGet (`api.nuget.org`) | Optional one-time `Whisper.net.Runtime.Vulkan` engine download for voice typing on PCs with a Vulkan 1.2+ GPU (and LLamaSharp Vulkan runtime for local translation), SHA-256 verified |
+| OpenVINO storage (`storage.openvinotoolkit.org`) | Optional one-time OpenVINO runtime download for voice typing on PCs with an Intel NPU, SHA-256 verified |
 | NetEase / Kugou / QQ Music / LRCLIB / lrc mux | Synced lyrics |
 | YouTube / SoundCloud (`youtube.com`, `googleapis.com`, `soundcloud.com`, `m.soundcloud.com`) | Public thumbnails, video metadata (`/youtube/v3/search`, `/youtube/v3/videos`), SoundCloud oEmbed/search, and captions (`com.google.android.youtube`) |
 | Spotify Web Services | Experimental Canvas, off by default; explicit opt-in; session encrypted with Windows DPAPI |
 | Open-Meteo / ipwho.is | Optional weather |
-| Hugging Face (`huggingface.co`, `*.huggingface.co`, `*.hf.co`) | Optional on-demand GGUF local translation model and Whisper voice-typing model downloads with SHA-256 verification |
+| Hugging Face (`huggingface.co`, `*.huggingface.co`, `*.hf.co`) | Optional on-demand GGUF local translation model and Whisper voice-typing model downloads (whisper.cpp or OpenVINO format, the latter on Intel NPU PCs) with SHA-256 verification |
 | Frankfurter API (`api.frankfurter.dev`) | Live currency exchange rate conversion in Spotlight calculator |
 | OpenAI / Google Gemini / Anthropic Claude / DeepSeek | Optional AI messages and conversation context; DeepSeek balance refresh on request |
 

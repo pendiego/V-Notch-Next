@@ -9,15 +9,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::security::integrity::compute_file_sha256_hex;
-use vnotch_core::speech::{Asset, ENGINE, ENGINE_FILES, ENGINE_ZIP_PREFIX, Layout, SpeechModel};
+use vnotch_core::speech::{Asset, Engine, Layout, SpeechModel};
 
-use super::{InstallState, layout, lock, notify};
+use super::backend::detect;
+use super::{InstallState, layout, lock, notify, transcribe};
 use crate::{i18n, log};
 
 const FAILED: &str = "speech.install.failed";
 const CHECKSUM: &str = "speech.install.checksum";
 const REPAINT_EVERY: Duration = Duration::from_millis(200);
 const CACHE_FOR: Duration = Duration::from_secs(1);
+/// How long the warm-up compile of the NPU pipeline may run; the first compile takes about 75 s.
+const WARM_UP_TIMEOUT: Duration = Duration::from_mins(10);
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -49,7 +52,7 @@ pub(super) fn state(model: &'static SpeechModel) -> InstallState {
         match *cache {
             Some((at, id, installed)) if id == model.id && at.elapsed() < CACHE_FOR => installed,
             _ => {
-                let installed = layout().is_some_and(|l| l.is_installed(model));
+                let installed = layout().is_some_and(|l| l.is_installed(model, detect()));
                 *cache = Some((Instant::now(), model.id, installed));
                 installed
             }
@@ -64,12 +67,13 @@ pub(super) fn start(model: &'static SpeechModel) -> Result<(), &'static str> {
     }
     CANCEL.store(false, Ordering::Release);
     DONE.store(0, Ordering::Relaxed);
-    let engine = if layout.engine_installed() {
-        0
+    let backend = detect();
+    let total = if layout.engine_installed(backend) {
+        vnotch_core::speech::model_bytes(model, backend)
     } else {
-        ENGINE.size_bytes
+        vnotch_core::speech::download_bytes(model, backend)
     };
-    TOTAL.store(engine + model.asset.size_bytes, Ordering::Relaxed);
+    TOTAL.store(total, Ordering::Relaxed);
     *lock(&INSTALLING) = Some(model.id);
     *lock(&FAILURE) = None;
     invalidate();
@@ -89,20 +93,13 @@ pub(super) fn cancel() {
     CANCEL.store(true, Ordering::Release);
 }
 
-/// Deletes `model`'s file, and the engine too once no model is left.
+/// Deletes `model`'s files and the compiled-model cache, and the whole speech folder once no model is left.
 pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
     if RUNNING.load(Ordering::Acquire) {
         return Err("speech.install.busy");
     }
     let layout = layout().ok_or("speech.remove.failed")?;
-    let removed = match fs::remove_file(layout.model_path(model)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ if layout.any_model_installed() => Ok(()),
-        _ => match fs::remove_dir_all(layout.root()) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        },
-    };
+    let removed = remove_files(&layout, model);
     *lock(&FAILURE) = None;
     invalidate();
     crate::settings_ui::live::refresh_subscribers();
@@ -112,11 +109,29 @@ pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
     })
 }
 
+fn remove_files(layout: &Layout, model: &SpeechModel) -> io::Result<()> {
+    let ignore_missing = |r: io::Result<()>| match r {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    if detect().uses_ggml() {
+        ignore_missing(fs::remove_file(layout.model_path(model)))?;
+    } else {
+        ignore_missing(fs::remove_dir_all(layout.ov_model_dir(model)))?;
+        ignore_missing(fs::remove_dir_all(layout.ov_cache_dir()))?;
+    }
+    if layout.any_model_installed() {
+        Ok(())
+    } else {
+        ignore_missing(fs::remove_dir_all(layout.root()))
+    }
+}
+
 fn invalidate() {
     *CACHE.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
-fn worker(layout: &Layout, model: &SpeechModel) {
+fn worker(layout: &Layout, model: &'static SpeechModel) {
     let result = install(layout, model);
     RUNNING.store(false, Ordering::Release);
     invalidate();
@@ -135,18 +150,62 @@ fn worker(layout: &Layout, model: &SpeechModel) {
     crate::settings_ui::request_repaint();
 }
 
-fn install(layout: &Layout, model: &SpeechModel) -> Result<(), &'static str> {
+fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static str> {
+    let backend = detect();
     fs::create_dir_all(layout.root()).map_err(|e| fail("create folder", &e))?;
-    if !layout.engine_installed() {
-        let engine_zip = layout.root().join(ENGINE.file_name);
-        fetch(&ENGINE, &engine_zip)?;
+    if !layout.engine_installed(backend) {
+        let engine = backend.engine();
+        let engine_zip = layout.root().join(engine.asset.file_name);
+        fetch(&engine.asset, &engine_zip)?;
         cancelled()?;
-        extract(&engine_zip, layout)?;
+        extract(&engine_zip, &layout.engine_dir(backend), engine)?;
         let _ = fs::remove_file(&engine_zip);
         cancelled()?;
-        fs::write(layout.marker_path(), "installed").map_err(|e| fail("write marker", &e))?;
+        fs::write(layout.marker_path(backend), "installed")
+            .map_err(|e| fail("write marker", &e))?;
     }
-    fetch(&model.asset, &layout.model_path(model))
+    if backend.uses_ggml() {
+        fetch(&model.asset, &layout.model_path(model))
+    } else {
+        let dir = layout.ov_model_dir(model);
+        fs::create_dir_all(&dir).map_err(|e| fail("create model folder", &e))?;
+        for file in model.ov.files {
+            fetch(file, &dir.join(file.file_name))?;
+        }
+        warm_up(layout, model);
+        Ok(())
+    }
+}
+
+/// Compiles the model for the NPU once, into the cache, so a dictation loads it in seconds. A failure is only
+/// logged: the worker compiles on first use instead.
+fn warm_up(layout: &Layout, model: &'static SpeechModel) {
+    let options = transcribe::Options {
+        model,
+        language: "auto".to_owned(),
+    };
+    let mut worker = match transcribe::spawn_worker(layout, &options, false) {
+        Ok(worker) => worker,
+        Err(_) => return,
+    };
+    let started = Instant::now();
+    loop {
+        match worker.child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    log::error("SPEECH", &format!("warm-up worker exited with {status}"));
+                }
+                return;
+            }
+            Ok(None) if !CANCEL.load(Ordering::Acquire) && started.elapsed() < WARM_UP_TIMEOUT => {
+                thread::sleep(Duration::from_millis(200));
+            }
+            other => {
+                log::error("SPEECH", &format!("warm-up stopped: {other:?}"));
+                return;
+            }
+        }
+    }
 }
 
 /// Fails once the user cancelled, so a cancel during hashing or unpacking still stops before the marker.
@@ -237,17 +296,17 @@ fn download(asset: &Asset, part: &Path) -> Result<(), &'static str> {
     file.flush().map_err(|e| fail("write", &e))
 }
 
-fn extract(zip_path: &Path, layout: &Layout) -> Result<(), &'static str> {
-    let dir = layout.engine_dir();
-    fs::create_dir_all(&dir).map_err(|e| fail("create engine folder", &e))?;
+/// Unpacks the engine's files from the zip, each flat under its base name.
+fn extract(zip_path: &Path, dir: &Path, engine: &Engine) -> Result<(), &'static str> {
+    fs::create_dir_all(dir).map_err(|e| fail("create engine folder", &e))?;
     let file = File::open(zip_path).map_err(|e| fail("open engine zip", &e))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| fail("read engine zip", &e))?;
-    for name in ENGINE_FILES {
-        let mut entry = archive
-            .by_name(&format!("{ENGINE_ZIP_PREFIX}{name}"))
+    for name in engine.files {
+        let mut entry = archive.by_name(name).map_err(|e| fail(name, &e))?;
+        let mut out = File::create(dir.join(vnotch_core::speech::zip_base_name(name)))
             .map_err(|e| fail(name, &e))?;
-        let mut out = File::create(dir.join(name)).map_err(|e| fail(name, &e))?;
         io::copy(&mut entry, &mut out).map_err(|e| fail(name, &e))?;
+        cancelled()?;
     }
     Ok(())
 }
