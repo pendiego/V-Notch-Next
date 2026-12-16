@@ -8,6 +8,7 @@
 //! composite of `backdrop_composite`. The worker sleeps while the skin is off or the notch is hidden, and drops
 //! to a slow probe while the pixels behind the notch do not change.
 
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -15,11 +16,15 @@ use std::time::{Duration, Instant};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 use vnotch_core::glass::{
     CaptureRect, GlassMapParams, HorizontalBlurRegion, RefractGatherConfig, RefractionLutParams,
-    SamplingMarginParams, VerticalBlurRegion, box_blur_horizontal_parallel, box_blur_vertical,
+    SamplingMarginParams, VerticalBlurRegion, box_blur_horizontal, box_blur_horizontal_parallel,
     build_refraction_lut, build_refraction_rows_parallel, clamp_capture_origin, compute_rim_width,
-    compute_sampling_margin, gaussian_box_radii, refract_gather_parallel,
+    compute_sampling_margin, downsample_2x, gaussian_box_radii,
 };
 use vnotch_core::settings::model::{LiquidGlassConfig, NotchSettings};
+use vnotch_rust::simd::glass::{
+    box_blur_vertical_fast, box_blur_vertical_parallel_fast, refract_gather_fast,
+    refract_gather_parallel_fast,
+};
 use vnotch_rust::sys::m12::backdrop_composite::composite_frame;
 use vnotch_rust::sys::m12::magcap::{MagnifierSource, virtual_screen_bounds};
 
@@ -38,6 +43,9 @@ pub(crate) fn is_live() -> bool {
 const LUT_LEN: usize = 512;
 /// Box passes that approximate the Gaussian blur (C# `GaussianBoxRadii(sigma, 3)`).
 const BLUR_PASSES: usize = 3;
+/// Blur (Gaussian sigma in physical pixels) from which the frame is processed at half resolution and Slint scales
+/// it back up: the blur already removes the detail a 2x2 average drops, and blur, gather and upload cost a quarter.
+const HALF_RES_MIN_SIGMA: f64 = 2.0;
 /// Frame rate cap of the CPU path while the notch moves.
 const MAX_FPS: i32 = 30;
 /// Frame rate cap while only the content behind a resting notch changes (a video, a page scrolling): a frosted
@@ -249,6 +257,65 @@ enum Source {
     Composite,
 }
 
+/// Per-frame pipeline stages, timed with `VNOTCH_GLASS_STATS`.
+const STAGES: [&str; 7] = [
+    "capture", "probe", "halve", "blur", "map", "gather", "convert",
+];
+
+/// Where the notch samples the desktop for one frame, in physical pixels.
+#[derive(Clone, Copy, Debug)]
+struct Geom {
+    out_w: i32,
+    out_h: i32,
+    margin: i32,
+    src_x: i32,
+    src_y: i32,
+    src_w: i32,
+    src_h: i32,
+    shift: (i32, i32),
+    /// Blur, refraction and the posted frame run at half resolution ([`HALF_RES_MIN_SIGMA`]).
+    half: bool,
+}
+
+impl Geom {
+    /// The capture rectangle of `t`: the notch plus the sampling margin, clamped to the virtual desktop.
+    fn of(t: &Target, vs: (i32, i32, i32, i32)) -> Option<Self> {
+        let (x, y, out_w, out_h) = t.rect;
+        if out_w < 2 || out_h < 2 {
+            return None;
+        }
+        let o = &t.optics;
+        let half = o.sigma(t.scale) >= HALF_RES_MIN_SIGMA;
+        let min_half = f64::from(out_w.min(out_h)) * 0.5;
+        let rim = compute_rim_width(o.z_radius, t.scale, min_half);
+        let margin = compute_sampling_margin(SamplingMarginParams {
+            rim_width: rim,
+            refraction: o.refraction,
+            chroma: o.chroma,
+            distortion: o.distortion,
+            bevel_mode: o.bevel_mode,
+            edge_bend: o.edge_bend,
+        });
+        // An even margin keeps the halved notch on whole halved source pixels.
+        let margin = if half { margin + (margin & 1) } else { margin };
+        let (src_w, src_h) = (out_w + margin * 2, out_h + margin * 2);
+        let (req_x, req_y) = (x - margin, y - margin);
+        let src_x = clamp_capture_origin(req_x, src_w, vs.0, vs.2);
+        let src_y = clamp_capture_origin(req_y, src_h, vs.1, vs.3);
+        Some(Self {
+            out_w,
+            out_h,
+            margin,
+            src_x,
+            src_y,
+            src_w,
+            src_h,
+            shift: (src_x - req_x, src_y - req_y),
+            half,
+        })
+    }
+}
+
 struct Worker {
     shared: Arc<Shared>,
     ui: slint::Weak<NotchWindow>,
@@ -260,6 +327,8 @@ struct Worker {
     publication: u64,
     src: Vec<u8>,
     scratch: Vec<u8>,
+    /// The capture at half resolution ([`Geom::half`]).
+    small: Vec<u8>,
     composite: Vec<u32>,
     out: Vec<u8>,
     lut: Vec<f64>,
@@ -270,8 +339,12 @@ struct Worker {
     sample_rev: Option<u64>,
     probe: Vec<u8>,
     fails: u32,
-    /// Size of the frame in `out`, physical pixels.
-    size: (u32, u32),
+    /// The last frame as RGBA for Slint.
+    frame_buf: SharedPixelBuffer<Rgba8Pixel>,
+    /// The frame before, reused by the next conversion.
+    spare: SharedPixelBuffer<Rgba8Pixel>,
+    /// Time spent in each of [`STAGES`] since the last stats line.
+    stage: [Duration; STAGES.len()],
     /// `VNOTCH_GLASS_DUMP=<png>`: the raw capture taken 3 s after start, to check the notch is left out.
     dump: Option<(std::path::PathBuf, Instant)>,
 }
@@ -289,6 +362,7 @@ impl Worker {
             publication: 0,
             src: Vec::new(),
             scratch: Vec::new(),
+            small: Vec::new(),
             composite: Vec::new(),
             out: Vec::new(),
             lut: vec![0.0; LUT_LEN],
@@ -298,10 +372,19 @@ impl Worker {
             sample_rev: None,
             probe: Vec::new(),
             fails: 0,
-            size: (0, 0),
+            frame_buf: SharedPixelBuffer::new(0, 0),
+            spare: SharedPixelBuffer::new(0, 0),
+            stage: [Duration::ZERO; STAGES.len()],
             dump: std::env::var_os("VNOTCH_GLASS_DUMP")
                 .map(|p| (p.into(), Instant::now() + Duration::from_secs(3))),
         }
+    }
+
+    /// Adds the time since `since` to `stage` and returns now.
+    fn lap(&mut self, stage: usize, since: Instant) -> Instant {
+        let now = Instant::now();
+        self.stage[stage] += now - since;
+        now
     }
 
     fn run(mut self) {
@@ -317,10 +400,14 @@ impl Worker {
                 (seen_rev, moved_at) = (rev, Instant::now());
             }
             if stats && window.elapsed() >= Duration::from_secs(10) {
+                let mut stages = String::new();
+                for (name, d) in STAGES.iter().zip(&self.stage) {
+                    let _ = write!(stages, " {name}_ms={}", d.as_millis());
+                }
                 log::info(
                     "GLASS",
                     &format!(
-                        "stats posted={} still={} failed={} busy_ms={}",
+                        "stats posted={} still={} failed={} busy_ms={}{stages}",
                         counts[0],
                         counts[1],
                         counts[2],
@@ -328,6 +415,7 @@ impl Worker {
                     ),
                 );
                 (counts, busy, window) = ([0; 3], Duration::ZERO, Instant::now());
+                self.stage = [Duration::ZERO; STAGES.len()];
             }
             if !t.active {
                 if let Some(mag) = &self.mag {
@@ -414,58 +502,103 @@ impl Worker {
         reason = "pixel sizes are positive and bounded by the virtual screen"
     )]
     fn frame(&mut self, t: &Target, rev: u64) -> Option<bool> {
-        let (x, y, out_w, out_h) = t.rect;
-        if out_w < 2 || out_h < 2 {
-            return Some(false);
-        }
-        let o = &t.optics;
-        let min_half = f64::from(out_w.min(out_h)) * 0.5;
-        let rim = compute_rim_width(o.z_radius, t.scale, min_half);
-        let margin = compute_sampling_margin(SamplingMarginParams {
-            rim_width: rim,
-            refraction: o.refraction,
-            chroma: o.chroma,
-            distortion: o.distortion,
-            bevel_mode: o.bevel_mode,
-            edge_bend: o.edge_bend,
-        });
-        let (src_w, src_h) = (out_w + margin * 2, out_h + margin * 2);
         let vs = virtual_screen_bounds();
-        let (req_x, req_y) = (x - margin, y - margin);
-        let src_x = clamp_capture_origin(req_x, src_w, vs.left, vs.right - vs.left);
-        let src_y = clamp_capture_origin(req_y, src_h, vs.top, vs.bottom - vs.top);
-        let bytes = (src_w * src_h * 4) as usize;
-        self.src.resize(bytes, 0);
+        let Some(g) = Geom::of(t, (vs.left, vs.top, vs.right - vs.left, vs.bottom - vs.top)) else {
+            return Some(false);
+        };
+        self.src.resize((g.src_w * g.src_h * 4) as usize, 0);
+        let at = Instant::now();
         // A missed Magnification frame keeps the last one instead of mixing in the composite (C# `CaptureBackdrop`).
-        if !self.capture(t, CaptureRect::from_xywh(src_x, src_y, src_w, src_h))? {
+        let captured = self.capture(
+            t,
+            CaptureRect::from_xywh(g.src_x, g.src_y, g.src_w, g.src_h),
+        );
+        self.lap(0, at);
+        if !captured? {
             return Some(false);
         }
-        self.dump_capture(src_w as u32, src_h as u32);
-        probe_pixels(&self.src, src_w as usize, &mut self.probe);
-        if self.sample_rev == Some(rev) && mean_change(&self.sample, &self.probe) < MIN_CHANGE {
+        self.dump_capture(g.src_w as u32, g.src_h as u32);
+        self.process(t, &g, rev)
+    }
+
+    /// Turns the capture in `self.src` into the frame in `self.frame_buf`: `Some(false)` when it barely changed
+    /// since the last processed one for the same target revision.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "pixel sizes are positive and bounded by the virtual screen"
+    )]
+    fn process(&mut self, t: &Target, g: &Geom, rev: u64) -> Option<bool> {
+        let o = &t.optics;
+        let at = Instant::now();
+        probe_pixels(&self.src, g.src_w as usize, &mut self.probe);
+        let unchanged =
+            self.sample_rev == Some(rev) && mean_change(&self.sample, &self.probe) < MIN_CHANGE;
+        let at = self.lap(1, at);
+        if unchanged {
             return Some(false);
         }
         std::mem::swap(&mut self.sample, &mut self.probe);
         self.sample_rev = Some(rev);
-        self.blur(src_w, src_h, o.sigma(t.scale));
+        // Half resolution: every pixel length the optics use shrinks by `div`; the core map takes the chromatic
+        // split and the distortion in pixels, so they halve too (same clamps as `RowBuildCtx`).
+        let div = if g.half { 2 } else { 1 };
+        let (src_w, src_h) = if g.half {
+            let (half_w, half_h) = downsample_2x(
+                &self.src,
+                g.src_w as usize,
+                g.src_h as usize,
+                &mut self.small,
+            )
+            .ok()?;
+            (half_w as i32, half_h as i32)
+        } else {
+            (g.src_w, g.src_h)
+        };
+        let at = self.lap(2, at);
+        let img = if g.half {
+            &mut self.small
+        } else {
+            &mut self.src
+        };
+        // At half resolution the frame is small enough that rayon's hand-off and spinning cost more CPU than they
+        // save in wall time: the kernels run on this thread.
+        let parallel = !g.half;
+        blur(
+            img,
+            &mut self.scratch,
+            (src_w, src_h),
+            o.sigma(t.scale) / f64::from(div),
+            parallel,
+        );
+        let at = self.lap(3, at);
+        let (out_w, out_h) = ((g.out_w + div - 1) / div, (g.out_h + div - 1) / div);
+        let (chroma, distortion) = if g.half {
+            (
+                o.chroma.clamp(0.0, 1.5) * 0.5,
+                o.distortion.clamp(0.0, 2.0) * 0.5,
+            )
+        } else {
+            (o.chroma, o.distortion)
+        };
         let params = GlassMapParams {
             out_w,
             out_h,
             src_w,
             src_h,
-            margin,
+            margin: g.margin / div,
             notch_w: out_w,
             notch_h: out_h,
             notch_off_x: 0,
             notch_off_y: 0,
-            capture_shift_x: src_x - req_x,
-            capture_shift_y: src_y - req_y,
-            out_scale: t.scale,
+            capture_shift_x: g.shift.0 / div,
+            capture_shift_y: g.shift.1 / div,
+            out_scale: t.scale / f64::from(div),
             top_corner_radius: (t.radii.0 * 2.0).round() / 2.0,
             bottom_corner_radius: (t.radii.1 * 2.0).round() / 2.0,
             edge_bend: o.edge_bend,
-            chromatic_aberration: o.chroma,
-            distortion: o.distortion,
+            chromatic_aberration: chroma,
+            distortion,
             f_power: o.curve[0],
             refraction_a: o.curve[1],
             refraction_b: o.scaled_b(),
@@ -492,6 +625,7 @@ impl Worker {
             }
             self.map_key = Some(params);
         }
+        let at = self.lap(4, at);
         let pixels = out_w * out_h;
         self.out.resize((pixels * 4) as usize, 0);
         let adjust = o.saturation.abs() > 1e-3 || o.brightness.abs() > 1e-3;
@@ -503,8 +637,15 @@ impl Worker {
             sat_factor: (1.0 + o.saturation) as f32,
             bright_add: (o.brightness * 255.0) as f32,
         };
-        refract_gather_parallel(&self.src, &mut self.out, &self.map, gather).ok()?;
-        self.size = (out_w as u32, out_h as u32);
+        let img = if g.half { &self.small } else { &self.src };
+        if parallel {
+            refract_gather_parallel_fast(img, &mut self.out, &self.map, gather).ok()?;
+        } else {
+            refract_gather_fast(img, &mut self.out, &self.map, gather).ok()?;
+        }
+        let at = self.lap(5, at);
+        self.convert(out_w as u32, out_h as u32);
+        self.lap(6, at);
         Some(true)
     }
 
@@ -618,46 +759,12 @@ impl Worker {
         }
     }
 
-    /// Three box passes, horizontal then vertical, approximating a Gaussian of `sigma` px (C# `BlurCapturedSource`).
-    fn blur(&mut self, w: i32, h: i32, sigma: f64) {
-        let mut radii = [0_i32; BLUR_PASSES];
-        if gaussian_box_radii(sigma, 3, &mut radii).is_err() {
-            return;
-        }
-        self.scratch.resize(self.src.len(), 0);
-        let max_radius = (w.min(h) / 2).max(1);
-        for r in radii {
-            let radius = r.clamp(0, max_radius);
-            if radius == 0 {
-                continue;
-            }
-            let horizontal = HorizontalBlurRegion {
-                w,
-                radius,
-                y0: 0,
-                y1: h,
-            };
-            let vertical = VerticalBlurRegion {
-                w,
-                h,
-                radius,
-                x0: 0,
-                x1: w,
-            };
-            if box_blur_horizontal_parallel(&self.src, &mut self.scratch, horizontal).is_err()
-                || box_blur_vertical(&self.scratch, &mut self.src, vertical).is_err()
-            {
-                return;
-            }
-        }
-    }
-
-    /// Sends `self.out` (BGRA, `w` x `h`) to the glass layer, unless the previous frame is still on its way.
+    /// Sends the last frame to the glass layer, unless the previous frame is still on its way.
     fn post(&self) -> bool {
         if self.shared.posting.swap(true, Ordering::AcqRel) {
             return false;
         }
-        let buf = self.pixels();
+        let buf = self.frame_buf.clone();
         let shared = Arc::clone(&self.shared);
         let _ = self.ui.upgrade_in_event_loop(move |ui| {
             let bridge = ui.global::<NotchBridge<'_>>();
@@ -671,17 +778,21 @@ impl Worker {
         true
     }
 
-    /// The last frame as RGBA for Slint.
-    fn pixels(&self) -> SharedPixelBuffer<Rgba8Pixel> {
-        let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(self.size.0, self.size.1);
-        for (d, s) in buf
+    /// Converts `self.out` (BGRA, `w` x `h`) into the RGBA frame for Slint, reusing the frame before the last one:
+    /// Slint let go of it when the last one replaced it (if it still holds it, `make_mut_slice` copies).
+    fn convert(&mut self, w: u32, h: u32) {
+        std::mem::swap(&mut self.frame_buf, &mut self.spare);
+        if (self.frame_buf.width(), self.frame_buf.height()) != (w, h) {
+            self.frame_buf = SharedPixelBuffer::new(w, h);
+        }
+        for (d, s) in self
+            .frame_buf
             .make_mut_slice()
             .iter_mut()
             .zip(self.out.chunks_exact(4))
         {
             *d = Rgba8Pixel::new(s[2], s[1], s[0], 255);
         }
-        buf
     }
 
     /// Switches the glass layer between the captured backdrop and the smoked body.
@@ -708,6 +819,46 @@ fn probe_pixels(bgra: &[u8], width: usize, out: &mut Vec<u8>) {
     for row in bgra.chunks_exact(width * 4).step_by(PROBE_STEP) {
         for px in row.chunks_exact(4).step_by(PROBE_STEP) {
             out.extend_from_slice(&px[..3]);
+        }
+    }
+}
+
+/// Three box passes, horizontal then vertical, over the BGRA frame `img` (`w` x `h`), approximating a Gaussian of
+/// `sigma` px (C# `BlurCapturedSource`).
+fn blur(img: &mut [u8], scratch: &mut Vec<u8>, (w, h): (i32, i32), sigma: f64, parallel: bool) {
+    let mut radii = [0_i32; BLUR_PASSES];
+    if gaussian_box_radii(sigma, 3, &mut radii).is_err() {
+        return;
+    }
+    scratch.resize(img.len(), 0);
+    let max_radius = (w.min(h) / 2).max(1);
+    for r in radii {
+        let radius = r.clamp(0, max_radius);
+        if radius == 0 {
+            continue;
+        }
+        let horizontal = HorizontalBlurRegion {
+            w,
+            radius,
+            y0: 0,
+            y1: h,
+        };
+        let vertical = VerticalBlurRegion {
+            w,
+            h,
+            radius,
+            x0: 0,
+            x1: w,
+        };
+        let done = if parallel {
+            box_blur_horizontal_parallel(img, scratch, horizontal)
+                .and_then(|()| box_blur_vertical_parallel_fast(scratch, img, vertical))
+        } else {
+            box_blur_horizontal(img, scratch, horizontal)
+                .and_then(|()| box_blur_vertical_fast(scratch, img, vertical))
+        };
+        if done.is_err() {
+            return;
         }
     }
 }
@@ -775,14 +926,16 @@ pub(crate) fn snapshot(
     for _ in 0..20 {
         if worker.frame(t, 0) == Some(true) {
             let bridge = ui.global::<NotchBridge<'_>>();
-            bridge.set_glass_backdrop(Image::from_rgba8(worker.pixels()));
+            bridge.set_glass_backdrop(Image::from_rgba8(worker.frame_buf.clone()));
             bridge.set_glass_live(true);
             bridge.set_glass_fill(slint::Color::from_argb_u8(0, 0, 0, 0));
             log::info(
                 "GLASS",
                 &format!(
-                    "snapshot backdrop {:?} from {:?}",
-                    worker.size, worker.source
+                    "snapshot backdrop {}x{} from {:?}",
+                    worker.frame_buf.width(),
+                    worker.frame_buf.height(),
+                    worker.source
                 ),
             );
             return Ok(());
@@ -795,6 +948,130 @@ pub(crate) fn snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CPU time of the whole process (every rayon thread included).
+    fn process_cpu() -> Duration {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let z = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut c, mut e, mut k, mut u) = (z, z, z, z);
+        // SAFETY: valid out pointers and the current-process pseudo handle.
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+        let ticks = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+        Duration::from_nanos((ticks(k) + ticks(u)) * 100)
+    }
+
+    /// Offline cost of one processed frame over a fixed capture, so the user's app keeps running:
+    /// `t.exe glass_backdrop::tests::bench --ignored --nocapture` with `VNOTCH_GLASS_BENCH=<capture png>`
+    /// (a `VNOTCH_GLASS_DUMP`), optional `VNOTCH_GLASS_BENCH_OUT=<png>` for the processed frame.
+    #[test]
+    #[ignore = "benchmark; needs VNOTCH_GLASS_BENCH=<capture png>"]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "benchmark arithmetic on small sizes"
+    )]
+    fn bench() {
+        let path = std::env::var("VNOTCH_GLASS_BENCH").expect("VNOTCH_GLASS_BENCH");
+        let img = image::open(&path).expect("capture png").to_rgba8();
+        let (w, h) = (img.width() as i32, img.height() as i32);
+        let cfg = NotchSettings::default();
+        // The notch whose capture (notch plus sampling margin) is this image, at 200 %.
+        let mut t = Target::default();
+        let mut margin = 0;
+        for _ in 0..8 {
+            let rect = (margin, margin, w - 2 * margin, h - 2 * margin);
+            t = Target::new(&cfg, true, rect, (0.0, 24.0), 2.0, 1);
+            margin = Geom::of(&t, (0, 0, w, h)).expect("notch size").margin;
+        }
+        let natural = Geom::of(&t, (0, 0, w, h)).expect("notch size");
+        let out = std::env::var("VNOTCH_GLASS_BENCH_OUT").ok();
+        let mut frames_rgba = Vec::new();
+        for half in [false, true] {
+            let g = Geom { half, ..natural };
+            let pristine: Vec<u8> = (0..g.src_h)
+                .flat_map(|y| (0..g.src_w).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let p = img.get_pixel(x.min(w - 1) as u32, y.min(h - 1) as u32);
+                    [p[2], p[1], p[0], 255]
+                })
+                .collect();
+            let shared = Arc::new(Shared {
+                target: Mutex::new((t, 0)),
+                wake: Condvar::new(),
+                posting: AtomicBool::new(false),
+            });
+            let mut worker = Worker::new(shared, slint::Weak::default());
+            worker.src.clone_from(&pristine);
+            let cold = Instant::now();
+            assert_eq!(worker.process(&t, &g, 0), Some(true));
+            let cold = cold.elapsed();
+            worker.stage = [Duration::ZERO; STAGES.len()];
+            let frames = 200_u32;
+            let (cpu, wall) = (process_cpu(), Instant::now());
+            for _ in 0..frames {
+                let at = Instant::now();
+                worker.src.copy_from_slice(&pristine);
+                worker.lap(0, at);
+                worker.sample_rev = None;
+                assert_eq!(worker.process(&t, &g, 0), Some(true));
+            }
+            let (wall, cpu) = (wall.elapsed(), process_cpu() - cpu);
+            let per = |d: Duration| d.as_secs_f64() * 1000.0 / f64::from(frames);
+            let stages: String = STAGES
+                .iter()
+                .zip(&worker.stage)
+                .map(|(name, d)| format!(" {name}={:.3}", per(*d)))
+                .collect();
+            println!(
+                "glass bench half={half} src {}x{} out {}x{} margin {} sigma {:.2}: wall {:.3} ms/frame, \
+                 cpu {:.3} ms/frame, first frame {:.3} ms; stages ms/frame:{stages}",
+                g.src_w,
+                g.src_h,
+                g.out_w,
+                g.out_h,
+                g.margin,
+                t.optics.sigma(t.scale),
+                per(wall),
+                per(cpu),
+                cold.as_secs_f64() * 1000.0,
+            );
+            // The frame as the notch shows it: Slint stretches it to the notch size with bilinear filtering.
+            let f = &worker.frame_buf;
+            let frame = image::RgbaImage::from_raw(f.width(), f.height(), f.as_bytes().to_vec())
+                .expect("frame");
+            let shown = image::imageops::resize(
+                &frame,
+                g.out_w as u32,
+                g.out_h as u32,
+                image::imageops::FilterType::Triangle,
+            );
+            if let Some(out) = &out {
+                shown
+                    .save(format!("{out}-{}.png", if half { "half" } else { "full" }))
+                    .expect("save frame");
+            }
+            frames_rgba.push(shown);
+        }
+        let (a, b) = (&frames_rgba[0], &frames_rgba[1]);
+        let diffs: Vec<u8> = a
+            .as_raw()
+            .iter()
+            .zip(b.as_raw())
+            .map(|(x, y)| x.abs_diff(*y))
+            .collect();
+        let mean = diffs.iter().map(|d| f64::from(*d)).sum::<f64>() / diffs.len() as f64;
+        let over8 = diffs.iter().filter(|d| **d > 8).count() as f64 / diffs.len() as f64;
+        println!(
+            "glass bench full vs half: mean |diff| {mean:.3} / 255, {:.3} % of channels off by more than 8",
+            over8 * 100.0
+        );
+    }
 
     #[test]
     fn small_flickers_do_not_count_as_a_new_backdrop() {
