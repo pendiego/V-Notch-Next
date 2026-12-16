@@ -70,15 +70,15 @@ fn watts_text(battery: &BatterySnapshot) -> Option<String> {
 }
 
 impl ChargingGlance {
-    /// Notes the power state of `battery`; a change starts a glance when `can_show` (the notch rests
+    /// Notes this PC's power state; a change starts a glance when `can_show` (the notch rests
     /// collapsed and no greeting plays).
-    pub fn observe(&self, battery: &BatterySnapshot, can_show: bool) {
-        let powered = battery.is_power_connected();
+    pub fn observe(&self, system_battery: &BatterySnapshot, can_show: bool) {
+        let powered = system_battery.is_power_connected();
         let previous = self.was_powered.replace(Some(powered));
         if previous.is_none_or(|was| was == powered) || !can_show {
             return;
         }
-        let (status_key, accent) = match (powered, battery.is_fully_charged()) {
+        let (status_key, accent) = match (powered, system_battery.is_fully_charged()) {
             (true, true) => ("battery.fullyCharged", GREEN),
             (true, false) => ("battery.charging", GREEN),
             (false, _) => ("battery.onBattery", theme::INK),
@@ -87,9 +87,9 @@ impl ChargingGlance {
             started: now_ms(),
             status_key,
             accent,
-            percent: battery.percentage_text(),
-            watts: watts_text(battery),
-            fill_ratio: battery.fill_ratio() as f32,
+            percent: system_battery.percentage_text(),
+            watts: watts_text(system_battery),
+            fill_ratio: system_battery.fill_ratio() as f32,
         });
     }
 

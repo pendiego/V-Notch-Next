@@ -817,6 +817,8 @@ fn run_claude_cli(cancel: &Arc<ActorCancel>) -> Option<String> {
             let mut cmd = Command::new(exe);
             cmd.args(*args)
                 .current_dir(dir)
+                // Preventive, mirrors agy: a detached self-updater would get its own visible console.
+                .env("DISABLE_AUTOUPDATER", "1")
                 .stdin(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .kill_on_drop(true)
