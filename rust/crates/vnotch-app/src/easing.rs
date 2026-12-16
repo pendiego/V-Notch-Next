@@ -31,6 +31,8 @@ pub enum Ease {
     Linear,
     /// `ExponentialEase { EasingMode = EaseOut, Exponent = n }`.
     ExpOut(f64),
+    /// `BackEase { EasingMode = EaseOut, Amplitude = a }`: overshoots the target before settling.
+    BackOut(f64),
     /// `PowerEase { EasingMode = EaseIn, Power = n }`.
     PowerIn(f64),
     /// `PowerEase { EasingMode = EaseOut, Power = n }`.
@@ -67,6 +69,7 @@ impl Ease {
             Self::Linear => t,
             Self::Bezier(curve) => cubic_bezier(curve, t),
             Self::ExpOut(n) => 1.0 - exp_in(n, 1.0 - t),
+            Self::BackOut(a) => 1.0 - back_in(a, 1.0 - t),
             Self::PowerIn(n) => t.powf(n.max(0.0)),
             Self::PowerOut(n) => 1.0 - (1.0 - t).powf(n.max(0.0)),
             Self::QuadIn => t * t,
@@ -96,6 +99,12 @@ fn exp_in(exponent: f64, t: f64) -> f64 {
     } else {
         ((exponent * t).exp() - 1.0) / (exponent.exp() - 1.0)
     }
+}
+
+/// `BackEase.EaseInCore`.
+fn back_in(amplitude: f64, t: f64) -> f64 {
+    let a = amplitude.max(0.0);
+    t * t * t - t * a * (std::f64::consts::PI * t).sin()
 }
 
 /// `EasingMode.EaseInOut` built from an ease-in core.
@@ -329,6 +338,7 @@ mod tests {
             Ease::ExpOut(6.0),
             Ease::PowerIn(2.0),
             Ease::PowerOut(3.0),
+            Ease::BackOut(0.22),
             Ease::QuadOut,
             Ease::CubicOut,
             Ease::CubicInOut,
@@ -351,6 +361,14 @@ mod tests {
         let expected = 1.0 - ((6.0 * 0.75_f64).exp() - 1.0) / (6.0_f64.exp() - 1.0);
         assert!(close(Ease::ExpOut(6.0).apply(t), expected));
         assert!(Ease::ExpOut(6.0).apply(0.25) > 0.75, "front-loaded");
+    }
+
+    #[test]
+    fn back_ease_out_overshoots_by_its_amplitude() {
+        let peak = (0..=100)
+            .map(|i| Ease::BackOut(0.22).apply(f64::from(i) / 100.0))
+            .fold(0.0, f64::max);
+        assert!(peak > 1.0 && peak < 1.1, "peak {peak}");
     }
 
     #[test]

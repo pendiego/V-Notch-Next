@@ -21,7 +21,8 @@ use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
 use crate::notch::pin;
 use crate::pill_motion::PillMotion;
-use crate::runtime::{Metrics, Runtime};
+use crate::easing::{APPLE_OUT, Ease};
+use crate::runtime::{Metrics, Reveal, Runtime};
 use crate::slint_ui::generated::{NotchBridge, NotchTab, NotchWindow, PillBridge, PillItem};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::notch_chrome::{
@@ -51,6 +52,48 @@ const DRIFT_STEP_PX: f64 = 0.5;
 /// Around the pill, in DIPs, where the pointer keeps the edge at [`LIQUID_PERIOD`]: past the reach range (90 DIPs
 /// below, 24 to the sides), so the edge ticks fast before the pointer starts pulling it.
 const NEAR_DIP: f64 = 120.0;
+
+/// A tab switch in flight: the new page slides in over 320 ms while the old one slides out and fades over 190 ms
+/// (`NotchContentTransitionPresenter`: `enterDuration`, `exitDuration`, `AnimatePageOffset`).
+#[derive(Clone, Copy)]
+struct PageSwitch {
+    /// When it started, on the runtime clock.
+    since: f64,
+    /// The page being left and the box it had.
+    from: &'static str,
+    size: (f64, f64),
+    /// `1` when the new tab sits after the old one, `-1` before it: the direction the pages travel.
+    dir: f64,
+}
+
+const SWITCH_IN_MS: f64 = 320.0;
+const SWITCH_OUT_MS: f64 = 190.0;
+const SWITCH_IN_DIP: f64 = 22.0;
+const SWITCH_OUT_DIP: f64 = 14.0;
+
+/// What a tab switch shows `ms` after it started: the new page's offset and opacity, then the old page's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SwitchFrame {
+    enter: (f64, f64),
+    leave: (f64, f64),
+    done: bool,
+}
+
+fn switch_frame(ms: f64, dir: f64) -> SwitchFrame {
+    let t_in = (ms / SWITCH_IN_MS).clamp(0.0, 1.0);
+    let t_out = (ms / SWITCH_OUT_MS).clamp(0.0, 1.0);
+    SwitchFrame {
+        enter: (
+            dir * SWITCH_IN_DIP * (1.0 - APPLE_OUT.apply(t_in)),
+            Ease::CubicInOut.apply(t_in),
+        ),
+        leave: (
+            -dir * SWITCH_OUT_DIP * APPLE_OUT.apply(t_out),
+            1.0 - Ease::QuadInOut.apply(t_out),
+        ),
+        done: ms >= SWITCH_IN_MS,
+    }
+}
 
 /// One frame's input from the host: the window width and the pointer, both in window DIPs.
 #[derive(Debug, Clone, Copy)]
@@ -92,6 +135,11 @@ pub(crate) struct Shell {
     tabs_shown: Option<TabsShown>,
     sag_shown: String,
     page_shown: Option<NotchView>,
+    /// The box the page had when last pushed, and the tab switch in flight.
+    page_box: (f64, f64),
+    switch: Option<PageSwitch>,
+    /// The notch is sliding in or out of the screen: it has no flares then.
+    sliding: bool,
     /// The greeting, banner queue, volume HUD and debug panel.
     overlays: Overlays,
     /// The folded pill's feeds and painters.
@@ -136,6 +184,9 @@ impl Shell {
             tabs_shown: None,
             sag_shown: String::new(),
             page_shown: None,
+            page_box: size,
+            switch: None,
+            sliding: false,
             overlays: Overlays::new(cfg),
             pill: PillModel::new(cfg),
             pill_rows: Vec::new(),
@@ -238,6 +289,9 @@ impl Shell {
     pub(crate) fn flares(&self) -> Flares {
         if self.look == PillLook::Garland {
             return Flares::Capsule;
+        }
+        if self.sliding {
+            return Flares::None;
         }
         match (self.metrics.ears(), self.rt.is_expanded()) {
             (false, _) => Flares::None,
@@ -528,13 +582,35 @@ impl Shell {
             }
             PillLook::Garland => o.radius = o.height / 2.0,
         }
-        let mut rect = notch_rect(input.window_w, &o, self.metrics.top_offset_dip());
+        // The folded pill grows 8% while the pointer rests on it; the test uses the unscaled body, so the growth
+        // cannot make the pointer leave it.
+        let top = self.metrics.top_offset_dip();
+        let at_rest = notch_rect(input.window_w, &o, top);
+        let hovered = look == PillLook::Notch
+            && !covered
+            && !self.rt.is_expanded()
+            && !self.rt.animating()
+            && self.rt.wants_shown()
+            && (at_rest.x..=at_rest.x + at_rest.w).contains(&input.cursor.0)
+            && (at_rest.y..=at_rest.y + at_rest.h).contains(&input.cursor.1);
+        self.rt.set_hover(hovered, &self.metrics);
+        let reveal = self.rt.reveal();
+        if look == PillLook::Notch {
+            o.width *= 1.0 + (reveal.hover_scale - 1.0) * (1.0 - f64::from(o.content_alpha));
+        }
+        // Auto-hide: the notch slides up out of the screen by its height plus 10 DIPs while it fades.
+        self.sliding = reveal.shown < 1.0;
+        if self.sliding {
+            o.offset.1 -= (1.0 - reveal.shown) * (o.height + 10.0);
+            o.notch_alpha *= reveal.shown_alpha;
+        }
+        let mut rect = notch_rect(input.window_w, &o, top);
         let garland = look == PillLook::Garland;
         if garland {
             rect.y += f64::from(GARLAND_DROP_DIP);
         }
         self.look = look;
-        let ears = self.metrics.ears() && !garland;
+        let ears = self.metrics.ears() && !garland && !self.sliding;
         let bridge = cx.ui.global::<NotchBridge<'_>>();
         bridge.set_notch_x(rect.x as f32);
         bridge.set_notch_y(rect.y as f32);
@@ -545,7 +621,7 @@ impl Shell {
         bridge.set_ears(ears);
         bridge.set_notch_alpha(o.notch_alpha);
         bridge.set_content_alpha(o.content_alpha);
-        let mut wake = if self.rt.animating() {
+        let mut wake = if self.rt.animating() || self.rt.ambient_animating() {
             Wake::Frame
         } else {
             Wake::Idle
@@ -612,7 +688,9 @@ impl Shell {
                 // The Media page's weather slot reads the folded pill's feed, the notch's one weather feed.
                 pages::media::set_weather(self.pill.sensors().weather_state());
             }
+            push_reveal(&bridge, &reveal);
             wake = wake.min(self.push_page(cx, &bridge));
+            wake = wake.min(self.push_switch(&bridge));
             wake = wake.min(self.push_status(&bridge, &rect));
         } else if let Some(old) = self.page_shown.take() {
             // The content faded out: the page is no longer shown (a page with typing ends it and saves).
@@ -810,6 +888,35 @@ impl Shell {
         }
     }
 
+    /// Pushes the tab switch's offsets and opacities; the old page is dropped when it ends.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "offsets in DIPs and opacities fit in f32"
+    )]
+    fn push_switch(&mut self, bridge: &NotchBridge<'_>) -> Wake {
+        let Some(switch) = self.switch else {
+            if !bridge.get_prev_page().is_empty() {
+                bridge.set_prev_page("".into());
+                bridge.set_page_dx(0.0);
+                bridge.set_page_alpha(1.0);
+            }
+            return Wake::Idle;
+        };
+        let frame = switch_frame(self.rt.now_ms() - switch.since, switch.dir);
+        if frame.done {
+            self.switch = None;
+            return self.push_switch(bridge);
+        }
+        bridge.set_prev_page(switch.from.into());
+        bridge.set_prev_w(switch.size.0 as f32);
+        bridge.set_prev_h(switch.size.1 as f32);
+        bridge.set_prev_dx(frame.leave.0 as f32);
+        bridge.set_prev_alpha(frame.leave.1 as f32);
+        bridge.set_page_dx(frame.enter.0 as f32);
+        bridge.set_page_alpha(frame.enter.1 as f32);
+        Wake::Frame
+    }
+
     /// Pushes the page box and syncs the active page.
     #[allow(
         clippy::cast_possible_truncation,
@@ -824,6 +931,20 @@ impl Shell {
                 && let Some(page) = self.pages.iter_mut().find(|p| p.view() == old)
             {
                 page.shown(cx, false);
+                // A tab switch inside the open notch glides; the first page of an opening does not.
+                if !self.saver_seen && self.rt.is_expanded() && !page.id().is_empty() {
+                    let at = |v| self.tabs.iter().position(|t| *t == v);
+                    let dir = match (at(old), at(self.view)) {
+                        (Some(from), Some(to)) if to < from => -1.0,
+                        _ => 1.0,
+                    };
+                    self.switch = Some(PageSwitch {
+                        since: self.rt.now_ms(),
+                        from: page.id(),
+                        size: self.page_box,
+                        dir,
+                    });
+                }
             }
             let id = match self.pages.iter_mut().find(|p| p.view() == self.view) {
                 Some(page) => {
@@ -835,6 +956,7 @@ impl Shell {
             bridge.set_page(id.into());
             self.page_shown = Some(self.view);
         }
+        self.page_box = (w, h);
         let view = self.view;
         self.pages
             .iter_mut()
@@ -905,6 +1027,19 @@ fn page_size(pages: &[Box<dyn NotchPage>], view: NotchView, island: bool) -> (f6
         || crate::widgets::notch_chrome::page_size(view, island),
         |p| p.size(island),
     )
+}
+
+/// Pushes the open notch's content motion: the page's rise, the rows' slide and the gear's pop.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "offsets in DIPs fit in f32"
+)]
+fn push_reveal(bridge: &NotchBridge<'_>, reveal: &Reveal) {
+    bridge.set_page_dy(reveal.page_dy as f32);
+    bridge.set_chrome_alpha(reveal.chrome_alpha);
+    bridge.set_chrome_dy(reveal.chrome_dy as f32);
+    bridge.set_gear_alpha(reveal.gear_alpha);
+    bridge.set_gear_scale(reveal.gear_scale);
 }
 
 /// Shows the dictation strip while voice typing runs and the open notch's content is visible; returns the wake that
@@ -984,6 +1119,21 @@ mod tests {
             h: 32.0,
             radius: 10.0,
         }
+    }
+
+    #[test]
+    fn a_tab_switch_slides_the_new_page_in_and_the_old_one_out() {
+        let start = switch_frame(0.0, 1.0);
+        assert_eq!(start.enter, (SWITCH_IN_DIP, 0.0));
+        assert_eq!(start.leave, (0.0, 1.0));
+        let back = switch_frame(0.0, -1.0);
+        assert_eq!(back.enter.0, -SWITCH_IN_DIP);
+        // The old page is gone after 190 ms, well before the new one has landed.
+        let mid = switch_frame(SWITCH_OUT_MS, 1.0);
+        assert!(mid.leave.1.abs() < 1e-9 && (mid.leave.0 + SWITCH_OUT_DIP).abs() < 1e-9);
+        assert!(!mid.done && mid.enter.1 < 1.0);
+        let end = switch_frame(SWITCH_IN_MS, 1.0);
+        assert!(end.done && end.enter == (0.0, 1.0));
     }
 
     #[test]

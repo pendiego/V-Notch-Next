@@ -5,11 +5,39 @@ use std::time::Instant;
 
 use vnotch_core::platform::shell_state::HoverState;
 
-use crate::anim::Tween;
+use crate::easing::{APPLE_OUT, Anim, Ease, Motion};
 use crate::banner::{BannerOutline, Geometry, Morph};
 
 /// Gap between the screen top and the dynamic island (`DynamicIslandTopMargin`), in DIPs.
 pub const ISLAND_TOP_MARGIN_DIP: f64 = 8.0;
+
+/// Expand, and page switch resize: `_dur500` on `_easeAppleOut` (`MainWindow.Animation.cs`, `AnimateExpandedShell`).
+const EXPAND_MS: f64 = 500.0;
+/// Collapse: `_dur500` on `_easeExpOut6` (`CreateCollapsePlan`), front-loaded so the content is gone at once.
+const COLLAPSE: (f64, Ease) = (500.0, Ease::ExpOut(6.0));
+/// Corner radius morph (`AnimateCornerRadius`): 400 ms on `_easeExpOut6`, apart from the size.
+const RADIUS: (f64, Ease) = (400.0, Ease::ExpOut(6.0));
+/// Nav and status rows' reveal and exit (`AnimateStatusBarReveal`): `_easeExpOut5`.
+const CHROME_SHOW: (f64, Ease) = (340.0, Ease::ExpOut(5.0));
+const CHROME_HIDE: (f64, Ease) = (220.0, Ease::ExpOut(5.0));
+/// The settings gear starts 56 ms later and pops in with `_easeBackOut022` (scale 0.86 to 1, 460 ms).
+const GEAR_DELAY_MS: f64 = 56.0;
+const GEAR_POP_SHOW: (f64, Ease) = (460.0, Ease::BackOut(0.22));
+const GEAR_POP_HIDE: (f64, Ease) = (200.0, Ease::BackOut(0.22));
+/// How far the rows slide down while revealing, and how far the page rises (`restY` -6, `mediaStartY` 10).
+const CHROME_SLIDE_DIP: f64 = 6.0;
+const PAGE_SLIDE_DIP: f64 = 10.0;
+/// Hover grow of the folded pill (`NotchHoverScaleX`): spring in over 500 ms, quad-out back over 350 ms.
+const HOVER_SCALE: f64 = 0.08;
+const HOVER_IN: (f64, Ease) = (500.0, Ease::Spring);
+const HOVER_OUT: (f64, Ease) = (350.0, Ease::QuadOut);
+/// Auto-hide slide and fade (`NotchReveal*DurationMs`, `NotchHide*DurationMs`): cubic out in, cubic in out.
+const VIS_SHOW: (f64, Ease) = (350.0, Ease::CubicOut);
+const VIS_HIDE: (f64, Ease) = (250.0, Ease::CubicIn);
+/// The fade is shorter than the slide (300 against 350 ms in, 220 against 250 ms out).
+const VIS_FADE_SPAN: f64 = 0.87;
+/// Extra distance past the notch's height the hidden notch slides up (`NotchVisibilitySlideDistance`).
+const VIS_SLIDE_EXTRA_DIP: f64 = 10.0;
 
 /// Notch geometry and behavior taken from the settings, in DIPs unless noted.
 #[derive(Debug, Clone, Copy)]
@@ -80,6 +108,27 @@ pub struct Overlay {
     pub notch_alpha: f32,
 }
 
+/// The part of the open shell that moves apart from its outline, at one moment, in DIPs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reveal {
+    /// Vertical offset of the page: it rises in while expanding and sinks out while collapsing.
+    pub page_dy: f64,
+    /// Opacity of the navigation and status rows.
+    pub chrome_alpha: f32,
+    /// Vertical offset of the rows: they slide down into place.
+    pub chrome_dy: f64,
+    /// Opacity of the settings gear, which follows the rows a little late.
+    pub gear_alpha: f32,
+    /// Scale of the settings gear.
+    pub gear_scale: f32,
+    /// Width factor of the folded pill while the pointer rests on it.
+    pub hover_scale: f64,
+    /// How much of the notch is on screen: `1` shown, `0` slid up out of the screen.
+    pub shown: f64,
+    /// Opacity of the notch while it slides, which fades a little ahead of the slide.
+    pub shown_alpha: f32,
+}
+
 /// A window region rectangle as `(left, top, right, bottom)` in pixels.
 type Quad = (i32, i32, i32, i32);
 
@@ -115,11 +164,22 @@ pub struct Runtime {
     pub region: Option<([Quad; 3], i32)>,
     /// Hover hysteresis.
     pub hover: HoverState,
-    tween: Tween,
-    page_width: Tween,
-    page_height: Tween,
+    tween: Motion,
+    page_width: Motion,
+    page_height: Motion,
     /// Width of the folded pill in DIPs; follows what the pill shows.
-    pill_width: Tween,
+    pill_width: Motion,
+    /// Bottom corner radius, tweened apart from the size (`AnimateCornerRadius`).
+    radius: Motion,
+    /// Reveal of the navigation and status rows, `0` to `1`.
+    chrome: Motion,
+    /// The gear's opacity and pop, `0` to `1`, each on its own clock.
+    gear_fade: Motion,
+    gear_pop: Motion,
+    /// Hover grow of the folded pill, `0` to `1`.
+    hover_grow: Motion,
+    /// Auto-hide slide and fade, `1` shown.
+    shown: Motion,
     /// Reduced motion, from the battery saver (C# `AnimationConfig.ReduceMotion`): expands and resizes jump.
     reduce_motion: bool,
     banner: BannerOutline,
@@ -138,10 +198,16 @@ impl Runtime {
             window_width: 0,
             region: None,
             hover: HoverState::new(metrics.hover_margin),
-            tween: Tween::at(0.0),
-            page_width: Tween::at(page_size.0),
-            page_height: Tween::at(page_size.1),
-            pill_width: Tween::at(metrics.width),
+            tween: Motion::at(0.0),
+            page_width: Motion::at(page_size.0),
+            page_height: Motion::at(page_size.1),
+            pill_width: Motion::at(metrics.width),
+            radius: Motion::at(metrics.radius),
+            chrome: Motion::at(0.0),
+            gear_fade: Motion::at(0.0),
+            gear_pop: Motion::at(0.0),
+            hover_grow: Motion::at(0.0),
+            shown: Motion::at(1.0),
             reduce_motion: false,
             banner: BannerOutline::new(),
             overlay: None,
@@ -190,18 +256,19 @@ impl Runtime {
         self.banner.closed(self.now_ms())
     }
 
-    fn duration_ms(metrics: &Metrics) -> f64 {
-        (400.0 / (metrics.speed / 2.0).max(0.25)).clamp(120.0, 1000.0)
-    }
-
-    /// How long an expand, collapse or resize takes: none under reduced motion, when the notch jumps (C#
-    /// `Animation.cs` sets the width at once).
-    fn motion_ms(&self, metrics: &Metrics) -> f64 {
+    /// `base_ms` at the settings' animation speed (`2.0` is stock), or `0` under reduced motion, when the notch
+    /// jumps (C# `Animation.cs` sets the width at once).
+    fn ms(&self, base_ms: f64, metrics: &Metrics) -> f64 {
         if self.reduce_motion {
             0.0
         } else {
-            Self::duration_ms(metrics)
+            (base_ms / (metrics.speed / 2.0).max(0.25)).clamp(base_ms * 0.3, base_ms * 2.5)
         }
+    }
+
+    /// A `(duration, curve)` pair at the settings' speed.
+    fn timing(&self, (base_ms, ease): (f64, Ease), metrics: &Metrics) -> (f64, Ease) {
+        (self.ms(base_ms, metrics), ease)
     }
 
     /// Sets reduced motion on or off; the next expand, collapse or resize follows it.
@@ -214,18 +281,44 @@ impl Runtime {
         if self.is_expanded() == expanded {
             return;
         }
-        // Exits are quicker than entrances: the collapse takes 70% of the expand.
-        let (to, scale) = if expanded { (1.0, 1.0) } else { (0.0, 0.7) };
-        self.tween
-            .retarget(self.now_ms(), to, self.motion_ms(metrics) * scale);
+        let now = self.now_ms();
+        let (to, timing) = if expanded {
+            (1.0, (EXPAND_MS, APPLE_OUT))
+        } else {
+            (0.0, COLLAPSE)
+        };
+        self.tween.retarget(now, to, self.timing(timing, metrics));
+        let radius = if expanded {
+            metrics.expanded_radius
+        } else {
+            metrics.radius
+        };
+        self.radius.retarget(now, radius, self.timing(RADIUS, metrics));
+        let (chrome, pop) = if expanded {
+            (CHROME_SHOW, GEAR_POP_SHOW)
+        } else {
+            (CHROME_HIDE, GEAR_POP_HIDE)
+        };
+        let delay = if expanded { GEAR_DELAY_MS } else { 0.0 };
+        let chrome = self.timing(chrome, metrics);
+        self.chrome.retarget(now, to, chrome);
+        let fade = Anim::new(0.0, to, chrome.0, chrome.1).delayed(delay * f64::from(chrome.0 > 0.0));
+        self.gear_fade.to(now, to, fade);
+        let (pop_ms, pop_ease) = self.timing(pop, metrics);
+        let pop = Anim::new(0.0, to, pop_ms, pop_ease).delayed(delay * f64::from(pop_ms > 0.0));
+        self.gear_pop.to(now, to, pop);
+        // The pill springs back as the expansion starts; the grow scales out with the panel's progress.
+        self.set_hover(false, metrics);
     }
 
-    /// Animates the expanded size to `size` (DIPs) after a page switch.
+    /// Animates the expanded size to `size` (DIPs) after a page switch: the same clock as the expand.
     pub fn set_page_size(&mut self, size: (f64, f64), metrics: &Metrics) {
-        // A page switch resizes in 75% of the expand time so the content does not wait on the frame.
-        let (now, duration) = (self.now_ms(), self.motion_ms(metrics) * 0.75);
-        self.page_width.retarget(now, size.0, duration);
-        self.page_height.retarget(now, size.1, duration);
+        let (now, timing) = (
+            self.now_ms(),
+            self.timing((EXPAND_MS, APPLE_OUT), metrics),
+        );
+        self.page_width.retarget(now, size.0, timing);
+        self.page_height.retarget(now, size.1, timing);
     }
 
     /// Animates the folded pill to `width` DIPs when its content changed; no-op when already heading there.
@@ -233,8 +326,81 @@ impl Runtime {
         if (self.pill_width.target() - width).abs() < 0.5 {
             return;
         }
-        let duration = self.motion_ms(metrics) * 0.75;
-        self.pill_width.retarget(self.now_ms(), width, duration);
+        let timing = self.timing((EXPAND_MS * 0.6, APPLE_OUT), metrics);
+        self.pill_width.retarget(self.now_ms(), width, timing);
+    }
+
+    /// The pointer rests on (or leaves) the folded pill: it grows by 8% with a spring and shrinks back.
+    pub fn set_hover(&mut self, on: bool, metrics: &Metrics) {
+        let to = f64::from(on);
+        if (self.hover_grow.target() - to).abs() < 0.5 {
+            return;
+        }
+        let timing = self.timing(if on { HOVER_IN } else { HOVER_OUT }, metrics);
+        self.hover_grow.retarget(self.now_ms(), to, timing);
+    }
+
+    /// Slides the notch in or out of the screen (auto-hide, fullscreen hide, stay-behind reveal). `animate` off
+    /// jumps there at once.
+    pub fn set_shown(&mut self, shown: bool, animate: bool, metrics: &Metrics) {
+        let to = f64::from(shown);
+        if (self.shown.target() - to).abs() < 0.5 && (self.shown.done(self.now_ms()) || animate) {
+            return;
+        }
+        let now = self.now_ms();
+        if animate {
+            let timing = self.timing(if shown { VIS_SHOW } else { VIS_HIDE }, metrics);
+            self.shown.retarget(now, to, timing);
+        } else {
+            self.shown.set(to);
+        }
+    }
+
+    /// Whether the notch has finished sliding out of the screen.
+    #[must_use]
+    pub fn is_hidden(&self) -> bool {
+        self.shown.target() < 0.5 && self.shown.done(self.now_ms())
+    }
+
+    /// Whether the notch is shown or sliding in.
+    #[must_use]
+    pub fn wants_shown(&self) -> bool {
+        self.shown.target() > 0.5
+    }
+
+    /// Whether a motion that does not hold the notch busy (the rows' reveal, the hover grow, the auto-hide slide)
+    /// still runs, so frames keep coming.
+    #[must_use]
+    pub fn ambient_animating(&self) -> bool {
+        let now = self.now_ms();
+        !(self.radius.done(now)
+            && self.chrome.done(now)
+            && self.gear_fade.done(now)
+            && self.gear_pop.done(now)
+            && self.hover_grow.done(now)
+            && self.shown.done(now))
+    }
+
+    /// The motions of the open shell's content at this moment.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, reason = "opacities and scales fit in f32")]
+    pub fn reveal(&self) -> Reveal {
+        let now = self.now_ms();
+        let p = self.tween.value(now).clamp(0.0, 1.0);
+        let rising = self.is_expanded();
+        let page_dy = (1.0 - p) * PAGE_SLIDE_DIP * if rising { 1.0 } else { -1.0 };
+        let chrome = self.chrome.value(now).clamp(0.0, 1.0);
+        let pop = self.gear_pop.value(now);
+        Reveal {
+            page_dy,
+            chrome_alpha: chrome as f32,
+            chrome_dy: -(1.0 - chrome) * CHROME_SLIDE_DIP,
+            gear_alpha: self.gear_fade.value(now).clamp(0.0, 1.0) as f32,
+            gear_scale: (0.86 + 0.14 * pop) as f32,
+            hover_scale: 1.0 + HOVER_SCALE * self.hover_grow.value(now),
+            shown: self.shown.value(now),
+            shown_alpha: (self.shown.value(now) / VIS_FADE_SPAN).clamp(0.0, 1.0) as f32,
+        }
     }
 
     /// Morphs the outline as a banner step asks.
@@ -275,8 +441,15 @@ impl Runtime {
         let p = self.tween.value(now);
         let page_width = lerp(self.pill_width.value(now), self.page_width.value(now), p);
         let page_height = lerp(metrics.height, self.page_height.value(now), p);
-        let page_radius = lerp(metrics.radius, metrics.expanded_radius, p);
-        let page_alpha = ((p - 0.55) / 0.45).clamp(0.0, 1.0) as f32;
+        // Settled, the radius follows the settings; mid-morph it follows its own tween.
+        let page_radius = if self.radius.done(now) {
+            lerp(metrics.radius, metrics.expanded_radius, self.tween.target())
+        } else {
+            self.radius.value(now)
+        };
+        // The content fades on the shell's own curve (C# fades `ExpandedContent` over the same 500 ms), and the
+        // shell's clip reveals it as the panel grows.
+        let page_alpha = p.clamp(0.0, 1.0) as f32;
         let ((width, height, radius), banner) = self
             .banner
             .blend(now, (page_width, page_height, page_radius));

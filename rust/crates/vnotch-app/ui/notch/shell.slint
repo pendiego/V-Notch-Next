@@ -58,6 +58,21 @@ export global NotchBridge {
     in property <string> page;
     in property <length> page-w: 480px;
     in property <length> page-h: 147px;
+    // The page's own motion apart from the notch: it rises in while the notch opens (`page-dy`), and a tab switch
+    // slides the new page in (`page-dx`) while the old one (`prev-page`, in its own box) slides and fades out.
+    in property <length> page-dy;
+    in property <float> page-alpha: 1;
+    in property <length> page-dx;
+    in property <string> prev-page;
+    in property <length> prev-w;
+    in property <length> prev-h;
+    in property <length> prev-dx;
+    in property <float> prev-alpha;
+    // The navigation and status rows slide down into place and fade in; the gear follows late and pops in.
+    in property <float> chrome-alpha: 1;
+    in property <length> chrome-dy;
+    in property <float> gear-alpha: 1;
+    in property <float> gear-scale: 1;
     in property <string> placeholder;
     // Width the active tab's label adds to its slot, written here so Rust hit-tests the drawn layout.
     in-out property <length> label-extra;
@@ -314,14 +329,15 @@ component StatusRow {
         oy: NotchBridge.notch-y + self.y;
     }
     Path {
-        x: NotchBridge.notch-w - Nav.gear-right - Nav.icon / 2;
-        y: Nav.status-top - Nav.icon / 2;
-        width: Nav.icon;
-        height: Nav.icon;
+        x: NotchBridge.notch-w - Nav.gear-right - self.width / 2;
+        y: Nav.status-top - self.height / 2;
+        width: Nav.icon * NotchBridge.gear-scale;
+        height: Nav.icon * NotchBridge.gear-scale;
         viewbox-width: 256;
         viewbox-height: 256;
         commands: NotchBridge.gear-icon;
         fill: Midnight.ink2;
+        opacity: NotchBridge.gear-alpha;
     }
     Forward {
         x: NotchBridge.notch-w - Nav.gear-right - Nav.target / 2;
@@ -366,6 +382,21 @@ export component NotchShell {
                 height: parent.height;
                 border-radius: NotchBridge.radius;
                 background: @linear-gradient(180deg, NotchBridge.glass-sheen 0%, transparent 55%);
+            }
+            // A lit top rim that fades toward the corners, and a soft shade pooling at the bottom edge: the glass
+            // reads as a slab with thickness (the C# material refracts the backdrop, which Slint cannot sample).
+            if NotchBridge.glass: Rectangle {
+                x: NotchBridge.radius;
+                y: 0;
+                width: parent.width - 2 * NotchBridge.radius;
+                height: 1px;
+                background: @linear-gradient(90deg, transparent 0%, NotchBridge.glass-edge 50%, transparent 100%);
+            }
+            if NotchBridge.glass: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                background: @linear-gradient(180deg, transparent 62%, #00000038 100%);
             }
         }
         // The path is in window DIPs; the element only spans the pill and the room its edge reaches below it
@@ -439,12 +470,30 @@ export component NotchShell {
             clip: true;
             opacity: NotchBridge.content-alpha;
 
-            NotchPages {
-                x: 0;
-                y: 0;
+            // The page being left during a tab switch, in the box it had.
+            if NotchBridge.prev-page != "": Rectangle {
+                x: NotchBridge.prev-dx;
+                y: NotchBridge.page-dy;
+                width: NotchBridge.prev-w;
+                height: NotchBridge.prev-h;
+                opacity: NotchBridge.prev-alpha;
+                NotchPages {
+                    width: parent.width;
+                    height: parent.height;
+                    page: NotchBridge.prev-page;
+                }
+            }
+            Rectangle {
+                x: NotchBridge.page-dx;
+                y: NotchBridge.page-dy;
                 width: NotchBridge.page-w;
                 height: NotchBridge.page-h;
-                page: NotchBridge.page;
+                opacity: NotchBridge.page-alpha;
+                NotchPages {
+                    width: parent.width;
+                    height: parent.height;
+                    page: NotchBridge.page;
+                }
             }
             if NotchBridge.page == "": Text {
                 x: 0;
@@ -459,23 +508,31 @@ export component NotchShell {
                 wrap: word-wrap;
             }
 
-            if !NotchBridge.dictating: NavRow {
+            // The rows are one layer that slides down and fades in as the notch opens.
+            Rectangle {
                 x: 0;
-                y: 0;
+                y: NotchBridge.chrome-dy;
                 width: parent.width;
                 height: parent.height;
-            }
-            if NotchBridge.dictating: DictationStrip {
-                x: Nav.left;
-                y: Nav.top;
-                width: max(120px, NotchBridge.notch-w - Nav.left - NotchBridge.pin-right - Nav.target / 2 - 8px);
-                height: Nav.slot;
-            }
-            StatusRow {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                height: parent.height;
+                opacity: NotchBridge.chrome-alpha;
+                if !NotchBridge.dictating: NavRow {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if NotchBridge.dictating: DictationStrip {
+                    x: Nav.left;
+                    y: Nav.top;
+                    width: max(120px, NotchBridge.notch-w - Nav.left - NotchBridge.pin-right - Nav.target / 2 - 8px);
+                    height: Nav.slot;
+                }
+                StatusRow {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                }
             }
         }
 
