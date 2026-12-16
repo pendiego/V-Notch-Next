@@ -13,6 +13,14 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+/// An explicit `null` theme is the default one, like an absent key.
+fn deserialize_null_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(|| DEFAULT_THEME.to_owned()))
+}
+
+/// Id of the default colour theme (`Midnight`).
+pub const DEFAULT_THEME: &str = "midnight";
+
 use super::base64::{protect_string, unprotect_string};
 use crate::error::VnCoreError;
 use crate::seam::SecretProtector;
@@ -262,6 +270,10 @@ pub struct NotchSettings {
     /// Last executed application version string.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub last_run_version: String,
+    /// Colour theme id (a `theme::PALETTES` id, e.g. "catppuccin-mocha"). An unknown id is kept as stored and shows
+    /// as the default theme.
+    #[serde(deserialize_with = "deserialize_null_theme")]
+    pub theme: String,
     /// Accent color name or hex code.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub accent_color: String,
@@ -727,6 +739,7 @@ impl Default for NotchSettings {
             interaction_sound_volume: 0.55,
             last_run_version: String::new(),
             accent_color: "default".to_owned(),
+            theme: DEFAULT_THEME.to_owned(),
             width: 230,
             dynamic_island_width: 220,
             dynamic_island_height: 40,
@@ -1300,6 +1313,7 @@ impl NotchSettings {
     fn core_trans_strings_eq(&self, o: &Self) -> bool {
         str_bytes_eq(&self.last_run_version, &o.last_run_version)
             && str_bytes_eq(&self.accent_color, &o.accent_color)
+            && str_bytes_eq(&self.theme, &o.theme)
             && str_bytes_eq(&self.monitor_device_id, &o.monitor_device_id)
             && str_bytes_eq(&self.clipboard_hotkey, &o.clipboard_hotkey)
             && str_bytes_eq(
@@ -1781,6 +1795,26 @@ mod tests {
         assert!((parsed.liquid_glass.blur_amount - 0.3).abs() < f64::EPSILON);
         assert_eq!(parsed.manual_city, "");
         assert!(NotchSettings::from_plain_json_str(r#"{"Width":null}"#).is_err());
+    }
+
+    #[test]
+    fn theme_defaults_when_absent_or_null() {
+        assert_eq!(
+            NotchSettings::from_plain_json_str("{}").unwrap().theme,
+            "midnight"
+        );
+        assert_eq!(
+            NotchSettings::from_plain_json_str(r#"{"Theme":null}"#)
+                .unwrap()
+                .theme,
+            "midnight"
+        );
+        assert_eq!(
+            NotchSettings::from_plain_json_str(r#"{"Theme":"nord"}"#)
+                .unwrap()
+                .theme,
+            "nord"
+        );
     }
 
     #[test]

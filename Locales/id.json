@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Halaman berikutnya",
   "spotlight.ai.olderMessages": "Pesan lama",
   "spotlight.ai.latestMessages": "Pesan terbaru",
+  "settings.theme": "Tema",
+  "settings.theme.hint": "Pilih tema warna untuk notch dan jendelanya. Aksen \"Default\" mengikuti tema.",
   "settings.accentColor": "Warna aksen",
   "settings.accentColor.hint": "Pilih warna sorotan untuk seluruh aplikasi.",
   "settings.accentColor.default": "Default",

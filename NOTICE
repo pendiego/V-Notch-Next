@@ -20,3 +20,6 @@ docs/wireless-protocol-sources.md, not from the GPLv3 BatteryHub. Facts about th
 protocols come from permissively licensed projects (MIT: PyFlat/Device-Battery-Info, ushineko/sanshoku,
 sdparklab/Voltide, deepan-alve/womier-l65-linux, libratbag; 0BSD: lus/logy; MIT OR Apache-2.0: AprilNEA/OpenLogi)
 and Logitech public HID++ documentation. No code was copied; see docs/wireless-protocol-sources.md.
+
+Colour themes (rust/crates/vnotch-app/src/theme/palettes.rs) are adapted from the superfile theme list
+(https://github.com/yorukot/superfile, MIT licence).

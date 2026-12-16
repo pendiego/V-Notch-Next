@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Nächste Seite",
   "spotlight.ai.olderMessages": "Ältere Nachrichten",
   "spotlight.ai.latestMessages": "Neueste Nachrichten",
+  "settings.theme": "Design",
+  "settings.theme.hint": "Wähle das Farbdesign für Notch und Fenster. Die Akzentfarbe „Standard“ folgt dem Design.",
   "settings.accentColor": "Akzentfarbe",
   "settings.accentColor.hint": "Wähle die Hervorhebungsfarbe für die gesamte App.",
   "settings.accentColor.default": "Standard",

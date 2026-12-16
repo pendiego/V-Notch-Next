@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Volgende pagina",
   "spotlight.ai.olderMessages": "Oudere berichten",
   "spotlight.ai.latestMessages": "Nieuwste berichten",
+  "settings.theme": "Thema",
+  "settings.theme.hint": "Kies het kleurthema van de notch en de vensters. De accentkleur ‘Standaard’ volgt het thema.",
   "settings.accentColor": "Accentkleur",
   "settings.accentColor.hint": "Kies de markeerkleur voor de hele app.",
   "settings.accentColor.default": "Standaard",

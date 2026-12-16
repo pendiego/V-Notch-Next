@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "다음 페이지",
   "spotlight.ai.olderMessages": "이전 메시지",
   "spotlight.ai.latestMessages": "최신 메시지",
+  "settings.theme": "테마",
+  "settings.theme.hint": "노치와 창의 색상 테마를 선택하세요. 강조 색상 \"기본값\"은 테마를 따릅니다.",
   "settings.accentColor": "강조 색상",
   "settings.accentColor.hint": "앱 전체에 사용할 강조 색상을 선택하세요.",
   "settings.accentColor.default": "기본값",

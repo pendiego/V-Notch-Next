@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Następna strona",
   "spotlight.ai.olderMessages": "Starsze wiadomości",
   "spotlight.ai.latestMessages": "Najnowsze wiadomości",
+  "settings.theme": "Motyw",
+  "settings.theme.hint": "Wybierz motyw kolorystyczny notcha i jego okien. Akcent „Domyślny” podąża za motywem.",
   "settings.accentColor": "Kolor akcentu",
   "settings.accentColor.hint": "Wybierz kolor wyróżnienia dla całej aplikacji.",
   "settings.accentColor.default": "Domyślny",

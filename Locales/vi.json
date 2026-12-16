@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Trang sau",
   "spotlight.ai.olderMessages": "Tin nhắn cũ hơn",
   "spotlight.ai.latestMessages": "Tin nhắn mới nhất",
+  "settings.theme": "Giao diện",
+  "settings.theme.hint": "Chọn bộ màu cho notch và các cửa sổ. Màu nhấn \"Mặc định\" theo giao diện đã chọn.",
   "settings.accentColor": "Màu nhấn",
   "settings.accentColor.hint": "Chọn màu nhấn cho các nút và thành phần giao diện trong ứng dụng.",
   "settings.accentColor.default": "Mặc định",

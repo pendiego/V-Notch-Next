@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Next page",
   "spotlight.ai.olderMessages": "Older messages",
   "spotlight.ai.latestMessages": "Latest messages",
+  "settings.theme": "Theme",
+  "settings.theme.hint": "Choose the color theme of the notch and its windows. The accent swatch \"Default\" follows the theme.",
   "settings.accentColor": "Accent color",
   "settings.accentColor.hint": "Choose the highlight color used throughout the app.",
   "settings.accentColor.default": "Default",

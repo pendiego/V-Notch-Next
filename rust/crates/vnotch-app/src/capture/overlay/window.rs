@@ -55,7 +55,7 @@ pub(super) fn show(shot: Shot) {
             return;
         }
     };
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     frame(&view, &shot);
     apply(&view, &scene);
     place(&view, monitor);

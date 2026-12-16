@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "अगला पृष्ठ",
   "spotlight.ai.olderMessages": "पुराने संदेश",
   "spotlight.ai.latestMessages": "नवीनतम संदेश",
+  "settings.theme": "थीम",
+  "settings.theme.hint": "नॉच और उसकी विंडो के लिए रंग थीम चुनें। एक्सेंट \"डिफ़ॉल्ट\" थीम के अनुसार बदलता है।",
   "settings.accentColor": "एक्सेंट रंग",
   "settings.accentColor.hint": "पूरे ऐप में इस्तेमाल होने वाला हाइलाइट रंग चुनें।",
   "settings.accentColor.default": "डिफ़ॉल्ट",

@@ -4,7 +4,7 @@ use vnotch_core::clipboard::model::{ClipboardCapture, ClipboardKind, ClipboardSe
 use vnotch_core::clipboard::sensitive::MASK;
 
 use super::State;
-use super::layout::{CYAN, GOLD, GREEN};
+use super::layout::{CYAN, GREEN, gold};
 use crate::clipboard_feed::naming;
 use crate::draw::Color;
 use crate::i18n;
@@ -30,7 +30,7 @@ pub(super) fn ext_color(ext: &str) -> Color {
         "pdf" => Color(0xFF, 0x5F, 0x57, 255),
         "doc" | "docx" | "txt" | "md" => Color(0x5B, 0x8D, 0xFF, 255),
         "xls" | "xlsx" | "csv" => GREEN,
-        _ => GOLD,
+        _ => gold(),
     }
 }
 
@@ -39,7 +39,7 @@ pub(super) fn kind_color(kind: ClipboardKind) -> Color {
     match kind {
         ClipboardKind::Link => CYAN,
         ClipboardKind::Code => GREEN,
-        ClipboardKind::File => GOLD,
+        ClipboardKind::File => gold(),
         ClipboardKind::Image | ClipboardKind::Text | ClipboardKind::Color => {
             Color(255, 255, 255, 0xD0)
         }

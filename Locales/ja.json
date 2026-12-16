@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "次のページ",
   "spotlight.ai.olderMessages": "以前のメッセージ",
   "spotlight.ai.latestMessages": "最新のメッセージ",
+  "settings.theme": "テーマ",
+  "settings.theme.hint": "ノッチとそのウィンドウのカラーテーマを選択します。アクセントの「デフォルト」はテーマに従います。",
   "settings.accentColor": "アクセントカラー",
   "settings.accentColor.hint": "アプリ全体で使用する強調色を選択します。",
   "settings.accentColor.default": "デフォルト",

@@ -55,7 +55,7 @@ pub fn write_snapshot(path: &Path, scale: f32, query: Option<&str>) -> Result<()
     i18n::init(&live::current().language);
     let window = offscreen::install()?;
     let view = SpotlightWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     let query = query.unwrap_or("co");
     let samples = if query.is_empty() {
         Vec::new()

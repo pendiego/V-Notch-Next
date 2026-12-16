@@ -21,18 +21,20 @@ use crate::fonts::Fonts;
 use crate::theme;
 
 const CHARS_PER_EM: f64 = 0.55;
-pub(crate) const QUOTA_TRACK: Color = theme::TRACK;
+pub(crate) fn quota_track() -> Color {
+    theme::track()
+}
 /// Side of the brand glyph inside a provider badge.
 pub(crate) const QUOTA_GLYPH: f32 = 16.0;
 
 /// The state colour of a quota row by its remaining percent: green above 30, amber above 10, else red.
 pub(crate) fn quota_state(remaining: f64) -> Color {
     if remaining > 30.0 {
-        theme::OK
+        theme::ok()
     } else if remaining > 10.0 {
-        theme::WARN
+        theme::warn()
     } else {
-        theme::DANGER
+        theme::danger()
     }
 }
 

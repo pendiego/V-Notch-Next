@@ -97,7 +97,7 @@ pub fn write_snapshot(path: &Path, scale: f32, buttons: Buttons) -> Result<(), S
     i18n::init(&live::current().language);
     let window = offscreen::install()?;
     let view = MessageDialogWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     let title = i18n::tr("integrity.warningTitle");
     let body = i18n::tr_with(
         "integrity.untrustedSource",

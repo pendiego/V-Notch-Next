@@ -17,7 +17,9 @@ use crate::widgets::pill_layout::{
 const ICON_DIP: f32 = 14.0;
 /// Radius of the dot that marks a recording or a stream, in DIPs.
 const DOT_DIP: f32 = 3.5;
-const RECORDING: Color = theme::DANGER;
+fn recording() -> Color {
+    theme::danger()
+}
 const LIVE: Color = Color(0x30, 0xD1, 0x58, 255);
 const INK: Color = Color(0xDD, 0xE5, 0xF5, 255);
 /// A padlock, on a 24 unit canvas.
@@ -45,7 +47,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, chip: &Chip) -> Result<()> {
     let mid = mid_y(area);
     let glyph_x = left_edge(area, s) + ICON_DIP / 2.0 * s;
     match chip {
-        Chip::Recording { .. } => cx.circle((glyph_x, mid), DOT_DIP * s, RECORDING)?,
+        Chip::Recording { .. } => cx.circle((glyph_x, mid), DOT_DIP * s, recording())?,
         Chip::Streaming => cx.circle((glyph_x, mid), DOT_DIP * s, LIVE)?,
         Chip::Download(_) => return Ok(()),
         Chip::Vpn { .. } => icon(cx, LOCK, glyph_x, mid)?,

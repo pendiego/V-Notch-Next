@@ -23,8 +23,12 @@ const TEMP_SHIFT_DIP: f32 = 1.0;
 /// How far the glyph sits above the centre line, in DIPs.
 const GLYPH_RISE_DIP: f32 = 1.4;
 const MOON: &str = "M15,4 A8,8 0 1 0 20,15 A6.5,6.5 0 0 1 15,4 Z";
-const CLOUD_INK: Color = crate::theme::INK;
-const SUN_INK: Color = crate::theme::WARN;
+fn cloud_ink() -> Color {
+    crate::theme::ink()
+}
+fn sun_ink() -> Color {
+    crate::theme::warn()
+}
 /// Vertical centre of the cloud path on its 24 unit canvas, with and without the drops under it.
 const CLOUD_CENTER: f32 = 8.5;
 const CLOUD_DROPS_CENTER: f32 = 11.0;
@@ -86,9 +90,9 @@ pub(crate) fn draw_glyph(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecas
         ),
     };
     match sky {
-        Sky::Clear if forecast.is_day => cx.icon_canvas(&SUN, &view, SUN_INK)?,
-        Sky::Clear => cx.icon_canvas(MOON, &view, CLOUD_INK)?,
-        Sky::Rain | Sky::Cloud => cx.icon_canvas(CLOUD, &view, CLOUD_INK)?,
+        Sky::Clear if forecast.is_day => cx.icon_canvas(&SUN, &view, sun_ink())?,
+        Sky::Clear => cx.icon_canvas(MOON, &view, cloud_ink())?,
+        Sky::Rain | Sky::Cloud => cx.icon_canvas(CLOUD, &view, cloud_ink())?,
     }
     if drops {
         draw_drops(cx, (left, view.dest.1 + 19.3 / 24.0 * size), size)?;
@@ -116,7 +120,7 @@ fn glyph_center(sky: Sky) -> f32 {
 /// The three rain dots under the cloud, with `origin` at the glyph's top-left and `size` its width.
 fn draw_drops(cx: &dyn Canvas, (left, y): (f32, f32), size: f32) -> Result<()> {
     for x in [8.5, 12.0, 15.5] {
-        cx.circle((left + x / 24.0 * size, y), 1.1 / 24.0 * size, CLOUD_INK)?;
+        cx.circle((left + x / 24.0 * size, y), 1.1 / 24.0 * size, cloud_ink())?;
     }
     Ok(())
 }
@@ -131,7 +135,7 @@ fn temp_label(forecast: &WeatherForecast) -> String {
 /// Returns the failing `DirectWrite` call.
 pub(crate) fn temp_left(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<f32> {
     let label = temp_label(forecast);
-    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::INK, cx);
+    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::ink(), cx);
     let width = cx.text_width(&block)?;
     Ok(right_edge(area, cx.scale()) + TEMP_SHIFT_DIP * cx.scale() - width)
 }
@@ -142,7 +146,7 @@ pub(crate) fn temp_left(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast
 /// Returns the failing painter call.
 pub(crate) fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<()> {
     let label = temp_label(forecast);
-    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::INK, cx);
+    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::ink(), cx);
     cx.text_anchored(
         &block,
         (
@@ -154,7 +158,9 @@ pub(crate) fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast
 }
 
 /// Placeholder ink of the folded pill while the forecast loads.
-const SKELETON_INK: Color = crate::theme::INK_FAINT;
+fn skeleton_ink() -> Color {
+    crate::theme::ink_faint()
+}
 /// Size of the temperature placeholder in DIPs; narrow enough to clear the glyph placeholder in the music pill.
 const SKELETON_TEMP_DIP: (f32, f32) = (14.0, 11.0);
 /// The placeholders fade `0.55 -> 1` and back, 950 ms each way (the weather widget's skeleton).
@@ -178,7 +184,7 @@ pub(crate) fn draw_glyph_skeleton(cx: &dyn Canvas, area: RectF) -> Result<()> {
         left_edge(area, s) - GLYPH_SHIFT_DIP * s + size / 2.0,
         mid_y(area) - GLYPH_RISE_DIP * s,
     );
-    Faded::new(cx, skeleton_pulse()).circle(center, size * 0.36, SKELETON_INK)
+    Faded::new(cx, skeleton_pulse()).circle(center, size * 0.36, skeleton_ink())
 }
 
 /// Left edge of the temperature placeholder in window pixels.
@@ -197,6 +203,6 @@ pub(crate) fn draw_temp_skeleton(cx: &dyn Canvas, area: RectF) -> Result<()> {
     Faded::new(cx, skeleton_pulse()).rounded_rect(
         (right - w, mid_y(area) - h / 2.0, w, h),
         h / 2.0,
-        SKELETON_INK,
+        skeleton_ink(),
     )
 }

@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "الصفحة التالية",
   "spotlight.ai.olderMessages": "رسائل أقدم",
   "spotlight.ai.latestMessages": "أحدث الرسائل",
+  "settings.theme": "السمة",
+  "settings.theme.hint": "اختر سمة الألوان للنوتش ونوافذه. لون التمييز \"الافتراضي\" يتبع السمة.",
   "settings.accentColor": "لون التمييز",
   "settings.accentColor.hint": "اختر لون التمييز المستخدم في التطبيق بأكمله.",
   "settings.accentColor.default": "الافتراضي",

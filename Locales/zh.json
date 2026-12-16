@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "下一页",
   "spotlight.ai.olderMessages": "较早的消息",
   "spotlight.ai.latestMessages": "最新消息",
+  "settings.theme": "主题",
+  "settings.theme.hint": "选择刘海及其窗口的配色主题。强调色“默认”会跟随主题。",
   "settings.accentColor": "强调色",
   "settings.accentColor.hint": "选择整个应用使用的强调色。",
   "settings.accentColor.default": "默认",

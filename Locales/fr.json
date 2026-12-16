@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Page suivante",
   "spotlight.ai.olderMessages": "Messages précédents",
   "spotlight.ai.latestMessages": "Messages récents",
+  "settings.theme": "Thème",
+  "settings.theme.hint": "Choisissez le thème de couleurs du notch et de ses fenêtres. L’accent « Par défaut » suit le thème.",
   "settings.accentColor": "Couleur d’accentuation",
   "settings.accentColor.hint": "Choisissez la couleur de mise en valeur de l’application.",
   "settings.accentColor.default": "Par défaut",

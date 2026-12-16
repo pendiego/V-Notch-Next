@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Следующая страница",
   "spotlight.ai.olderMessages": "Старые сообщения",
   "spotlight.ai.latestMessages": "Последние сообщения",
+  "settings.theme": "Тема",
+  "settings.theme.hint": "Выберите цветовую тему для нотча и его окон. Акцент «По умолчанию» следует за темой.",
   "settings.accentColor": "Цвет акцента",
   "settings.accentColor.hint": "Выберите цвет выделения для всего приложения.",
   "settings.accentColor.default": "По умолчанию",

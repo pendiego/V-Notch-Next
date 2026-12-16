@@ -282,7 +282,7 @@ impl Transport {
             let origin = (center.0 - ARROW_BOX / 2.0, center.1 - ARROW_BOX / 2.0);
             let (x, y) = zoom.point(origin);
             let unit = ARROW_BOX / ARROW_CANVAS;
-            let ink = f32::from(theme::INK_DIM.3) / 255.0;
+            let ink = f32::from(theme::ink_dim().3) / 255.0;
             let progress = self.skips[slot]
                 .get()
                 .map(|t| (now - t) / SKIP_MS)

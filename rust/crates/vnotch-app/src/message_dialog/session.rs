@@ -46,6 +46,7 @@ pub(super) fn show(spec: Spec, on_answer: Box<dyn FnOnce(Answer)>) {
     if let Some((_, old)) = replaced {
         old(Answer::Dismissed);
     }
+    crate::slint_ui::sync_theme(&dialog.view);
     fill(&dialog.view, &spec);
     let height = dialog.view.get_panel_height();
     dialog
@@ -118,7 +119,7 @@ fn ensure() -> Option<Rc<Dialog>> {
 
 fn create() -> Result<Rc<Dialog>, String> {
     let view = MessageDialogWindow::new().map_err(|e| format!("dialog could not open: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     let dialog = Rc::new(Dialog {
         view,
         pending: RefCell::new(None),

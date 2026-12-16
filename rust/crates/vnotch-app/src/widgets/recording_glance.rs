@@ -24,16 +24,32 @@ pub enum Glance {
     Voice,
 }
 
-const RED: Color = theme::DANGER;
-const DOT_RED: Color = theme::DANGER;
-const STOP_INK: Color = theme::INK;
+fn red() -> Color {
+    theme::danger()
+}
+fn dot_red() -> Color {
+    theme::danger()
+}
+fn stop_ink() -> Color {
+    theme::ink()
+}
 /// The Stop button's chip, and the voice glance's round buttons.
-const STOP_FILL: Color = theme::SURFACE_2;
-const GREY: Color = theme::INK_DIM;
+fn stop_fill() -> Color {
+    theme::surface_2()
+}
+fn grey() -> Color {
+    theme::ink_dim()
+}
 /// The voice cross's ink.
-const CROSS: Color = theme::INK_DIM;
-const ICON_GREY: Color = theme::INK_DIM;
-const DISC: Color = theme::SURFACE_2;
+fn cross() -> Color {
+    theme::ink_dim()
+}
+fn icon_grey() -> Color {
+    theme::ink_dim()
+}
+fn disc() -> Color {
+    theme::surface_2()
+}
 
 /// Elapsed time the screen sample shows.
 const SAMPLE_SCREEN: Duration = Duration::from_secs(84);
@@ -91,7 +107,7 @@ const TEXT_GAP: f32 = 6.0;
 const TAIL_CHARS: usize = 48;
 /// Seconds the bars take to pulse once while the final transcription runs.
 const PULSE_SECS: f32 = 1.2;
-/// The red dot's soft halo: radius in DIPs and alpha (`theme::DANGER` at the soft alpha 0x2E).
+/// The red dot's soft halo: radius in DIPs and alpha (`theme::danger()` at the soft alpha 0x2E).
 const DOT_GLOW: [(f32, u8); 1] = [(8.6, 0x2E)];
 const VOICE_TIME_LEFT: f32 = 78.4;
 const CROSS_RIGHT_INSET: f32 = 55.9;
@@ -309,7 +325,7 @@ impl<'c> Frame<'c> {
             let label = Label {
                 text: t,
                 size: PRIMARY_DIP,
-                color: theme::INK,
+                color: theme::ink(),
                 at: (0.0, 0.0),
                 anchor: Anchor::Left,
             };
@@ -340,20 +356,20 @@ fn draw_screen(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     let row = f.mid + SCREEN_ROW;
     let center = (INSET_DIP + DOT_RADIUS, row);
     for (radius, alpha) in DOT_GLOW {
-        f.disc(center, radius, Color(RED.0, RED.1, RED.2, alpha))?;
+        f.disc(center, radius, Color(red().0, red().1, red().2, alpha))?;
     }
-    f.disc(center, DOT_RADIUS, DOT_RED)?;
+    f.disc(center, DOT_RADIUS, dot_red())?;
     f.label(Label {
         text: &recorder::format_elapsed(elapsed),
         size: PRIMARY_DIP,
-        color: theme::INK,
+        color: theme::ink(),
         at: (TIME_LEFT, row),
         anchor: Anchor::Left,
     })?;
     f.label(Label {
         text: "MP4",
         size: SECONDARY_DIP,
-        color: GREY,
+        color: grey(),
         at: (f.width - FORMAT_RIGHT_INSET, row),
         anchor: Anchor::Right,
     })?;
@@ -369,14 +385,14 @@ fn draw_region_icon(f: &Frame<'_>, center: (f32, f32)) -> Result<()> {
     for side in 0..4 {
         f.dash(
             (corners[side], corners[(side + 1) % 4]),
-            (STROKE, ICON_GREY),
+            (STROKE, icon_grey()),
         )?;
     }
     let pointer = [p(6.6, 5.3), p(12.8, 9.6), p(8.6, 11.7)];
     for side in 0..3 {
         f.line(
             (pointer[side], pointer[(side + 1) % 3]),
-            (STROKE, ICON_GREY),
+            (STROKE, icon_grey()),
         )?;
     }
     Ok(())
@@ -384,12 +400,12 @@ fn draw_region_icon(f: &Frame<'_>, center: (f32, f32)) -> Result<()> {
 
 fn draw_stop(f: &Frame<'_>, row: f32) -> Result<()> {
     let (left, top, width, height) = stop_box(f.width, row);
-    f.fill_rect((left, top, width, height), height / 2.0, STOP_FILL)?;
-    f.square((left + STOP_SQUARE_LEFT, row), RED)?;
+    f.fill_rect((left, top, width, height), height / 2.0, stop_fill())?;
+    f.square((left + STOP_SQUARE_LEFT, row), red())?;
     f.label(Label {
         text: "Stop",
         size: SECONDARY_DIP,
-        color: STOP_INK,
+        color: stop_ink(),
         at: (left + STOP_LABEL_LEFT, row),
         anchor: Anchor::Left,
     })
@@ -403,10 +419,19 @@ fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
     let [now, older, oldest] = live.levels;
     let bar_ink = if transcribing {
         let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
-        let pulse = if still { 0.5 } else { phase.sin().mul_add(0.5, 0.5) };
-        Color(RED.0, RED.1, RED.2, (255.0 * pulse.mul_add(0.45, 0.35)) as u8)
+        let pulse = if still {
+            0.5
+        } else {
+            phase.sin().mul_add(0.5, 0.5)
+        };
+        Color(
+            red().0,
+            red().1,
+            red().2,
+            (255.0 * pulse.mul_add(0.45, 0.35)) as u8,
+        )
     } else {
-        RED
+        red()
     };
     for ((x, tall), level) in BARS.into_iter().zip([oldest, older, now, older, oldest]) {
         let height = if still || transcribing {
@@ -431,22 +456,22 @@ fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
     f.label(Label {
         text: &words,
         size: PRIMARY_DIP,
-        color: theme::INK,
+        color: theme::ink(),
         at: (VOICE_TIME_LEFT, row),
         anchor: Anchor::Left,
     })?;
     let cross = (f.width - CROSS_RIGHT_INSET, row);
-    f.disc(cross, CROSS_DISC_RADIUS, DISC)?;
+    f.disc(cross, CROSS_DISC_RADIUS, disc())?;
     draw_cross(f, cross)?;
-    f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, DISC)?;
-    f.square((f.width - DISC_RIGHT_INSET, row), RED)
+    f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, disc())?;
+    f.square((f.width - DISC_RIGHT_INSET, row), red())
 }
 
 /// The microphone outline: a capsule, its stand arc and the stem.
 fn draw_mic(f: &Frame<'_>) -> Result<()> {
     let (left, top, width, height) = MIC_CAPSULE;
     let (px_left, px_top) = f.at((left, top));
-    let stroke = (STROKE * f.scale, RED);
+    let stroke = (STROKE * f.scale, red());
     stroke_rounded_rect(
         f.cx,
         (px_left, px_top, width * f.scale, height * f.scale),
@@ -461,11 +486,11 @@ fn draw_mic(f: &Frame<'_>) -> Result<()> {
         )
     };
     for i in 1..=8 {
-        f.line((arc(i - 1), arc(i)), (STROKE, RED))?;
+        f.line((arc(i - 1), arc(i)), (STROKE, red()))?;
     }
     f.line(
         ((MIC_X, MIC_ARC_Y + MIC_ARC_R), (MIC_X, MIC_STEM_END)),
-        (STROKE, RED),
+        (STROKE, red()),
     )
 }
 
@@ -476,13 +501,13 @@ fn draw_cross(f: &Frame<'_>, (x, y): (f32, f32)) -> Result<()> {
             (x - CROSS_HALF, y - CROSS_HALF),
             (x + CROSS_HALF, y + CROSS_HALF),
         ),
-        (STROKE, CROSS),
+        (STROKE, cross()),
     )?;
     f.line(
         (
             (x + CROSS_HALF, y - CROSS_HALF),
             (x - CROSS_HALF, y + CROSS_HALF),
         ),
-        (STROKE, CROSS),
+        (STROKE, cross()),
     )
 }

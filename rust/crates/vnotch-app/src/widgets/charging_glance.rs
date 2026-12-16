@@ -33,9 +33,15 @@ const TERMINAL: (f32, f32) = (1.5, 5.0);
 const FONT_DIP: f32 = 11.5;
 const WATT_FONT_DIP: f32 = 10.5;
 
-const GREEN: Color = theme::OK;
-const RIM: Color = theme::INK_FAINT;
-const WATT_INK: Color = theme::INK_DIM;
+fn green() -> Color {
+    theme::ok()
+}
+fn rim() -> Color {
+    theme::ink_faint()
+}
+fn watt_ink() -> Color {
+    theme::ink_dim()
+}
 
 /// One glance, captured when the power state changed.
 struct Glance {
@@ -79,9 +85,9 @@ impl ChargingGlance {
             return;
         }
         let (status_key, accent) = match (powered, system_battery.is_fully_charged()) {
-            (true, true) => ("battery.fullyCharged", GREEN),
-            (true, false) => ("battery.charging", GREEN),
-            (false, _) => ("battery.onBattery", theme::INK),
+            (true, true) => ("battery.fullyCharged", green()),
+            (true, false) => ("battery.charging", green()),
+            (false, _) => ("battery.onBattery", theme::ink()),
         };
         *self.active.borrow_mut() = Some(Glance {
             started: now_ms(),
@@ -147,18 +153,18 @@ fn draw_texts(
     let mut right = icon_left;
     if let Some(watts) = &glance.watts {
         right -= 6.0 * s;
-        let block = text(watts, WATT_FONT_DIP, WATT_INK, cx);
+        let block = text(watts, WATT_FONT_DIP, watt_ink(), cx);
         cx.text_anchored(&block, (right, cy), Anchor::Right)?;
         right -= cx.text_width(&block)? + 5.0 * s;
     } else {
         right -= 5.0 * s;
     }
-    let block = text(&glance.percent, FONT_DIP, theme::INK, cx);
+    let block = text(&glance.percent, FONT_DIP, theme::ink(), cx);
     cx.text_anchored(&block, (right, cy), Anchor::Right)?;
     right -= cx.text_width(&block)? + 6.0 * s;
     let left = area.left + MARGIN_LEFT * s;
     let status = i18n::tr(glance.status_key);
-    let block = text(&status, FONT_DIP, theme::INK, cx);
+    let block = text(&status, FONT_DIP, theme::ink(), cx);
     let clip = RectF {
         right: right.max(left),
         left,
@@ -198,7 +204,7 @@ fn draw_icon(cx: &dyn Canvas, glance: &Glance, (left, cy): (f32, f32), k: f32) -
         cx,
         (body_left, body_top, (BODY.0 - 1.0) * u, (BODY.1 - 1.0) * u),
         2.0 * u,
-        (u, RIM),
+        (u, rim()),
     )?;
     let fill_w = (BODY.0 - 3.0) * glance.fill_ratio.clamp(0.0, 1.0) * u;
     if fill_w > 0.01 {
@@ -211,5 +217,5 @@ fn draw_icon(cx: &dyn Canvas, glance: &Glance, (left, cy): (f32, f32), k: f32) -
         TERMINAL.0 * u,
         TERMINAL.1 * u,
     );
-    cx.rounded_rect(terminal, u, RIM)
+    cx.rounded_rect(terminal, u, rim())
 }

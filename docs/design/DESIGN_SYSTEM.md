@@ -30,6 +30,8 @@ spotlight, translation, tray, dialog and the uninstaller.
 
 ## Colour
 
+Values below are the default theme, Midnight. The colour tokens (everything except `notch`, `white*` and `scrim`) are `in-out`: Rust sets them from the active theme palette (`theme::palette()`, `slint_ui::sync_theme`), so a theme changes colours only; token names and rules stay the same. The notch body stays `#000000` in every theme. With the accent set to "default", `accent` is the theme's accent.
+
 | Token | Value | Use |
 |---|---|---|
 | `notch` | `#000000` | the notch body |

@@ -42,7 +42,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, transfer: &Transfer) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     let chip = (area.left + INSET_DIP * s + CHIP_DIP * s / 2.0, mid);
-    cx.circle(chip, CHIP_DIP * s / 2.0, theme::SURFACE_2)?;
+    cx.circle(chip, CHIP_DIP * s / 2.0, theme::surface_2())?;
     draw_arrow(cx, chip)?;
     let text_y = mid - TEXT_RISE_DIP * s;
     let right = area.right - INSET_DIP * s;
@@ -61,7 +61,7 @@ fn draw_size(cx: &dyn Canvas, right: f32, y: f32, line: &str) -> Result<f32> {
         size: SIZE_DIP * cx.scale(),
         line_height: SIZE_DIP * 1.3 * cx.scale(),
         weight: Weight::Regular,
-        color: theme::INK_DIM,
+        color: theme::ink_dim(),
         centered: false,
     };
     let width = cx.text_width(&size)?;
@@ -81,7 +81,7 @@ fn draw_name(cx: &dyn Canvas, origin: (f32, f32), room: f32, name: &str) -> Resu
         size: NAME_DIP * cx.scale(),
         line_height: NAME_DIP * 1.3 * cx.scale(),
         weight: Weight::Regular,
-        color: theme::INK,
+        color: theme::ink(),
         centered: false,
     };
     let options = TextOptions {
@@ -114,7 +114,7 @@ fn draw_bar(
     fraction: Option<f32>,
 ) -> Result<()> {
     let h = BAR_DIP * cx.scale();
-    cx.rounded_rect((left, top, width, h), h / 2.0, theme::TRACK)?;
+    cx.rounded_rect((left, top, width, h), h / 2.0, theme::track())?;
     let fill = (width * fraction.unwrap_or(INDETERMINATE).clamp(0.0, 1.0)).max(h);
     cx.rounded_rect((left, top, fill, h), h / 2.0, theme::accent())
 }
@@ -134,7 +134,7 @@ fn draw_arrow(cx: &dyn Canvas, (x, y): (f32, f32)) -> Result<()> {
         fill: None,
         stroke: Some(PathStroke {
             width: ARROW_STROKE_DIP / ARROW_UNIT_DIP,
-            color: theme::INK,
+            color: theme::ink(),
             round_join: true,
         }),
     };

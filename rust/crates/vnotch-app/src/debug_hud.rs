@@ -71,9 +71,15 @@ const ALERT_LINES: usize = 2;
 /// Shown when no GPU adapter is found (C# `GpuMonitorService`).
 const DEFAULT_GPU_NAME: &str = "DirectX Display Adapter";
 
-const NOMINAL: Color = crate::theme::OK;
-const WARNING: Color = crate::theme::WARN;
-const CRITICAL: Color = crate::theme::DANGER;
+fn nominal() -> Color {
+    crate::theme::ok()
+}
+fn warning() -> Color {
+    crate::theme::warn()
+}
+fn critical() -> Color {
+    crate::theme::danger()
+}
 const MIB: f64 = 1024.0 * 1024.0;
 const GIB: f64 = MIB * 1024.0;
 
@@ -390,9 +396,9 @@ struct Panel {
 
 fn health_badge(level: PerfHealthLevel) -> (String, Color) {
     match level {
-        PerfHealthLevel::Nominal => (i18n::tr("debug.nominal"), NOMINAL),
-        PerfHealthLevel::Warning => (i18n::tr("debug.warning"), WARNING),
-        PerfHealthLevel::Critical => (i18n::tr("debug.critical"), CRITICAL),
+        PerfHealthLevel::Nominal => (i18n::tr("debug.nominal"), nominal()),
+        PerfHealthLevel::Warning => (i18n::tr("debug.warning"), warning()),
+        PerfHealthLevel::Critical => (i18n::tr("debug.critical"), critical()),
     }
 }
 

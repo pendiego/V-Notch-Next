@@ -131,7 +131,7 @@ fn first_confirm(page: usize) -> Option<Pending> {
 /// Lays out the window at `scale`, then renders it to `path`.
 fn render(window: &MinimalSoftwareWindow, ui: &mut Ui, opts: &Args) -> Result<(), String> {
     let view = SettingsWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     view.set_logo(logo());
     let mut mirror = Mirror::new(&view);
     let scroll = sync(ui, &view, &mut mirror);

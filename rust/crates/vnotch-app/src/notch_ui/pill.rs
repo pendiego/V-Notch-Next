@@ -722,11 +722,7 @@ impl PillModel {
             },
             bottom: area.bottom,
             color: tint.map_or(
-                if playing {
-                    theme::WAVE
-                } else {
-                    theme::PILL_LINE
-                },
+                if playing { theme::WAVE } else { theme::track() },
                 music_pill::edge_ink,
             ),
         };
@@ -764,13 +760,13 @@ impl PillModel {
             });
         } else {
             // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.
-            cx.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s, theme::TRACK)?;
+            cx.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s, theme::track())?;
             let glyph = size * 0.55;
             let inset = (size - glyph) / 2.0;
             cx.icon(
                 icon_data::THUMBNAIL_FALLBACK,
                 (at.0 + inset, at.1 + inset, glyph, glyph),
-                theme::INK_DIM,
+                theme::ink_dim(),
             )?;
         }
         let origin = (

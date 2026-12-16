@@ -31,8 +31,12 @@ const ICON_STROKE: f32 = 1.4;
 /// Width of the icon on its canvas, in units (`inbox` spans x 2..22).
 const ICON_WIDTH_UNITS: f32 = 20.0;
 /// Ink of the capsule: the raised surface.
-const CAPSULE: Color = crate::theme::SURFACE_2;
-const INK: Color = crate::theme::INK;
+fn capsule() -> Color {
+    crate::theme::surface_2()
+}
+fn ink() -> Color {
+    crate::theme::ink()
+}
 /// A tray with a dip in its rim (Lucide `inbox`), on a 24 unit canvas.
 const TRAY: &str = "M22 12h-6l-2 3h-4l-2-3H2 M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z";
 /// The tray's left edge and vertical centre on its canvas.
@@ -53,7 +57,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, count: usize) -> Result<()> {
         size: COUNT_DIP * s,
         line_height: COUNT_DIP * 1.3 * s,
         weight: Weight::PillText,
-        color: INK,
+        color: ink(),
         centered: false,
     };
     let left = area.left + (INSET_DIP + GLYPH_SLOT_DIP + GLYPH_GAP_DIP) * s;
@@ -68,7 +72,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, count: usize) -> Result<()> {
     cx.rounded_rect(
         (left, mid - height / 2.0, width * s, height),
         height / 2.0,
-        CAPSULE,
+        capsule(),
     )?;
     let icon_left = left + PAD_LEFT_DIP * s;
     draw_tray(cx, icon_left, mid)?;
@@ -106,7 +110,7 @@ fn draw_tray(cx: &dyn Canvas, left: f32, mid: f32) -> Result<()> {
         fill: None,
         stroke: Some(PathStroke {
             width: ICON_STROKE,
-            color: INK,
+            color: ink(),
             round_join: true,
         }),
     };

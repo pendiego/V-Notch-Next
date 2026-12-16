@@ -220,6 +220,14 @@ fn layout_preset(s: &NotchSettings) -> String {
     "custom".to_owned()
 }
 
+/// Colour themes by id; names are proper nouns, so they are not translated.
+fn theme_options(_: &NotchSettings) -> Vec<Choice> {
+    crate::theme::PALETTES
+        .iter()
+        .map(|p| Choice::new(p.id, p.name))
+        .collect()
+}
+
 fn layout_preset_options(_: &NotchSettings) -> Vec<Choice> {
     LAYOUT_PRESETS
         .iter()
@@ -301,6 +309,7 @@ const CLOCK_STYLES: &[(&str, &str)] = &[
 fn reset_appearance(cx: &mut ActionCx<'_>) -> Option<Notice> {
     let d = NotchSettings::default();
     let s = &mut *cx.draft;
+    s.theme = d.theme;
     s.accent_color = d.accent_color;
     s.enable_dynamic_island_mode = d.enable_dynamic_island_mode;
     s.dynamic_island_width = d.dynamic_island_width;
@@ -339,6 +348,11 @@ fn sync_controls_tab(s: &mut NotchSettings) {
 
 const APPEARANCE: &[Row] = &[
     Row::section("settings.appearance"),
+    Row::choice(
+        "settings.theme",
+        Store::Str(|s| &mut s.theme),
+        Options::Dynamic(theme_options),
+    ),
     Row::custom("settings.accentColor", Control::Accent),
     Row::choice(
         "settings.layoutPreset",
@@ -1213,6 +1227,7 @@ mod tests {
     #[test]
     fn reset_look_touches_only_the_look() {
         let mut s = NotchSettings {
+            theme: "nord".to_owned(),
             accent_color: "Teal".to_owned(),
             enable_dynamic_island_mode: true,
             width: 300,
@@ -1243,6 +1258,7 @@ mod tests {
             )
         );
         assert!(!s.enable_dynamic_island_mode && s.notch_style == d.notch_style);
+        assert_eq!(s.theme, "midnight");
         assert!(s.enable_weather, "settings outside the look stay");
     }
 

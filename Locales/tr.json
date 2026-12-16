@@ -7,6 +7,8 @@
   "spotlight.ai.nextPage": "Sonraki sayfa",
   "spotlight.ai.olderMessages": "Eski mesajlar",
   "spotlight.ai.latestMessages": "Son mesajlar",
+  "settings.theme": "Tema",
+  "settings.theme.hint": "Çentik ve pencereleri için renk temasını seçin. \"Varsayılan\" vurgu rengi temayı izler.",
   "settings.accentColor": "Vurgu rengi",
   "settings.accentColor.hint": "Uygulama genelinde kullanılan vurgu rengini seçin.",
   "settings.accentColor.default": "Varsayılan",

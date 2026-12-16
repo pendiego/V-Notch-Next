@@ -142,16 +142,18 @@ fn logo(cx: &dyn Canvas, centre: (f32, f32), glyph: f32, turn: f32) -> Result<()
 }
 
 /// The done or failed badge at the chip's lower right, `scale` times its size.
-fn badge(cx: &dyn Canvas, chip: (f32, f32), s: f32, (data, color, scale): (&str, Color, f32)) -> Result<()> {
+fn badge(
+    cx: &dyn Canvas,
+    chip: (f32, f32),
+    s: f32,
+    (data, color, scale): (&str, Color, f32),
+) -> Result<()> {
     if scale <= 0.0 {
         return Ok(());
     }
-    let centre = (
-        chip.0 + BADGE_OFFSET_DIP * s,
-        chip.1 + BADGE_OFFSET_DIP * s,
-    );
+    let centre = (chip.0 + BADGE_OFFSET_DIP * s, chip.1 + BADGE_OFFSET_DIP * s);
     let r = BADGE_R_DIP * s * scale;
-    cx.circle(centre, r + 1.0 * s * scale, theme::SURFACE_2)?;
+    cx.circle(centre, r + 1.0 * s * scale, theme::surface_2())?;
     cx.circle(centre, r, color)?;
     let g = r * 1.2;
     cx.icon_stroke(
@@ -185,7 +187,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
         shake_dx(elapsed_ms) * s
     };
     let chip = (area.left + (INSET_DIP + CHIP_DIP / 2.0) * s + dx, mid);
-    cx.circle(chip, CHIP_DIP / 2.0 * s, theme::SURFACE_2)?;
+    cx.circle(chip, CHIP_DIP / 2.0 * s, theme::surface_2())?;
     let g = GLYPH_DIP * s;
     let spin = |period: f64| if still { 0.0 } else { cycle(now_ms, period) };
     let pop = if still { 1.0 } else { pop_scale(elapsed_ms) };
@@ -219,7 +221,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
         SendState::Progress(pct) => {
             logo(cx, chip, g, spin(SPIN_SEND_MS))?;
             let ring = ((chip), (CHIP_DIP / 2.0 + RING_DIP / 2.0) * s, RING_DIP * s);
-            cx.ring_arc(ring, 1.0, theme::TRACK)?;
+            cx.ring_arc(ring, 1.0, theme::track())?;
             cx.ring_arc(ring, f32::from(pct.min(100)) / 100.0, accent)?;
             let line = mid - LINE_UP_DIP * s;
             let label = format!("{pct}%");
@@ -236,19 +238,19 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
                 right - pct_w - GAP_DIP * s - name_x,
             )?;
             let bar = (name_x, mid + BAR_DOWN_DIP * s, right - name_x, BAR_DIP * s);
-            cx.rounded_rect(bar, bar.3 / 2.0, theme::TRACK)?;
+            cx.rounded_rect(bar, bar.3 / 2.0, theme::track())?;
             let fill = (bar.2 * f32::from(pct.min(100)) / 100.0).max(bar.3);
             cx.rounded_rect((bar.0, bar.1, fill, bar.3), bar.3 / 2.0, accent)
         }
         SendState::Done => {
             logo(cx, chip, g, 0.0)?;
-            badge(cx, chip, s, (CHECK, theme::OK, pop))?;
+            badge(cx, chip, s, (CHECK, theme::ok(), pop))?;
             let message = i18n::tr("clipboard.sendDone").replace("{0}", &pill.alias);
             body(cx, &message, (name_x, mid), right - name_x)
         }
         SendState::Failed => {
             logo(cx, chip, g, 0.0)?;
-            badge(cx, chip, s, (CROSS, theme::DANGER, pop))?;
+            badge(cx, chip, s, (CROSS, theme::danger(), pop))?;
             let message = i18n::tr("clipboard.sendFailed").replace("{0}", &pill.alias);
             body(cx, &message, (name_x, mid), right - name_x)
         }
@@ -256,7 +258,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
 }
 
 fn caption(text: &str, s: f32) -> FitText<'_> {
-    line(text, CAPTION_DIP * s, theme::INK_DIM)
+    line(text, CAPTION_DIP * s, theme::ink_dim())
 }
 
 fn line(text: &str, size: f32, color: Color) -> FitText<'_> {
@@ -272,7 +274,7 @@ fn line(text: &str, size: f32, color: Color) -> FitText<'_> {
 
 /// Body text from `origin`, elided to `room` pixels.
 fn body(cx: &dyn Canvas, value: &str, origin: (f32, f32), room: f32) -> Result<()> {
-    let block = line(value, BODY_DIP * cx.scale(), theme::INK);
+    let block = line(value, BODY_DIP * cx.scale(), theme::ink());
     text(cx, &block, origin, (Anchor::Left, Some(room.max(0.0)))).map(|_| ())
 }
 

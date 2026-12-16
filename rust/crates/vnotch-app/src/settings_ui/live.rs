@@ -70,6 +70,7 @@ static LIVE: OnceLock<Live> = OnceLock::new();
 pub fn init() -> String {
     let (file, settings, how) = open_and_load();
     apply_priority(&settings);
+    crate::theme::set_theme(&settings.theme);
     apply_accent(&settings.accent_color);
     i18n::init(&settings.language);
     let live = Live {
@@ -343,6 +344,9 @@ fn notify(_live: &Live) {}
 /// Process-wide effects of a change that C# applies immediately on preview: language, process
 /// priority and the per-app GPU preference.
 fn apply_effects(before: &NotchSettings, next: &NotchSettings) {
+    if next.theme != before.theme {
+        crate::theme::set_theme(&next.theme);
+    }
     if next.accent_color != before.accent_color {
         apply_accent(&next.accent_color);
     }

@@ -107,6 +107,7 @@ pub(crate) struct Shell {
     /// Pixels per DIP of the monitor the notch is on; the pill's painters draw in pixels.
     scale: f32,
     last_accent: Option<(u8, u8, u8)>,
+    last_theme: &'static str,
     /// The glass look last pushed (`Some(None)`: pushed as off), so a settings change re-pushes it once.
     last_glass: Option<Option<crate::glass::GlassLook>>,
 }
@@ -146,6 +147,7 @@ impl Shell {
             look: PillLook::Notch,
             scale: 1.0,
             last_accent: None,
+            last_theme: "",
             last_glass: None,
         }
     }
@@ -458,9 +460,11 @@ impl Shell {
         let now_ms = self.rt.now_ms();
         let accent = theme::accent();
         let accent = (accent.0, accent.1, accent.2);
-        if self.last_accent != Some(accent) {
+        let theme_id = theme::palette().id;
+        if self.last_accent != Some(accent) || self.last_theme != theme_id {
             self.last_accent = Some(accent);
-            crate::slint_ui::sync_accent(cx.ui);
+            self.last_theme = theme_id;
+            crate::slint_ui::sync_theme(cx.ui);
         }
         let glass = crate::glass::look(cfg, accent);
         if self.last_glass != Some(glass) {
@@ -692,7 +696,7 @@ impl Shell {
             let at = space.centered((from_right(UPDATE_RIGHT), STATUS_TOP), size);
             let _ = cx.icon(icon_data::UPDATE, at, UPDATE_GREEN);
             if let Some(progress) = update_progress_label() {
-                let label = crate::widgets::canvas::text(&progress, 12.0, theme::INK_DIM, &cx);
+                let label = crate::widgets::canvas::text(&progress, 12.0, theme::ink_dim(), &cx);
                 let right = from_right(UPDATE_RIGHT) - 12.0;
                 let _ = cx.text_anchored(
                     &label,

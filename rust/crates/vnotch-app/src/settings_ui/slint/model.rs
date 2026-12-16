@@ -188,8 +188,7 @@ pub struct Chrome {
     pub brand: String,
     pub version: String,
     pub quit_label: String,
-    /// Accent colour and its hover variant.
-    pub accent: (u8, u8, u8),
+    /// The accent's hover variant.
     pub accent_strong: (u8, u8, u8),
 }
 
@@ -419,7 +418,14 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
             };
         }
         Control::Accent => {
+            // The Default swatch is the draft theme's own accent.
+            let themes = crate::theme::PALETTES;
+            let theme = themes
+                .iter()
+                .find(|p| p.id.eq_ignore_ascii_case(&ui.draft.theme))
+                .unwrap_or(&themes[0]);
             view.swatches = edit::ACCENTS.iter().map(|(_, rgb)| *rgb).collect();
+            view.swatches[0] = (theme.accent.0, theme.accent.1, theme.accent.2);
             view.selected = edit::accent_index(&ui.draft.accent_color);
         }
         Control::NavTabs => {
@@ -540,7 +546,7 @@ pub fn chrome(ui: &Ui) -> Chrome {
         .collect();
     let query = ui.query.text().to_owned();
     let empty_search = searching && ui.entries().is_empty();
-    let (accent, accent_strong) = edit::accent_rgb(&ui.draft.accent_color);
+    let (_, accent_strong) = edit::accent_rgb(&ui.draft.accent_color);
     Chrome {
         title: if searching {
             tr("settings.searching")
@@ -575,7 +581,6 @@ pub fn chrome(ui: &Ui) -> Chrome {
         brand: vnotch_core::branding::DISPLAY_NAME.to_owned(),
         version: tr_fmt("settings.buildVersion", &[env!("VNOTCH_APP_VERSION")]),
         quit_label: tr("settings.quit"),
-        accent,
         accent_strong,
     }
 }
