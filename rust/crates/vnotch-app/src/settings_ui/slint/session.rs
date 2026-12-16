@@ -31,11 +31,11 @@ use super::super::schema::Tone;
 use super::super::search::Entry;
 use super::super::ui::{BannerKey, Focus, Footer, Part, Reaction, Target, Ui};
 use super::super::window;
-use super::model::{self, Block, Chrome, NavView, RowView};
+use super::model::{self, Block, Body, Chrome, NavView, RowView, SectionLink as SectionView, Seat};
 use crate::log;
 use crate::slint_ui::generated::{
-    BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SettingsBridge,
-    SettingsWindow, TargetKind, Tgt, ToneKind, Midnight,
+    BlockData, Line as SlintLine, ListItem, NavData, PartKind, RowData, RowKind, SectionLink,
+    Seat as SlintSeat, SettingsBridge, SettingsWindow, TargetKind, Tgt, ToneKind, Midnight,
 };
 use crate::slint_ui::{native, runtime};
 
@@ -246,7 +246,18 @@ fn edit(f: impl FnOnce(&mut Ui)) {
 
 /// Redraws the open window from its state.
 fn refresh(s: &mut Session) {
-    sync(&mut s.ui, &s.view, &mut s.mirror);
+    if let Some(ordinal) = sync(&mut s.ui, &s.view, &mut s.mirror) {
+        // The rebuilt blocks exist only after the layout ran: ask on a later turn.
+        Timer::single_shot(Duration::ZERO, move || {
+            with_session(|s| request_scroll(&s.view, ordinal));
+        });
+    }
+}
+
+/// Asks the content to scroll the section with this ordinal (`-1`: the page top) to the top.
+pub(super) fn request_scroll(view: &SettingsWindow, ordinal: i32) {
+    view.set_scroll_section(ordinal);
+    view.set_scroll_seq(view.get_scroll_seq().wrapping_add(1));
 }
 
 /// The live settings changed elsewhere: takes them into the open window.
@@ -362,6 +373,7 @@ fn target(t: &Tgt) -> Target {
         TargetKind::ConfirmNo => Target::Confirm(false),
         TargetKind::Row => Target::Row(e),
         TargetKind::Quit => Target::Quit,
+        TargetKind::Section => Target::Section(idx(t.row)),
     }
 }
 
@@ -492,9 +504,21 @@ fn row_data(v: &RowView) -> RowData {
     }
 }
 
-fn wide_block(view: &RowView) -> BlockData {
+fn seat(seat: Seat) -> SlintSeat {
+    match seat {
+        Seat::Free => SlintSeat::Free,
+        Seat::Lone => SlintSeat::Lone,
+        Seat::First => SlintSeat::First,
+        Seat::Middle => SlintSeat::Middle,
+        Seat::Last => SlintSeat::Last,
+    }
+}
+
+fn wide_block(view: &RowView, seat_of: Seat, section: i32) -> BlockData {
     BlockData {
         pair: false,
+        seat: seat(seat_of),
+        section,
         wide: row_data(view),
         ..BlockData::default()
     }
@@ -529,12 +553,15 @@ fn nav_data(n: &NavView) -> NavData {
 /// Whether two layouts put the same rows in the same places, so their models can be updated in place.
 fn same_layout(a: &[Block], b: &[Block]) -> bool {
     a.len() == b.len()
-        && a.iter().zip(b).all(|pair| match pair {
-            (Block::Wide(x), Block::Wide(y)) => x.entry == y.entry,
-            (Block::Pair(l1, r1), Block::Pair(l2, r2)) => {
-                same_entries(l1, l2) && same_entries(r1, r2)
-            }
-            _ => false,
+        && a.iter().zip(b).all(|(x, y)| {
+            x.seat == y.seat
+                && match (&x.body, &y.body) {
+                    (Body::Wide(x), Body::Wide(y)) => x.entry == y.entry,
+                    (Body::Pair(l1, r1), Body::Pair(l2, r2)) => {
+                        same_entries(l1, l2) && same_entries(r1, r2)
+                    }
+                    _ => false,
+                }
         })
 }
 
@@ -559,6 +586,9 @@ pub(super) struct Mirror {
     views: Vec<Block>,
     nav: Rc<VecModel<NavData>>,
     nav_views: Vec<NavView>,
+    sections: Vec<SectionView>,
+    /// The page last shown (`-1` while searching); `None` before the first sync.
+    page: Option<i32>,
 }
 
 impl Mirror {
@@ -574,6 +604,8 @@ impl Mirror {
             views: Vec::new(),
             nav,
             nav_views: Vec::new(),
+            sections: Vec::new(),
+            page: None,
         }
     }
 
@@ -609,16 +641,19 @@ impl Mirror {
     fn rebuild(&mut self, blocks: Vec<Block>) {
         let mut data = Vec::with_capacity(blocks.len());
         self.slots.clear();
-        for block in &blocks {
-            match block {
-                Block::Wide(view) => {
-                    data.push(wide_block(view));
+        let ordinals = model::section_ordinals(&blocks);
+        for (block, section) in blocks.iter().zip(ordinals) {
+            match &block.body {
+                Body::Wide(view) => {
+                    data.push(wide_block(view, block.seat, section));
                     self.slots.push(Slot::Wide);
                 }
-                Block::Pair(left, right) => {
+                Body::Pair(left, right) => {
                     let (l, r) = (column(left), column(right));
                     data.push(BlockData {
                         pair: true,
+                        seat: seat(block.seat),
+                        section,
                         left: ModelRc::from(l.clone()),
                         right: ModelRc::from(r.clone()),
                         ..BlockData::default()
@@ -633,13 +668,17 @@ impl Mirror {
 
     /// Writes only the rows that changed, in the layout the models already have.
     fn update(&mut self, blocks: Vec<Block>) {
+        let ordinals = model::section_ordinals(&blocks);
         for (i, (new, old)) in blocks.iter().zip(&self.views).enumerate() {
             if new == old {
                 continue;
             }
-            match (new, &self.slots[i], old) {
-                (Block::Wide(view), Slot::Wide, _) => self.outer.set_row_data(i, wide_block(view)),
-                (Block::Pair(left, right), Slot::Pair(l, r), Block::Pair(old_left, old_right)) => {
+            match (&new.body, &self.slots[i], &old.body) {
+                (Body::Wide(view), Slot::Wide, _) => {
+                    self.outer
+                        .set_row_data(i, wide_block(view, new.seat, ordinals[i]));
+                }
+                (Body::Pair(left, right), Slot::Pair(l, r), Body::Pair(old_left, old_right)) => {
                     push_changed(l, left, old_left);
                     push_changed(r, right, old_right);
                 }
@@ -651,13 +690,40 @@ impl Mirror {
     }
 }
 
-/// Pushes the state of `ui` into `view`.
-pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) {
+/// Pushes the state of `ui` into `view`. Returns the ordinal of the section to scroll to: a
+/// section link was clicked, or the page changed (`-1`, the top). The caller asks for the scroll
+/// once the new layout exists.
+pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) -> Option<i32> {
     ui.recommended = window::recommended_tier();
     let chrome = model::chrome(ui);
     set_chrome(view, &chrome);
     mirror.sync_nav(&chrome.nav);
+    if chrome.sections != mirror.sections {
+        view.set_sections(model_of(chrome.sections.iter().map(|s| SectionLink {
+            label: s.label.as_str().into(),
+            row: int(s.row),
+        })));
+    }
     mirror.sync_blocks(model::blocks(ui));
+    let clicked = ui.scroll_request.take().and_then(|row| {
+        chrome
+            .sections
+            .iter()
+            .position(|s| s.row == row)
+            .map(int)
+    });
+    let page_changed = mirror.page.is_some_and(|p| p != chrome.page);
+    mirror.page = Some(chrome.page);
+    mirror.sections = chrome.sections;
+    if let Some(ordinal) = clicked {
+        view.set_current_section(ordinal);
+        return Some(ordinal);
+    }
+    if page_changed {
+        view.set_current_section(-1);
+        return Some(-1);
+    }
+    None
 }
 
 #[allow(
@@ -757,5 +823,183 @@ fn round_corners(img: &mut image::RgbaImage, radius: f32) {
         if (dx * dx + dy * dy).sqrt() > radius {
             px[3] = 0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Drives the real window with pointer events: sidebar index click, scroll-spy by wheel, and
+    //! the sidebar list's own scrolling. Slint's platform is per thread, so the test thread owns it.
+
+    use super::*;
+    use crate::settings_ui::live;
+    use crate::settings_ui::pages::{PAGES, index_of};
+    use crate::slint_ui::offscreen;
+    use slint::platform::software_renderer::MinimalSoftwareWindow;
+    use slint::platform::{PointerEventButton, WindowEvent, update_timers_and_animations};
+    use slint::{LogicalPosition, PhysicalSize, Rgb8Pixel};
+
+    const SIDEBAR_X: f32 = 112.0;
+    const NAV_TOP: f32 = 112.0;
+    const NAV_H: f32 = 720.0 - 112.0 - 56.0;
+    const CONTENT_X: f32 = 216.0 + 24.0 + 200.0;
+    const CONTENT_Y: f32 = 300.0;
+
+    struct Rig {
+        window: Rc<MinimalSoftwareWindow>,
+        view: slint::Weak<SettingsWindow>,
+        pixels: Vec<Rgb8Pixel>,
+    }
+
+    impl Rig {
+        /// Lets timers, change handlers and layout settle, then draws.
+        fn pump(&mut self) {
+            for _ in 0..3 {
+                update_timers_and_animations();
+                self.window.request_redraw();
+                let w = WINDOW_SIZE.0 as usize;
+                self.window.draw_if_needed(|r| {
+                    r.render(&mut self.pixels, w);
+                });
+            }
+        }
+
+        fn at(x: f32, y: f32) -> LogicalPosition {
+            LogicalPosition::new(x, y)
+        }
+
+        fn click(&mut self, x: f32, y: f32) {
+            let position = Self::at(x, y);
+            self.window.dispatch_event(WindowEvent::PointerMoved { position });
+            self.window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            self.window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+            self.pump();
+        }
+
+        fn wheel(&mut self, x: f32, y: f32, delta_y: f32) {
+            let position = Self::at(x, y);
+            self.window.dispatch_event(WindowEvent::PointerMoved { position });
+            self.window.dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y,
+            });
+            self.pump();
+        }
+
+        fn content_y(&self) -> f32 {
+            self.view.upgrade().expect("view").get_content_y()
+        }
+
+        fn current(&self) -> i32 {
+            self.view.upgrade().expect("view").get_current_section()
+        }
+
+        fn page(&self) -> usize {
+            with_session(|s| s.ui.page).expect("session")
+        }
+    }
+
+    fn rig() -> Rig {
+        let window = offscreen::install().expect("fresh slint platform on this thread");
+        let settings = live::baseline();
+        crate::i18n::init(&settings.language);
+        let page = index_of("appearance").expect("page");
+        let mut ui = Ui::new(page, settings, null_mut());
+        let view = SettingsWindow::new().expect("window");
+        view.set_logo(logo());
+        let mut mirror = Mirror::new(&view);
+        sync(&mut ui, &view, &mut mirror);
+        wire(&view);
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+        window.set_size(PhysicalSize::new(WINDOW_SIZE.0 as u32, WINDOW_SIZE.1 as u32));
+        view.show().expect("show");
+        let session = Session {
+            ui,
+            view,
+            hwnd: null_mut(),
+            mirror,
+            _notice_timer: Timer::default(),
+            closed: false,
+        };
+        SESSION.with(|cell| *cell.borrow_mut() = Some(session));
+        let pixels = vec![Rgb8Pixel::default(); WINDOW_SIZE.0 as usize * WINDOW_SIZE.1 as usize];
+        let view = with_session(|s| s.view.as_weak()).expect("session");
+        let mut rig = Rig { window, view, pixels };
+        rig.pump();
+        rig
+    }
+
+    #[test]
+    fn sidebar_index_scroll_spy_and_nav_scroll_work_through_pointer_events() {
+        let mut rig = rig();
+        let page = rig.page();
+        let (pill_ordinal, pill_row) = with_session(|s| {
+            let links = model::chrome(&s.ui).sections;
+            let j = links
+                .iter()
+                .position(|l| PAGES[page].rows[l.row].label == "settings.secPill")
+                .expect("pill link");
+            (j, links[j].row)
+        })
+        .expect("session");
+        let pill = Entry { page, row: pill_row };
+        assert!(with_session(|s| s.ui.folded(pill)).unwrap(), "starts folded");
+        assert_eq!(rig.current(), -1);
+        assert!(rig.content_y().abs() < 0.5);
+
+        // 1. Click the sub-item: first nav entry (34 px) + gap (2 px), then 26 px per link.
+        let y = NAV_TOP + 34.0 + 2.0 + 26.0 * pill_ordinal as f32 + 13.0;
+        rig.click(SIDEBAR_X, y);
+        assert!(!with_session(|s| s.ui.folded(pill)).unwrap(), "link unfolds the section");
+        assert_eq!(rig.current(), pill_ordinal as i32);
+        assert!(rig.content_y() < -1.0, "content scrolled, y = {}", rig.content_y());
+
+        // 2. The wheel back to the top clears the spy.
+        rig.wheel(CONTENT_X, CONTENT_Y, 10_000.0);
+        assert!(rig.content_y().abs() < 0.5, "at the top, y = {}", rig.content_y());
+        assert_eq!(rig.current(), -1);
+
+        // 3. Unfold every section so there is room, then wheel down past two headings.
+        let rows: Vec<usize> =
+            with_session(|s| model::chrome(&s.ui).sections.iter().map(|l| l.row).collect())
+                .expect("session");
+        assert!(rows.len() >= 3);
+        for (j, _) in rows.iter().enumerate() {
+            rig.click(SIDEBAR_X, NAV_TOP + 34.0 + 2.0 + 26.0 * j as f32 + 13.0);
+        }
+        rig.wheel(CONTENT_X, CONTENT_Y, 100_000.0);
+        assert_eq!(rig.current(), -1, "back at the top");
+        let mut seen = -1;
+        for _ in 0..200 {
+            rig.wheel(CONTENT_X, CONTENT_Y, -40.0);
+            assert!(rig.current() >= seen, "spy only advances while scrolling down");
+            seen = rig.current();
+            if seen >= 2 {
+                break;
+            }
+        }
+        assert!(seen >= 2, "scrolled past two headings, current = {seen}, y = {}", rig.content_y());
+        assert!(rig.content_y() < 0.0);
+
+        // 4. The sidebar list scrolls: the last page is below its visible part until the wheel.
+        let last = PAGES.len() - 1;
+        let (navs, dividers, links) = with_session(|s| {
+            let c = model::chrome(&s.ui);
+            (c.nav.len(), c.nav.iter().filter(|n| n.divider_before).count(), c.sections.len())
+        })
+        .expect("session");
+        let list_h = navs as f32 * 36.0 + dividers as f32 * 14.0 + links as f32 * 26.0;
+        assert!(list_h > NAV_H, "the nav list overflows ({list_h} > {NAV_H})");
+        assert_ne!(rig.page(), last);
+        rig.wheel(SIDEBAR_X, NAV_TOP + 100.0, -10_000.0);
+        rig.click(SIDEBAR_X, NAV_TOP + NAV_H - 17.0);
+        assert_eq!(rig.page(), last, "Updates is reachable after scrolling the list");
     }
 }

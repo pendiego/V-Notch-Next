@@ -151,6 +151,14 @@ pub struct DialogView {
     pub confirm: String,
 }
 
+/// One foldable section of the current page, as a sidebar sub-item.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SectionLink {
+    pub label: String,
+    /// Row of the heading in its page.
+    pub row: usize,
+}
+
 /// Window chrome: header, sidebar, search, footer, banners and dialogs.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Chrome {
@@ -160,6 +168,8 @@ pub struct Chrome {
     pub dirty: bool,
     pub unsaved_label: String,
     pub nav: Vec<NavView>,
+    /// The page's foldable sections shown under its sidebar entry; empty while searching.
+    pub sections: Vec<SectionLink>,
     /// Selected page index, or `-1` while searching.
     pub page: i32,
     pub query: String,
@@ -224,31 +234,105 @@ fn shown_row(ui: &Ui, entry: Entry) -> bool {
     }
 }
 
-/// One block of the page with the view of every row it holds.
+/// What a block holds.
 #[derive(Clone, PartialEq, Debug)]
 #[allow(
     clippy::large_enum_variant,
     reason = "a row is stored inline: boxing it would add a pointer chase per row"
 )]
-pub enum Block {
+pub enum Body {
     /// A full-width row.
     Wide(RowView),
     /// Two columns of rows, `(left, right)`.
     Pair(Vec<RowView>, Vec<RowView>),
 }
 
+/// Where a block sits in a run of consecutive cards, which are drawn as one rounded group.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Seat {
+    /// Not a card: a section heading, note or warning.
+    Free,
+    /// A card between two non-cards.
+    Lone,
+    First,
+    Middle,
+    Last,
+}
+
+/// One block of the page with the view of every row it holds.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Block {
+    pub body: Body,
+    pub seat: Seat,
+}
+
+impl Body {
+    /// Headings, notes and warnings are plain text; every other row, and every pair, is a card.
+    fn is_card(&self) -> bool {
+        match self {
+            Self::Wide(v) => !matches!(v.kind, Kind::Section | Kind::Note | Kind::Warning),
+            Self::Pair(..) => true,
+        }
+    }
+}
+
+/// The seat of each block, given whether it is a card.
+fn seats(cards: &[bool]) -> Vec<Seat> {
+    let mut out = Vec::with_capacity(cards.len());
+    let mut i = 0;
+    while i < cards.len() {
+        if !cards[i] {
+            out.push(Seat::Free);
+            i += 1;
+            continue;
+        }
+        let run = cards[i..].iter().take_while(|c| **c).count();
+        for k in 0..run {
+            out.push(match (run, k) {
+                (1, _) => Seat::Lone,
+                (_, 0) => Seat::First,
+                (n, k) if k + 1 == n => Seat::Last,
+                _ => Seat::Middle,
+            });
+        }
+        i += run;
+    }
+    out
+}
+
 /// The blocks of the current page, in order. All rows read one scratch copy of the draft.
 pub fn blocks(ui: &Ui) -> Vec<Block> {
     let mut scratch = ui.draft.clone();
     let mut view = |entry| row_view_in(ui, &mut scratch, entry);
-    shapes(ui)
+    let bodies: Vec<Body> = shapes(ui)
         .into_iter()
         .map(|shape| match shape {
-            Shape::Wide(entry) => Block::Wide(view(entry)),
-            Shape::Pair(left, right) => Block::Pair(
+            Shape::Wide(entry) => Body::Wide(view(entry)),
+            Shape::Pair(left, right) => Body::Pair(
                 left.into_iter().map(&mut view).collect(),
                 right.into_iter().map(&mut view).collect(),
             ),
+        })
+        .collect();
+    let seats = seats(&bodies.iter().map(Body::is_card).collect::<Vec<_>>());
+    bodies
+        .into_iter()
+        .zip(seats)
+        .map(|(body, seat)| Block { body, seat })
+        .collect()
+}
+
+/// The ordinal of each block among the page's section links: `Some` for a foldable heading.
+pub fn section_ordinals(blocks: &[Block]) -> Vec<i32> {
+    let mut next = 0;
+    blocks
+        .iter()
+        .map(|b| match &b.body {
+            Body::Wide(v) if v.kind == Kind::Section && v.foldable => {
+                next += 1;
+                next - 1
+            }
+            _ => -1,
         })
         .collect()
 }
@@ -468,6 +552,7 @@ pub fn chrome(ui: &Ui) -> Chrome {
         dirty: ui.dirty(),
         unsaved_label: tr("settings.unsaved"),
         nav,
+        sections: section_links(ui),
         page: if searching { -1 } else { ui.page as i32 },
         empty_query: format!("“{query}”"),
         query,
@@ -493,6 +578,21 @@ pub fn chrome(ui: &Ui) -> Chrome {
         accent,
         accent_strong,
     }
+}
+
+/// The visible foldable headings of the page; none while searching.
+fn section_links(ui: &Ui) -> Vec<SectionLink> {
+    if ui.searching() {
+        return Vec::new();
+    }
+    (1..PAGES[ui.page].rows.len())
+        .map(|row| Entry { page: ui.page, row })
+        .filter(|e| matches!(e.row().control, Control::Section) && ui.visible(*e))
+        .map(|e| SectionLink {
+            label: rowtext::label_text(ui, e),
+            row: e.row,
+        })
+        .collect()
 }
 
 fn dialog_view(confirm: Confirm) -> DialogView {
@@ -604,6 +704,68 @@ mod tests {
                 assert_eq!(view.kind, kind_of(r.control));
             }
         }
+    }
+
+    #[test]
+    fn seats_follow_runs_of_cards() {
+        use Seat::{First, Free, Last, Lone, Middle};
+        assert_eq!(seats(&[true]), [Lone]);
+        assert_eq!(seats(&[true, true, true]), [First, Middle, Last]);
+        assert_eq!(seats(&[true, true]), [First, Last]);
+        // A heading or a note ends the run.
+        assert_eq!(
+            seats(&[false, true, true, false, true, false]),
+            [Free, First, Last, Free, Lone, Free]
+        );
+        assert!(seats(&[]).is_empty());
+    }
+
+    #[test]
+    fn pairs_are_cards_and_headings_are_free() {
+        let ui = ui_on("appearance");
+        let blocks = blocks(&ui);
+        let mut saw_pair = false;
+        for b in &blocks {
+            match &b.body {
+                Body::Pair(..) => {
+                    saw_pair = true;
+                    assert_ne!(b.seat, Seat::Free);
+                }
+                Body::Wide(v) if matches!(v.kind, Kind::Section | Kind::Note | Kind::Warning) => {
+                    assert_eq!(b.seat, Seat::Free);
+                }
+                Body::Wide(_) => assert_ne!(b.seat, Seat::Free),
+            }
+        }
+        assert!(saw_pair);
+        // First..Last never starts a run in the middle: a run's first block follows a Free block or the start.
+        for w in blocks.windows(2) {
+            let ends_run = matches!(w[0].seat, Seat::Free | Seat::Lone | Seat::Last);
+            let starts_run = matches!(w[1].seat, Seat::Free | Seat::Lone | Seat::First);
+            assert_eq!(ends_run, starts_run, "{:?} then {:?}", w[0].seat, w[1].seat);
+        }
+    }
+
+    #[test]
+    fn sections_list_foldable_headings_except_the_first() {
+        let ui = ui_on("appearance");
+        let links = chrome(&ui).sections;
+        assert!(!links.is_empty());
+        assert!(links.iter().all(|l| l.row > 0));
+        let blocks = blocks(&ui);
+        let ordinals = section_ordinals(&blocks);
+        assert_eq!(ordinals.iter().filter(|o| **o >= 0).count(), links.len());
+        assert!(ordinals.iter().copied().filter(|o| *o >= 0).eq(0..links.len() as i32));
+        let first = PAGES[ui.page].rows.iter().position(|r| matches!(r.control, Control::Section));
+        assert_eq!(first, Some(0), "the first heading is not a link");
+    }
+
+    #[test]
+    fn no_sections_while_searching() {
+        let mut ui = ui_on("appearance");
+        ui.set_query("pill");
+        assert!(chrome(&ui).sections.is_empty());
+        assert!(section_ordinals(&blocks(&ui)).iter().all(|o| *o < 0));
     }
 
     #[test]

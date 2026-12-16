@@ -72,8 +72,25 @@ export struct RowData {
     items: [ListItem],
 }
 
+// Where a block sits in a run of consecutive cards. `free` is not a card (heading, note, warning).
+export enum Seat {
+    free,
+    lone,
+    first,
+    middle,
+    last,
+}
+
+export struct SectionLink {
+    label: string,
+    row: int,
+}
+
 export struct BlockData {
     pair: bool,
+    seat: Seat,
+    // Ordinal among the page's section links, -1 for every block that is not a foldable heading.
+    section: int,
     wide: RowData,
     left: [RowData],
     right: [RowData],
@@ -100,6 +117,7 @@ export enum TargetKind {
     confirm-no,
     row,
     quit,
+    section,
 }
 
 export enum PartKind {
