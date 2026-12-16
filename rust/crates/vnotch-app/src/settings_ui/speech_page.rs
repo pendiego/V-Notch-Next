@@ -71,7 +71,6 @@ fn typing_on(s: &NotchSettings) -> bool {
     s.speech_to_text_enabled
 }
 
-/// One model's status line: size and state; a progress bar while it downloads.
 fn model_status(s: &NotchSettings, i: usize) -> Option<Notice> {
     let m = &MODELS[i];
     Some(match state(i) {
@@ -109,7 +108,6 @@ fn install_model(cx: &mut ActionCx<'_>, i: usize) -> Option<Notice> {
         start_install_model(cx.draft, id)
     };
     match result {
-        // Nothing usable is selected yet: the model being fetched becomes the active one.
         Ok(()) if !selected_installed(cx.draft) => {
             id.clone_into(&mut cx.draft.speech_to_text_model);
             None
@@ -138,7 +136,6 @@ fn remove_model(cx: &mut ActionCx<'_>, i: usize) -> Option<Notice> {
     None
 }
 
-/// The active-model choices: the installed models only.
 fn model_choices(_: &NotchSettings) -> Vec<Choice> {
     MODELS
         .iter()
@@ -237,5 +234,4 @@ macro_rules! model_rows {
 
 const _: () = assert!(MODELS.len() == 5, "add an index to `model_rows!` for each model");
 
-/// The Voice typing page rows.
 pub const ROWS: &[Row] = model_rows!(0 1 2 3 4);

@@ -182,7 +182,6 @@ component NavRow {
     }
 }
 
-// A round button of the dictation strip.
 component DictationButton inherits Rectangle {
     callback clicked();
     width: 22px;
@@ -196,8 +195,6 @@ component DictationButton inherits Rectangle {
     }
 }
 
-// Voice typing in progress: the microphone, live level bars, the tail of what was heard (or the time), and the cancel
-// and stop buttons. Mirrors the folded pill's voice glance. Its TouchArea keeps presses off the tabs hidden below it.
 component DictationStrip {
     property <length> text-left: 72px;
     property <length> buttons: NotchBridge.dictation-busy ? 8px : 62px;
@@ -205,7 +202,7 @@ component DictationStrip {
         border-radius: self.height / 2;
         background: Midnight.danger-soft;
     }
-    TouchArea { }
+    press-shield := TouchArea { }
     Rectangle {
         x: 12px;
         y: 6px;

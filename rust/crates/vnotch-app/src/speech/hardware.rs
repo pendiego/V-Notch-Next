@@ -25,7 +25,6 @@ pub(super) struct VulkanGpu {
     pub(super) discrete: bool,
 }
 
-/// Optimal Whisper CPU thread count for this host's physical/hybrid core topology.
 pub(super) fn cpu_threads(gpu_offload: bool) -> usize {
     if let Some(cores) = probe_cores() {
         optimal_cpu_threads(&cores, gpu_offload)
@@ -49,7 +48,6 @@ pub(super) fn has_vulkan_gpu() -> Option<VulkanGpu> {
     detect_vulkan_gpu()
 }
 
-/// Enumerates physical processor cores and their efficiency classes via `GetLogicalProcessorInformationEx`.
 fn probe_cores() -> Option<Vec<CoreInfo>> {
     let mut bytes = 0u32;
     // SAFETY: Null buffer queries the required byte length into `bytes`.
@@ -193,12 +191,8 @@ struct LoadedDll(HMODULE);
 
 impl Drop for LoadedDll {
     fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: `self.0` was returned by `LoadLibraryExW` and is freed once.
-            unsafe {
-                let _ = FreeLibrary(self.0);
-            }
-        }
+        // SAFETY: `self.0` is a non-null handle returned by `LoadLibraryExW` and is freed once.
+        unsafe { FreeLibrary(self.0) };
     }
 }
 
@@ -209,10 +203,8 @@ struct VkInstanceGuard {
 
 impl Drop for VkInstanceGuard {
     fn drop(&mut self) {
-        if !self.handle.is_null() {
-            // SAFETY: `self.handle` was created by `vkCreateInstance` and has no live child objects.
-            unsafe { (self.destroy)(self.handle, null()) };
-        }
+        // SAFETY: `self.handle` was created by `vkCreateInstance` and has no live child objects.
+        unsafe { (self.destroy)(self.handle, null()) };
     }
 }
 

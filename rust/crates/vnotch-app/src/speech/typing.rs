@@ -46,7 +46,6 @@ pub(super) fn type_text(text: &str) -> bool {
     })
 }
 
-/// One Unicode key press or release for `unit`.
 fn unicode_key(unit: u16, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,

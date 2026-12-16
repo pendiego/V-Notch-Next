@@ -56,8 +56,7 @@ pub(crate) struct Strip {
     pub busy: bool,
     /// The bars' levels, newest first, 0 to 1.
     pub levels: [f32; 3],
-    /// The bars' opacity.
-    pub pulse: f32,
+    pub opacity: f32,
     /// The transcript's tail, or the state, or the elapsed time.
     pub text: String,
 }
@@ -66,7 +65,7 @@ pub(crate) struct Strip {
 pub(crate) fn strip(live: &Live, still: bool) -> Strip {
     let busy = live.phase == LivePhase::Transcribing;
     let resting = still || busy;
-    let pulse = if busy && !still {
+    let opacity = if busy && !still {
         let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
         phase.sin().mul_add(0.5, 0.5).mul_add(0.45, 0.35)
     } else {
@@ -84,7 +83,7 @@ pub(crate) fn strip(live: &Live, still: bool) -> Strip {
     Strip {
         busy,
         levels: if resting { [1.0; 3] } else { live.levels },
-        pulse,
+        opacity,
         text,
     }
 }

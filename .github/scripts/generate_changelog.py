@@ -148,7 +148,6 @@ class SemVer:
         return bool(self.prerelease)
 
     def _cmp_key(self) -> tuple[int, int, int, int, tuple[tuple[int, int | str], ...]]:
-        # Stable release (no prerelease) sorts higher than any prerelease of same M.m.p.
         return (
             self.major,
             self.minor,
@@ -166,17 +165,6 @@ class SemVer:
         if not isinstance(other, SemVer):
             return NotImplemented
         return self._cmp_key() == other._cmp_key()
-
-    def __le__(self, other: object) -> bool:
-        return self == other or self < other
-
-    def __gt__(self, other: object) -> bool:
-        if not isinstance(other, SemVer):
-            return NotImplemented
-        return other < self
-
-    def __ge__(self, other: object) -> bool:
-        return self == other or self > other
 
 
 def normalize_version(raw: str) -> str:
@@ -470,8 +458,7 @@ def generate_release_notes(
 
 
 def get_tag_date(tag: str, cwd: Path | None = None) -> str:
-    out = run_git(["log", "-1", "--format=%cs", tag], cwd=cwd).strip()
-    return out
+    return run_git(["log", "-1", "--format=%cs", tag], cwd=cwd).strip()
 
 
 def generate_full_changelog(
@@ -487,7 +474,6 @@ def generate_full_changelog(
         return f"# Changelog\n\n## Unreleased\n\n{sections}\n"
 
     entries: list[str] = []
-    # Check if there are commits after the latest tag up to to_ref
     newest_tag = tags[-1][0]
     unreleased_records = fetch_commits(newest_tag, to_ref, cwd=cwd)
     if any(not SKIP_SUBJECT_RE.match(r.subject) for r in unreleased_records):

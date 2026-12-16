@@ -64,7 +64,6 @@ unsafe fn symbol<T: Copy>(lib: HMODULE, name: &'static [u8]) -> Option<T> {
 }
 
 impl Api {
-    /// Loads the DLL from `runtime` and binds the exports.
     fn load(runtime: &Path) -> Result<Self, String> {
         let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
         // Plugins the runtime loads later find their neighbours (TBB, the NPU compiler) through this folder.
@@ -190,7 +189,7 @@ impl Api {
 }
 
 /// Reads one request from stdin: whether it is the final one, and its audio. `None` on end of input before it.
-fn read_request() -> io::Result<Option<(bool, Vec<f32>)>> {
+pub(super) fn read_request() -> io::Result<Option<(bool, Vec<f32>)>> {
     let mut stdin = io::stdin().lock();
     let mut kind = [0u8; 1];
     let mut count = [0u8; 4];

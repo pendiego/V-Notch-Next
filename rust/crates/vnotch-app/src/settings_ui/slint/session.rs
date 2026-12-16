@@ -643,10 +643,10 @@ pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) -> b
     }
     view.set_tab(chrome.tab);
     mirror.sync_blocks(model::blocks(ui));
-    let moved = mirror.page.is_some_and(|p| p != chrome.page)
-        || mirror.tab.is_some_and(|t| t != ui.shown_tab());
+    let shown = ui.shown_tab();
+    let moved = mirror.page.is_some_and(|p| p != chrome.page) || mirror.tab.is_some_and(|t| t != shown);
     mirror.page = Some(chrome.page);
-    mirror.tab = Some(ui.shown_tab());
+    mirror.tab = Some(shown);
     mirror.tabs = chrome.tabs;
     moved
 }
@@ -773,7 +773,6 @@ mod tests {
     }
 
     impl Rig {
-        /// Lets timers, change handlers and layout settle, then draws.
         fn pump(&mut self) {
             for _ in 0..3 {
                 update_timers_and_animations();

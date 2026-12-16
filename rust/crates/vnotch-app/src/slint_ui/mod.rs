@@ -23,7 +23,6 @@ pub(crate) mod generated {
     slint::include_modules!();
 }
 
-/// Pushes the active theme (`theme::palette`) and accent (`theme::accent`) to the `Midnight` global of `ui`.
 pub(crate) fn sync_theme<C: slint::ComponentHandle>(ui: &C)
 where
     for<'a> generated::Midnight<'a>: slint::Global<'a, C>,

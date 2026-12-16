@@ -4,14 +4,12 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// Where the dictation stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LivePhase {
     Listening,
     Transcribing,
 }
 
-/// A snapshot of the running dictation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Live {
     pub phase: LivePhase,
@@ -35,7 +33,6 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The running dictation, or `None` when none runs.
 #[must_use]
 pub fn live() -> Option<Live> {
     state().as_ref().map(|s| Live {
@@ -52,7 +49,6 @@ pub fn is_live() -> bool {
     state().is_some()
 }
 
-/// Publishes a new dictation, listening.
 #[cfg(windows)]
 pub(super) fn begin() {
     *state() = Some(State {
@@ -63,7 +59,6 @@ pub(super) fn begin() {
     });
 }
 
-/// Updates the running dictation's meter and, when given, its partial transcript.
 #[cfg(windows)]
 pub(super) fn update(levels: [f32; 3], partial: Option<String>) {
     if let Some(s) = state().as_mut() {
@@ -82,13 +77,11 @@ pub(super) fn transcribing() {
     }
 }
 
-/// Ends the dictation.
 #[cfg(windows)]
 pub(super) fn end() {
     *state() = None;
 }
 
-/// The microphone level meter behind the pill's bars.
 #[cfg(windows)]
 pub(super) struct Meter {
     level: f32,

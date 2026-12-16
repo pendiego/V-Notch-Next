@@ -230,7 +230,6 @@ impl RowView {
     }
 }
 
-/// The seat of each block, given whether it is a card.
 fn seats(cards: &[bool]) -> Vec<Seat> {
     let mut out = Vec::with_capacity(cards.len());
     let mut i = 0;
@@ -333,9 +332,9 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
             let choices = edit::options(row, &ui.draft);
             view.selected = edit::selected_index(&choices, &edit::choice_value(row, scratch));
             view.options = choices.into_iter().map(|c| c.label).collect();
-            if let Some(palettes) = option_previews(row.label) {
+            if let Some(previews) = option_previews(row.label) {
                 view.kind = Kind::Themes;
-                view.previews = palettes.iter().map(preview).collect();
+                view.previews = previews;
             }
         }
         Control::Text(..) | Control::Secret(_) => {
@@ -415,13 +414,13 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
     view
 }
 
-fn option_previews(label: &str) -> Option<Vec<crate::theme::Palette>> {
+fn option_previews(label: &str) -> Option<Vec<Preview>> {
     match label {
-        "settings.theme" => Some(crate::theme::PALETTES.to_vec()),
+        "settings.theme" => Some(crate::theme::PALETTES.iter().map(preview).collect()),
         "settings.windowTheme" => {
             let mut system = crate::theme::LIGHT;
             system.win_sidebar = crate::theme::PALETTES[0].win_bg;
-            Some(vec![crate::theme::PALETTES[0], crate::theme::LIGHT, system])
+            Some([&crate::theme::PALETTES[0], &crate::theme::LIGHT, &system].map(preview).to_vec())
         }
         _ => None,
     }
@@ -641,7 +640,6 @@ mod tests {
         assert_eq!(seats(&[true]), [Lone]);
         assert_eq!(seats(&[true, true, true]), [First, Middle, Last]);
         assert_eq!(seats(&[true, true]), [First, Last]);
-        // A heading or a note ends the run.
         assert_eq!(
             seats(&[false, true, true, false, true, false]),
             [Free, First, Last, Free, Lone, Free]
@@ -655,7 +653,6 @@ mod tests {
         for b in &blocks {
             assert_eq!(b.seat == Seat::Free, !b.row.is_card());
         }
-        // First..Last never starts a run in the middle: a run's first block follows a Free block or the start.
         for w in blocks.windows(2) {
             let ends_run = matches!(w[0].seat, Seat::Free | Seat::Lone | Seat::Last);
             let starts_run = matches!(w[1].seat, Seat::Free | Seat::Lone | Seat::First);

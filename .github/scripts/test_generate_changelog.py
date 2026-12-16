@@ -116,37 +116,31 @@ class FormattingAndCategorizationTests(unittest.TestCase):
         md = gc.build_sections_markdown(records, "pendiego/V-Notch-Next")
         self.assertEqual(md, "Maintenance release.")
 
-    def test_curated_notes_modes(self) -> None:
-        auto = "### Added\n\n- **App:** New thing"
+    AUTO = "### Added\n\n- **App:** New thing"
+
+    def _apply(self, version: str, note: str) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             notes_dir = Path(tmp)
+            (notes_dir / f"v{version}.md").write_text(note, encoding="utf-8")
+            return gc.apply_curated_notes(self.AUTO, version, notes_dir)
 
-            # 1. Intro prepend
-            (notes_dir / "v1.0.0.md").write_text("Big milestone!", encoding="utf-8")
-            self.assertEqual(
-                gc.apply_curated_notes(auto, "1.0.0", notes_dir),
-                "Big milestone!\n\n### Added\n\n- **App:** New thing",
-            )
+    def test_curated_notes_plain_text_is_prepended_as_intro(self) -> None:
+        self.assertEqual(
+            self._apply("1.0.0", "Big milestone!"),
+            "Big milestone!\n\n### Added\n\n- **App:** New thing",
+        )
 
-            # 2. <!-- AUTO --> interpolation
-            (notes_dir / "v1.1.0.md").write_text(
-                "Intro paragraph.\n\n<!-- AUTO -->\n\nClosing note.",
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                gc.apply_curated_notes(auto, "1.1.0", notes_dir),
-                "Intro paragraph.\n\n### Added\n\n- **App:** New thing\n\nClosing note.",
-            )
+    def test_curated_notes_auto_marker_splices_generated_sections(self) -> None:
+        self.assertEqual(
+            self._apply("1.1.0", "Intro paragraph.\n\n<!-- AUTO -->\n\nClosing note."),
+            "Intro paragraph.\n\n### Added\n\n- **App:** New thing\n\nClosing note.",
+        )
 
-            # 3. <!-- REPLACE --> full override
-            (notes_dir / "v1.2.0.md").write_text(
-                "\n<!-- REPLACE -->\n### Highlights\n\n- Handcrafted note",
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                gc.apply_curated_notes(auto, "1.2.0", notes_dir),
-                "### Highlights\n\n- Handcrafted note",
-            )
+    def test_curated_notes_replace_marker_drops_generated_sections(self) -> None:
+        self.assertEqual(
+            self._apply("1.2.0", "\n<!-- REPLACE -->\n### Highlights\n\n- Handcrafted note"),
+            "### Highlights\n\n- Handcrafted note",
+        )
 
 
 class EndToEndGitRepoTests(unittest.TestCase):
@@ -169,83 +163,84 @@ class EndToEndGitRepoTests(unittest.TestCase):
         self._git(repo, "add", filename)
         self._git(repo, "commit", "-m", msg)
 
-    def test_e2e_semver_tag_selection_idempotency_and_modes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            self._git(repo, "init")
-            self._git(repo, "config", "user.name", "Test")
-            self._git(repo, "config", "user.email", "test@example.com")
-            self._git(repo, "remote", "add", "origin", "https://github.com/pendiego/V-Notch-Next.git")
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = repo = Path(tmp.name)
+        self.notes_dir = repo / ".github" / "release-notes"
+        self._git(repo, "init")
+        self._git(repo, "config", "user.name", "Test")
+        self._git(repo, "config", "user.email", "test@example.com")
+        self._git(repo, "remote", "add", "origin", "https://github.com/pendiego/V-Notch-Next.git")
 
-            self._commit(repo, "feat(app): initial shell")
-            self._git(repo, "tag", "v0.1.0")
+        self._commit(repo, "feat(app): initial shell")
+        self._git(repo, "tag", "v0.1.0")
 
-            self._commit(repo, "feat(localsend): beta discovery")
-            self._git(repo, "tag", "v0.2.0-beta.1")
+        self._commit(repo, "feat(localsend): beta discovery")
+        self._git(repo, "tag", "v0.2.0-beta.1")
 
-            self._commit(repo, "fix(localsend): stabilize pairing")
-            self._git(repo, "tag", "v0.2.0")
+        self._commit(repo, "fix(localsend): stabilize pairing")
+        self._git(repo, "tag", "v0.2.0")
 
-            self._commit(repo, "feat(agents): add Agents tab (#6)")
-            self._commit(repo, "chore(release): v0.2.1")
-            self._git(repo, "tag", "v0.2.1")
+        self._commit(repo, "feat(agents): add Agents tab (#6)")
+        self._commit(repo, "chore(release): v0.2.1")
+        self._git(repo, "tag", "v0.2.1")
 
-            self._commit(repo, "perf(render): speed up pill redraw")
+        self._commit(repo, "perf(render): speed up pill redraw")
 
-            # Stable release 0.2.0 should compare from v0.1.0 (skipping v0.2.0-beta.1)
-            self.assertEqual(gc.select_previous_tag("0.2.0", "v0.2.0", cwd=repo), "v0.1.0")
-            # Prerelease 0.2.0-beta.2 should see v0.2.0-beta.1
-            self.assertEqual(
-                gc.select_previous_tag("0.2.0-beta.2", "HEAD", cwd=repo),
-                "v0.2.0-beta.1",
-            )
-            # Idempotent when --version matches existing tag v0.2.1
-            notes_existing = gc.generate_release_notes(
-                version="0.2.1",
-                from_ref=None,
-                to_ref="v0.2.1",
-                repo="pendiego/V-Notch-Next",
-                notes_dir=repo / ".github" / "release-notes",
-                cwd=repo,
-            )
-            self.assertIn("v0.2.0...v0.2.1", notes_existing)
-            self.assertIn("- **Agents:** Add Agents tab ([#6]", notes_existing)
-            self.assertNotIn("chore(release)", notes_existing)
-            self.assertIn("### Downloads", notes_existing)
-            self.assertIn("Made with Slint", notes_existing)
-            self.assertIn('width="140"', notes_existing)
+    def _notes(self, version: str, to_ref: str) -> str:
+        return gc.generate_release_notes(
+            version=version,
+            from_ref=None,
+            to_ref=to_ref,
+            repo="pendiego/V-Notch-Next",
+            notes_dir=self.notes_dir,
+            cwd=self.repo,
+        )
 
-            # New release 0.2.2 at HEAD
-            notes_next = gc.generate_release_notes(
-                version="0.2.2",
-                from_ref=None,
-                to_ref="HEAD",
-                repo="pendiego/V-Notch-Next",
-                notes_dir=repo / ".github" / "release-notes",
-                cwd=repo,
-            )
-            self.assertIn("v0.2.1...v0.2.2", notes_next)
-            self.assertIn("### Performance", notes_next)
-            self.assertIn("- **Rendering:** Speed up pill redraw", notes_next)
+    def test_previous_tag_for_stable_release_skips_prereleases(self) -> None:
+        self.assertEqual(gc.select_previous_tag("0.2.0", "v0.2.0", cwd=self.repo), "v0.1.0")
 
-            # Full changelog mode
-            full = gc.generate_full_changelog(
-                to_ref="HEAD",
-                repo="pendiego/V-Notch-Next",
-                notes_dir=repo / ".github" / "release-notes",
-                cwd=repo,
-            )
-            self.assertIn("## Unreleased", full)
-            self.assertIn("## [v0.2.1](https://github.com/pendiego/V-Notch-Next/releases/tag/v0.2.1)", full)
-            self.assertIn("## [v0.2.0](https://github.com/pendiego/V-Notch-Next/releases/tag/v0.2.0)", full)
-            self.assertNotIn("### Downloads", full)
+    def test_previous_tag_for_prerelease_picks_earlier_prerelease(self) -> None:
+        self.assertEqual(
+            gc.select_previous_tag("0.2.0-beta.2", "HEAD", cwd=self.repo),
+            "v0.2.0-beta.1",
+        )
 
-            # Atomic file write
-            out_file = repo / "dist" / "release-notes.md"
-            gc.write_atomic(out_file, notes_next)
-            self.assertEqual(out_file.read_text(encoding="utf-8"), notes_next)
-            leftover_temps = [p for p in out_file.parent.iterdir() if p.name.startswith(".changelog-")]
-            self.assertEqual(leftover_temps, [])
+    def test_notes_for_existing_tag(self) -> None:
+        notes_existing = self._notes("0.2.1", "v0.2.1")
+        self.assertIn("v0.2.0...v0.2.1", notes_existing)
+        self.assertIn("- **Agents:** Add Agents tab ([#6]", notes_existing)
+        self.assertNotIn("chore(release)", notes_existing)
+        self.assertIn("### Downloads", notes_existing)
+        self.assertIn("Made with Slint", notes_existing)
+        self.assertIn('width="140"', notes_existing)
+
+    def test_notes_for_new_release_at_head(self) -> None:
+        notes_next = self._notes("0.2.2", "HEAD")
+        self.assertIn("v0.2.1...v0.2.2", notes_next)
+        self.assertIn("### Performance", notes_next)
+        self.assertIn("- **Rendering:** Speed up pill redraw", notes_next)
+
+    def test_full_changelog(self) -> None:
+        full = gc.generate_full_changelog(
+            to_ref="HEAD",
+            repo="pendiego/V-Notch-Next",
+            notes_dir=self.notes_dir,
+            cwd=self.repo,
+        )
+        self.assertIn("## Unreleased", full)
+        self.assertIn("## [v0.2.1](https://github.com/pendiego/V-Notch-Next/releases/tag/v0.2.1)", full)
+        self.assertIn("## [v0.2.0](https://github.com/pendiego/V-Notch-Next/releases/tag/v0.2.0)", full)
+        self.assertNotIn("### Downloads", full)
+
+    def test_atomic_write_leaves_no_temp_files(self) -> None:
+        notes_next = self._notes("0.2.2", "HEAD")
+        out_file = self.repo / "dist" / "release-notes.md"
+        gc.write_atomic(out_file, notes_next)
+        self.assertEqual(out_file.read_text(encoding="utf-8"), notes_next)
+        leftover_temps = [p for p in out_file.parent.iterdir() if p.name.startswith(".changelog-")]
+        self.assertEqual(leftover_temps, [])
 
 
 if __name__ == "__main__":

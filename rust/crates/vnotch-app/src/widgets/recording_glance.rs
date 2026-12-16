@@ -355,8 +355,9 @@ impl<'c> Frame<'c> {
 fn draw_screen(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     let row = f.mid + SCREEN_ROW;
     let center = (INSET_DIP + DOT_RADIUS, row);
+    let Color(r, g, b, _) = red();
     for (radius, alpha) in DOT_GLOW {
-        f.disc(center, radius, Color(red().0, red().1, red().2, alpha))?;
+        f.disc(center, radius, Color(r, g, b, alpha))?;
     }
     f.disc(center, DOT_RADIUS, dot_red())?;
     f.label(Label {
@@ -417,6 +418,7 @@ fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
     draw_mic(f)?;
     // The newest level in the middle bar, older ones rippling outwards; at rest the bars keep their sample heights.
     let [now, older, oldest] = live.levels;
+    let Color(r, g, b, _) = red();
     let bar_ink = if transcribing {
         let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
         let pulse = if still {
@@ -424,12 +426,7 @@ fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
         } else {
             phase.sin().mul_add(0.5, 0.5)
         };
-        Color(
-            red().0,
-            red().1,
-            red().2,
-            (255.0 * pulse.mul_add(0.45, 0.35)) as u8,
-        )
+        Color(r, g, b, (255.0 * pulse.mul_add(0.45, 0.35)) as u8)
     } else {
         red()
     };

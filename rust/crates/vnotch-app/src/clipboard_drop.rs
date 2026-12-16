@@ -188,7 +188,6 @@ pub fn set_localsend_recipients(selected: Option<u64>, tiles: Vec<([i32; 4], Slo
     to.tiles = tiles;
 }
 
-/// The tile under screen point `(x, y)`.
 fn localsend_slot_at((x, y): (i32, i32)) -> Option<Slot> {
     LOCALSEND_RECIPIENTS
         .lock()
@@ -207,7 +206,6 @@ pub fn localsend_tile_at(pt: (i32, i32)) -> Option<u64> {
     }
 }
 
-/// The recipient of a drop released at `pt`.
 #[cfg(any(windows, test))]
 fn localsend_recipient(pt: (i32, i32)) -> Option<u64> {
     match localsend_slot_at(pt) {
@@ -230,7 +228,6 @@ pub fn take_localsend_drops() -> Option<(u64, Vec<String>)> {
         .take()
 }
 
-/// The page session a drop is captured in.
 fn localsend_session() -> u64 {
     LOCALSEND_SESSION.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -538,7 +535,6 @@ enum Route {
     LocalSend { target: u64, session: u64 },
     /// The content is imported into the history under this category (`None` for All).
     History(Option<String>),
-    /// The files go to the shelf.
     Shelf,
 }
 

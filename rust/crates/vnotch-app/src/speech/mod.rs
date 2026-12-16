@@ -177,7 +177,6 @@ pub fn remove(id: &str) -> Result<(), &'static str> {
     install::remove(vnotch_core::speech::model(id))
 }
 
-/// Whether the microphone is being recorded.
 #[must_use]
 #[cfg(windows)]
 pub fn is_listening() -> bool {
@@ -305,7 +304,7 @@ fn session(
     ready: &mpsc::SyncSender<Result<(), String>>,
 ) {
     // The engine starts loading now, so it is ready by the time the user stops talking.
-    let pending = transcribe::prepare(layout, options);
+    let mut pending = transcribe::prepare(layout, options);
     let capture = match mic::Capture::open() {
         Ok(capture) => capture,
         Err(e) => {
@@ -313,7 +312,6 @@ fn session(
             return;
         }
     };
-    let mut pending = pending;
     let rate = capture.rate();
     let mut meter = live::Meter::new();
     live::begin();
@@ -384,13 +382,11 @@ fn deliver(outcome: Result<String, &'static str>) {
 mod stub {
     use super::{AppNotice, InstallState, NotchSettings};
 
-    /// Voice typing needs Windows.
     #[must_use]
     pub const fn install_state(_settings: &NotchSettings) -> InstallState {
         InstallState::Missing
     }
 
-    /// Nothing is installed on this platform.
     #[must_use]
     pub const fn model_state(_id: &str) -> InstallState {
         InstallState::Missing
@@ -410,7 +406,6 @@ mod stub {
         Err("speech.install.failed")
     }
 
-    /// Nothing runs on this platform.
     pub const fn cancel_install() {}
 
     /// Nothing is installed on this platform.
@@ -421,31 +416,24 @@ mod stub {
         Err("speech.remove.failed")
     }
 
-    /// Never listening on this platform.
     #[must_use]
     pub const fn is_listening() -> bool {
         false
     }
 
-    /// No shortcut action on this platform.
     pub const fn toggle(_settings: &NotchSettings) {}
 
-    /// Nothing records on this platform.
     pub const fn stop() {}
 
-    /// Nothing records on this platform.
     pub const fn cancel() {}
 
-    /// No dictation to follow on this platform.
     pub const fn apply_settings(_settings: &NotchSettings) {}
 
-    /// No shortcut on this platform.
     #[must_use]
     pub const fn hotkey_gesture(_settings: &NotchSettings) -> String {
         String::new()
     }
 
-    /// No notices on this platform.
     #[must_use]
     pub const fn take_notices() -> Vec<AppNotice> {
         Vec::new()
