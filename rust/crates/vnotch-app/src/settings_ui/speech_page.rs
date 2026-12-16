@@ -108,14 +108,6 @@ fn cancel(_: &mut ActionCx<'_>) -> Option<Notice> {
     None
 }
 
-fn cancel_caption(s: &NotchSettings) -> String {
-    let done = match install_state(s) {
-        InstallState::Downloading { done, total } => percent(done, total),
-        _ => 0,
-    };
-    tr_with("settings.speech.cancel", &[done.to_string().as_str()])
-}
-
 fn remove_model(cx: &mut ActionCx<'_>) -> Option<Notice> {
     remove(cx.draft)
         .err()
@@ -164,15 +156,24 @@ pub const ROWS: &[Row] = &[
         Store::Str(|s| &mut s.speech_to_text_model),
         Options::Dynamic(model_choices),
     )
-    .when(not_downloading),
-    Row::status("", status_line),
+    .when(not_downloading)
+    .why_off("settings.speech.why.downloading"),
     action(Button {
         primary: true,
-        ..Button::new("settings.speech.install", install).confirm(INSTALL_CONFIRM)
+        ..Button::new("settings.speech.install", install)
+            .confirm(INSTALL_CONFIRM)
+            .status(status_line)
     })
     .shown(missing_or_failed),
-    action(Button::new("settings.speech.cancel", cancel).caption_fn(cancel_caption))
-        .shown(downloading),
+    action(Button::new("settings.speech.cancel", cancel).status(status_line)).shown(downloading),
+    action(
+        Button::new("settings.speech.remove", remove_model)
+            .confirm(REMOVE_CONFIRM)
+            .status(status_line),
+    )
+    .shown(installed)
+    .when(idle)
+    .why_off("settings.speech.why.listening"),
     Row::toggle("settings.speech.enabled", |s| &mut s.speech_to_text_enabled)
         .keywords("settings.speech.keywords")
         .shown(installed),
@@ -192,7 +193,4 @@ pub const ROWS: &[Row] = &[
     .shown(installed)
     .when(typing_on)
     .child(),
-    action(Button::new("settings.speech.remove", remove_model).confirm(REMOVE_CONFIRM))
-        .shown(installed)
-        .when(idle),
 ];

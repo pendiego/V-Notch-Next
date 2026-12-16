@@ -1,5 +1,6 @@
-//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] <png>`:
+//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] <png>`:
 //! renders one page offscreen with Slint's software renderer, to a PNG. The window is never shown.
+//! `--confirm` opens the page's first button confirmation over it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -9,8 +10,10 @@ use slint::platform::software_renderer::MinimalSoftwareWindow;
 
 use super::super::live;
 use super::super::pages::PAGES;
+use super::super::schema::{Button, Control};
+use super::super::search::Entry;
 use super::super::textbuf::TextBuf;
-use super::super::ui::Ui;
+use super::super::ui::{Pending, Then, Ui};
 use super::session::{Mirror, WINDOW_SIZE, logo, sync};
 use crate::i18n;
 use crate::slint_ui::generated::SettingsWindow;
@@ -25,6 +28,7 @@ struct Args {
     search: Option<String>,
     scroll: f32,
     scale: f32,
+    confirm: bool,
     path: PathBuf,
 }
 
@@ -35,6 +39,7 @@ fn parse(args: &[String]) -> Option<Args> {
         search: None,
         scroll: 0.0,
         scale: DEFAULT_SCALE,
+        confirm: false,
         path: PathBuf::new(),
     };
     let mut path = None;
@@ -44,6 +49,7 @@ fn parse(args: &[String]) -> Option<Args> {
             "settings" => {}
             "--page" => out.page.clone_from(it.next()?),
             "--search" => out.search = Some(it.next()?.clone()),
+            "--confirm" => out.confirm = true,
             "--scroll" => {
                 out.scroll = it.next()?.parse::<f32>().ok().filter(|s| *s >= 0.0)?;
             }
@@ -82,6 +88,12 @@ pub fn run(args: &[String]) -> ExitCode {
         ui.query = TextBuf::new(query);
         ui.research();
     }
+    if opts.confirm {
+        let Some(pending) = first_confirm(page) else {
+            return ExitCode::from(2);
+        };
+        ui.confirm = Some(pending);
+    }
     match render(&window, &mut ui, &opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -89,6 +101,24 @@ pub fn run(args: &[String]) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// The confirmation of the page's first button that asks one, as if it were pressed.
+fn first_confirm(page: usize) -> Option<Pending> {
+    PAGES[page]
+        .rows
+        .iter()
+        .enumerate()
+        .find_map(|(row, r)| match r.control {
+            Control::Button(Button {
+                confirm: Some(confirm),
+                ..
+            }) => Some(Pending {
+                confirm,
+                then: Then::Button(Entry { page, row }),
+            }),
+            _ => None,
+        })
 }
 
 /// Lays out the window at `scale`, then renders it to `path`.

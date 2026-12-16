@@ -141,9 +141,9 @@ export component SettingRow inherits VerticalLayout {
                 VerticalLayout {
                     width: root.text-col-w;
                     spacing: Midnight.sp-4;
-                    alignment: start;
+                    alignment: data.label == "" && data.badge == "" ? center : start;
 
-                    HorizontalLayout {
+                    if data.label != "" || data.badge != "" : HorizontalLayout {
                         spacing: Midnight.sp-8;
 
                         Text {

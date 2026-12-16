@@ -462,7 +462,9 @@ const APPEARANCE: &[Row] = &[
         glass_percent(-50.0, 50.0, 5.0)
     ),
     Row::section("settings.secPill"),
-    Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather).when(weather_feed),
+    Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather)
+        .when(weather_feed)
+        .why_off("settings.why.weather"),
     Row::toggle("settings.pillShowSensors", |s| &mut s.pill_show_sensors)
         .when(no_character)
         .why_off("settings.why.character"),
@@ -781,6 +783,13 @@ fn invisible_hint(_: &NotchSettings) -> String {
     format!("{} {}", tr("settings.privacy.invisible.hint"), tr(shortcut))
 }
 
+const CLEAR_LOG_CONFIRM: Confirm = Confirm {
+    title: "settings.privacy.clearLog.title",
+    message: "settings.privacy.clearLog.confirm",
+    detail: None,
+    danger: true,
+};
+
 const PRIVACY: &[Row] = &[
     Row::section("settings.header.privacy"),
     Row::toggle("settings.privacy.localOnly", |s| {
@@ -791,13 +800,19 @@ const PRIVACY: &[Row] = &[
     Row::toggle("settings.privacy.onlineLyrics", |s| {
         &mut s.enable_online_lyrics
     })
-    .when(online),
-    Row::toggle("settings.privacy.ai", |s| &mut s.allow_online_ai).when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
+    Row::toggle("settings.privacy.ai", |s| &mut s.allow_online_ai)
+        .when(online)
+        .why_off("settings.why.localOnly"),
     Row::toggle("settings.privacy.subtitles", |s| {
         &mut s.allow_online_subtitles
     })
-    .when(online),
-    Row::toggle("settings.privacy.weather", |s| &mut s.allow_online_weather).when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
+    Row::toggle("settings.privacy.weather", |s| &mut s.allow_online_weather)
+        .when(online)
+        .why_off("settings.why.localOnly"),
     Row::section("settings.privacy.section.sensors"),
     Row::toggle("settings.privacy.indicators", |s| {
         &mut s.enable_privacy_indicators
@@ -808,7 +823,9 @@ const PRIVACY: &[Row] = &[
     Row::section("settings.privacy.section.storage"),
     Row::custom(
         "settings.privacy.clearLog",
-        Control::Button(Button::new("settings.privacy.clearLog", actions::clear_log)),
+        Control::Button(
+            Button::new("settings.privacy.clearLog", actions::clear_log).confirm(CLEAR_LOG_CONFIRM),
+        ),
     )
     .hint(Hint::None),
     Row::toggle("settings.privacy.invisible", |s| &mut s.invisible_mode)
@@ -842,7 +859,8 @@ const FILE_TRAY: &[Row] = &[
         Num::Int(|s| &mut s.clipboard_capture_delay),
         Range::new(100.0, 2000.0, 50.0, " ms"),
     )
-    .when(any_capture),
+    .when(any_capture)
+    .why_off("settings.why.capture"),
     Row::text(
         "settings.trayExcludedApps",
         |s| &mut s.clipboard_excluded_apps,
@@ -949,7 +967,8 @@ const ADVANCED: &[Row] = &[
     Row::toggle("settings.enableSpotifyLyrics", |s| {
         &mut s.enable_spotify_lyrics
     })
-    .when(lyrics_online),
+    .when(lyrics_online)
+    .why_off("settings.why.onlineLyrics"),
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
         .when(lyrics)
         .child(),
@@ -958,7 +977,8 @@ const ADVANCED: &[Row] = &[
         &mut s.enable_you_tube_subtitles
     })
     .badge(EXPERIMENTAL)
-    .when(subtitles_online),
+    .when(subtitles_online)
+    .why_off("settings.why.onlineSubtitles"),
     Row::toggle("settings.ignoreYouTubeAutoSubtitles", |s| {
         &mut s.ignore_you_tube_auto_subtitles
     })
@@ -1034,18 +1054,20 @@ const UPDATES: &[Row] = &[
         &mut s.auto_check_updates
     })
     .hint(Hint::Key("settings.privacy.autoUpdates.hint"))
-    .when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::toggle("settings.updates.prerelease", |s| {
         &mut s.include_prerelease_updates
     })
     .hint(Hint::Key("settings.updates.prerelease.hint"))
-    .when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::button(
         "tooltip.checkUpdates",
         Button::new("settings.checkUpdate", check_updates),
     )
-    .when(online),
-    Row::note("update.localOnly").shown(local_only),
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::button(
         "settings.clearCache",
         Button::new("settings.clearCache", actions::clear_cache)
@@ -1203,8 +1225,6 @@ mod tests {
         let mut cx = ActionCx {
             hwnd: std::ptr::null_mut(),
             draft: &mut s,
-            commit: false,
-            restart: false,
         };
         assert!(reset_appearance(&mut cx).is_none());
         let d = NotchSettings::default();
@@ -1356,8 +1376,6 @@ mod tests {
         let mut cx = ActionCx {
             hwnd: std::ptr::null_mut(),
             draft: &mut s,
-            commit: false,
-            restart: false,
         };
         let notice = reset_tabs(&mut cx);
         assert!(notice.is_none());

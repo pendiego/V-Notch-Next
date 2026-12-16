@@ -416,7 +416,7 @@ pub struct PresetSessionState {
 }
 
 /// Owns preset selection state, `.vns` user backup persistence, and secret-preserving rollback.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct PerformancePresetSession {
     backup_snapshot: Option<NotchSettings>,
     last_applied_preset_snapshot: Option<NotchSettings>,
@@ -426,6 +426,8 @@ pub struct PerformancePresetSession {
     backup_saved_at_unix_ms: i64,
     backup_path_override: Option<String>,
     default_backup_dir: Option<String>,
+    defer_backup_write: bool,
+    pending_backup_json: Option<String>,
 }
 
 impl PerformancePresetSession {
@@ -441,6 +443,21 @@ impl PerformancePresetSession {
             backup_saved_at_unix_ms: 0,
             backup_path_override: None,
             default_backup_dir,
+            defer_backup_write: false,
+            pending_backup_json: None,
+        }
+    }
+
+    /// When set, a captured user backup stays in memory until [`Self::flush_backup`] writes it, so a
+    /// previewed preset that is later discarded leaves the `.vns` file untouched.
+    pub fn set_defer_backup_write(&mut self, defer: bool) {
+        self.defer_backup_write = defer;
+    }
+
+    /// Writes the user backup captured while writes were deferred, if any.
+    pub fn flush_backup(&mut self) {
+        if let Some(json) = self.pending_backup_json.take() {
+            self.write_backup(&json);
         }
     }
 
@@ -649,16 +666,25 @@ impl PerformancePresetSession {
         let unix_ms = ticks_to_unix_ms(clock.utc_ticks());
         self.backup_saved_at_unix_ms = unix_ms;
         self.backup_loaded_from_disk_envelope = false;
+        let iso = format_iso_utc_from_ticks(clock.utc_ticks());
+        let Ok(json) = export_settings_to_string(snapshot, app_version, &iso) else {
+            return;
+        };
+        if self.defer_backup_write {
+            self.pending_backup_json = Some(json);
+        } else {
+            self.write_backup(&json);
+        }
+    }
+
+    fn write_backup(&self, json: &str) {
         let Some(path) = self.resolve_backup_path() else {
             return;
         };
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let iso = format_iso_utc_from_ticks(clock.utc_ticks());
-        if let Ok(json) = export_settings_to_string(snapshot, app_version, &iso) {
-            let _ = fs::write(&path, json);
-        }
+        let _ = fs::write(&path, json);
     }
 }
 
@@ -1884,6 +1910,43 @@ mod tests {
             Some("secret-during-session")
         );
         assert!(disk_restored.enable_spotify_canvas);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)] // Requires Windows `CreateDirectoryW` filesystem FFI not supported by Miri
+    fn deferred_preset_backup_waits_for_flush_and_a_checkpoint_undoes_the_pick() {
+        let dir = temp_dir("preset-defer");
+        let backup_file = dir.join(PRESET_BACKUP_FILE_NAME);
+        let clock = FakeClock(AtomicU64::new(100));
+        let initial = preset_session_initial();
+        let mut session = PerformancePresetSession::new(None);
+        session.set_backup_path_override(Some(backup_file.to_string_lossy().into_owned()));
+        session.set_defer_backup_write(true);
+        let checkpoint = session.clone();
+        let params = PresetSelectParams {
+            preset_id: PERF_PRESET_ECO,
+            current_snapshot: &initial,
+            app_version: "2.4.2",
+        };
+        let prep = session
+            .prepare_select(&params, &TestProtector, &clock)
+            .unwrap();
+        assert!(prep.captured_backup && !backup_file.exists(), "discardable until flushed");
+
+        let mut discarded = checkpoint.clone();
+        discarded.flush_backup();
+        assert!(!backup_file.exists(), "a restored checkpoint has nothing to write");
+        assert!(!discarded.has_user_backup());
+        assert_eq!(
+            discarded.resolve_active_selection(&initial),
+            PerformancePresetSession::new(None).resolve_active_selection(&initial),
+            "the pick left no selection behind"
+        );
+
+        session.commit_preset_applied(&prep.snapshot.unwrap());
+        session.flush_backup();
+        verify_reloaded_disk_backup(&backup_file, &initial);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

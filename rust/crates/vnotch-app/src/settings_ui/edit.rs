@@ -241,44 +241,43 @@ pub fn moved(mut items: Vec<String>, from: usize, to: usize) -> Vec<String> {
     items
 }
 
-/// Per sidebar page: whether one of its rows holds a value other than the default, which the sidebar marks with a dot.
-pub(super) fn customized_pages(draft: &mut NotchSettings) -> Vec<bool> {
-    let mut defaults = NotchSettings::default();
+/// Per sidebar page: whether one of its rows holds a value other than in `saved`, which the sidebar marks with a dot.
+pub(super) fn unsaved_pages(draft: &mut NotchSettings, saved: &mut NotchSettings) -> Vec<bool> {
     PAGES
         .iter()
         .map(|page| {
             page.rows
                 .iter()
-                .any(|row| row_customized(row, draft, &mut defaults))
+                .any(|row| row_differs(row, draft, saved))
         })
         .collect()
 }
 
-/// Whether a row's stored value differs from the default. Buttons, presets and status rows store nothing.
-fn row_customized(row: &Row, draft: &mut NotchSettings, defaults: &mut NotchSettings) -> bool {
+/// Whether a row's stored value differs from `saved`. Buttons, presets and status rows store nothing.
+fn row_differs(row: &Row, draft: &mut NotchSettings, saved: &mut NotchSettings) -> bool {
     match row.control {
         Control::Toggle { field, .. } | Control::Radio(field, _, _) => {
-            *field(draft) != *field(defaults)
+            *field(draft) != *field(saved)
         }
         Control::Slider(Num::Int(field), _) | Control::Choice(Store::Int(field), _) => {
-            *field(draft) != *field(defaults)
+            *field(draft) != *field(saved)
         }
         Control::Slider(Num::Float(field), _) => {
-            (*field(draft) - *field(defaults)).abs() > f64::EPSILON
+            (*field(draft) - *field(saved)).abs() > f64::EPSILON
         }
         Control::Choice(Store::Str(field), _) | Control::Text(field, _) => {
-            *field(draft) != *field(defaults)
+            *field(draft) != *field(saved)
         }
-        Control::Choice(Store::Custom(get, _), _) => get(draft) != get(defaults),
+        Control::Choice(Store::Custom(get, _), _) => get(draft) != get(saved),
         Control::Secret(field) => {
-            field(draft).as_deref().unwrap_or_default() != field(defaults).as_deref().unwrap_or_default()
+            field(draft).as_deref().unwrap_or_default() != field(saved).as_deref().unwrap_or_default()
         }
-        Control::Accent => draft.accent_color != defaults.accent_color,
+        Control::Accent => draft.accent_color != saved.accent_color,
         Control::NavTabs => {
             let tabs = |s: &NotchSettings| (nav_tab_order(s), super::live::visible_nav_tabs(s));
-            tabs(draft) != tabs(defaults)
+            tabs(draft) != tabs(saved)
         }
-        Control::Order(list) => (list.items)(draft) != (list.items)(defaults),
+        Control::Order(list) => (list.items)(draft) != (list.items)(saved),
         _ => false,
     }
 }
@@ -398,23 +397,24 @@ mod tests {
 
     #[test]
     fn the_sidebar_dot_sees_accent_tabs_order_and_keys() {
-        let mut s = NotchSettings::default();
-        assert!(customized_pages(&mut s).iter().all(|c| !c), "defaults carry no dot");
-        let mut s = NotchSettings {
+        let customized = |mut s: NotchSettings| unsaved_pages(&mut s, &mut NotchSettings::default());
+        let s = NotchSettings::default();
+        assert!(customized(s).iter().all(|c| !c), "unchanged carries no dot");
+        let s = NotchSettings {
             accent_color: "teal".to_owned(),
             ..NotchSettings::default()
         };
-        assert!(customized_pages(&mut s).iter().any(|c| *c), "accent");
-        let mut s = NotchSettings {
+        assert!(customized(s).iter().any(|c| *c), "accent");
+        let s = NotchSettings {
             visible_nav_tabs: "Media".to_owned(),
             ..NotchSettings::default()
         };
-        assert!(customized_pages(&mut s).iter().any(|c| *c), "hidden tabs");
-        let mut s = NotchSettings {
+        assert!(customized(s).iter().any(|c| *c), "hidden tabs");
+        let s = NotchSettings {
             obs_websocket_password: Some("key".to_owned()),
             ..NotchSettings::default()
         };
-        assert!(customized_pages(&mut s).iter().any(|c| *c), "OBS password");
+        assert!(customized(s).iter().any(|c| *c), "OBS password");
     }
 
     #[test]

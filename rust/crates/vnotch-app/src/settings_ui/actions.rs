@@ -136,24 +136,17 @@ pub fn export(cx: &mut ActionCx<'_>) -> Option<Notice> {
     }
 }
 
-/// Replaces the edited settings with a `.vns` or JSON file the user picks, saves them, and asks for a
-/// restart (C# `ImportSettingsFromDialogAsync` and `ApplyImportedSettingsAsync`).
+/// Replaces the edited settings with a `.vns` or JSON file the user picks. Nothing is saved until Apply or Save.
 pub fn import(cx: &mut ActionCx<'_>) -> Option<Notice> {
     let path = match pick_open_path(cx.hwnd, &tr("settings.importSettings")) {
         Ok(Some(path)) => path,
         Ok(None) => return None,
         Err(e) => return Some(import_error(&e)),
     };
-    let imported = match read_import(&path, cx.draft)
-        .and_then(|settings| sync_auto_start(settings.auto_start).map(|()| settings))
-    {
+    *cx.draft = match read_import(&path, cx.draft) {
         Ok(settings) => settings,
         Err(e) => return Some(import_error(&e)),
     };
-    *cx.draft = imported;
-    cx.commit = true;
-    // C# shows the restart banner after every successful import, whatever changed.
-    cx.restart = true;
     Some(Notice::new(tr("settings.import.success"), Tone::Success))
 }
 
@@ -451,15 +444,6 @@ impl Drop for RegKey {
         // SAFETY: the handle came from a successful `RegCreateKeyExW` and is closed once.
         unsafe { RegCloseKey(self.0) };
     }
-}
-
-/// Applies a changed `AutoStart` before the imported settings are saved, as C#
-/// `SettingsApplicationService.ApplyAsync` does.
-fn sync_auto_start(wanted: bool) -> Result<(), String> {
-    if is_auto_start_enabled() == wanted {
-        return Ok(());
-    }
-    set_auto_start(wanted)
 }
 
 /// `%APPDATA%\V-Notch`, the folder of `settings.json` and the cache.

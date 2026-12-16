@@ -95,9 +95,13 @@ export component MessageDialogWindow inherits Window {
                 }
 
                 VerticalLayout {
+                    // Slint has no height-for-width: the wrapping texts get the column width so the window fits them.
+                    property <length> text-w: frame.width - 2 * frame.padding - 36px - Midnight.sp-14;
+
                     spacing: Midnight.sp-6;
 
                     Text {
+                        width: parent.text-w;
                         text: root.title-text;
                         color: Midnight.ink;
                         font-size: Midnight.title;
@@ -106,6 +110,7 @@ export component MessageDialogWindow inherits Window {
                     }
 
                     Text {
+                        width: parent.text-w;
                         text: root.body-text;
                         color: Midnight.ink2;
                         font-size: Midnight.body;

@@ -5,7 +5,6 @@
 use std::time::{Duration, Instant};
 
 use vnotch_core::settings::model::NotchSettings;
-use vnotch_core::settings::normalize::normalize_process_priority;
 use vnotch_core::settings::store::PresetSessionState;
 use super::HWND;
 
@@ -16,7 +15,8 @@ use super::textbuf::TextBuf;
 use super::{actions, edit, live};
 use crate::i18n;
 
-/// How long a button's feedback stays under its row (C# fade 120 + 160 + hold 1300 + fades).
+/// How long a button's success or info feedback stays under its row (C# fade 120 + 160 + hold 1300 + fades).
+/// Error notices stay until the user acts on that row (or, for the header's, on the window).
 const NOTICE_LIFETIME: Duration = Duration::from_millis(2400);
 
 /// Which part of a row's control a region is.
@@ -112,6 +112,8 @@ pub enum Then {
     Reset,
     /// Discard the unsaved edits and close the window.
     Discard,
+    /// Discard the unsaved edits and quit the app.
+    DiscardQuit,
 }
 
 /// A confirmation dialog waiting for an answer.
@@ -133,6 +135,13 @@ const RESET_CONFIRM: Confirm = Confirm {
 const DISCARD_CONFIRM: Confirm = Confirm {
     title: "settings.discard.title",
     message: "settings.discard.message",
+    detail: None,
+    danger: true,
+};
+
+const QUIT_DISCARD_CONFIRM: Confirm = Confirm {
+    title: "settings.quitDiscard.title",
+    message: "settings.quitDiscard.message",
     detail: None,
     danger: true,
 };
@@ -342,11 +351,17 @@ impl Ui {
         self.notices.push((entry, notice, Instant::now()));
     }
 
-    /// Drops expired notices; returns whether any was dropped.
+    /// Drops the error notice under `entry`: the user acted on it.
+    fn clear_error(&mut self, entry: Entry) {
+        self.notices
+            .retain(|(e, n, _)| !(*e == entry && n.tone == Tone::Error));
+    }
+
+    /// Drops expired notices; returns whether any was dropped. Errors stay until [`Self::clear_error`].
     pub fn expire_notices(&mut self) -> bool {
         let before = self.notices.len();
         self.notices
-            .retain(|(_, _, at)| at.elapsed() < NOTICE_LIFETIME);
+            .retain(|(_, n, at)| n.tone == Tone::Error || at.elapsed() < NOTICE_LIFETIME);
         before != self.notices.len()
     }
 
@@ -361,11 +376,10 @@ impl Ui {
             return;
         }
         let baseline = live::baseline();
-        let priority = normalize_process_priority(&self.draft.process_priority)
-            != normalize_process_priority(&baseline.process_priority);
-        let gpu = actions::effective_gpu_preference(&self.draft)
-            != actions::effective_gpu_preference(&baseline);
-        if priority || gpu {
+        // Priority is applied live by the preview; only the GPU preference needs a restart.
+        if actions::effective_gpu_preference(&self.draft)
+            != actions::effective_gpu_preference(&baseline)
+        {
             self.restart_banner = true;
         }
         self.presets = live::preset_status(&self.draft);
@@ -416,6 +430,10 @@ impl Ui {
 
     /// Runs what `target` does.
     pub fn activate(&mut self, target: Target) -> Reaction {
+        self.clear_error(FOOTER_ENTRY);
+        if let Target::Control(entry, _) | Target::Row(entry) = target {
+            self.clear_error(entry);
+        }
         match target {
             Target::Nav(i) => self.select_page(i),
             Target::SearchClear => {
@@ -431,10 +449,7 @@ impl Ui {
             Target::Banner(b) => self.banner(b),
             Target::Confirm(yes) => self.answer(yes),
             Target::Row(entry) if self.enabled(entry) => self.activate_row(entry),
-            Target::Quit => {
-                crate::notch::request_quit();
-                Reaction::Redraw
-            }
+            Target::Quit => self.request_quit(),
             Target::Control(..) | Target::Row(_) => Reaction::Redraw,
         }
     }
@@ -639,7 +654,10 @@ impl Ui {
         }
         let text = self.field.text().to_owned();
         match edit::set_text(entry.row(), &mut self.draft, &text) {
-            Ok(()) => self.commit_draft(),
+            Ok(()) => {
+                self.clear_error(entry);
+                self.commit_draft();
+            }
             Err(edit::Refused::Color) => {
                 self.post(
                     entry,
@@ -651,6 +669,9 @@ impl Ui {
 
     /// Commits and leaves the focused field.
     pub fn blur_field(&mut self) {
+        if let Focus::Field(entry) = self.focus {
+            self.clear_error(entry);
+        }
         self.sync_field(true);
         self.focus = Focus::None;
     }
@@ -685,41 +706,24 @@ impl Ui {
         let mut cx = ActionCx {
             hwnd: self.hwnd,
             draft: &mut draft,
-            commit: false,
-            restart: false,
         };
         let notice = f(&mut cx);
-        let (commit, restart) = (cx.commit, cx.restart);
         self.draft = draft;
         self.commit_draft();
-        if commit && self.apply() {
-            self.presets = live::preset_status(&self.draft);
-        }
-        if restart {
-            self.restart_banner = true;
-        }
         if let Some(n) = notice {
             self.post(entry, n);
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "prepare, apply and report one preset change in order"
-    )]
+    /// Previews preset `index` as the draft. It, the selection and the backup it captures are saved by Apply or Save
+    /// like any other edit, and dropped when the edits are discarded.
     fn pick_preset(&mut self, entry: Entry, index: usize) {
         let has_backup = self.presets.as_ref().is_some_and(|p| p.has_user_backup);
         let id = edit::preset_ids(has_backup)
             .get(index)
             .copied()
             .unwrap_or(-1);
-        let draft = self.draft.clone();
-        let prepared = if id == -2 {
-            live::with_store(|f| Ok(f.prepare_rollback(&draft)))
-        } else {
-            live::with_store(|f| f.prepare_preset(id, &draft))
-        };
-        let Some(Ok(state)) = prepared else {
+        let Some(state) = live::prepare_preset(id, &self.draft) else {
             return;
         };
         let Some(next) = state.snapshot.clone().filter(|_| state.prepared) else {
@@ -727,17 +731,7 @@ impl Ui {
         };
         self.draft = next;
         self.commit_draft();
-        if !self.apply() {
-            return;
-        }
-        let applied = (*live::current()).clone();
-        live::with_store(|f| {
-            if id == -2 {
-                f.commit_rollback(&applied);
-            } else {
-                f.commit_preset(&applied);
-            }
-        });
+        live::stage_preset(&live::current(), id == -2);
         self.presets = live::preset_status(&self.draft);
         let key = match (id, state.captured_backup) {
             (-2, _) => "settings.performance.preset.statusRestored",
@@ -766,6 +760,11 @@ impl Ui {
             }
             Then::Reset => self.reset(),
             Then::Discard => return Reaction::Close,
+            Then::DiscardQuit => {
+                live::revert();
+                self.settings_changed();
+                crate::notch::request_quit();
+            }
         }
         Reaction::Redraw
     }
@@ -778,6 +777,8 @@ impl Ui {
         defaults.settings_version = self.draft.settings_version;
         defaults.last_run_version.clone_from(&self.draft.last_run_version);
         defaults.has_seen_cpp26_notice = self.draft.has_seen_cpp26_notice;
+        // Launch at logon is not a look to reset: Save would otherwise register it without being asked.
+        defaults.auto_start = self.draft.auto_start;
         self.draft = defaults;
         self.commit_draft();
         self.research();
@@ -838,6 +839,21 @@ impl Ui {
             return Reaction::Redraw;
         }
         self.request_close()
+    }
+
+    /// Quits the app; while edits are unsaved a confirmation asks first, as closing the window does.
+    fn request_quit(&mut self) -> Reaction {
+        if self.dirty() {
+            if self.confirm.is_none() {
+                self.confirm = Some(Pending {
+                    confirm: QUIT_DISCARD_CONFIRM,
+                    then: Then::DiscardQuit,
+                });
+            }
+        } else {
+            crate::notch::request_quit();
+        }
+        Reaction::Redraw
     }
 
     /// Closes the window; while edits are unsaved it never closes here: a dialog already open stays up, otherwise a

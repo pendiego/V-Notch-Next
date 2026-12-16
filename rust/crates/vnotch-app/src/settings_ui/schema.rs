@@ -90,11 +90,6 @@ pub struct ActionCx<'a> {
     pub hwnd: HWND,
     /// The edited settings; changes are previewed on the running notch after the action returns.
     pub draft: &'a mut NotchSettings,
-    /// Set by the action when the edited settings were replaced wholesale and must be saved at once
-    /// (import, performance presets), as C# `ApplyImportedSettingsAsync` does.
-    pub commit: bool,
-    /// Set by the action to show the restart-required banner.
-    pub restart: bool,
 }
 
 /// A confirmation asked before a destructive or consent-bearing change; texts are i18n keys.
@@ -213,6 +208,8 @@ pub struct Button {
     pub confirm: Option<Confirm>,
     /// Accent-filled primary style.
     pub primary: bool,
+    /// Status line shown beside the button, when set.
+    pub status: Option<StatusFn>,
 }
 
 /// The editor on the right of (or under) a row.
@@ -545,6 +542,7 @@ impl Button {
             run,
             confirm: None,
             primary: false,
+            status: None,
         }
     }
 
@@ -562,6 +560,15 @@ impl Button {
     pub const fn caption_fn(self, f: TextFn) -> Self {
         Self {
             caption_fn: Some(f),
+            ..self
+        }
+    }
+
+    /// The same button with `status` as its row's first line.
+    #[must_use]
+    pub const fn status(self, status: StatusFn) -> Self {
+        Self {
+            status: Some(status),
             ..self
         }
     }

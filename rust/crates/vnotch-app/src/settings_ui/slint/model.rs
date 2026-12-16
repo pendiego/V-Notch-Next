@@ -5,6 +5,7 @@
 use vnotch_core::settings::model::NotchSettings;
 
 use super::super::edit::{self, NAV_TABS};
+use super::super::live;
 use super::super::pages::{self, PAGES};
 use super::super::rowtext;
 use super::super::schema::{Confirm, Control, Row, TextKind, Tone};
@@ -433,7 +434,7 @@ pub fn chrome(ui: &Ui) -> Chrome {
         None if has_tr("settings.header.subtitle") => (tr("settings.header.subtitle"), Tone::Muted),
         None => (String::new(), Tone::Muted),
     };
-    let customized = edit::customized_pages(&mut ui.draft.clone());
+    let customized = edit::unsaved_pages(&mut ui.draft.clone(), &mut live::baseline());
     let changed = tr("settings.sidebar.changed");
     let nav = PAGES
         .iter()

@@ -593,52 +593,78 @@ export component SettingsWindow inherits Window {
 
         TouchArea {}
 
-        Rectangle {
-            width: 400px;
-            height: dialog-body.preferred-height + 40px;
+        dialog := Rectangle {
+            // Slint has no height-for-width: wrapping text gets this explicit width so the card grows with it.
+            property <length> text-w: self.width - 2 * Midnight.sp-24;
+            property <length> button-w: max(96px, max(cancel-probe.preferred-width, confirm-probe.preferred-width) + 2 * Midnight.sp-20);
+
+            width: min(420px, parent.width - 2 * Midnight.sp-24);
+            height: dialog-body.preferred-height;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             border-radius: Midnight.r-lg;
             background: Midnight.s1;
             border-width: Midnight.bw;
-            border-color: Midnight.hair;
+            border-color: Midnight.hair-strong;
+
+            cancel-probe := Text {
+                height: 0px;
+                text: root.dialog-cancel-label;
+                font-size: Midnight.ui;
+                font-weight: Midnight.bold;
+            }
+
+            confirm-probe := Text {
+                height: 0px;
+                text: root.dialog-confirm-label;
+                font-size: Midnight.ui;
+                font-weight: Midnight.bold;
+            }
 
             dialog-body := VerticalLayout {
-                x: 20px;
-                y: 20px;
-                width: parent.width - 40px;
-                spacing: Midnight.sp-10;
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                padding: Midnight.sp-24;
+                spacing: Midnight.sp-20;
 
-                Text {
-                    text: root.dialog-title;
-                    font-size: Midnight.title;
-                    font-weight: Midnight.bold;
-                    color: Midnight.ink;
-                }
+                VerticalLayout {
+                    spacing: Midnight.sp-8;
 
-                Text {
-                    text: root.dialog-message;
-                    font-size: Midnight.body;
-                    color: Midnight.ink;
-                    wrap: word-wrap;
-                }
+                    Text {
+                        width: dialog.text-w;
+                        text: root.dialog-title;
+                        font-size: Midnight.title;
+                        font-weight: Midnight.bold;
+                        color: Midnight.ink;
+                        wrap: word-wrap;
+                    }
 
-                Text {
-                    text: root.dialog-detail;
-                    font-size: Midnight.caption;
-                    color: Midnight.ink2;
-                    wrap: word-wrap;
+                    Text {
+                        width: dialog.text-w;
+                        text: root.dialog-message;
+                        font-size: Midnight.body;
+                        color: Midnight.ink2;
+                        wrap: word-wrap;
+                    }
+
+                    if root.dialog-detail != "" : Text {
+                        width: dialog.text-w;
+                        text: root.dialog-detail;
+                        font-size: Midnight.caption;
+                        color: Midnight.ink2;
+                        wrap: word-wrap;
+                    }
                 }
 
                 HorizontalLayout {
-                    spacing: Midnight.sp-10;
+                    spacing: Midnight.sp-8;
                     alignment: end;
 
                     MButton {
                         label: root.dialog-cancel-label;
-                        width: 104px;
-                        height: 40px;
-                        horizontal-stretch: 0;
+                        width: dialog.button-w;
+                        height: 36px;
                         clicked => {
                             SettingsBridge.activate({ kind: TargetKind.confirm-no, page: 0, row: 0, part: PartKind.main, index: 0 });
                         }
@@ -647,9 +673,8 @@ export component SettingsWindow inherits Window {
                     MButton {
                         label: root.dialog-confirm-label;
                         kind: root.dialog-danger ? 2 : 0;
-                        width: 104px;
-                        height: 40px;
-                        horizontal-stretch: 0;
+                        width: dialog.button-w;
+                        height: 36px;
                         clicked => {
                             SettingsBridge.activate({ kind: TargetKind.confirm-yes, page: 0, row: 0, part: PartKind.main, index: 0 });
                         }

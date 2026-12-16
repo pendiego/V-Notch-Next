@@ -175,7 +175,8 @@ pub struct SettingsFile {
 
 impl SettingsFile {
     /// Opens the store for `path`, creating its folder when missing. Performance-preset backups go
-    /// to `Presets\performance-user-backup.vns` next to it, as C# `PresetBackupDirectory`.
+    /// to `Presets\performance-user-backup.vns` next to it, as C# `PresetBackupDirectory`; they are
+    /// written only when the previewed preset is saved ([`Self::commit_preset`]).
     ///
     /// # Errors
     /// Returns a message when the path is invalid or its folder cannot be created.
@@ -187,8 +188,9 @@ impl SettingsFile {
         let backup = path
             .parent()
             .map(|dir| dir.join("Presets").join(PRESET_BACKUP_FILE_NAME));
-        core.preset_session_mut()
-            .set_backup_path_override(backup.map(|p| p.to_string_lossy().into_owned()));
+        let presets = core.preset_session_mut();
+        presets.set_backup_path_override(backup.map(|p| p.to_string_lossy().into_owned()));
+        presets.set_defer_backup_write(true);
         Ok(Self { core })
     }
 
@@ -243,7 +245,7 @@ impl SettingsFile {
             .map_err(|e| e.to_string())
     }
 
-    /// Records that a prepared preset was applied.
+    /// Records that a prepared preset is applied (in memory: the backup it captured waits for [`Self::flush_backup`]).
     pub fn commit_preset(&mut self, applied: &NotchSettings) {
         self.presets().commit_preset_applied(applied);
     }
@@ -253,8 +255,72 @@ impl SettingsFile {
         self.presets().prepare_rollback(current, &PROTECTOR)
     }
 
-    /// Records that a prepared rollback was applied.
+    /// Records that a prepared rollback is applied (in memory).
     pub fn commit_rollback(&mut self, restored: &NotchSettings) {
         self.presets().commit_rollback_applied(restored);
+    }
+
+    /// Writes the user backup captured by the picks since the last save, if any.
+    pub fn flush_backup(&mut self) {
+        self.presets().flush_backup();
+    }
+
+    /// A copy of the preset selection state, to put back with [`Self::restore_presets`] when a previewed pick is
+    /// discarded.
+    pub fn presets_checkpoint(&mut self) -> PerformancePresetSession {
+        self.presets().clone()
+    }
+
+    /// Puts back a [`Self::presets_checkpoint`], dropping picks made since and the backup they captured.
+    pub fn restore_presets(&mut self, checkpoint: PerformancePresetSession) {
+        *self.presets() = checkpoint;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn custom_setup() -> NotchSettings {
+        NotchSettings {
+            notch_style: "liquid-glass".to_owned(),
+            animation_fps: 37,
+            ..NotchSettings::default()
+        }
+    }
+
+    #[test]
+    fn a_previewed_preset_writes_its_backup_only_when_saved() {
+        let dir = std::env::temp_dir().join(format!("vnotch-preset-pick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let backup = dir.join("Presets").join(PRESET_BACKUP_FILE_NAME);
+        let mut file = SettingsFile::open(&dir.join("settings.json")).unwrap();
+        let setup = custom_setup();
+        let before = file.preset_status(&setup).active_selection;
+
+        let checkpoint = file.presets_checkpoint();
+        let picked = file.prepare_preset(0, &setup).unwrap();
+        assert!(picked.captured_backup && !backup.exists(), "a preview writes nothing");
+        file.restore_presets(checkpoint);
+        let reopened = file.preset_status(&setup);
+        assert!(!backup.exists() && !reopened.has_user_backup, "discard leaves no backup");
+        assert_eq!(reopened.active_selection, before, "discard leaves the selection as it was");
+
+        let a = file.prepare_preset(0, &setup).unwrap().snapshot.unwrap();
+        file.commit_preset(&a);
+        let b = file.prepare_preset(1, &a).unwrap();
+        assert!(!b.captured_backup, "a second pick keeps the first backup");
+        let b = b.snapshot.unwrap();
+        file.commit_preset(&b);
+        assert!(!backup.exists(), "still only a preview");
+        file.flush_backup();
+        assert!(backup.exists(), "saving the preset writes the backup");
+        assert_eq!(file.preset_status(&b).active_selection, 1);
+
+        assert_ne!(b.animation_fps, 37, "the preset changed the setup");
+        let mut reopened = SettingsFile::open(&dir.join("settings.json")).unwrap();
+        let restored = reopened.prepare_rollback(&b).snapshot.unwrap();
+        assert_eq!(restored.animation_fps, 37, "Restore brings back the setup from before the first pick");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
