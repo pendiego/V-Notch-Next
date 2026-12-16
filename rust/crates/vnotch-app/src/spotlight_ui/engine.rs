@@ -121,6 +121,9 @@ fn serve(
     // A saved file the engine cannot parse must not take the bar down: start without saved state then.
     let started = SpotlightSearchEngine::new(Arc::clone(&queue), &config_json(true)).or_else(|e| {
         log::error("SPOTLIGHT", &format!("saved search state ignored: {e}"));
+        for path in saved_state_paths() {
+            set_aside(&path);
+        }
         SpotlightSearchEngine::new(Arc::clone(&queue), &config_json(false))
     });
     let engine = match started {
@@ -218,16 +221,42 @@ fn config_json(persisted: bool) -> String {
         // The engine takes saved launch history and pinned apps inline; it does not read the files itself.
         if persisted {
             for (key, path) in [("usage", &usage), ("preferences", &prefs)] {
-                if let Some(saved) = std::fs::read_to_string(path)
-                    .ok()
-                    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-                {
-                    config[key] = saved;
+                let Ok(text) = std::fs::read_to_string(path) else {
+                    continue;
+                };
+                match serde_json::from_str::<serde_json::Value>(&text) {
+                    Ok(saved) => config[key] = saved,
+                    Err(_) => set_aside(path),
                 }
             }
         }
     }
     config.to_string()
+}
+
+/// The saved usage and preferences files.
+#[cfg(windows)]
+fn saved_state_paths() -> Vec<std::path::PathBuf> {
+    local_dir().map_or_else(Vec::new, |dir| {
+        vec![
+            dir.join("spotlight-usage.json"),
+            dir.join("spotlight-usage.preferences.json"),
+        ]
+    })
+}
+
+/// Renames a saved file the engine cannot use to `.bak`, so the next save does not overwrite the history or pins in it.
+#[cfg(windows)]
+fn set_aside(path: &std::path::Path) {
+    if !path.exists() {
+        return;
+    }
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".bak");
+    match std::fs::rename(path, &backup) {
+        Ok(()) => log::error("SPOTLIGHT", &format!("unusable {} kept as .bak", path.display())),
+        Err(e) => log::error("SPOTLIGHT", &format!("cannot back up {}: {e}", path.display())),
+    }
 }
 
 /// The pinned apps of the saved preferences, shown while the query is empty.
