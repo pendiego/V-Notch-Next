@@ -49,6 +49,11 @@ export global NotchBridge {
     // Status row.
     in property <bool> pinned;
     in property <length> pin-right: 81.2px;
+    // The folded pill's swipe feedback (`notch_ui/pill_gesture.rs`): the whole notch shifts by `gesture-dx` and squashes
+    // by `gesture-sx`/`gesture-sy` about its top centre.
+    in property <length> gesture-dx;
+    in property <float> gesture-sx: 1;
+    in property <float> gesture-sy: 1;
     in property <string> pin-icon;
     in property <string> pin-on-icon;
     in property <string> gear-icon;
@@ -343,11 +348,14 @@ export component NotchShell {
     }
 
     Rectangle {
-        x: 0;
+        x: NotchBridge.gesture-dx;
         y: 0;
         width: root.width;
         height: root.height;
         opacity: NotchBridge.notch-alpha;
+        transform-scale-x: NotchBridge.gesture-sx;
+        transform-scale-y: NotchBridge.gesture-sy;
+        transform-origin: { x: NotchBridge.notch-x + NotchBridge.notch-w / 2, y: 0px };
 
         // The panel, or the folded pill without its liquid edge. Without round top corners the rectangle starts one
         // radius above the screen edge, so only its bottom corners show.

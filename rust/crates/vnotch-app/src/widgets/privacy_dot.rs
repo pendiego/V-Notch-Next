@@ -13,7 +13,8 @@ use super::dot_motion::DotMotion;
 use crate::draw::Color;
 use crate::ticks::now_ticks;
 
-const DIAMETER: f32 = 6.0;
+/// `PrivacyDotSize`.
+const DIAMETER: f32 = 7.0;
 const RIGHT_MARGIN: f32 = 27.0;
 /// Space between the dot and the temperature it keeps clear of, in DIPs.
 const GAP: f32 = 7.0;
@@ -28,16 +29,11 @@ const GLOW_RINGS: [(f32, f32); 1] = [(2.2, 0.35)];
 /// How far the halo reaches past the dot, in DIPs.
 const HALO: f32 = 2.2;
 
-/// Screen recording and microphone: the danger red; camera: the warning amber (`theme::danger()`, `theme::warn()`).
-const SCREEN_RECORDING: [f64; 3] = [255.0, 95.0, 87.0];
-const MICROPHONE: [f64; 3] = [255.0, 95.0, 87.0];
-const CAMERA: [f64; 3] = [255.0, 178.0, 36.0];
-
-/// Location: the accent.
-fn location() -> [f64; 3] {
-    let c = crate::theme::accent();
-    [f64::from(c.0), f64::from(c.1), f64::from(c.2)]
-}
+/// The original's colours (`_screenRecColor`, `_micColor`, `_camColor`, `_locationColor`).
+const SCREEN_RECORDING: [f64; 3] = [255.0, 59.0, 48.0];
+const MICROPHONE: [f64; 3] = [255.0, 149.0, 0.0];
+const CAMERA: [f64; 3] = [48.0, 209.0, 88.0];
+const LOCATION: [f64; 3] = [0.0, 174.0, 239.0];
 
 /// The dot colour for the highest-priority active indicator: screen recording, microphone, camera, location.
 #[must_use]
@@ -49,7 +45,7 @@ pub fn color_for(state: &PrivacyIndicatorState) -> Option<[f64; 3]> {
     } else if state.camera_in_use {
         Some(CAMERA)
     } else if state.location_in_use {
-        Some(location())
+        Some(LOCATION)
     } else {
         None
     }
@@ -169,7 +165,7 @@ fn dot_center(scale: f32, area: RectF, keep_left_of: Option<f32>, gap: f32) -> (
     (x, f32::midpoint(area.top, area.bottom))
 }
 
-/// Draws the microphone (red) and camera (amber) dots side by side, as Island's pill does when both are in use.
+/// Draws the microphone (orange) and camera (green) dots side by side, as Island's pill does when both are in use.
 fn draw_pair(
     cx: &dyn Canvas,
     area: RectF,

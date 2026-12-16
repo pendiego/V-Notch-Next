@@ -17,6 +17,7 @@ use super::overlay::{Overlays, PushIn, StepIn};
 use super::pages::{self, NotchPage, PageCx};
 use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
+use super::pill_gesture::{GestureFx, Outcome, Pulse};
 use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
 use crate::notch::pin;
@@ -105,6 +106,8 @@ pub(crate) struct Shell {
     thumb_shown: bool,
     saver_seen: bool,
     look: PillLook,
+    /// The folded pill's swipe, double-tap and bounce feedback.
+    gesture: GestureFx,
     /// Pixels per DIP of the monitor the notch is on; the pill's painters draw in pixels.
     scale: f32,
     last_accent: Option<(u8, u8, u8)>,
@@ -146,6 +149,7 @@ impl Shell {
             thumb_shown: false,
             saver_seen: false,
             look: PillLook::Notch,
+            gesture: GestureFx::default(),
             scale: 1.0,
             last_accent: None,
             last_theme: "",
@@ -419,6 +423,57 @@ impl Shell {
         self.pill.toggle_play_pause();
     }
 
+    /// A press on the folded pill that may become a swipe or a double tap: gesture controls on and media playing.
+    /// Returns whether the press is tracked.
+    pub(crate) fn gesture_begin(&mut self, at: (f64, f64), gestures: bool) -> bool {
+        if !gestures || self.rt.is_expanded() || !self.pill.media_playing() {
+            return false;
+        }
+        self.gesture.begin(at);
+        true
+    }
+
+    /// The pointer moved with a tracked press: the pill follows, and a swipe plays its media action and feedback.
+    pub(crate) fn gesture_move(&mut self, at: (f64, f64)) -> Outcome {
+        let now = crate::easing::now_ms();
+        let outcome = self.gesture.moved(at, now);
+        match outcome {
+            Outcome::Next | Outcome::Previous => {
+                self.gesture.swipe_feedback(outcome == Outcome::Next, now);
+                if self.gesture.media_ready(now) {
+                    self.pill.skip(outcome == Outcome::Next);
+                }
+            }
+            Outcome::Down => self.gesture.pulse(Pulse::Down, now),
+            Outcome::Nothing | Outcome::DoubleTap => {}
+        }
+        outcome
+    }
+
+    /// The tracked press ended: a double tap plays or pauses. Returns what it decided and whether a swipe fired.
+    pub(crate) fn gesture_end(&mut self, at: (f64, f64)) -> (Outcome, bool) {
+        let now = crate::easing::now_ms();
+        let swiped = self.gesture.triggered();
+        let outcome = self.gesture.end(at, now);
+        if outcome == Outcome::DoubleTap {
+            self.gesture.pulse(Pulse::DoubleTap, now);
+            if self.gesture.media_ready(now) {
+                self.pill.toggle_play_pause();
+            }
+        }
+        (outcome, swiped)
+    }
+
+    /// The tracked press was lost.
+    pub(crate) fn gesture_cancel(&mut self) {
+        self.gesture.cancel(crate::easing::now_ms());
+    }
+
+    /// The middle click's squash (`PlayGestureMiddleClickFeedback`).
+    pub(crate) fn middle_feedback(&mut self) {
+        self.gesture.pulse(Pulse::Middle, crate::easing::now_ms());
+    }
+
     /// The wheel over the folded pill, `raw` in `WM_MOUSEWHEEL` units. Returns whether a frame is needed.
     /// The volume HUD steps the pill's media session, and shows only while the pill shows music.
     pub(crate) fn compact_wheel(&mut self, raw: i32) -> bool {
@@ -545,7 +600,16 @@ impl Shell {
         bridge.set_ears(ears);
         bridge.set_notch_alpha(o.notch_alpha);
         bridge.set_content_alpha(o.content_alpha);
-        let mut wake = if self.rt.animating() {
+        let gesture_now = crate::easing::now_ms();
+        if self.pill.take_track_bounce() && !self.rt.is_expanded() {
+            self.gesture.pulse(Pulse::TrackChange, gesture_now);
+        }
+        let gesture_live = self.gesture.animating(gesture_now);
+        let gesture = self.gesture.look(gesture_now);
+        bridge.set_gesture_dx(gesture.dx);
+        bridge.set_gesture_sx(gesture.sx);
+        bridge.set_gesture_sy(gesture.sy);
+        let mut wake = if self.rt.animating() || gesture_live {
             Wake::Frame
         } else {
             Wake::Idle
@@ -690,6 +754,16 @@ impl Shell {
             None => bridge.set_thumb_visible(false),
         }
         self.thumb_shown = frame.thumb.is_some();
+        if let Some(thumb) = &frame.thumb {
+            bridge.set_thumb_prev_visible(thumb.prev.is_some());
+            if let Some(prev) = &thumb.prev {
+                bridge.set_thumb_prev(prev.clone());
+            }
+            bridge.set_thumb_alpha(thumb.look.alpha);
+            bridge.set_thumb_scale(thumb.look.scale);
+            bridge.set_thumb_prev_alpha(thumb.look.prev_alpha);
+            bridge.set_thumb_prev_scale(thumb.look.prev_scale);
+        }
         frame.wake
     }
 
