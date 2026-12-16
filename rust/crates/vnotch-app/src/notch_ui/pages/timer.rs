@@ -211,6 +211,7 @@ fn push_look(look: &Look) -> TimerLook {
         fill: look.fill,
         sync_on: look.sync_on,
         knob: look.knob,
+        bar: look.bar,
     }
 }
 

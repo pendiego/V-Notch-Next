@@ -354,8 +354,9 @@ export component NotesPage inherits FocusScope {
             width: parent.width;
             height: 40px;
             border-radius: Midnight.r-sm;
-            background: n.selected ? Midnight.s3 : transparent;
-            TouchArea {
+            background: n.selected ? Midnight.s3 : row-ta.pressed ? Midnight.s1 : row-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+            row-ta := TouchArea {
                 clicked => {
                     NotesBridge.note-clicked(i);
                 }
