@@ -439,6 +439,11 @@ impl Shell {
         self.pill.keeps_awake()
     }
 
+    /// Whether the drawn notch rounds its top corners too (island or garland), as `NotchBridge.round-top`.
+    pub(crate) fn round_top(&self) -> bool {
+        self.metrics.island || self.look == PillLook::Garland
+    }
+
     /// Whether page point `p` is on the pin.
     pub(crate) fn pin_hit(&self, (x, y): (f32, f32)) -> bool {
         status_target_hit(x, y, self.page_width() - self.pin_right)
@@ -938,6 +943,8 @@ fn push_glass(bridge: &NotchBridge<'_>, look: Option<crate::glass::GlassLook>) {
         bridge.set_glass_edge(color(look.edge));
         bridge.set_glass_edge_width(look.edge_tenths as f32 / 10.0);
         bridge.set_glass_sheen(color(look.sheen));
+        bridge.set_glass_backdrop_opacity(f32::from(look.backdrop) / 255.0);
+        bridge.set_glass_tint_opacity(f32::from(look.tint) / 255.0);
     }
 }
 

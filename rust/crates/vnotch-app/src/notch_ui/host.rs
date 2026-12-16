@@ -169,6 +169,8 @@ struct Host {
     middle_at: Cell<Option<Instant>>,
     /// The settings' global shortcuts as registered on the window.
     hotkeys: Hotkeys,
+    /// The Liquid Glass skin's captured backdrop.
+    glass: crate::glass_backdrop::Backdrop,
 }
 
 /// Dresses the notch window's winit attributes before it exists: never activated on show, no taskbar button, no
@@ -326,6 +328,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         hotkeys: Hotkeys::default(),
         bench_timer: Timer::default(),
         middle_at: Cell::new(None),
+        glass: crate::glass_backdrop::Backdrop::new(view.as_weak()),
         view,
     });
     host.shell.borrow_mut().bind(&host.view, &host.frames);
@@ -448,6 +451,7 @@ impl Host {
             // SAFETY: removes the subclass this module installed on its own live window.
             unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) };
         }
+        self.glass.pause();
         let _ = self.view.hide();
         log::info("NOTCH", "slint notch closed");
     }
@@ -479,12 +483,41 @@ impl Host {
             (out, shell.flares())
         };
         self.rect.set(out.rect);
+        self.sync_glass(&cfg, &out.rect, scale);
         let width_px = i32::try_from(size.width).unwrap_or(i32::MAX);
         let region = geometry::region((width_px, scale), &out.rect, flares);
         self.apply_region(region);
         self.sync_keyboard();
         self.pacer.schedule(out.wake);
         self.note_tick(started);
+    }
+
+    /// Hands the glass backdrop the notch body as drawn, in screen pixels.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "window DIPs times the DPI scale fit in i32"
+    )]
+    fn sync_glass(&self, cfg: &NotchSettings, rect: &NotchRect, scale: f64) {
+        let place = self.place.get();
+        let px = |v: f64| (v * scale).round() as i32;
+        let top = if self.shell.borrow().round_top() {
+            rect.radius
+        } else {
+            0.0
+        };
+        self.glass.update(crate::glass_backdrop::Target::new(
+            cfg,
+            self.shown.get(),
+            (
+                place.left + px(rect.x),
+                place.top + px(rect.y),
+                px(rect.w),
+                px(rect.h),
+            ),
+            (top, rect.radius),
+            scale,
+            self.hwnd.get() as isize,
+        ));
     }
 
     /// `--notch-stats`: the tick that started at `started` took this long.
@@ -1000,6 +1033,8 @@ impl Host {
                 stats.borrow_mut().shown_at = Some(Instant::now());
             }
             self.pacer.request();
+        } else {
+            self.glass.pause();
         }
         log::info("NOTCH", &format!("visible={want} (slint)"));
     }

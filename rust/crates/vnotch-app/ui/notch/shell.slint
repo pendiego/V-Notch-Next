@@ -40,6 +40,12 @@ export global NotchBridge {
     in property <color> glass-edge;
     in property <length> glass-edge-width: 1px;
     in property <color> glass-sheen;
+    // The live backdrop (`src/glass_backdrop.rs`): the desktop under the notch, blurred and bent at the rim, in
+    // physical pixels of the notch rectangle; `glass-live` while frames arrive (the fill is then transparent).
+    in property <bool> glass-live;
+    in property <image> glass-backdrop;
+    in property <float> glass-backdrop-opacity: 1;
+    in property <float> glass-tint-opacity: 0.5;
     // Navigation row.
     in property <[NotchTab]> tabs;
     in property <int> active: -1;
@@ -360,6 +366,36 @@ export component NotchShell {
             background: NotchBridge.glass ? NotchBridge.glass-fill : Midnight.notch;
             border-width: NotchBridge.glass ? NotchBridge.glass-edge-width : 0px;
             border-color: NotchBridge.glass-edge;
+            // The captured backdrop under C# `GlassTintOverlay`, clipped to the body, then the outline again on top.
+            if NotchBridge.glass && NotchBridge.glass-live: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                clip: true;
+                Image {
+                    y: NotchBridge.round-top ? 0 : NotchBridge.radius;
+                    width: NotchBridge.notch-w;
+                    height: NotchBridge.notch-h;
+                    source: NotchBridge.glass-backdrop;
+                    image-fit: fill;
+                    opacity: NotchBridge.glass-backdrop-opacity;
+                }
+                Rectangle {
+                    y: NotchBridge.round-top ? 0 : NotchBridge.radius;
+                    width: NotchBridge.notch-w;
+                    height: NotchBridge.notch-h;
+                    opacity: NotchBridge.glass-tint-opacity;
+                    // ds-allow: the C# GlassTintOverlay stops (#0CFFFFFF, #06FFFFFF, #160A0E14), a material, not a palette colour
+                    background: @linear-gradient(180deg, #ffffff0c 0%, #ffffff06 50%, #0a0e1416 100%);
+                }
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: NotchBridge.radius;
+                    border-width: NotchBridge.glass-edge-width;
+                    border-color: NotchBridge.glass-edge;
+                }
+            }
             // The glass skin's specular sheen, fading out from the top edge.
             if NotchBridge.glass: Rectangle {
                 width: parent.width;

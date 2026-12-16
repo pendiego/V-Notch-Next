@@ -615,6 +615,19 @@ pub(crate) fn write_snapshot(
         reason = "the window size in DIPs fits in f32"
     )]
     let size = (w as f32, h as f32);
+    // Liquid Glass: the real desktop under a notch centred at the top of the primary monitor.
+    if crate::glass::is_glass_style(&cfg.notch_style)
+        && let Err(e) = crate::glass_backdrop::snapshot(
+            &ui,
+            &cfg,
+            (out.rect.x, out.rect.y, out.rect.w, out.rect.h, out.rect.radius),
+            shell.round_top(),
+            w,
+            f64::from(scale),
+        )
+    {
+        log::error("GLASS", &format!("snapshot backdrop: {e}"));
+    }
     offscreen::render_png(&window, &ui, size, scale, path)?;
     Ok(())
 }
