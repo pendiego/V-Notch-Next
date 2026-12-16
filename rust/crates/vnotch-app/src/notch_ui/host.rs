@@ -28,12 +28,13 @@ use windows_sys::Win32::Graphics::Gdi::{
     RGN_OR, SetWindowRgn,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, GetProcessTimes, GetThreadTimes,
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, GetCurrentThreadId, GetProcessTimes,
+    GetThreadTimes,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, MA_NOACTIVATE, PostThreadMessageW,
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, HWND_TOPMOST, MA_NOACTIVATE, PostThreadMessageW,
     RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_COMMAND,
@@ -65,6 +66,12 @@ const FULLSCREEN_POLL: Duration = Duration::from_millis(300);
 const IDLE_POLL: Duration = Duration::from_millis(100);
 /// Hover poll period while the pointer is far (C# `HoverService` responsive polling).
 const HOVER_POLL: Duration = Duration::from_millis(50);
+/// Stay-behind poll period: the pointer's top-edge reveal and the idle demotion (C# `HoverService` ticks).
+const BEHIND_POLL: Duration = Duration::from_millis(50);
+/// How long the notch must sit idle on top before it goes back behind the windows (`DesktopDemotionDelay`).
+const BEHIND_DEMOTE_AFTER_MS: i64 = 220;
+/// The lift waits this long, with the notch faded out, for the compositor to drop the old frame.
+const BEHIND_LIFT_DELAY: Duration = Duration::from_millis(60);
 /// Length of one `--notch-stats` measurement window.
 const STATS_EVERY: Duration = Duration::from_secs(5);
 
@@ -108,6 +115,31 @@ struct WindowDrag {
 struct HoverDue {
     expand_at: Option<f64>,
     collapse_at: Option<f64>,
+}
+
+/// The stay-behind-windows layer (C# `DesktopEdgeReveal`): the notch rests on the desktop layer, behind every
+/// window, comes to the top when the pointer touches the screen's top edge over it, and goes back after it idles.
+#[derive(Debug, Clone, Copy)]
+struct Behind {
+    /// On top of the other windows; the state without the setting.
+    promoted: bool,
+    /// Since when the promoted notch has been idle, in [`Host::ticks`] time.
+    idle_since: Option<i64>,
+    /// Sliding out before going behind the windows.
+    demoting: bool,
+    /// Hidden, waiting to be lifted above the windows and slid in.
+    promoting: bool,
+}
+
+impl Default for Behind {
+    fn default() -> Self {
+        Self {
+            promoted: true,
+            idle_since: None,
+            demoting: false,
+            promoting: false,
+        }
+    }
 }
 
 /// Frame and CPU samples of `--notch-stats`.
@@ -158,6 +190,14 @@ struct Host {
     hover: Cell<HoverDue>,
     fullscreen: RefCell<FullscreenAutoHideState>,
     idle: Cell<IdleAutoHideState>,
+    /// The window waits for its slide-out to end before it is hidden.
+    hiding: Cell<bool>,
+    /// The file drag that opened the Clipboard tray, and when it was seen gone.
+    drag_opened: Cell<Option<u64>>,
+    drag_gone_at: Cell<Option<Instant>>,
+    drag_timer: Timer,
+    behind: Cell<Behind>,
+    behind_timer: Timer,
     capture: Cell<ScreenCaptureActivityGate>,
     hover_timer: Timer,
     fullscreen_timer: Timer,
@@ -301,6 +341,12 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         hover: Cell::new(HoverDue::default()),
         fullscreen: RefCell::default(),
         idle: Cell::default(),
+        hiding: Cell::new(false),
+        drag_opened: Cell::new(None),
+        drag_gone_at: Cell::new(None),
+        drag_timer: Timer::default(),
+        behind: Cell::default(),
+        behind_timer: Timer::default(),
         capture: Cell::default(),
         hover_timer: Timer::default(),
         fullscreen_timer: Timer::default(),
@@ -479,6 +525,7 @@ impl Host {
             (out, shell.flares())
         };
         self.rect.set(out.rect);
+        self.after_slide();
         let width_px = i32::try_from(size.width).unwrap_or(i32::MAX);
         let region = geometry::region((width_px, scale), &out.rect, flares);
         self.apply_region(region);
@@ -624,6 +671,20 @@ impl Host {
             }
         } else {
             self.idle_timer.stop();
+        }
+        if cfg.stay_behind_windows {
+            if !self.behind_timer.running() {
+                self.behind_timer
+                    .start(TimerMode::Repeated, BEHIND_POLL, || {
+                        with_host(|h| h.behind_tick());
+                    });
+            }
+        } else {
+            self.behind_timer.stop();
+            // Without the setting the notch lives on top again.
+            if !self.behind.replace(Behind::default()).promoted {
+                self.set_layer(true);
+            }
         }
         self.fullscreen_tick(true);
         self.idle_tick();
@@ -981,27 +1042,216 @@ impl Host {
         self.visible.get() && !self.fullscreen.borrow().hidden && !self.idle.get().hidden
     }
 
-    /// Shows or hides the window to match [`Self::wanted_shown`]; hiding collapses an open notch first. The native
-    /// show keeps Slint's window alive and reapplies the styles (`autohide::apply_visibility`).
+    /// Shows or hides the window to match [`Self::wanted_shown`]. A closed notch slides in and out of the screen
+    /// (C# `ApplyNotchVisibilityState`: a 350 ms reveal, a 250 ms exit) and the window is hidden once the slide ends;
+    /// an open one collapses and goes at once. The native show keeps Slint's window alive and reapplies the styles
+    /// (`autohide::apply_visibility`).
     fn apply_visibility(&self) {
         let want = self.wanted_shown();
         if self.shown.replace(want) == want {
             return;
         }
-        if !want && self.shell.borrow().is_expanded() {
+        let expanded = self.shell.borrow().is_expanded();
+        if !want && expanded {
             self.set_expanded(false);
         }
         let hwnd = self.hwnd.get();
+        let animate = !expanded;
+        self.set_slide(want, animate);
+        if !want && animate {
+            // The slide-out runs first; `after_slide` hides the window when it ends.
+            self.hiding.set(true);
+            self.pacer.request();
+            log::info("NOTCH", "visible=false (sliding)");
+            return;
+        }
+        self.hiding.set(false);
         // SAFETY: the window is live.
         unsafe { ShowWindow(hwnd, if want { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
         if want {
             apply_styles(hwnd);
+            if !self.behind.get().promoted {
+                self.set_layer(false);
+            }
             if let Some(stats) = &self.stats {
                 stats.borrow_mut().shown_at = Some(Instant::now());
             }
             self.pacer.request();
         }
         log::info("NOTCH", &format!("visible={want} (slint)"));
+    }
+
+    /// Slides the notch in or out of the screen, or jumps when `animate` is off.
+    fn set_slide(&self, shown: bool, animate: bool) {
+        let mut shell = self.shell.borrow_mut();
+        let metrics = *shell.metrics();
+        shell.runtime_mut().set_shown(shown, animate, &metrics);
+    }
+
+    /// Finishes what a slide-out was for once the notch is off the screen: hides the window, or sends it behind
+    /// the windows (stay-behind demotion).
+    fn after_slide(&self) {
+        if !self.shell.borrow().runtime().is_hidden() {
+            return;
+        }
+        if self.hiding.replace(false) {
+            // SAFETY: the window is live.
+            unsafe { ShowWindow(self.hwnd.get(), SW_HIDE) };
+            log::info("NOTCH", "visible=false (slint)");
+        }
+        let mut behind = self.behind.get();
+        if behind.demoting {
+            behind.demoting = false;
+            behind.promoted = false;
+            self.behind.set(behind);
+            self.set_layer(false);
+            // It rests behind the windows, fully drawn.
+            self.set_slide(true, false);
+            self.pacer.request();
+        }
+    }
+
+    /// Puts the window on top of every window, or on the desktop layer, behind them.
+    fn set_layer(&self, top: bool) {
+        let hwnd = self.hwnd.get();
+        let after = if top {
+            HWND_TOPMOST
+        } else {
+            vnotch_rust::sys::m04::desktop_probe::get_desktop_layer_insert_after(hwnd as isize as i64)
+                as isize as HWND
+        };
+        // SAFETY: `hwnd` is the live notch window; a plain z-order change.
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                after,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Whether a window of another app covers the notch's window (`IsNotchObscuredByAnyWindow`).
+    fn obscured(&self) -> bool {
+        vnotch_rust::sys::m04::desktop_probe::desktop_edge_probe_notch_obscured(
+            self.hwnd.get() as isize,
+        )
+    }
+
+    /// Whether the notch must come above the windows (the pointer touches the screen's top edge over it, it is open
+    /// or moving, a banner or the greeting shows, a capture tool runs, or one of this app's windows holds the
+    /// foreground) and whether it must stay there (the same, or the pointer over it): C#
+    /// `IsDesktopNotchInteractionActive`.
+    fn behind_inputs(&self) -> (bool, bool) {
+        let Some(c) = drag::cursor() else {
+            return (false, false);
+        };
+        let rect = self.rect.get();
+        let place = self.place.get();
+        let scale = f64::from(self.view.window().scale_factor());
+        let cfg = live::current();
+        let edge = vnotch_core::platform::is_in_top_edge_reveal_zone(
+            vnotch_core::platform::TopEdgeZoneInput {
+                notch_left: f64::from(place.left) + rect.x * scale,
+                notch_top: f64::from(place.top) + rect.y * scale,
+                notch_width: rect.w * scale,
+                notch_height: rect.h * scale,
+                hover_zone_margin: cfg.hover_zone_margin,
+                px: f64::from(c.x),
+                py: f64::from(c.y),
+            },
+        );
+        let over = self.pointer_in_reveal_zone();
+        let open = {
+            let shell = self.shell.borrow();
+            shell.is_expanded() || !shell.is_resting() || shell.overlay_blocks()
+        };
+        let mut pid = 0u32;
+        // SAFETY: plain queries; `pid` is a valid out-pointer.
+        let own = unsafe {
+            GetWindowThreadProcessId(GetForegroundWindow(), &raw mut pid);
+            pid == GetCurrentProcessId()
+        };
+        let frozen = self.capture_protected(Self::ticks());
+        let lift = edge || open || own || frozen;
+        (lift, lift || over)
+    }
+
+    /// The stay-behind poll: lifts the notch above the windows at the top edge and lowers it after it idled.
+    fn behind_tick(&self) {
+        let mut behind = self.behind.get();
+        if behind.demoting && self.shell.borrow().runtime().wants_shown() {
+            // A reveal reversed the slide-out.
+            behind.demoting = false;
+            self.behind.set(behind);
+        }
+        if behind.demoting || behind.promoting || !self.shown.get() {
+            return;
+        }
+        let (lift, keep) = self.behind_inputs();
+        if !behind.promoted {
+            if lift {
+                self.promote();
+            }
+            return;
+        }
+        if keep {
+            behind.idle_since = None;
+            self.behind.set(behind);
+            return;
+        }
+        let now = Self::ticks();
+        let since = *behind.idle_since.get_or_insert(now);
+        self.behind.set(behind);
+        if now - since >= BEHIND_DEMOTE_AFTER_MS {
+            self.demote();
+        }
+    }
+
+    /// Brings the notch above the windows; when one covers it, it is lifted while faded out and slides in.
+    fn promote(&self) {
+        let mut behind = self.behind.get();
+        behind.idle_since = None;
+        if self.obscured() {
+            behind.promoting = true;
+            self.behind.set(behind);
+            self.set_slide(false, false);
+            self.pacer.request();
+            Timer::single_shot(BEHIND_LIFT_DELAY, || {
+                with_host(|h| {
+                    h.set_layer(true);
+                    let mut behind = h.behind.get();
+                    behind.promoting = false;
+                    behind.promoted = true;
+                    h.behind.set(behind);
+                    h.set_slide(true, true);
+                    h.pacer.request();
+                });
+            });
+        } else {
+            behind.promoted = true;
+            self.behind.set(behind);
+            self.set_layer(true);
+        }
+    }
+
+    /// Sends the idle notch behind the windows; when one covers it, it slides out first.
+    fn demote(&self) {
+        let mut behind = self.behind.get();
+        behind.idle_since = None;
+        if self.obscured() {
+            behind.demoting = true;
+            self.behind.set(behind);
+            self.set_slide(false, true);
+            self.pacer.request();
+        } else {
+            behind.promoted = false;
+            self.behind.set(behind);
+            self.set_layer(false);
+        }
     }
 
     /// Monotonic milliseconds, as the auto-hide state machines take them.
@@ -1122,26 +1372,74 @@ impl Host {
     }
 
     /// A file drag entered the notch where no page takes it: opens the LocalSend page so the files can be dropped on a
-    /// device. Does nothing once that drag left or dropped, or while LocalSend is off or its tab is hidden.
+    /// device, or, while LocalSend is off or its tab is hidden, the Clipboard tray that stores them (C#
+    /// `DragDrop.cs`). A tray the drag opened closes 150 ms after the drag left without a drop on the notch.
     fn open_for_file_drag(&self, token: u64) {
-        {
+        let view = {
             let shell = self.shell.borrow();
             if !crate::clipboard_drop::file_drag_live(token)
                 || !self.shown.get()
                 || shell.overlay_blocks()
-                || !shell.has_tab(NotchView::LocalSend)
-                || !live::baseline().clipboard_localsend
-                || (shell.is_expanded() && shell.view() == NotchView::LocalSend)
             {
                 return;
+            }
+            let send = shell.has_tab(NotchView::LocalSend) && live::baseline().clipboard_localsend;
+            let view = if send {
+                NotchView::LocalSend
+            } else if shell.has_tab(NotchView::Secondary) {
+                NotchView::Secondary
+            } else {
+                return;
+            };
+            if shell.is_expanded() && shell.view() == view {
+                return;
+            }
+            view
+        };
+        if view == NotchView::Secondary {
+            let was_open = self.shell.borrow().is_expanded();
+            if !was_open {
+                self.drag_opened.set(Some(token));
+                self.drag_timer
+                    .start(TimerMode::Repeated, Duration::from_millis(50), || {
+                        with_host(|h| h.drag_close_tick());
+                    });
             }
         }
         let mut due = self.hover.get();
         due.collapse_at = None;
         self.hover.set(due);
         self.set_expanded(true);
-        self.shell.borrow_mut().set_view(NotchView::LocalSend);
+        self.shell.borrow_mut().set_view(view);
         self.pacer.request();
+    }
+
+    /// Closes the tray a file drag opened once the drag is gone, the pointer is off the notch and 150 ms passed.
+    fn drag_close_tick(&self) {
+        let Some(token) = self.drag_opened.get() else {
+            self.drag_timer.stop();
+            return;
+        };
+        if crate::clipboard_drop::file_drag_live(token) {
+            self.drag_gone_at.set(None);
+            return;
+        }
+        let now = Instant::now();
+        let gone = self.drag_gone_at.get().unwrap_or(now);
+        self.drag_gone_at.set(Some(gone));
+        if now.duration_since(gone) < Duration::from_millis(150) {
+            return;
+        }
+        self.drag_timer.stop();
+        self.drag_opened.set(None);
+        self.drag_gone_at.set(None);
+        let still_tray = {
+            let shell = self.shell.borrow();
+            shell.is_expanded() && shell.view() == NotchView::Secondary
+        };
+        if still_tray && !self.pointer_in_reveal_zone() && !pin::pinned() {
+            self.set_expanded(false);
+        }
     }
 
     /// The Clipboard and Notes shortcuts: shows the notch if hidden, then opens `view`, or collapses the notch when
