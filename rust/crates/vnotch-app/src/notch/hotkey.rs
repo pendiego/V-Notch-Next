@@ -274,7 +274,7 @@ fn parse_standalone(gesture: &str) -> Option<(u32, u32)> {
         _ => return None,
     };
     let vk = vk_of(key).filter(|vk| is_standalone_vk(*vk))?;
-    Some((if shift { 4 } else { 0 }, vk))
+    Some((if shift { MOD_SHIFT } else { 0 }, vk))
 }
 
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.

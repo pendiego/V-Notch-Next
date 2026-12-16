@@ -53,14 +53,12 @@ pub(super) fn label_text(ui: &Ui, entry: Entry) -> String {
 pub(super) fn secondary(ui: &Ui, entry: Entry) -> Vec<(String, Tone, Option<u8>)> {
     let r = entry.row();
     let mut out = Vec::new();
-    if let Control::Status(f) = r.control
-        && let Some(n) = f(&ui.draft)
-    {
-        out.push((n.text, n.tone, n.progress));
-    }
-    if let Control::Button(b) = r.control
-        && let Some(n) = b.status.and_then(|f| f(&ui.draft))
-    {
+    let status = match r.control {
+        Control::Status(f) => Some(f),
+        Control::Button(b) => b.status,
+        _ => None,
+    };
+    if let Some(n) = status.and_then(|f| f(&ui.draft)) {
         out.push((n.text, n.tone, n.progress));
     }
     if let Some(h) = hint_text(r, &ui.draft) {

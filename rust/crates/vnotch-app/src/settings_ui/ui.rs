@@ -676,7 +676,7 @@ impl Ui {
             return;
         }
         let text = self.field.text().to_owned();
-        if super::hotkey::is_preview(&text) {
+        if kind == Some(super::schema::TextKind::Hotkey) && super::hotkey::is_preview(&text) {
             return;
         }
         match edit::set_text(entry.row(), &mut self.draft, &text) {
