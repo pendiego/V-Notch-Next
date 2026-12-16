@@ -58,6 +58,7 @@ mod easing;
 mod flow;
 mod fonts;
 mod glass;
+mod glass_backdrop;
 mod greeting;
 mod hub;
 mod i18n;
