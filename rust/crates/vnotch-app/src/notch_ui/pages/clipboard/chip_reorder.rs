@@ -170,6 +170,8 @@ impl Shared {
     /// Evaluates the drag at the pointer's place and pushes the ghost, the shifts and the marker.
     fn plan_drag(&self, b: &ClipboardBridge<'_>) {
         let mut local = self.local.borrow_mut();
+        // Measurements of chips that are gone must not take part in the plan.
+        local.chips.widths.truncate(self.page.slint_chip_count());
         let widths: Vec<f64> = local.chips.widths.iter().map(|w| f64::from(*w)).collect();
         let origins = origins(&local.chips.widths, self.page.slint_chip_pos());
         let Some(drag) = local.chips.drag.as_mut() else {
