@@ -550,6 +550,7 @@ impl NotchPage for Clipboard {
             frames: cx.frames.clone(),
         };
         let b = cx.ui.global::<ClipboardBridge<'_>>();
+        b.set_motion(!crate::slint_ui::offscreen::active());
         let l = link.clone();
         b.on_search_edited(move || l.run(|s, b| s.edited(b, Focus::Search)));
         let l = link.clone();

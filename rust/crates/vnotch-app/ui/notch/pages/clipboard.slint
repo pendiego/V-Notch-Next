@@ -5,6 +5,7 @@
 
 import { ClipboardBridge } from "clipboard/bridge.slint";
 import { Header, ChipRow, Strip } from "clipboard/strip.slint";
+import { Enter } from "clipboard/parts.slint";
 import { LockScreen, DetailsPanel, GroupsPanel, ResetPanel, ApprovalPanel, StatusToast, DeleteDialog, LabelDialog, CardMenu } from "clipboard/overlays.slint";
 
 export { ClipboardBridge, ClipChip, ClipCard, ClipDot, ClipMenuRow, ClipGroup, ClipIcons, ClipText } from "clipboard/bridge.slint";
@@ -88,48 +89,72 @@ export component ClipboardPage inherits FocusScope {
         width: root.width;
         height: 24px;
     }
-    if ClipboardBridge.locked: LockScreen {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.locked: Enter {
         width: root.width;
         height: root.height;
+        drift: 0px;
+        LockScreen {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.panel == 1: DetailsPanel {
+    if ClipboardBridge.panel == 1: Enter {
         x: 12px;
         y: 116px;
         width: 596px;
         height: 168px;
+        DetailsPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.panel == 2: GroupsPanel {
+    if ClipboardBridge.panel == 2: Enter {
         x: 12px;
         y: 116px;
         width: 596px;
         height: 168px;
+        GroupsPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.panel == 3: ResetPanel {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.panel == 3: Enter {
         width: root.width;
         height: root.height;
+        drift: 0px;
+        ResetPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.approval: ApprovalPanel {
+    if ClipboardBridge.approval: Enter {
         x: 12px;
         y: 116px;
         width: 596px;
         height: 168px;
+        ApprovalPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
     if ClipboardBridge.status-text != "": StatusToast { }
-    if ClipboardBridge.dialog == 1: DeleteDialog {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.dialog == 1: Enter {
         width: root.width;
         height: root.height;
+        drift: 0px;
+        DeleteDialog {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.dialog == 2: LabelDialog {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.dialog == 2: Enter {
         width: root.width;
         height: root.height;
+        drift: 0px;
+        LabelDialog {
+            width: parent.width;
+            height: parent.height;
+        }
     }
     if ClipboardBridge.menu-open: CardMenu {
         x: 0px;

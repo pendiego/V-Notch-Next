@@ -96,8 +96,12 @@ export component Header inherits Rectangle {
         height: 28px;
         border-radius: Midnight.r-md;
         background: Midnight.s2;
-        border-width: search.has-focus ? Midnight.bw : 0px;
-        border-color: Midnight.accent;
+        border-width: Midnight.bw;
+        border-color: search.has-focus ? Midnight.accent : Midnight.accent.with-alpha(0);
+        animate border-color {
+            duration: Midnight.dur-fast;
+            easing: Midnight.ease-out;
+        }
         TouchArea {
             clicked => {
                 search.focus-input();
@@ -135,16 +139,36 @@ export component Header inherits Rectangle {
                 }
             }
         }
-        if ClipboardBridge.search != "": TouchArea {
+        if ClipboardBridge.search != "": clr := Rectangle {
             x: parent.width - 28px;
             width: 28px;
-            clicked => {
-                ClipboardBridge.clear-search();
+            property <bool> landed: !ClipboardBridge.motion;
+            // A first frame at rest, then the move: a timer, because a value set in `init` never animates.
+            Timer {
+                interval: 16ms;
+                running: !clr.landed;
+                triggered => {
+                    clr.landed = true;
+                }
             }
-            // The plus sign turned by 45 degrees.
+            opacity: clr.landed ? 1.0 : 0.0;
+            animate opacity {
+                duration: Midnight.dur-base;
+                easing: Midnight.ease-out;
+            }
+            TouchArea {
+                clicked => {
+                    ClipboardBridge.clear-search();
+                }
+            }
+            // The plus sign turned by 45 degrees; it drifts up 3 DIPs as it appears.
             Path {
                 x: 8px;
-                y: (parent.height - 12px) / 2;
+                y: (parent.height - 12px) / 2 + (parent.landed ? 0px : 3px);
+                animate y {
+                    duration: Midnight.dur-base;
+                    easing: Midnight.ease-out;
+                }
                 width: 12px;
                 height: 12px;
                 viewbox-width: 16;
@@ -157,6 +181,22 @@ export component Header inherits Rectangle {
             }
         }
     }
+}
+
+// The soft edge the original paints over a scrolling strip (`CardsFadeLeft/Right`, 26 DIPs): it fades in once the
+// content is scrolled away from that side.
+component EdgeFade inherits Rectangle {
+    in property <bool> left;
+    in property <bool> active;
+    width: 26px;
+    opacity: root.active ? 1.0 : 0.0;
+    animate opacity {
+        duration: Midnight.dur-edge;
+        easing: Midnight.ease-out;
+    }
+    background: root.left
+        ? @linear-gradient(90deg, Midnight.notch.with-alpha(0.9) 0%, Midnight.notch.with-alpha(0.47) 48%, Midnight.notch.with-alpha(0) 100%)
+        : @linear-gradient(90deg, Midnight.notch.with-alpha(0) 0%, Midnight.notch.with-alpha(0.47) 52%, Midnight.notch.with-alpha(0.9) 100%);
 }
 
 // The category chips (`MChip`: 24 high, text width + 22), scrolled by the wheel and by dragging, with an elastic edge.
@@ -196,6 +236,10 @@ export component ChipRow inherits Rectangle {
             width: chip-label.preferred-width + 22px;
             border-radius: self.height / 2;
             background: chip.selected ? Midnight.accent-soft : Midnight.s2;
+            animate background {
+                duration: Midnight.dur-base;
+                easing: Midnight.ease-out;
+            }
             chip-label := Text {
                 width: parent.width;
                 height: parent.height;
@@ -203,6 +247,10 @@ export component ChipRow inherits Rectangle {
                 font-size: Midnight.small;
                 font-weight: chip.selected ? Midnight.bold : Midnight.regular;
                 color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
+                animate color {
+                    duration: Midnight.dur-base;
+                    easing: Midnight.ease-out;
+                }
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -225,6 +273,18 @@ export component ChipRow inherits Rectangle {
                 }
             }
         }
+    }
+    EdgeFade {
+        x: 0px;
+        height: parent.height;
+        left: true;
+        active: ClipboardBridge.chip-scroll > 0.5px;
+    }
+    EdgeFade {
+        x: parent.width - self.width;
+        height: parent.height;
+        left: false;
+        active: ClipboardBridge.chip-scroll < root.row-w - (root.width - 40px) - 0.5px;
     }
 }
 
@@ -373,12 +433,54 @@ component Preview inherits Rectangle {
 component Card inherits Rectangle {
     in property <ClipCard> card;
     in property <int> index;
+    // The place among the cards listed (for the entrance stagger) and whether the strip is in its own entrance.
+    in property <int> slot;
+    in property <bool> intro;
+    property <bool> from-intro;
+    property <bool> landed: !ClipboardBridge.motion;
+    init => {
+        root.from-intro = root.intro;
+    }
+    // A first frame at rest, then the move: a timer, because a value set in `init` never animates.
+    Timer {
+        interval: 16ms;
+        running: !root.landed;
+        triggered => {
+            root.landed = true;
+        }
+    }
+    // The entrance of the original (`AnimateCardJumpEntrance`): it rises 18 DIPs with a soft overshoot while it fades
+    // in, one card after another (40 ms apart, 60 ms before the first, at most eight steps).
+    property <bool> placed: root.landed || !root.from-intro;
+    out property <length> rise: root.placed ? 0px : 18px;
+    out property <float> shown: root.placed ? 1.0 : 0.0;
+    property <duration> wait: root.from-intro ? 60ms + min(root.slot, 7) * 40ms : 0ms;
+    animate rise {
+        duration: Midnight.dur-jump;
+        delay: root.wait;
+        easing: Midnight.ease-spring;
+    }
+    animate shown {
+        duration: Midnight.dur-fade;
+        delay: root.wait;
+        easing: Midnight.ease-out;
+    }
     width: 136px;
     height: 144px;
     border-radius: Midnight.r-md;
     background: Midnight.s1;
-    border-width: card.selected || hov ? Midnight.bw : 0px;
-    border-color: card.selected ? Midnight.accent : Midnight.hair-strong;
+    border-width: Midnight.bw;
+    border-color: card.selected ? Midnight.accent : (hov ? Midnight.hair-strong : Midnight.hair-strong.with-alpha(0));
+    animate border-color {
+        duration: Midnight.dur-base;
+        easing: Midnight.ease-out;
+    }
+    // Press: the card shrinks to 0.95 in 120 ms and settles back in 180 ms (`AnimateCardPress`).
+    transform-scale: ta.pressed && ta.has-hover && !ta.dragged && ta.target == 0 ? 0.95 : 1.0;
+    animate transform-scale {
+        duration: ta.pressed ? Midnight.dur-fast : Midnight.dur-base;
+        easing: Midnight.ease-out;
+    }
     property <bool> hov: ta.has-hover;
     property <bool> actions: hov || card.menu-open;
     Preview {
@@ -387,6 +489,25 @@ component Card inherits Rectangle {
         width: 124px;
         height: 88px;
         card: root.card;
+    }
+    // The hover and selection washes of the original (`HoverFeedback` #0CFFFFFF, `SelectedFeedback` #18FFFFFF).
+    Rectangle {
+        border-radius: Midnight.r-md;
+        background: Midnight.ink.with-alpha(0.05);
+        opacity: root.hov ? 1.0 : 0.0;
+        animate opacity {
+            duration: Midnight.dur-base;
+            easing: Midnight.ease-out;
+        }
+    }
+    Rectangle {
+        border-radius: Midnight.r-md;
+        background: Midnight.ink.with-alpha(0.09);
+        opacity: root.card.selected ? 1.0 : 0.0;
+        animate opacity {
+            duration: Midnight.dur-base;
+            easing: Midnight.ease-out;
+        }
     }
     Text {
         x: 12px;
@@ -414,15 +535,25 @@ component Card inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    if root.card.pinned && !root.actions: Glyph {
+    Glyph {
         x: 112px;
         y: 12px;
         width: 12px;
         height: 12px;
         d: ClipboardBridge.icons.pin;
         ink: Midnight.accent;
+        opacity: root.card.pinned && !root.actions ? 1.0 : 0.0;
+        animate opacity {
+            duration: Midnight.dur-base;
+            easing: Midnight.ease-out;
+        }
     }
-    if root.actions: Rectangle {
+    Rectangle {
+        opacity: root.actions ? 1.0 : 0.0;
+        animate opacity {
+            duration: Midnight.dur-base;
+            easing: Midnight.ease-out;
+        }
         x: 83px;
         y: 7px;
         width: 46px;
@@ -449,10 +580,12 @@ component Card inherits Rectangle {
             ink: Midnight.ink2;
         }
     }
-    if root.card.copied: Rectangle {
-        background: Midnight.notch.with-alpha(0.2);
+    // The copied mark of the original: a scrim and a badge that pops from 0.70 and leaves in 240 ms (ease-in).
+    copied-layer := Rectangle {
+        background: Midnight.notch.with-alpha(0.21);
         border-radius: Midnight.r-md;
-        Rectangle {
+        opacity: 0.0;
+        copied-badge := Rectangle {
             width: copied-t.preferred-width + 28px;
             height: 32px;
             x: (parent.width - self.width) / 2;
@@ -461,6 +594,7 @@ component Card inherits Rectangle {
             background: Midnight.notch.with-alpha(0.9);
             border-width: Midnight.bw;
             border-color: Midnight.hair-strong;
+            transform-scale: 0.7;
             copied-t := Text {
                 width: parent.width;
                 height: parent.height;
@@ -472,6 +606,28 @@ component Card inherits Rectangle {
                 vertical-alignment: center;
             }
         }
+        states [
+            shown when root.card.copied: {
+                opacity: 1.0;
+                copied-badge.transform-scale: 1.0;
+                in {
+                    animate opacity {
+                        duration: Midnight.dur-pop;
+                        easing: Midnight.ease-out;
+                    }
+                    animate copied-badge.transform-scale {
+                        duration: Midnight.dur-pop;
+                        easing: Midnight.ease-pop;
+                    }
+                }
+                out {
+                    animate opacity, copied-badge.transform-scale {
+                        duration: Midnight.dur-exit;
+                        easing: Midnight.ease-in;
+                    }
+                }
+            }
+        ]
     }
     ta := TouchArea {
         property <bool> dragged;
@@ -520,6 +676,16 @@ component Card inherits Rectangle {
 // The cards start 20 DIPs from the left and 150 apart (`CARD_LEFT`, `CARD_STEP`).
 export component Strip inherits Rectangle {
     clip: true;
+    // The cards made in the first moments after the strip appears enter one after another; later ones (scrolling) do not.
+    property <bool> intro: ClipboardBridge.motion;
+    intro-end := Timer {
+        interval: 900ms;
+        running: root.intro;
+        triggered => {
+            root.intro = false;
+        }
+    }
+    property <length> scroll-max: 40px + (ClipboardBridge.card-count + 1) * 150px - 14px - root.width;
     // The zone takes the wheel; a press outside the cards goes to the shell, like the notch body elsewhere.
     TouchArea {
         pointer-event(e) => {
@@ -575,9 +741,24 @@ export component Strip inherits Rectangle {
     }
     for card[i] in ClipboardBridge.cards: Card {
         x: 20px + (ClipboardBridge.first-card + i) * 150px - ClipboardBridge.card-scroll;
-        y: 10px;
+        y: 10px + self.rise;
+        opacity: self.shown;
         card: card;
         index: ClipboardBridge.first-card + i;
+        slot: i;
+        intro: root.intro;
+    }
+    EdgeFade {
+        x: 0px;
+        height: parent.height;
+        left: true;
+        active: ClipboardBridge.card-scroll > 6px;
+    }
+    EdgeFade {
+        x: parent.width - self.width;
+        height: parent.height;
+        left: false;
+        active: ClipboardBridge.card-scroll < root.scroll-max - 6px;
     }
     for dot in ClipboardBridge.dust: Rectangle {
         x: dot.x - dot.r;
