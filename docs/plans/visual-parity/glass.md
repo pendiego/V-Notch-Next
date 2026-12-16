@@ -31,3 +31,18 @@ capture and optics code already lives in this repo (`vnotch-ffi::sys::m12::{magc
 
 Runtime proof (notebook, 2880x1800 @ 200 %): `/home/diego/refs/shots/glass/` (`glass-folded.png`,
 `glass-expanded.png`, `desktop-top.png`, logs). See the branch report for the CPU numbers.
+
+## Measurements (notebook, process CPU over 10 s, notch resting, hover expand off)
+
+| run | default skin | glass | glass frames reprocessed / unchanged in 10 s |
+|---|---|---|---|
+| 2 (exact hash change test) | 5.6 % of one core | 25.1 % | 102 / 59 |
+| 3 (tolerant probe, 12 fps resting cap) | 5.6 % | 15.3 % | 33 / 47 |
+
+In run 3 the content behind the notch was a terminal streaming text (see `refs/shots/glass/run3/capture-raw.png`,
+the raw capture dumped with `VNOTCH_GLASS_DUMP`), so the 33 reprocessed frames were real changes. The same dump
+shows the notch is not in its own capture: the Magnification API excludes the notch window
+(`MagSetWindowFilterList`, the original's mechanism), so a self-capture loop cannot start.
+
+Open: process at half resolution (capture full, downsample before blur, let Slint scale the image up) to cut the
+per-frame cost (~30 ms CPU for a 1088x460 source) while the background keeps changing.
