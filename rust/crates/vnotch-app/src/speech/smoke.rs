@@ -68,19 +68,30 @@ fn detected_npu_latency() {
     run_latency_smoke(None, Backend::OpenVino);
 }
 
-/// Two partial requests (the first half of the recording, then all of it), then the real partial driver, then a
-/// final that races an in-flight partial.
 #[test]
 #[ignore = "downloads several hundred MB and runs the OpenVINO worker"]
+fn openvino_partials() {
+    run_partials_smoke("openvino", Backend::OpenVino, None);
+}
+
+/// The same partial protocol on the Vulkan worker, which must load on the GPU.
+#[test]
+#[ignore = "downloads ~250 MB and runs the Vulkan GPU Whisper worker"]
+fn vulkan_partials() {
+    run_partials_smoke("vulkan", Backend::WhisperVulkan, Some("ready VULKAN"));
+}
+
+/// Two partial requests (the first half of the recording, then all of it), then the real partial driver, then a
+/// final that races an in-flight partial. `ready` is the worker's required ready line, when one is.
 #[allow(
     clippy::panic,
     clippy::print_stdout,
     reason = "ignored manual smoke test panics on setup errors and prints timings"
 )]
-fn openvino_partials() {
+fn run_partials_smoke(backend_env: &str, expected: Backend, ready: Option<&str>) {
     // SAFETY: the test harness runs this single-threaded (`--test-threads=1`) before anything reads the variable.
-    unsafe { std::env::set_var("VNOTCH_SPEECH_BACKEND", "openvino") };
-    assert_eq!(backend::detect(), Backend::OpenVino, "run this test on its own");
+    unsafe { std::env::set_var("VNOTCH_SPEECH_BACKEND", backend_env) };
+    assert_eq!(backend::detect(), expected, "run this test on its own");
     let small = install_small_model();
     let Some(samples) = sample_recording() else {
         panic!("VNOTCH_SPEECH_WAV must name a readable WAV file");
@@ -100,6 +111,9 @@ fn openvino_partials() {
         panic!("worker not ready");
     };
     println!("device: {device}");
+    if let Some(ready) = ready {
+        assert_eq!(device, ready);
+    }
     let fast = device.ends_with("NPU") || device.ends_with("VULKAN");
     let pcm = vnotch_core::speech::to_mono_16k(&samples, 1, 16_000);
     for (name, audio) in [("first half", &pcm[..pcm.len() / 2]), ("all", &pcm[..])] {
