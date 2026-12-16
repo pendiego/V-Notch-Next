@@ -46,6 +46,15 @@ pub enum MediaEvent {
         /// Serialized parsed lyrics payload when found.
         lyrics: Option<ParsedLyrics>,
     },
+    /// A line-synced result found while a word-timed one is still being looked for; the job stays open.
+    LyricsPreview {
+        /// Job ID returned by `vn_lyrics_fetch_async`.
+        job_id: u64,
+        /// Provider that returned the preview.
+        provider: String,
+        /// Parsed line-synced lyrics.
+        lyrics: Option<ParsedLyrics>,
+    },
     /// Async `YouTube` subtitle lookup completed.
     SubtitlesCompleted {
         /// Job ID returned by `vn_lyrics_fetch_subtitles_async`.

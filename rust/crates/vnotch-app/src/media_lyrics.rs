@@ -286,12 +286,34 @@ impl LyricsCoordinator {
                 self.lyrics_done(*job_id, provider, lyrics.as_ref());
                 true
             }
+            MediaEvent::LyricsPreview {
+                job_id,
+                provider,
+                lyrics,
+            } => {
+                self.lyrics_preview(*job_id, provider, lyrics.as_ref());
+                true
+            }
             MediaEvent::SubtitlesCompleted { job_id, lyrics, .. } => {
                 self.subtitles_done(*job_id, lyrics.as_ref());
                 true
             }
             _ => false,
         }
+    }
+
+    /// A line-synced result shown while the word-timed lookup goes on (C# `lyricsPreview`).
+    fn lyrics_preview(&mut self, job_id: u64, provider: &str, lyrics: Option<&ParsedLyrics>) {
+        if self.job != Some(job_id) {
+            return;
+        }
+        let Some(parsed) = non_empty(lyrics) else {
+            return;
+        };
+        log::info("LYRICS", &format!("preview from '{provider}'"));
+        self.state.searching = false;
+        self.spotify_lines = Some(parsed);
+        self.publish();
     }
 
     fn lyrics_done(&mut self, job_id: u64, provider: &str, lyrics: Option<&ParsedLyrics>) {
