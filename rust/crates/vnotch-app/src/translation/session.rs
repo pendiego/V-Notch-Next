@@ -85,6 +85,7 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
     act(|o| {
         o.model.open(text);
         o.view.set_popup(0);
+        o.view.set_go(false);
         set_options(&o.view);
         sync(o);
         let (x, y) = place();
@@ -94,6 +95,8 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
             return;
         }
         o.visible = true;
+        #[cfg(not(windows))]
+        o.view.set_go(true);
         o.poll.start(TimerMode::Repeated, POLL, || act(poll));
 #[cfg(windows)]
         native::when_native(o.view.as_weak(), TAG, ready);
@@ -146,6 +149,7 @@ fn ready(hwnd: HWND) {
             w.set_skip_taskbar(true);
         });
         bring_to_front(hwnd);
+        o.view.set_go(true);
         o.view.invoke_focus_input();
     });
 }
@@ -216,6 +220,7 @@ fn poll(o: &mut Open) {
 /// Hides the window; the model keeps its state.
 fn hide(o: &mut Open) {
     o.view.set_popup(0);
+    o.view.set_go(false);
     o.visible = false;
     if let Err(e) = o.view.hide() {
         log::error(TAG, &format!("hide: {e}"));
@@ -336,6 +341,7 @@ pub(super) fn write_snapshot(model: &Translation, path: &Path, scale: f32) -> Re
     let window = offscreen::install()?;
     let view = TranslationWindow::new().map_err(|e| format!("window: {e}"))?;
     crate::slint_ui::sync_theme(&view);
+    view.set_go(true);
     set_options(&view);
     apply(&view, &model.scene());
     view.set_input_text(model.input.as_str().into());

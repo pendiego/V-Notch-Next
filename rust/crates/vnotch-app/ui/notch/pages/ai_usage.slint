@@ -3,7 +3,7 @@
 // board's numbers) and pushes them through `AiUsageBridge`; this file only draws them. Every length is in DIPs; card
 // contents are relative to the card, which starts at `Midnight.top`.
 import { Midnight } from "../../theme/midnight.slint";
-import { MButton, MProgress } from "../../theme/components.slint";
+import { MButton } from "../../theme/components.slint";
 
 // One quota row: its label, percentage, reset line and bar.
 export struct AiRowData {
@@ -61,8 +61,35 @@ export global AiUsageBridge {
     in property <float> refresh-size;
     in property <string> refresh-label;
     in property <string> settings-label;
+    // Entrance clock: Rust holds it false for one frame after the cards are pushed, then true, so every card and
+    // section eases in (C# `AiUsageMotion.Entrance`). Snapshots set it true at once.
+    in property <bool> go;
     // The header button or the status button of pane `index` was pressed.
     callback activate(int);
+}
+
+// C# `ViewEase`: the spline every entrance beat of the page uses.
+global Ease {
+    out property <easing> view: cubic-bezier(0.22, 0.72, 0.22, 1);
+}
+
+// One staggered beat of the entrance: fades in over 280 ms and rises `distance` over 440 ms, starting
+// 70 + 65 * pane + 55 * section ms after `go` (C# `RevealViewSection`).
+component Reveal inherits Rectangle {
+    in property <bool> go;
+    in property <int> pane;
+    in property <int> section;
+    in property <length> distance;
+    property <duration> lead: 70ms + pane * 65ms + section * 55ms;
+    property <float> move: root.go ? 1 : 0;
+    property <float> fade: root.go ? 1 : 0;
+    // ds-allow: C# entrance timings
+    animate move { delay: root.go ? root.lead : 0ms; duration: root.go ? 440ms : 0ms; easing: Ease.view; }
+    // ds-allow: C# entrance timings
+    animate fade { delay: root.go ? root.lead : 0ms; duration: root.go ? 280ms : 0ms; easing: Ease.view; }
+    y: (1 - root.move) * root.distance;
+    opacity: root.fade;
+    @children
 }
 
 // Text vertically centred on `cy`, in a 14 DIP line (the caption line box).
@@ -102,7 +129,18 @@ component Glyph inherits Rectangle {
 component Row inherits Rectangle {
     in property <AiRowData> data;
     in property <length> inner-width;
+    in property <bool> go;
+    in property <int> pane;
+    in property <int> section;
     opacity: root.data.opacity;
+    // The meter grows from empty 65 ms behind its row, with one light sweep over it (C# `RevealViewMeter`).
+    property <duration> lead: 70ms + 65ms + root.pane * 65ms + root.section * 55ms;
+    property <float> grow: root.go ? 1 : 0;
+    property <float> sweep: root.go ? 1 : 0;
+    // ds-allow: C# entrance timings
+    animate grow { delay: root.go ? root.lead : 0ms; duration: root.go ? 520ms : 0ms; easing: Ease.view; }
+    // ds-allow: C# entrance timings
+    animate sweep { delay: root.go ? root.lead : 0ms; duration: root.go ? 600ms : 0ms; easing: Ease.view; }
     percent := Line {
         x: 14px + root.inner-width - self.preferred-width;
         width: self.preferred-width;
@@ -120,13 +158,27 @@ component Row inherits Rectangle {
         text: root.data.label;
         color: Midnight.ink2;
     }
-    MProgress {
+    track := Rectangle {
         x: 14px;
         y: root.data.bar-top;
         width: root.inner-width;
         height: root.data.bar-height;
-        value: root.data.fill / 100;
-        fill: root.data.state == 0 ? Midnight.ok : root.data.state == 1 ? Midnight.warn : root.data.state == 2 ? Midnight.danger : Midnight.accent;
+        border-radius: self.height / 2;
+        background: Midnight.track;
+        clip: true;
+        bar := Rectangle {
+            x: 0px;
+            width: max(track.height * root.grow, track.width * clamp(root.data.fill / 100 * root.grow, 0, 1));
+            border-radius: track.height / 2;
+            background: root.data.state == 0 ? Midnight.ok : root.data.state == 1 ? Midnight.warn : root.data.state == 2 ? Midnight.danger : Midnight.accent;
+            clip: true;
+            Rectangle {
+                width: bar.width;
+                x: (root.sweep * 2 - 1) * bar.width;
+                opacity: 0.5 * min(root.sweep / 0.4, (1 - root.sweep) / 0.6);
+                background: @linear-gradient(90deg, transparent 25%, white 55%, transparent 85%);
+            }
+        }
     }
     if root.data.has-reset: Line {
         x: 14px;
@@ -138,59 +190,77 @@ component Row inherits Rectangle {
 }
 
 export component AiUsagePage {
-    if AiUsageBridge.panes.length == 0: Text {
-        x: Midnight.pad;
-        y: Midnight.top;
-        height: 20px;
-        vertical-alignment: center;
-        text: AiUsageBridge.empty-message;
-        font-size: Midnight.body;
-        color: Midnight.ink2;
+    if AiUsageBridge.panes.length == 0: Reveal {
+        go: AiUsageBridge.go;
+        pane: 0;
+        section: 0;
+        distance: 0px;
+        Text {
+            x: Midnight.pad;
+            y: Midnight.top;
+            height: 20px;
+            vertical-alignment: center;
+            text: AiUsageBridge.empty-message;
+            font-size: Midnight.body;
+            color: Midnight.ink2;
+        }
     }
     for pane[index] in AiUsageBridge.panes: Rectangle {
-        x: pane.x;
-        y: Midnight.top;
+        // The card unfolds from the centre of the page: slides in 12 + 8 DIPs, rises 20 and grows from 96 %
+        // (C# `RevealViewPane`; the blur of the original has no Slint counterpart).
+        property <float> arrive: AiUsageBridge.go ? 1 : 0;
+        // ds-allow: C# entrance timings
+        animate arrive { delay: AiUsageBridge.go ? 40ms + index * 65ms : 0ms; duration: AiUsageBridge.go ? 560ms : 0ms; easing: Ease.view; }
+        x: pane.x + (1 - arrive) * (AiUsageBridge.panes.length > 1 ? (index == 0 ? 20px : -20px) : 0px);
+        y: Midnight.top + (1 - arrive) * 20px;
+        transform-scale: 0.96 + 0.04 * arrive;
         width: pane.width;
         height: pane.height;
         border-radius: Midnight.r-lg;
         background: Midnight.s1;
         property <length> inner: pane.width - 28px;
-        if pane.show-logo: Path {
-            x: 14px;
-            y: 13.5px;
-            width: 16px;
-            height: 16px;
-            viewbox-x: pane.logo-x;
-            viewbox-y: pane.logo-y;
-            viewbox-width: pane.logo-size;
-            viewbox-height: pane.logo-size;
-            commands: pane.logo;
-            fill: Midnight.ink;
-            fill-rule: pane.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
-        }
-        title := Text {
-            x: pane.show-logo ? 36px : 14px;
-            y: 21.5px - 7.5px;
-            height: 15px;
-            width: min(self.preferred-width, max(pane.width - self.x - 14px - 12px - 8px, 0px));
-            vertical-alignment: center;
-            text: pane.name;
-            font-size: Midnight.label;
-            font-weight: Midnight.bold;
-            color: Midnight.ink;
-            overflow: elide;
-        }
-        if pane.plan != "": Line {
-            x: title.x + title.width + 6px;
-            width: max(pane.width - self.x - 14px - 12px - 6px, 0px);
-            cy: 21.5px;
-            text: pane.plan;
-            color: Midnight.ink3;
-        }
-        Glyph {
-            x: pane.width - 26px;
-            y: 15.5px;
-            settings: pane.opens-settings;
+        Reveal {
+            go: AiUsageBridge.go;
+            pane: index;
+            section: 0;
+            distance: 0px;
+            if pane.show-logo: Path {
+                x: 14px;
+                y: 13.5px;
+                width: 16px;
+                height: 16px;
+                viewbox-x: pane.logo-x;
+                viewbox-y: pane.logo-y;
+                viewbox-width: pane.logo-size;
+                viewbox-height: pane.logo-size;
+                commands: pane.logo;
+                fill: Midnight.ink;
+                fill-rule: pane.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
+            }
+            title := Text {
+                x: pane.show-logo ? 36px : 14px;
+                y: 21.5px - 7.5px;
+                height: 15px;
+                width: min(self.preferred-width, max(pane.width - self.x - 14px - 12px - 8px, 0px));
+                vertical-alignment: center;
+                text: pane.name;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
+                overflow: elide;
+            }
+            if pane.plan != "": Line {
+                x: title.x + title.width + 6px;
+                width: max(pane.width - self.x - 14px - 12px - 6px, 0px);
+                cy: 21.5px;
+                text: pane.plan;
+                color: Midnight.ink3;
+            }
+            Glyph {
+                x: pane.width - 26px;
+                y: 15.5px;
+                settings: pane.opens-settings;
+            }
         }
         TouchArea {
             x: pane.width - 34px;
@@ -201,49 +271,70 @@ export component AiUsagePage {
                 AiUsageBridge.activate(index);
             }
         }
-        if pane.focal != "": Text {
-            x: 14px;
-            y: 30px;
-            width: inner;
-            height: 48px;
-            vertical-alignment: center;
-            text: pane.focal;
-            font-size: Midnight.display;
-            font-weight: Midnight.bold;
-            color: Midnight.ink;
-            overflow: elide;
-        }
-        for r in pane.rows: Row {
-            data: r;
-            inner-width: inner;
-        }
-        if pane.footer != "": Line {
-            x: 14px;
-            width: inner;
-            cy: pane.footer-top + 7px;
-            text: pane.footer;
-            color: Midnight.ink3;
-        }
-        if pane.has-button: Rectangle {
-            Text {
+        Reveal {
+            go: AiUsageBridge.go;
+            pane: index;
+            section: 0;
+            distance: 0px;
+            if pane.focal != "": Text {
                 x: 14px;
-                y: 35.5px;
+                y: 30px;
                 width: inner;
-                height: pane.status-height;
-                text: pane.status;
-                wrap: word-wrap;
-                font-size: Midnight.body;
-                color: Midnight.ink2;
+                height: 48px;
+                vertical-alignment: center;
+                text: pane.focal;
+                font-size: Midnight.display;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
+                overflow: elide;
             }
-            MButton {
+        }
+        for r[k] in pane.rows: Reveal {
+            go: AiUsageBridge.go;
+            pane: index;
+            section: 1 + k;
+            distance: 16px;
+            Row {
+                data: r;
+                inner-width: inner;
+                go: AiUsageBridge.go;
+                pane: index;
+                section: 1 + k;
+            }
+        }
+        Reveal {
+            go: AiUsageBridge.go;
+            pane: index;
+            section: 1 + pane.rows.length;
+            distance: 16px;
+            if pane.footer != "": Line {
                 x: 14px;
-                y: pane.button-top;
                 width: inner;
-                height: 28px;
-                kind: 1;
-                label: pane.opens-settings ? AiUsageBridge.settings-label : AiUsageBridge.refresh-label;
-                clicked => {
-                    AiUsageBridge.activate(index);
+                cy: pane.footer-top + 7px;
+                text: pane.footer;
+                color: Midnight.ink3;
+            }
+            if pane.has-button: Rectangle {
+                Text {
+                    x: 14px;
+                    y: 35.5px;
+                    width: inner;
+                    height: pane.status-height;
+                    text: pane.status;
+                    wrap: word-wrap;
+                    font-size: Midnight.body;
+                    color: Midnight.ink2;
+                }
+                MButton {
+                    x: 14px;
+                    y: pane.button-top;
+                    width: inner;
+                    height: 28px;
+                    kind: 1;
+                    label: pane.opens-settings ? AiUsageBridge.settings-label : AiUsageBridge.refresh-label;
+                    clicked => {
+                        AiUsageBridge.activate(index);
+                    }
                 }
             }
         }

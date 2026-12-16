@@ -25,6 +25,8 @@ use crate::{app_settings, i18n, local_time};
 /// How often the page re-reads the model: the reset texts and row fades change with the clock, and the feed publishes
 /// a new model without telling the page.
 const POLL: Duration = Duration::from_secs(1);
+/// The frame the cards get at the start state of the entrance before it runs.
+const ENTRANCE_ARM: Duration = Duration::from_millis(33);
 
 /// The one AI usage monitor of the Slint notch, started on first use and handed to the settings window as its source.
 /// Every notch part that reads AI usage (this page, the media page's stat, the pill rings, the quota banners) shares it.
@@ -56,6 +58,9 @@ pub(crate) struct AiUsage {
     sample: Option<String>,
     /// The tallest height this visit has needed: content may grow the page but never shrinks it while open.
     reserved: Cell<f64>,
+    /// The entrance clock pushed to `AiUsageBridge::go`, and whether the cards have had their frame at `go == false`.
+    go: bool,
+    armed: bool,
 }
 
 impl Default for AiUsage {
@@ -72,6 +77,8 @@ impl Default for AiUsage {
             settings: None,
             sample,
             reserved: Cell::new(0.0),
+            go: false,
+            armed: false,
         }
     }
 }
@@ -168,11 +175,24 @@ impl NotchPage for AiUsage {
             *self.actions.borrow_mut() = l.panes.iter().map(|p| p.opens_settings).collect();
             self.pushed = Some(l.panes.clone());
         }
-        Wake::After(POLL)
+        if self.go {
+            return Wake::After(POLL);
+        }
+        // The cards must draw once at `go == false`, then the entrance starts; a snapshot skips it.
+        if self.armed || cx.ui.get_snapshot() {
+            self.go = true;
+            cx.ui.global::<AiUsageBridge<'_>>().set_go(true);
+            return Wake::After(POLL);
+        }
+        self.armed = true;
+        Wake::After(ENTRANCE_ARM)
     }
 
-    fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+    fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
         self.reserved.set(0.0);
+        self.go = false;
+        self.armed = false;
+        cx.ui.global::<AiUsageBridge<'_>>().set_go(false);
         if shown {
             // The first look at the page forces a Codex refresh, as the old shell did on opening it.
             shared_feed().refresh();
