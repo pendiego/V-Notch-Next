@@ -4,7 +4,9 @@
 //! title/artist placeholder (instrumental gaps) fade in their place.
 
 use crate::easing::{Anim, Ease, Motion};
-use crate::media_lyrics::{LyricsState, line_at};
+use super::karaoke::{self, Row};
+use super::measure::Measure;
+use crate::media_lyrics::{LyricsState, line_index_at, line_text, line_words};
 
 const REVEAL_MS: f64 = 420.0;
 const SLOT_OUT_MS: f64 = 250.0;
@@ -12,12 +14,18 @@ const SLOT_IN_MS: f64 = 300.0;
 const HIDE_MS: f64 = 220.0;
 const REVEAL_LIFT: f64 = 10.0;
 const REVEAL_SCALE: f64 = 0.96;
+/// Width the lyric lines wrap at: the column's 133.85 DIP content box less the text's 3 DIP inset.
+const LINE_WIDTH: f64 = 130.85;
 
 /// One text layer with its own fade and vertical slide.
 struct Panel {
     text: String,
     opacity: Motion,
     y: Motion,
+    /// Wrapped rows when the line has word timings.
+    rows: Vec<Row>,
+    /// Position the highlight stops at once the layer leaves.
+    frozen: Option<i64>,
 }
 
 impl Panel {
@@ -26,6 +34,8 @@ impl Panel {
             text: String::new(),
             opacity: Motion::at(0.0),
             y: Motion::at(0.0),
+            rows: Vec::new(),
+            frozen: None,
         }
     }
 
@@ -65,7 +75,7 @@ impl Panel {
 enum Mode {
     Off,
     Search,
-    Line(String),
+    Line(usize, String),
     Gap(String, String),
 }
 
@@ -78,6 +88,8 @@ pub(super) struct View {
     pub slot_alpha: f32,
     /// `(text, opacity, y)` of the two line layers, the searching notice, the placeholder title and artist.
     pub layers: [(String, f32, f32); 5],
+    /// Rows `(text, sung width)` of each line layer that has word timings; empty for a plain line.
+    pub rows: [Vec<(String, f32)>; 2],
 }
 
 pub(super) struct Lyrics {
@@ -124,6 +136,8 @@ impl Lyrics {
         position_ticks: i64,
         (title, artist): (&str, &str),
         reduce_motion: bool,
+        playing: bool,
+        measure: &Measure,
         now: f64,
     ) -> bool {
         let want = lyrics.lines.is_some() || lyrics.searching;
@@ -131,21 +145,34 @@ impl Lyrics {
             self.set_active(want, reduce_motion, now);
         }
         if want {
-            let next = match lyrics.lines.as_deref() {
-                Some(parsed) => line_at(parsed, position_ticks).map_or_else(
+            let parsed = lyrics.lines.as_deref();
+            let index = parsed.and_then(|p| line_index_at(p, position_ticks));
+            let next = match (parsed, index) {
+                (Some(p), Some(i)) => line_text(p, i).map_or_else(
                     || Mode::Gap(title.to_owned(), artist.to_owned()),
-                    |line| Mode::Line(line.to_owned()),
+                    |line| Mode::Line(i, line.to_owned()),
                 ),
-                None => Mode::Search,
+                (Some(_), None) => Mode::Gap(title.to_owned(), artist.to_owned()),
+                (None, _) => Mode::Search,
             };
             if next != self.mode {
-                self.change(next, now);
+                let words = match (&next, parsed) {
+                    (Mode::Line(i, _), Some(p)) => line_words(p, *i),
+                    _ => Vec::new(),
+                };
+                self.change(next, &words, position_ticks, measure, now);
             }
         }
         if reduce_motion {
             self.settle();
         }
-        self.busy(now)
+        self.busy(now) || (playing && self.karaoke_live(position_ticks))
+    }
+
+    /// Whether the line showing still has words to sing.
+    fn karaoke_live(&self, position: i64) -> bool {
+        let front = &self.lines[self.front];
+        !front.rows.is_empty() && position < karaoke::ends_at(&front.rows)
     }
 
     fn set_active(&mut self, on: bool, reduce_motion: bool, now: f64) {
@@ -185,7 +212,14 @@ impl Lyrics {
         }
     }
 
-    fn change(&mut self, next: Mode, now: f64) {
+    fn change(
+        &mut self,
+        next: Mode,
+        words: &[(i64, i64, usize, usize)],
+        position: i64,
+        measure: &Measure,
+        now: f64,
+    ) {
         let from_search = self.mode == Mode::Search;
         let from_gap = matches!(self.mode, Mode::Gap(..));
         let out = (HIDE_MS, Ease::CubicIn);
@@ -195,6 +229,7 @@ impl Lyrics {
                 for p in &mut self.lines {
                     p.opacity.set(0.0);
                     p.text.clear();
+                    p.rows.clear();
                 }
                 self.gap.leave(now, 0.0, out);
                 self.search.text = crate::i18n::tr("lyrics.searching");
@@ -204,6 +239,7 @@ impl Lyrics {
             Mode::Gap(title, artist) => {
                 for p in &mut self.lines {
                     p.leave(now, -10.0, out);
+                    p.frozen = Some(position);
                 }
                 self.search.leave(now, 0.0, out);
                 self.gap.text.clone_from(title);
@@ -217,7 +253,7 @@ impl Lyrics {
                 };
                 self.gap.enter(now, start, delay, (320.0, Ease::ExpOut(5.0)));
             }
-            Mode::Line(text) => {
+            Mode::Line(_, text) => {
                 let (start, delay) = if from_gap {
                     (10.0, 110.0)
                 } else if from_search {
@@ -229,7 +265,10 @@ impl Lyrics {
                 self.gap.leave(now, 0.0, out);
                 let (outgoing, incoming) = (self.front, 1 - self.front);
                 self.lines[outgoing].leave(now, -14.0, (300.0, Ease::CubicIn));
+                self.lines[outgoing].frozen = Some(position);
                 self.lines[incoming].text.clone_from(text);
+                self.lines[incoming].rows = karaoke::layout(text, words, measure, LINE_WIDTH);
+                self.lines[incoming].frozen = None;
                 self.lines[incoming].enter(now, start, delay, (450.0, Ease::ExpOut(5.0)));
                 self.front = incoming;
             }
@@ -248,7 +287,7 @@ impl Lyrics {
             || self.gap.busy(now)
     }
 
-    pub(super) fn view(&self, now: f64) -> View {
+    pub(super) fn view(&self, now: f64, position: i64) -> View {
         let alpha = self.widget.value(now) as f32;
         let mut layers = [
             self.lines[0].view(now),
@@ -258,6 +297,10 @@ impl Lyrics {
             self.gap.view(now),
         ];
         layers[4].0.clone_from(&self.artist);
+        let rows = |p: &Panel| {
+            let sung = karaoke::sung(&p.rows, p.frozen.unwrap_or(position));
+            p.rows.iter().zip(sung).map(|(r, w)| (r.text.clone(), w)).collect()
+        };
         View {
             on: self.active || alpha > 0.001,
             alpha,
@@ -265,6 +308,7 @@ impl Lyrics {
             scale: self.scale.value(now) as f32,
             slot_alpha: self.slot.value(now) as f32,
             layers,
+            rows: [rows(&self.lines[0]), rows(&self.lines[1])],
         }
     }
 }

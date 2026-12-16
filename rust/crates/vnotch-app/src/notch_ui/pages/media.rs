@@ -9,6 +9,7 @@
 
 mod art;
 mod face;
+mod karaoke;
 mod lyrics;
 mod measure;
 mod sample;
@@ -39,7 +40,8 @@ use crate::media_tint::{self, PRIMARY_MASK, SECONDARY_MASK};
 use crate::notch_ui::bridge::{FrameRequest, Wake};
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{
-    MediaArrow, MediaBox, MediaBridge, MediaDay, MediaGlyph, MediaLayer, NotchBridge, NotchWindow,
+    KaraokeRow, MediaArrow, MediaBox, MediaBridge, MediaDay, MediaGlyph, MediaLayer, NotchBridge,
+    NotchWindow,
 };
 use crate::ticks::now_ticks;
 use crate::widgets::calendar_strip::{self, CalendarStrip, DAYS, TODAY_INDEX, shifted};
@@ -590,9 +592,11 @@ impl State {
             position,
             (&st.display.title, &st.display.artist),
             ui.get_snapshot(),
+            st.is_playing(),
+            &self.measure,
             now,
         );
-        let view = self.lyrics.view(now);
+        let view = self.lyrics.view(now, position);
         bridge.set_lyric_on(view.on);
         bridge.set_lyric_alpha(view.alpha);
         bridge.set_lyric_dy(view.dy);
@@ -608,6 +612,18 @@ impl State {
         bridge.set_lyric_search(layer(&view.layers[2]));
         bridge.set_lyric_title(layer(&view.layers[3]));
         bridge.set_lyric_artist(layer(&view.layers[4]));
+        let rows = |rows: &[(String, f32)]| {
+            ModelRc::new(VecModel::from(
+                rows.iter()
+                    .map(|(text, sung)| KaraokeRow {
+                        text: text.as_str().into(),
+                        sung: *sung,
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        bridge.set_lyric_rows_a(rows(&view.rows[0]));
+        bridge.set_lyric_rows_b(rows(&view.rows[1]));
         busy
     }
 

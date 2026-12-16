@@ -20,6 +20,12 @@ export struct MediaLayer {
     offset: length,
 }
 
+// One wrapped row of a lyric line with word timings: its text and how much of it is sung (clip width).
+export struct KaraokeRow {
+    text: string,
+    sung: length,
+}
+
 // A play or pause glyph.
 export struct MediaGlyph {
     area: MediaBox,
@@ -59,6 +65,9 @@ export global MediaBridge {
     in property <float> slot-alpha: 1;
     in property <MediaLayer> lyric-a;
     in property <MediaLayer> lyric-b;
+    // Rows of each line layer when the line has word timings (empty: the layer's plain text).
+    in property <[KaraokeRow]> lyric-rows-a;
+    in property <[KaraokeRow]> lyric-rows-b;
     in property <MediaLayer> lyric-search;
     in property <MediaLayer> lyric-title;
     in property <MediaLayer> lyric-artist;
@@ -674,36 +683,83 @@ component Lyrics {
             width: root.inner-w;
             height: 126px;
             clip: true;
-            for layer in [MediaBridge.lyric-a, MediaBridge.lyric-b]: Text {
+            for layer[i] in [MediaBridge.lyric-a, MediaBridge.lyric-b]: Rectangle {
+                property <[KaraokeRow]> rows: i == 0 ? MediaBridge.lyric-rows-a : MediaBridge.lyric-rows-b;
                 visible: layer.opacity > 0 && layer.text != "";
                 x: 1px;
                 y: 6px + layer.offset;
                 width: root.inner-w - 3px;
                 height: 114px;
-                text: layer.text;
                 opacity: layer.opacity;
-                color: Midnight.ink.with-alpha(0.75);
-                font-size: 12.5px;
-                font-weight: Midnight.bold;
-                line-height-factor: 1.48;
-                wrap: word-wrap;
-                overflow: elide;
-                horizontal-alignment: right;
-                vertical-alignment: center;
+                if rows.length == 0: Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: layer.text;
+                    color: Midnight.ink.with-alpha(0.75);
+                    font-size: 12.5px;
+                    font-weight: Midnight.bold;
+                    line-height-factor: 1.48;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                // Word timings: dim row with the sung part drawn bright on top (`KaraokeLyricsPresenter`:
+                // pending alpha 100/255, sung opaque).
+                for row[k] in rows: Rectangle {
+                    y: (parent.height - rows.length * 18.5px) / 2 + k * 18.5px;
+                    height: 18.5px;
+                    width: dim.preferred-width;
+                    x: parent.width - self.width;
+                    dim := Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: row.text;
+                        color: Midnight.ink.with-alpha(0.39);
+                        font-size: 12.5px;
+                        font-weight: Midnight.bold;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: min(row.sung, parent.width);
+                        height: parent.height;
+                        clip: true;
+                        Text {
+                            x: 0px;
+                            y: 0px;
+                            width: dim.preferred-width;
+                            height: 18.5px;
+                            text: row.text;
+                            color: Midnight.ink;
+                            font-size: 12.5px;
+                            font-weight: Midnight.bold;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
             }
-            Text {
-                visible: MediaBridge.lyric-search.opacity > 0;
-                x: 1px;
+            // The searching notice: WPF's gradient foreground (alpha 105/245/105) whose stops sweep from
+            // (-.45, -.20, .05) to (1.05, 1.30, 1.55) every 1.6 s.
+            if MediaBridge.lyric-search.opacity > 0: Text {
+                property <float> sweep: mod(animation-tick() / 1.6s, 1.0) * 1.5;
+                property <color> dim: Midnight.ink.with-alpha(0.41);
+                property <color> lit: Midnight.ink.with-alpha(0.96);
+                property <float> p0: self.sweep - 0.45;
+                property <float> p1: self.sweep - 0.20;
+                property <float> p2: self.sweep + 0.05;
+                width: self.preferred-width;
+                x: 1px + root.inner-w - 3px - self.width;
                 y: MediaBridge.lyric-search.offset;
-                width: root.inner-w - 3px;
                 height: parent.height;
                 text: MediaBridge.lyric-search.text;
                 opacity: MediaBridge.lyric-search.opacity;
-                color: Midnight.ink2;
+                color: @linear-gradient(90deg, self.dim self.p0, self.lit self.p1, self.dim self.p2);
                 font-size: 11.5px;
                 font-weight: Midnight.semibold;
-                overflow: elide;
-                horizontal-alignment: right;
                 vertical-alignment: center;
             }
             Rectangle {
@@ -735,6 +791,21 @@ component Lyrics {
                         horizontal-alignment: right;
                     }
                 }
+            }
+            // `CreateLyricsLayerFadeMask` (transparent→opaque over the first and last 8 %) while a line slides,
+            // approximated by the notch black fading in over both edges.
+            property <float> slide: min(1.0, max(abs(MediaBridge.lyric-a.offset), abs(MediaBridge.lyric-b.offset)) / 14px);
+            Rectangle {
+                y: 0px;
+                height: 10px;
+                opacity: parent.slide;
+                background: @linear-gradient(180deg, Midnight.notch 0%, Midnight.notch.transparentize(1) 100%);
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 10px;
+                opacity: parent.slide;
+                background: @linear-gradient(0deg, Midnight.notch 0%, Midnight.notch.transparentize(1) 100%);
             }
         }
     }
