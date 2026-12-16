@@ -7,7 +7,7 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, Image, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 #[cfg(windows)]
 use slint::{PhysicalPosition, WindowPosition};
 #[cfg(windows)]
@@ -16,11 +16,11 @@ use windows_sys::Win32::Foundation::HWND;
 use super::model::{Key, Mods, Spotlight, Tone};
 #[cfg(windows)]
 use super::place::{self, Target};
-use super::rows::{Icon, Row};
+use super::rows::{Icon, Row, title_parts};
 use crate::i18n::tr;
 use crate::log;
 use crate::settings_ui::live;
-use crate::slint_ui::generated::{SpotlightBridge, SpotlightRow, SpotlightWindow};
+use crate::slint_ui::generated::{SpotlightBridge, SpotlightRow, SpotlightWindow, TitlePart};
 #[cfg(windows)]
 use crate::slint_ui::native;
 
@@ -40,9 +40,9 @@ struct Bar {
     rows: Rc<VecModel<SpotlightRow>>,
     /// `(rows revision, first row, end row)` the rows model was last filled for.
     shown: Cell<(u64, usize, usize)>,
-    /// `(width, height, diameter)` in device pixels of the window's clip.
+    /// `(width, height)` in device pixels of the window's clip.
     #[cfg(windows)]
-    clip: Cell<(i32, i32, i32)>,
+    clip: Cell<(i32, i32)>,
     #[cfg(windows)]
     hwnd: Cell<HWND>,
     /// Drives the shown bar. Held here: dropping it stops the timer.
@@ -105,7 +105,7 @@ fn create() -> Result<Rc<Bar>, String> {
         rows,
         shown: Cell::new((u64::MAX, 0, 0)),
         #[cfg(windows)]
-        clip: Cell::new((0, 0, 0)),
+        clip: Cell::new((0, 0)),
         #[cfg(windows)]
         hwnd: Cell::new(null_mut()),
         tick: Timer::default(),
@@ -126,9 +126,9 @@ fn wire(bar: &Rc<Bar>) {
         let weak = weak.clone();
         move |slot| act(&weak, |m| m.press(index(slot)))
     });
-    bridge.on_hover({
+    bridge.on_dismiss({
         let weak = weak.clone();
-        move |slot| act(&weak, |m| m.hover(index(slot)))
+        move || act(&weak, Spotlight::dismiss)
     });
     bridge.on_wheel({
         let weak = weak.clone();
@@ -204,7 +204,9 @@ fn show(bar: &Rc<Bar>) {
     set_texts(view);
     refresh(bar);
     #[cfg(windows)]
-    let (x, y) = Target::under_pointer().corner(view.get_panel_width());
+    let margin = (view.get_win_width() - view.get_panel_width()) / 2.0;
+    #[cfg(windows)]
+    let (x, y) = Target::under_pointer().corner(view.get_win_width(), margin);
     #[cfg(windows)]
     view.window()
         .set_position(WindowPosition::Physical(PhysicalPosition::new(x, y)));
@@ -232,12 +234,12 @@ fn show(bar: &Rc<Bar>) {
     });
 }
 
-/// Dresses the native window, clips it to the panel, takes the foreground and focuses the query.
+/// Dresses the native window, clips it to the panel and its shadow margin, takes the foreground and focuses the query.
 #[cfg(windows)]
 fn front(bar: &Bar, hwnd: HWND) {
     bar.hwnd.set(hwnd);
     place::apply_styles(hwnd);
-    bar.clip.set((0, 0, 0));
+    bar.clip.set((0, 0));
     clip(bar);
     place::bring_to_front(hwnd);
     bar.view.invoke_focus_query();
@@ -265,7 +267,9 @@ fn refresh(bar: &Bar) {
     let shown = (model.rows_rev(), range.start, range.end);
     if bar.shown.get() != shown {
         bar.shown.set(shown);
-        fill_rows(&bar.rows, rows, range.start, |icon| model.icon_image(icon));
+        fill_rows(&bar.rows, rows, range.start, model.published_query(), |icon| {
+            model.icon_image(icon)
+        });
     }
     view.set_selected_slot(
         model
@@ -283,12 +287,17 @@ fn refresh(bar: &Bar) {
     view.set_empty_hint(model.empty_hint().unwrap_or_default().into());
     view.set_searching(model.searching());
     view.set_open_progress(model.open_progress());
+    let (ghost, completion) = model.completion().unwrap_or_default();
+    view.set_ghost(ghost.into());
+    view.set_completion(completion.into());
+    view.set_shake_x(model.shake_x());
     drop(model);
     #[cfg(windows)]
     clip(bar);
 }
 
-/// Clips the window to the panel's rounded shape when its size changed.
+/// Clips the window to the panel and its shadow margin when its size changed: the transparent rest of the window
+/// neither draws nor takes clicks.
 #[cfg(windows)]
 fn clip(bar: &Bar) {
     let hwnd = bar.hwnd.get();
@@ -298,14 +307,10 @@ fn clip(bar: &Bar) {
     let view = &bar.view;
     let scale = view.window().scale_factor();
     let px = |dip: f32| (dip * scale).round() as i32;
-    let key = (
-        px(view.get_panel_width()),
-        px(view.get_panel_height()),
-        px(view.get_corner() * 2.0),
-    );
+    let key = (px(view.get_win_width()), px(view.get_win_height()));
     if bar.clip.get() != key {
         bar.clip.set(key);
-        place::clip_rounded(hwnd, (key.0, key.1), key.2);
+        place::clip_rect(hwnd, key);
     }
 }
 
@@ -320,12 +325,13 @@ pub(super) fn fill_rows(
     model: &VecModel<SpotlightRow>,
     rows: &[Row],
     first: usize,
+    query: &str,
     icon_image: impl Fn(&Icon) -> Option<Image>,
 ) {
     use slint::Model;
 
     for (i, row) in rows.iter().enumerate() {
-        let data = row_data(row, icon_image(&row.icon), first + i);
+        let data = row_data(row, icon_image(&row.icon), first + i, query);
         if i < model.row_count() {
             model.set_row_data(i, data);
         } else {
@@ -337,17 +343,25 @@ pub(super) fn fill_rows(
     }
 }
 
-/// The window's data for the `index`th row of the list, with its shell icon when it has loaded and its Ctrl+digit
-/// badge when one of the first nine.
-fn row_data(row: &Row, image: Option<Image>, index: usize) -> SpotlightRow {
+/// The window's data for the `index`th row of the list, with its title cut at the matches of `query`, its shell icon
+/// when it has loaded and its Ctrl+digit badge when one of the first nine.
+fn row_data(row: &Row, image: Option<Image>, index: usize, query: &str) -> SpotlightRow {
     let glyph = match &row.icon {
         Icon::Glyph(glyph)
         | Icon::Shell {
             fallback: glyph, ..
         } => *glyph,
     };
+    let parts: Vec<TitlePart> = title_parts(&row.title, query)
+        .into_iter()
+        .map(|part| TitlePart {
+            text: part.text.into(),
+            hit: part.hit,
+        })
+        .collect();
     SpotlightRow {
         title: row.title.as_str().into(),
+        parts: ModelRc::new(VecModel::from(parts)),
         source: row.source.as_str().into(),
         glyph: glyph.to_string().into(),
         has_icon: image.is_some(),

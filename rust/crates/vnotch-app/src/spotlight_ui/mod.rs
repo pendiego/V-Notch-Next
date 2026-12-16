@@ -63,16 +63,22 @@ pub fn write_snapshot(path: &Path, scale: f32, query: Option<&str>) -> Result<()
         sample_rows(query)
     };
     let shown = std::rc::Rc::new(VecModel::default());
-    session::fill_rows(&shown, &samples, 0, |icon| sample_icon(icon, &samples));
+    session::fill_rows(&shown, &samples, 0, query, |icon| sample_icon(icon, &samples));
     view.set_animated(false);
     view.set_list_height(layout::list_height(samples.len(), false));
     view.set_rows(ModelRc::from(std::rc::Rc::clone(&shown)));
     view.set_selected_slot(if samples.is_empty() { -1 } else { 0 });
     view.set_query(query.into());
+    if let Some(title) = samples.first().map(|row| row.title.as_str()) {
+        if let Some(tail) = rows::completion(query, title) {
+            view.set_ghost(tail.into());
+            view.set_completion(title.into());
+        }
+    }
     session::set_texts(&view);
     view.set_chip("Alt+Space".into());
     view.set_backdrop(slint::Color::from_rgb_u8(0x55, 0x55, 0x60));
-    let size = (view.get_panel_width(), view.get_panel_height());
+    let size = (view.get_win_width(), view.get_win_height());
     debug_assert_eq!(shown.row_count(), samples.len());
     offscreen::render_png(&window, &view, size, scale, path)
 }
@@ -89,7 +95,7 @@ fn sample_rows(query: &str) -> Vec<Row> {
     vec![
         item(
             SpotlightResultKind::Application,
-            "Visual Studio Code",
+            "Code Editor",
             "",
             "C:\\Apps\\Code.exe",
         ),

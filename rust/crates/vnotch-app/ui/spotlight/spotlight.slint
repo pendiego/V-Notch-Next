@@ -1,10 +1,19 @@
 import { Midnight } from "../theme/midnight.slint";
 // The Spotlight command bar in the Midnight language (board parts/win_spotlight_translation.py), laid out like the
 // original Spotlight window (SpotlightWindow.xaml). Geometry in DIPs from the window's top-left. The panel is opaque
-// `notch`; the window is transparent around it, and Rust clips the window to the panel's rounded shape.
+// `notch`; the window is transparent around it (a margin for the panel's shadow), and Rust clips the window to the panel
+// plus that margin.
+
+// One run of a result title: the parts of the title the query matches are `hit` and drawn in the accent.
+export struct TitlePart {
+    text: string,
+    hit: bool,
+}
 
 export struct SpotlightRow {
     title: string,
+    // The title split at the query's matches; empty when nothing matches, then `title` is drawn whole.
+    parts: [TitlePart],
     // Second line: what the result is or where it lives.
     source: string,
     // Segoe Fluent Icons glyph, shown until the shell icon has loaded and when there is none.
@@ -21,9 +30,10 @@ export global SpotlightBridge {
     // A key the text field does not own: code, ctrl, shift. Returns whether the bar took it.
     // Codes: 1 Esc, 2 Enter, 3 Up, 4 Down, 5 PageUp, 6 PageDown, 7 Tab, 8 Backtab, 9 Home, 10 End, 11-19 digit 1-9 with Ctrl.
     callback key(int, bool, bool) -> bool;
-    // Pointer pressed on / entered the row in this on-screen slot.
+    // Pointer pressed on the row in this on-screen slot.
     callback press(int);
-    callback hover(int);
+    // Pointer pressed on the transparent margin around the panel: closes the bar.
+    callback dismiss();
     // Wheel movement in notches, positive away from the user.
     callback wheel(float);
     // The query field gained or lost the window's focus.
@@ -81,12 +91,17 @@ global Metrics {
     out property <length> strip-h: 28px;
     out property <length> strip-pad-x: 24px;
     out property <length> slide: 8px;
+    // Transparent room around the panel for its shadow (blur 20, offset 4 down).
+    out property <length> margin: 32px;
+    // The caret of the query field: 2 x 22, one blink cycle 1040 ms.
+    out property <length> caret-h: 22px;
+    out property <length> caret-w: 2px;
 }
 
 export component SpotlightWindow inherits Window {
     // Rows that fit on screen at once (the list tops out at 440 DIPs); Rust sizes the list from this.
     out property <int> max-slots: 7;
-    // Height of the list: its rows, or the empty-state panel, or 0 when there is nothing to list.
+    // Height of the list: its rows, the empty-state panel, or 0 when there is nothing to list.
     in property <length> list-height: 0px;
     in property <[SpotlightRow]> rows;
     in property <int> selected-slot: -1;
@@ -104,12 +119,19 @@ export component SpotlightWindow inherits Window {
     in property <float> open-progress: 1;
     // False in offscreen snapshots so every size and position is its final one at the first frame.
     in property <bool> animated: true;
+    // Dim tail of the top result's title after the typed text; empty for no completion. `completion` is the full title.
+    in property <string> ghost;
+    in property <string> completion;
+    // Horizontal offset of the panel while it shakes, from Rust.
+    in property <length> shake-x: 0px;
     in-out property <string> query <=> input.text;
     // Motion timings of the original window, zero when `animated` is off.
     property <duration> t-resize: root.animated ? 200ms : 0ms;
     property <duration> t-fade: root.animated ? 220ms : 0ms;
     property <duration> t-slide: root.animated ? 250ms : 0ms;
     property <duration> t-glide: root.animated ? 165ms : 0ms;
+    property <duration> t-hover-in: root.animated ? 100ms : 0ms;
+    property <duration> t-hover-out: root.animated ? 160ms : 0ms;
     property <duration> t-hover: root.animated ? Midnight.dur-fast : 0ms;
     // The results area: its separator, rows and the strip under them. It slides and fades in when the first result
     // arrives and its height follows the list.
@@ -123,6 +145,9 @@ export component SpotlightWindow inherits Window {
     out property <length> panel-height: Metrics.search-h + root.content-h;
     out property <length> panel-width: Metrics.width;
     out property <length> corner: Metrics.corner;
+    // The window: the panel plus its margin on every side.
+    out property <length> win-width: Metrics.width + 2 * Metrics.margin;
+    out property <length> win-height: root.panel-height + 2 * Metrics.margin;
     // Behind the panel; transparent in the app, a flat colour in offscreen snapshots.
     in property <color> backdrop: transparent;
 
@@ -130,16 +155,23 @@ export component SpotlightWindow inherits Window {
         input.focus();
     }
 
+    // Puts the top result's title in the field with the caret at its end, as accepting the completion does.
+    public function accept-completion() {
+        input.text = root.completion;
+        input.set-selection-offsets(100000, 100000);
+        SpotlightBridge.edited(root.completion);
+    }
+
     title: "V-Notch Spotlight";
     no-frame: true;
     always-on-top: true;
     background: root.backdrop;
     default-font-family: Midnight.font;
-    preferred-width: Metrics.width;
-    min-width: Metrics.width;
-    max-width: Metrics.width;
+    preferred-width: Metrics.width + 2 * Metrics.margin;
+    min-width: self.preferred-width;
+    max-width: self.preferred-width;
     // Tallest panel: every row of a full list, with a strip under it.
-    preferred-height: Metrics.search-h + Midnight.bw + Metrics.list-pad + Metrics.row-h * root.max-slots + Metrics.list-pad + Metrics.strip-h;
+    preferred-height: Metrics.margin + Metrics.search-h + Midnight.bw + Metrics.list-pad + Metrics.row-h * root.max-slots + Metrics.list-pad + Metrics.strip-h + Metrics.margin;
     min-height: self.preferred-height;
     max-height: self.preferred-height;
 
@@ -151,7 +183,13 @@ export component SpotlightWindow inherits Window {
         width: root.width;
         height: root.height;
 
+        // The right arrow at the end of the text takes the dim completion, like Tab in a shell.
         capture-key-pressed(event) => {
+            if (event.text == Key.RightArrow && !event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt
+                && root.ghost != "" && ghost-text.visible && input.caret-visible && input.caret-x >= measure.preferred-width - 1px) {
+                root.accept-completion();
+                return accept;
+            }
             let code = root.key-code(event.text, event.modifiers.control);
             if (code != 0 && SpotlightBridge.key(code, event.modifiers.control, event.modifiers.shift)) {
                 return accept;
@@ -159,13 +197,25 @@ export component SpotlightWindow inherits Window {
             return reject;
         }
 
+        // The transparent margin: a press there dismisses the bar.
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    SpotlightBridge.dismiss();
+                }
+            }
+        }
+
         panel := Rectangle {
-            x: 0px;
-            y: 0px;
+            x: Metrics.margin + root.shake-x;
+            y: Metrics.margin;
             width: Metrics.width;
             height: root.panel-height;
             border-radius: Metrics.corner;
             background: Midnight.notch;
+            drop-shadow-color: Colors.black.transparentize(0.4);
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 4px;
             opacity: max(0.0, min(1.0, root.open-progress));
             // The shell grows from 97% x 82% of its size, anchored near the top edge.
             transform-origin: { x: Metrics.width / 2, y: root.panel-height * 0.12 };
@@ -211,6 +261,11 @@ export component SpotlightWindow inherits Window {
 
                 input := TextInput {
                     property <length> scroll-x: 0px;
+                    // The caret's x inside the text and when its blink cycle started.
+                    property <length> caret-x: 0px;
+                    property <duration> blink-t0: 0ms;
+                    // The custom caret shows for a focused field with nothing selected.
+                    property <bool> caret-visible: self.has-focus && self.cursor-position-byte-offset == self.anchor-position-byte-offset;
                     x: self.scroll-x;
                     y: 0px;
                     width: max(parent.width, self.preferred-width);
@@ -222,15 +277,18 @@ export component SpotlightWindow inherits Window {
                     color: Midnight.ink;
                     selection-background-color: Midnight.white-30;
                     selection-foreground-color: Midnight.ink;
-                    text-cursor-width: 2px;
+                    // Hidden: the glowing caret below is drawn in its place.
+                    text-cursor-width: 0px;
                     accessible-role: text-input;
                     accessible-placeholder-text: root.placeholder;
 
                     cursor-position-changed(cursor-position) => {
+                        self.caret-x = cursor-position.x;
+                        self.blink-t0 = animation-tick();
                         if (cursor-position.x + self.scroll-x < 0px) {
                             self.scroll-x = -cursor-position.x;
-                        } else if (cursor-position.x + self.scroll-x > parent.width - self.text-cursor-width) {
-                            self.scroll-x = parent.width - cursor-position.x - self.text-cursor-width;
+                        } else if (cursor-position.x + self.scroll-x > parent.width - Metrics.caret-w) {
+                            self.scroll-x = parent.width - cursor-position.x - Metrics.caret-w;
                         }
                     }
 
@@ -247,6 +305,43 @@ export component SpotlightWindow inherits Window {
                             self.scroll-x = 0px;
                         }
                     }
+                }
+
+                // The query's width, to anchor the completion behind the typed text.
+                measure := Text {
+                    visible: false;
+                    text: input.text;
+                    font-size: Metrics.search-font;
+                    font-weight: Midnight.bold;
+                }
+
+                // Inline completion: the rest of the top result's title, dim, right after the typed text.
+                ghost-text := Text {
+                    visible: root.ghost != "" && input.text != "" && input.scroll-x > -0.5px && measure.preferred-width < parent.width - 4px;
+                    x: measure.preferred-width;
+                    y: 0px;
+                    height: parent.height;
+                    width: max(0px, parent.width - self.x);
+                    text: root.ghost;
+                    font-size: Metrics.search-font;
+                    font-weight: Midnight.bold;
+                    color: Midnight.white-60;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                // The glowing caret: white 2 x 22, a soft glow, blinking between full and 15 % over 1040 ms.
+                Rectangle {
+                    visible: input.caret-visible;
+                    x: input.scroll-x + input.caret-x - Metrics.caret-w / 2;
+                    y: (parent.height - Metrics.caret-h) / 2;
+                    width: Metrics.caret-w;
+                    height: Metrics.caret-h;
+                    border-radius: Metrics.caret-w / 2;
+                    background: Midnight.white;
+                    drop-shadow-color: Midnight.white.transparentize(0.05);
+                    drop-shadow-blur: 10px;
+                    opacity: root.animated ? 0.575 + 0.425 * Math.cos((animation-tick() - input.blink-t0) / 1040ms * 360deg) : 1;
                 }
 
                 Text {
@@ -335,6 +430,20 @@ export component SpotlightWindow inherits Window {
                             property <length> text-x: Metrics.row-inset + Metrics.row-pad + Metrics.icon-col + Metrics.text-gap;
                             property <length> text-right: Metrics.width - Metrics.row-inset - Metrics.row-pad - (row.hotkey != "" ? badge.width + Metrics.badge-gap : 0px);
 
+                            // The pointer's own surface: fades in over 100 ms and out over 160 ms. Hover does not select.
+                            Rectangle {
+                                x: Metrics.row-inset;
+                                y: Metrics.row-margin-y;
+                                width: Metrics.width - 2 * Metrics.row-inset;
+                                height: Metrics.row-h - 2 * Metrics.row-margin-y;
+                                border-radius: Midnight.r-ctl;
+                                background: Midnight.white.transparentize(0.94);
+                                opacity: row-touch.has-hover ? 1 : 0;
+                                animate opacity {
+                                    duration: row-touch.has-hover ? root.t-hover-in : root.t-hover-out;
+                                }
+                            }
+
                             if row.has-icon: Image {
                                 x: Metrics.row-inset + Metrics.row-pad;
                                 y: (parent.height - Metrics.icon) / 2;
@@ -371,12 +480,35 @@ export component SpotlightWindow inherits Window {
                                 alignment: center;
                                 spacing: Midnight.sp-2;
 
-                                Text {
-                                    text: row.title;
-                                    font-size: Midnight.title;
-                                    font-weight: Midnight.bold;
-                                    color: Midnight.ink;
-                                    overflow: elide;
+                                // The title: split at the query's matches, which draw in the accent, when that fits;
+                                // otherwise whole and elided.
+                                Rectangle {
+                                    property <bool> split: row.parts.length > 0 && parts-box.preferred-width <= self.width;
+                                    height: title-plain.preferred-height;
+                                    clip: true;
+
+                                    title-plain := Text {
+                                        visible: !parent.split;
+                                        width: parent.width;
+                                        text: row.title;
+                                        font-size: Midnight.title;
+                                        font-weight: Midnight.bold;
+                                        color: Midnight.ink;
+                                        overflow: elide;
+                                    }
+
+                                    parts-box := HorizontalLayout {
+                                        visible: parent.split;
+                                        alignment: start;
+                                        spacing: 0px;
+
+                                        for part in row.parts: Text {
+                                            text: part.text;
+                                            font-size: Midnight.title;
+                                            font-weight: Midnight.bold;
+                                            color: part.hit ? Midnight.accent : Midnight.ink;
+                                        }
+                                    }
                                 }
 
                                 if row.source != "": Text {
@@ -388,17 +520,12 @@ export component SpotlightWindow inherits Window {
                                 }
                             }
 
-                            TouchArea {
+                            row-touch := TouchArea {
                                 x: Metrics.row-inset;
                                 width: Metrics.width - 2 * Metrics.row-inset;
                                 pointer-event(e) => {
                                     if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                                         SpotlightBridge.press(i);
-                                    }
-                                }
-                                changed has-hover => {
-                                    if (self.has-hover) {
-                                        SpotlightBridge.hover(i);
                                     }
                                 }
                                 scroll-event(e) => {
