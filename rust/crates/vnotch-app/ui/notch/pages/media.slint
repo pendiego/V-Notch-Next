@@ -20,6 +20,12 @@ export struct MediaLayer {
     offset: length,
 }
 
+// One wrapped row of a lyric line with word timings: its text and how much of it is sung (clip width).
+export struct KaraokeRow {
+    text: string,
+    sung: length,
+}
+
 // A play or pause glyph.
 export struct MediaGlyph {
     area: MediaBox,
@@ -50,6 +56,24 @@ export global MediaBridge {
     in property <image> backdrop-b;
     in property <MediaBox> backdrop-b-box;
     in property <float> dim;
+    // Lyrics column (`LyricsWidget`): visible while the lyrics are on; its fade, the 10 DIP lift and 0.96 scale of its
+    // reveal, and the opacity of the widget slot it replaces. Each layer's `offset` is its y.
+    in property <bool> lyric-on;
+    in property <float> lyric-alpha;
+    in property <length> lyric-dy;
+    in property <float> lyric-scale: 1;
+    in property <float> slot-alpha: 1;
+    in property <MediaLayer> lyric-a;
+    in property <MediaLayer> lyric-b;
+    // Rows of each line layer when the line has word timings (empty: the layer's plain text).
+    in property <[KaraokeRow]> lyric-rows-a;
+    in property <[KaraokeRow]> lyric-rows-b;
+    in property <MediaLayer> lyric-search;
+    in property <MediaLayer> lyric-title;
+    in property <MediaLayer> lyric-artist;
+    // The cover blurred over the right column (`LyricsBlurBackground`), its mask baked into the alpha.
+    in property <image> lyric-bg;
+    in property <MediaBox> lyric-bg-box;
     // Cover.
     in property <bool> has-art;
     in property <image> art;
@@ -641,6 +665,152 @@ component Face {
     }
 }
 
+// The lyrics column (`LyricsWidget`: 130 DIP tall, padding 3,2,5,2, right-aligned 12.5 bold lines on the right).
+// Two line layers cross-fade and slide; the searching notice and the title/artist placeholder fade in their place.
+component Lyrics {
+    in property <length> inner-w: 133.85px;
+    Rectangle {
+        x: 336.075px;
+        y: 2px + (root.height - 12px) / 2 - 65px + MediaBridge.lyric-dy;
+        width: 141.85px;
+        height: 130px;
+        opacity: MediaBridge.lyric-alpha;
+        visible: MediaBridge.lyric-on;
+        transform-scale: MediaBridge.lyric-scale;
+        Rectangle {
+            x: 3px;
+            y: 2px;
+            width: root.inner-w;
+            height: 126px;
+            clip: true;
+            for layer[i] in [MediaBridge.lyric-a, MediaBridge.lyric-b]: Rectangle {
+                property <[KaraokeRow]> rows: i == 0 ? MediaBridge.lyric-rows-a : MediaBridge.lyric-rows-b;
+                visible: layer.opacity > 0 && layer.text != "";
+                x: 1px;
+                y: 6px + layer.offset;
+                width: root.inner-w - 3px;
+                height: 114px;
+                opacity: layer.opacity;
+                if rows.length == 0: Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: layer.text;
+                    color: Midnight.ink.with-alpha(0.75);
+                    font-size: 12.5px;
+                    font-weight: Midnight.bold;
+                    line-height-factor: 1.48;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                // Word timings: dim row with the sung part drawn bright on top (`KaraokeLyricsPresenter`:
+                // pending alpha 100/255, sung opaque).
+                for row[k] in rows: Rectangle {
+                    y: (parent.height - rows.length * 18.5px) / 2 + k * 18.5px;
+                    height: 18.5px;
+                    width: dim.preferred-width;
+                    x: parent.width - self.width;
+                    dim := Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: row.text;
+                        color: Midnight.ink.with-alpha(0.39);
+                        font-size: 12.5px;
+                        font-weight: Midnight.bold;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: min(row.sung, parent.width);
+                        height: parent.height;
+                        clip: true;
+                        Text {
+                            x: 0px;
+                            y: 0px;
+                            width: dim.preferred-width;
+                            height: 18.5px;
+                            text: row.text;
+                            color: Midnight.ink;
+                            font-size: 12.5px;
+                            font-weight: Midnight.bold;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            // The searching notice: WPF's gradient foreground (alpha 105/245/105) whose stops sweep from
+            // (-.45, -.20, .05) to (1.05, 1.30, 1.55) every 1.6 s.
+            if MediaBridge.lyric-search.opacity > 0: Text {
+                property <float> sweep: mod(animation-tick() / 1.6s, 1.0) * 1.5;
+                property <color> dim: Midnight.ink.with-alpha(0.41);
+                property <color> lit: Midnight.ink.with-alpha(0.96);
+                property <float> p0: self.sweep - 0.45;
+                property <float> p1: self.sweep - 0.20;
+                property <float> p2: self.sweep + 0.05;
+                width: self.preferred-width;
+                x: 1px + root.inner-w - 3px - self.width;
+                y: MediaBridge.lyric-search.offset;
+                height: parent.height;
+                text: MediaBridge.lyric-search.text;
+                opacity: MediaBridge.lyric-search.opacity;
+                color: @linear-gradient(90deg, self.dim self.p0, self.lit self.p1, self.dim self.p2);
+                font-size: 11.5px;
+                font-weight: Midnight.semibold;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                visible: MediaBridge.lyric-title.opacity > 0;
+                x: 1px;
+                y: MediaBridge.lyric-title.offset;
+                width: root.inner-w - 3px;
+                height: parent.height;
+                opacity: MediaBridge.lyric-title.opacity;
+                VerticalLayout {
+                    alignment: center;
+                    Text {
+                        text: MediaBridge.lyric-title.text;
+                        color: Midnight.ink.with-alpha(0.93);
+                        font-size: 12.5px;
+                        font-weight: Midnight.bold;
+                        line-height-factor: 1.4;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 39px;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        text: MediaBridge.lyric-artist.text;
+                        color: Midnight.ink2;
+                        font-size: 10.5px;
+                        font-weight: Midnight.semibold;
+                        overflow: elide;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+            // `CreateLyricsLayerFadeMask` (transparent→opaque over the first and last 8 %) while a line slides,
+            // approximated by the notch black fading in over both edges.
+            property <float> slide: min(1.0, max(abs(MediaBridge.lyric-a.offset), abs(MediaBridge.lyric-b.offset)) / 14px);
+            Rectangle {
+                y: 0px;
+                height: 10px;
+                opacity: parent.slide;
+                background: @linear-gradient(180deg, Midnight.notch 0%, Midnight.notch.transparentize(1) 100%);
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 10px;
+                opacity: parent.slide;
+                background: @linear-gradient(0deg, Midnight.notch 0%, Midnight.notch.transparentize(1) 100%);
+            }
+        }
+    }
+}
+
 export component MediaPage {
     // Backdrop under everything else.
     Image {
@@ -658,6 +828,16 @@ export component MediaPage {
         height: MediaBridge.backdrop-b-box.h;
         source: MediaBridge.backdrop-b;
         image-fit: fill;
+    }
+    Image {
+        visible: MediaBridge.lyric-on;
+        x: MediaBridge.lyric-bg-box.x;
+        y: MediaBridge.lyric-bg-box.y;
+        width: MediaBridge.lyric-bg-box.w;
+        height: MediaBridge.lyric-bg-box.h;
+        source: MediaBridge.lyric-bg;
+        image-fit: fill;
+        opacity: MediaBridge.lyric-alpha;
     }
     Rectangle {
         x: 0;
@@ -778,83 +958,98 @@ export component MediaPage {
         height: root.height;
     }
 
-    // Widget slot: the card behind it, the month, and its content.
-    if MediaBridge.card-on: Rectangle {
-        x: MediaBridge.slot-box.x;
-        y: MediaBridge.slot-box.y;
-        width: MediaBridge.slot-box.w;
-        height: MediaBridge.slot-box.h;
-        border-radius: Midnight.r-lg;
-        background: Midnight.s1;
-    }
-    if MediaBridge.month-on: Rectangle {
-        x: 404px - 30px;
-        y: 50px;
-        width: 60px;
-        height: 16px;
-        Text {
-            width: parent.width;
-            height: parent.height;
-            text: MediaBridge.month-from;
-            color: Midnight.accent-ink;
-            font-size: Midnight.label;
-            font-weight: Midnight.bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            opacity: 1 - MediaBridge.month-mix;
-        }
-        Text {
-            width: parent.width;
-            height: parent.height;
-            text: MediaBridge.month-to;
-            color: Midnight.accent-ink;
-            font-size: Midnight.label;
-            font-weight: Midnight.bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            opacity: MediaBridge.month-mix;
-        }
-    }
-    if MediaBridge.slot == "calendar": Strip {
+    // Widget slot, faded out while the lyrics take its column: the card behind it, the month, and its content.
+    Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
+        opacity: MediaBridge.slot-alpha;
+        visible: MediaBridge.slot-alpha > 0.001;
+            if MediaBridge.card-on: Rectangle {
+            x: MediaBridge.slot-box.x;
+            y: MediaBridge.slot-box.y;
+            width: MediaBridge.slot-box.w;
+            height: MediaBridge.slot-box.h;
+            border-radius: Midnight.r-lg;
+            background: Midnight.s1;
+        }
+        if MediaBridge.month-on: Rectangle {
+            x: 404px - 30px;
+            y: 50px;
+            width: 60px;
+            height: 16px;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: MediaBridge.month-from;
+                color: Midnight.accent-ink;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                opacity: 1 - MediaBridge.month-mix;
+            }
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: MediaBridge.month-to;
+                color: Midnight.accent-ink;
+                font-size: Midnight.label;
+                font-weight: Midnight.bold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                opacity: MediaBridge.month-mix;
+            }
+        }
+        if MediaBridge.slot == "calendar": Strip {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        Face {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            kind: MediaBridge.slot;
+        }
+        MediaSlots {
+            x: MediaBridge.slot-box.x;
+            y: MediaBridge.slot-box.y;
+            width: MediaBridge.slot-box.w;
+            height: MediaBridge.slot-box.h;
+            kind: MediaBridge.slot;
+        }
+        if MediaBridge.slot-box.w > 0: TouchArea {
+            x: MediaBridge.slot-box.x;
+            y: MediaBridge.slot-box.y;
+            width: MediaBridge.slot-box.w;
+            height: MediaBridge.slot-box.h;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    MediaBridge.slot-pressed((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+                } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                    MediaBridge.slot-released((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+                }
+            }
+            moved => {
+                if self.pressed {
+                    MediaBridge.slot-moved((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
+                }
+            }
+            scroll-event(event) => {
+                MediaBridge.slot-wheel(event.delta-y / 1px);
+                EventResult.accept
+            }
+        }
     }
-    Face {
+
+    Lyrics {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        kind: MediaBridge.slot;
-    }
-    MediaSlots {
-        x: MediaBridge.slot-box.x;
-        y: MediaBridge.slot-box.y;
-        width: MediaBridge.slot-box.w;
-        height: MediaBridge.slot-box.h;
-        kind: MediaBridge.slot;
-    }
-    if MediaBridge.slot-box.w > 0: TouchArea {
-        x: MediaBridge.slot-box.x;
-        y: MediaBridge.slot-box.y;
-        width: MediaBridge.slot-box.w;
-        height: MediaBridge.slot-box.h;
-        pointer-event(event) => {
-            if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                MediaBridge.slot-pressed((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
-            } else if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
-                MediaBridge.slot-released((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
-            }
-        }
-        moved => {
-            if self.pressed {
-                MediaBridge.slot-moved((self.x + self.mouse-x) / 1px, (self.y + self.mouse-y) / 1px);
-            }
-        }
-        scroll-event(event) => {
-            MediaBridge.slot-wheel(event.delta-y / 1px);
-            EventResult.accept
-        }
     }
 }

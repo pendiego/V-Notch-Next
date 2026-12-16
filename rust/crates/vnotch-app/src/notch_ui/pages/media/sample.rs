@@ -50,7 +50,40 @@ pub(super) fn state() -> MediaState {
     st.artwork = Some(Arc::new(cover(96)));
     st.polled = true;
     st.track_generation = 1;
+    match std::env::var("VNOTCH_MEDIA_LYRICS").as_deref() {
+        Ok("1") => st.lyrics.lines = Some(Arc::new(lyrics())),
+        Ok("search") => st.lyrics.searching = true,
+        _ => {}
+    }
     st
+}
+
+/// One lyric line, started before the sample's position (`VNOTCH_MEDIA_LYRICS=1`).
+fn lyrics() -> vnotch_core::lyrics::ParsedLyrics {
+    use vnotch_core::lyrics::{ParsedLyricLine, ParsedLyricWord, ParsedLyrics};
+    let text = "All the sudden, I'm hypnotized".to_owned();
+    // Word spans around the sample's 72 s position: "All the sudden," sung, "I'm" half way, "hypnotized" to come.
+    let at = |s: f64| (s * TICKS_PER_SECOND as f64) as i64;
+    let words = [(70.0, 70.6, 0, 3), (70.6, 71.2, 4, 7), (71.2, 72.0, 8, 15), (72.0, 72.8, 16, 19), (72.8, 74.0, 20, 30)]
+        .into_iter()
+        .map(|(s, e, a, b)| ParsedLyricWord {
+            start_ticks: at(s),
+            end_ticks: at(e),
+            utf8_offset: a,
+            utf8_len: b - a,
+        })
+        .collect::<Vec<_>>();
+    ParsedLyrics {
+        lines: vec![ParsedLyricLine {
+            start_ticks: 0,
+            utf8_offset: 0,
+            utf8_len: text.len() as u32,
+            word_offset: 0,
+            word_count: words.len() as u32,
+        }],
+        words,
+        text,
+    }
 }
 
 /// The sample's progress frame.

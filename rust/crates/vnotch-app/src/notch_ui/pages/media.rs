@@ -9,6 +9,8 @@
 
 mod art;
 mod face;
+mod karaoke;
+mod lyrics;
 mod measure;
 mod sample;
 mod slots;
@@ -38,11 +40,12 @@ use crate::media_tint::{self, PRIMARY_MASK, SECONDARY_MASK};
 use crate::notch_ui::bridge::{FrameRequest, Wake};
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{
-    MediaArrow, MediaBox, MediaBridge, MediaDay, MediaGlyph, MediaLayer, NotchBridge, NotchWindow,
+    KaraokeRow, MediaArrow, MediaBox, MediaBridge, MediaDay, MediaGlyph, MediaLayer, NotchBridge,
+    NotchWindow,
 };
 use crate::ticks::now_ticks;
 use crate::widgets::calendar_strip::{self, CalendarStrip, DAYS, TODAY_INDEX, shifted};
-use crate::widgets::media_page::{engine_frame, media_of, ticks_of, title_row};
+use crate::widgets::media_page::{engine_frame, media_of, ticks_of};
 use crate::widgets::media_progress::ProgressView;
 use crate::widgets::media_transport::{Button, Transport};
 use crate::widgets::media_volume::{MediaVolume, bar_value};
@@ -53,8 +56,8 @@ use crate::{i18n, icon_data};
 const TEXT_WIDTH: f64 = 195.0;
 const TITLE_SIZE: f32 = 15.0;
 const ARTIST_SIZE: f32 = 11.5;
-/// The notice's ink alpha while it replaces the title.
-const DIM_ALPHA: u8 = 115;
+/// `LyricsBlurBackground`'s resting opacity (`FadeInLyricsBlurBackgroundIfActive` ends at 0.55).
+const LYRICS_BLUR_OPACITY: f32 = 0.55;
 const PIN_PATH: &str = "M6,3 Q5,3 5,4 Q5,5 6,5 L7,5 L7,9 L4.5,11.5 Q4,12 4,13 L9,13 L9,17 L10,19 L11,17 L11,13 L16,13 Q16,12 15.5,11.5 L13,9 L13,5 L14,5 Q15,5 15,4 Q15,3 14,3 Z";
 const PIN_IN_MS: f64 = 240.0;
 const PIN_OUT_MS: f64 = 160.0;
@@ -148,6 +151,7 @@ struct ArtKey {
 struct BackdropKey {
     generation: Option<u64>,
     shown: bool,
+    lyrics: bool,
     page: (u32, u32),
 }
 
@@ -169,6 +173,7 @@ struct State {
     calendar: CalendarStrip,
     measure: Measure,
     rows: Option<Rows>,
+    lyrics: lyrics::Lyrics,
     seen_snapshot: Option<Arc<EngineSnapshot>>,
     track_generation: u64,
     volume_track: u64,
@@ -228,6 +233,7 @@ impl State {
             calendar: CalendarStrip::new(),
             measure: Measure::new(),
             rows: None,
+            lyrics: lyrics::Lyrics::new(),
             seen_snapshot: None,
             track_generation: 0,
             volume_track: 0,
@@ -370,13 +376,14 @@ impl State {
         self.transport.present(state.is_playing());
         let (page_w, page_h) = page_size(ui);
         self.push_art(&bridge, &state, (page_w, page_h));
-        let rows_busy = self.push_rows(&bridge, &state, frame.as_ref(), now);
+        let rows_busy = self.push_rows(&bridge, &state, now);
+        let lyrics_busy = self.push_lyrics(ui, &bridge, &state, frame.as_ref(), now);
         let bar_busy = self.push_bar(&bridge, now);
         let transport_busy = self.push_transport(&bridge, now);
         let volume_busy = self.push_volume(&bridge, now);
         let slot_wake = self.push_slot(&bridge, now);
         let pin_busy = self.push_pin(&bridge, now);
-        let busy = rows_busy || bar_busy || transport_busy || volume_busy || pin_busy;
+        let busy = rows_busy || lyrics_busy || bar_busy || transport_busy || volume_busy || pin_busy;
         if busy {
             Wake::Frame
         } else if state.is_playing() {
@@ -448,6 +455,7 @@ impl State {
         let backdrop = BackdropKey {
             generation,
             shown: self.show_art_bg,
+            lyrics: self.lyrics.active(),
             page: (page.0 as u32, page.1 as u32),
         };
         if self.backdrop_key == backdrop {
@@ -466,6 +474,7 @@ impl State {
         let Some(blurred) = layers else {
             bridge.set_backdrop_a(Image::default());
             bridge.set_backdrop_b(Image::default());
+            bridge.set_lyric_bg(Image::default());
             bridge.set_dim(0.0);
             return;
         };
@@ -489,6 +498,16 @@ impl State {
             (SECONDARY_MASK, opacity * 0.85),
         ));
         bridge.set_backdrop_b_box(place(footprint.secondary));
+        if self.lyrics.active() {
+            bridge.set_lyric_bg(art::backdrop_layer(
+                blurred,
+                footprint.lyrics,
+                (media_tint::LYRICS_MASK, opacity * LYRICS_BLUR_OPACITY),
+            ));
+            bridge.set_lyric_bg_box(place(footprint.lyrics));
+        } else {
+            bridge.set_lyric_bg(Image::default());
+        }
         let dim = self.background.dim_opacity();
         bridge.set_dim(if dim > 0.001 {
             dim.clamp(0.0, 1.0)
@@ -507,12 +526,10 @@ impl State {
         &mut self,
         bridge: &MediaBridge<'_>,
         st: &MediaState,
-        frame: Option<&UiProgressFrame>,
         now: f64,
     ) -> bool {
-        let (title, dim) = title_row(st, frame);
         let (title, artist) = if st.has_track() {
-            (title, st.display.artist.clone())
+            (st.display.title.clone(), st.display.artist.clone())
         } else {
             (i18n::tr("media.nothingPlaying"), String::new())
         };
@@ -555,14 +572,59 @@ impl State {
         bridge.set_title_b(title_b);
         bridge.set_artist_a(artist_a);
         bridge.set_artist_b(artist_b);
-        let ink = crate::theme::ink();
-        bridge.set_title_color(color(if dim {
-            Color(ink.0, ink.1, ink.2, DIM_ALPHA)
-        } else {
-            ink
-        }));
+        bridge.set_title_color(color(crate::theme::ink()));
         bridge.set_artist_color(color(crate::theme::ink_dim()));
         rows.title.animating(now) || rows.artist.animating(now)
+    }
+
+    /// The lyrics column; returns whether it still moves.
+    fn push_lyrics(
+        &mut self,
+        ui: &NotchWindow,
+        bridge: &MediaBridge<'_>,
+        st: &MediaState,
+        frame: Option<&UiProgressFrame>,
+        now: f64,
+    ) -> bool {
+        let position = frame.map_or(0, |f| f.position_ticks);
+        let busy = self.lyrics.update(
+            &st.lyrics,
+            position,
+            (&st.display.title, &st.display.artist),
+            ui.get_snapshot(),
+            st.is_playing(),
+            &self.measure,
+            now,
+        );
+        let view = self.lyrics.view(now, position);
+        bridge.set_lyric_on(view.on);
+        bridge.set_lyric_alpha(view.alpha);
+        bridge.set_lyric_dy(view.dy);
+        bridge.set_lyric_scale(view.scale);
+        bridge.set_slot_alpha(view.slot_alpha);
+        let layer = |(text, opacity, offset): &(String, f32, f32)| MediaLayer {
+            text: text.as_str().into(),
+            opacity: *opacity,
+            offset: *offset,
+        };
+        bridge.set_lyric_a(layer(&view.layers[0]));
+        bridge.set_lyric_b(layer(&view.layers[1]));
+        bridge.set_lyric_search(layer(&view.layers[2]));
+        bridge.set_lyric_title(layer(&view.layers[3]));
+        bridge.set_lyric_artist(layer(&view.layers[4]));
+        let rows = |rows: &[(String, f32)]| {
+            ModelRc::new(VecModel::from(
+                rows.iter()
+                    .map(|(text, sung)| KaraokeRow {
+                        text: text.as_str().into(),
+                        sung: *sung,
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        bridge.set_lyric_rows_a(rows(&view.rows[0]));
+        bridge.set_lyric_rows_b(rows(&view.rows[1]));
+        busy
     }
 
     /// The bar, its labels and the controls' dimming; returns whether they still move.
