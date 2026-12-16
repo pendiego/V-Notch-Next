@@ -71,6 +71,8 @@ pub struct Notice {
     pub text: String,
     /// Colour family.
     pub tone: Tone,
+    /// Whole percent of a progress bar drawn under the text, when set.
+    pub progress: Option<u8>,
 }
 
 impl Notice {
@@ -80,7 +82,15 @@ impl Notice {
         Self {
             text: text.into(),
             tone,
+            progress: None,
         }
+    }
+
+    /// The same notice with a progress bar at `percent` (capped at 100).
+    #[must_use]
+    pub fn progress(mut self, percent: u64) -> Self {
+        self.progress = Some(percent.min(100) as u8);
+        self
     }
 }
 
@@ -208,8 +218,6 @@ pub struct Button {
     pub confirm: Option<Confirm>,
     /// Accent-filled primary style.
     pub primary: bool,
-    /// Status line shown beside the button, when set.
-    pub status: Option<StatusFn>,
 }
 
 /// The editor on the right of (or under) a row.
@@ -542,7 +550,6 @@ impl Button {
             run,
             confirm: None,
             primary: false,
-            status: None,
         }
     }
 
@@ -560,15 +567,6 @@ impl Button {
     pub const fn caption_fn(self, f: TextFn) -> Self {
         Self {
             caption_fn: Some(f),
-            ..self
-        }
-    }
-
-    /// The same button with `status` as its row's first line.
-    #[must_use]
-    pub const fn status(self, status: StatusFn) -> Self {
-        Self {
-            status: Some(status),
             ..self
         }
     }

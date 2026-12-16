@@ -53,6 +53,8 @@ pub enum Kind {
 pub struct Line {
     pub text: String,
     pub tone: Tone,
+    /// Percent of a progress bar under the text.
+    pub progress: Option<u8>,
 }
 
 /// One entry of a list row (nav tabs, reorderable tokens, presets).
@@ -381,7 +383,7 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
     ) {
         view.lines = rowtext::secondary(ui, entry)
             .into_iter()
-            .map(|(text, tone)| Line { text, tone })
+            .map(|(text, tone, progress)| Line { text, tone, progress })
             .collect();
     }
     match row.control {

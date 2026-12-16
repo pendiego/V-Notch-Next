@@ -93,7 +93,8 @@ pub(super) fn cancel() {
     CANCEL.store(true, Ordering::Release);
 }
 
-/// Deletes `model`'s files and the compiled-model cache, and the whole speech folder once no model is left.
+/// Deletes `model`'s files only (the shared compiled-model cache stays for the others), and the whole speech
+/// folder once no model is left.
 pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
     if RUNNING.load(Ordering::Acquire) {
         return Err("speech.install.busy");
@@ -118,7 +119,6 @@ fn remove_files(layout: &Layout, model: &SpeechModel) -> io::Result<()> {
         ignore_missing(fs::remove_file(layout.model_path(model)))?;
     } else {
         ignore_missing(fs::remove_dir_all(layout.ov_model_dir(model)))?;
-        ignore_missing(fs::remove_dir_all(layout.ov_cache_dir()))?;
     }
     if layout.any_model_installed() {
         Ok(())

@@ -16,7 +16,7 @@ use super::schema::{
 };
 use crate::i18n::{tr, tr_with};
 use crate::speech::{
-    InstallState, cancel_install, download_size, install_state, is_listening, remove, start_install,
+    InstallState, cancel_install, is_listening, model_size, model_state, remove, start_install_model,
 };
 use crate::translation::math::format_bytes;
 
@@ -29,78 +29,104 @@ const INSTALL_CONFIRM: Confirm = Confirm {
 
 const REMOVE_CONFIRM: Confirm = Confirm {
     title: "settings.speech.remove.title",
-    message: "settings.speech.remove.confirm",
+    message: "settings.speech.removeModel.confirm",
     detail: None,
     danger: true,
 };
-
-const fn action(button: Button) -> Row {
-    Row::button("", button).hint(Hint::None)
-}
 
 /// Whole percent of a download, `0` while its size is unknown.
 fn percent(done: u64, total: u64) -> u64 {
     (done.min(total) * 100).checked_div(total).unwrap_or(0)
 }
 
-fn missing_or_failed(s: &NotchSettings) -> bool {
-    matches!(
-        install_state(s),
-        InstallState::Missing | InstallState::Failed(_)
-    )
+fn state(i: usize) -> InstallState {
+    model_state(MODELS[i].id)
 }
 
-fn downloading(s: &NotchSettings) -> bool {
-    matches!(install_state(s), InstallState::Downloading { .. })
+fn is_missing(i: usize) -> bool {
+    matches!(state(i), InstallState::Missing | InstallState::Failed(_))
 }
 
-fn installed(s: &NotchSettings) -> bool {
-    matches!(install_state(s), InstallState::Installed)
+fn is_downloading(i: usize) -> bool {
+    matches!(state(i), InstallState::Downloading { .. })
+}
+
+fn is_installed(i: usize) -> bool {
+    matches!(state(i), InstallState::Installed)
+}
+
+fn any_downloading() -> bool {
+    (0..MODELS.len()).any(is_downloading)
+}
+
+fn any_installed() -> bool {
+    (0..MODELS.len()).any(is_installed)
+}
+
+fn selected_installed(s: &NotchSettings) -> bool {
+    matches!(model_state(&s.speech_to_text_model), InstallState::Installed)
 }
 
 fn typing_on(s: &NotchSettings) -> bool {
     s.speech_to_text_enabled
 }
 
-fn idle(_: &NotchSettings) -> bool {
-    !is_listening()
-}
-
-fn not_downloading(s: &NotchSettings) -> bool {
-    !downloading(s)
-}
-
-fn status_line(s: &NotchSettings) -> Option<Notice> {
-    Some(match install_state(s) {
+/// One model's line: name, size and state; a progress bar while it downloads.
+fn model_status(s: &NotchSettings, i: usize) -> Option<Notice> {
+    let m = &MODELS[i];
+    Some(match state(i) {
         InstallState::Missing => Notice::new(
             tr_with(
-                "settings.speech.status.missing",
-                &[format_bytes(download_size(s)).as_str()],
-            ),
-            Tone::Warning,
-        ),
-        InstallState::Downloading { done, total } => Notice::new(
-            tr_with(
-                "settings.speech.status.downloading",
-                &[percent(done, total).to_string().as_str()],
+                "settings.speech.model.missing",
+                &[m.name, format_bytes(m.asset.size_bytes).as_str()],
             ),
             Tone::Muted,
         ),
+        InstallState::Downloading { done, total } => Notice::new(
+            tr_with(
+                "settings.speech.model.downloading",
+                &[
+                    m.name,
+                    percent(done, total).to_string().as_str(),
+                    format_bytes(done).as_str(),
+                    format_bytes(total).as_str(),
+                ],
+            ),
+            Tone::Warning,
+        )
+        .progress(percent(done, total)),
         InstallState::Installed => {
-            Notice::new(tr("settings.speech.status.installed"), Tone::Success)
+            let key = if s.speech_to_text_model == m.id {
+                "settings.speech.model.inUse"
+            } else {
+                "settings.speech.model.installed"
+            };
+            Notice::new(
+                tr_with(key, &[m.name, format_bytes(model_size(m.id)).as_str()]),
+                Tone::Success,
+            )
         }
-        InstallState::Failed(key) => Notice::new(tr(key), Tone::Error),
+        InstallState::Failed(key) => Notice::new(format!("{} · {}", m.name, tr(key)), Tone::Error),
     })
 }
 
-fn install(cx: &mut ActionCx<'_>) -> Option<Notice> {
+fn install_model(cx: &mut ActionCx<'_>, i: usize) -> Option<Notice> {
+    let id = MODELS[i].id;
     let saved_local_only = super::live::baseline().enable_local_only_mode;
     let result = if saved_local_only {
         Err("speech.install.localOnly")
     } else {
-        start_install(cx.draft)
+        start_install_model(cx.draft, id)
     };
-    result.err().map(|key| Notice::new(tr(key), Tone::Error))
+    match result {
+        // Nothing usable is selected yet: the model being fetched becomes the active one.
+        Ok(()) if !selected_installed(cx.draft) => {
+            id.clone_into(&mut cx.draft.speech_to_text_model);
+            None
+        }
+        Ok(()) => None,
+        Err(key) => Some(Notice::new(tr(key), Tone::Error)),
+    }
 }
 
 fn cancel(_: &mut ActionCx<'_>) -> Option<Notice> {
@@ -108,25 +134,38 @@ fn cancel(_: &mut ActionCx<'_>) -> Option<Notice> {
     None
 }
 
-fn remove_model(cx: &mut ActionCx<'_>) -> Option<Notice> {
-    remove(cx.draft)
-        .err()
-        .map(|key| Notice::new(tr(key), Tone::Error))
+/// Deletes model `i` only; when it was the active one, another installed model takes over.
+fn remove_model(cx: &mut ActionCx<'_>, i: usize) -> Option<Notice> {
+    let id = MODELS[i].id;
+    if let Err(key) = remove(id) {
+        return Some(Notice::new(tr(key), Tone::Error));
+    }
+    if cx.draft.speech_to_text_model == id
+        && let Some(other) = MODELS.iter().find(|m| m.id != id && matches!(model_state(m.id), InstallState::Installed))
+    {
+        other.id.clone_into(&mut cx.draft.speech_to_text_model);
+    }
+    None
 }
 
+fn install_caption(i: usize) -> String {
+    tr_with("settings.speech.model.download", &[MODELS[i].name])
+}
+
+fn remove_caption(i: usize) -> String {
+    tr_with("settings.speech.model.remove", &[MODELS[i].name])
+}
+
+/// The active-model choices: the installed models only.
 fn model_choices(_: &NotchSettings) -> Vec<Choice> {
     MODELS
         .iter()
+        .filter(|m| matches!(model_state(m.id), InstallState::Installed))
         .map(|m| {
-            let size = format_bytes(m.asset.size_bytes);
             let label = if m.id == DEFAULT_MODEL {
-                format!(
-                    "{} · {size} · {}",
-                    m.name,
-                    tr("settings.speech.model.recommended")
-                )
+                format!("{} · {}", m.name, tr("settings.speech.model.recommended"))
             } else {
-                format!("{} · {size}", m.name)
+                m.name.to_owned()
             };
             Choice::new(m.id, label)
         })
@@ -147,50 +186,74 @@ fn language_choices(_: &NotchSettings) -> Vec<Choice> {
         .collect()
 }
 
+/// Per model: a status line (with a progress bar while downloading) and the button that fits its state.
+macro_rules! model_rows {
+    ($($i:literal)*) => {
+        &[
+            Row::section("settings.speech.title").open(),
+            Row::note("settings.speech.intro"),
+            Row::section("settings.speech.models").open(),
+            $(
+                Row::status("", |s| model_status(s, $i)),
+                Row::button("", Button {
+                    primary: true,
+                    ..Button::new("settings.speech.install", |cx| install_model(cx, $i))
+                        .caption_fn(|_| install_caption($i))
+                        .confirm(INSTALL_CONFIRM)
+                })
+                .hint(Hint::None)
+                .shown(|_| is_missing($i))
+                .when(|_| !any_downloading())
+                .why_off("settings.speech.why.downloading"),
+                Row::button("", Button::new("settings.speech.cancel", cancel))
+                    .hint(Hint::None)
+                    .shown(|_| is_downloading($i)),
+                Row::button("", Button::new("settings.speech.remove", |cx| remove_model(cx, $i))
+                    .caption_fn(|_| remove_caption($i))
+                    .confirm(REMOVE_CONFIRM))
+                .hint(Hint::None)
+                .shown(|_| is_installed($i))
+                .when(|_| !is_listening() && !any_downloading())
+                .why_off("settings.speech.why.listening"),
+            )*
+            Row::choice(
+                "settings.speech.model",
+                Store::Str(|s| &mut s.speech_to_text_model),
+                Options::Dynamic(model_choices),
+            )
+            .shown(|_| any_installed()),
+            Row::toggle("settings.speech.enabled", |s| &mut s.speech_to_text_enabled)
+                .keywords("settings.speech.keywords")
+                .shown(selected_installed),
+            hotkey_row!(
+                "settings.speech.hotkey",
+                speech_to_text_hotkey,
+                crate::notch::hotkey::SPEECH_ID
+            )
+            .shown(selected_installed)
+            .when(typing_on)
+            .child(),
+            hotkey_row!(
+                "settings.speech.ptt",
+                speech_to_text_ptt_hotkey,
+                crate::notch::hotkey::SPEECH_PTT_ID
+            )
+            .shown(selected_installed)
+            .when(typing_on)
+            .child(),
+            Row::choice(
+                "settings.speech.language",
+                Store::Str(|s| &mut s.speech_to_text_language),
+                Options::Dynamic(language_choices),
+            )
+            .shown(selected_installed)
+            .when(typing_on)
+            .child(),
+        ]
+    };
+}
+
+const _: () = assert!(MODELS.len() == 5, "add an index to `model_rows!` for each model");
+
 /// The Voice typing page rows.
-pub const ROWS: &[Row] = &[
-    Row::section("settings.speech.title").open(),
-    Row::note("settings.speech.intro"),
-    Row::choice(
-        "settings.speech.model",
-        Store::Str(|s| &mut s.speech_to_text_model),
-        Options::Dynamic(model_choices),
-    )
-    .when(not_downloading)
-    .why_off("settings.speech.why.downloading"),
-    action(Button {
-        primary: true,
-        ..Button::new("settings.speech.install", install)
-            .confirm(INSTALL_CONFIRM)
-            .status(status_line)
-    })
-    .shown(missing_or_failed),
-    action(Button::new("settings.speech.cancel", cancel).status(status_line)).shown(downloading),
-    action(
-        Button::new("settings.speech.remove", remove_model)
-            .confirm(REMOVE_CONFIRM)
-            .status(status_line),
-    )
-    .shown(installed)
-    .when(idle)
-    .why_off("settings.speech.why.listening"),
-    Row::toggle("settings.speech.enabled", |s| &mut s.speech_to_text_enabled)
-        .keywords("settings.speech.keywords")
-        .shown(installed),
-    hotkey_row!(
-        "settings.speech.hotkey",
-        speech_to_text_hotkey,
-        crate::notch::hotkey::SPEECH_ID
-    )
-    .shown(installed)
-    .when(typing_on)
-    .child(),
-    Row::choice(
-        "settings.speech.language",
-        Store::Str(|s| &mut s.speech_to_text_language),
-        Options::Dynamic(language_choices),
-    )
-    .shown(installed)
-    .when(typing_on)
-    .child(),
-];
+pub const ROWS: &[Row] = model_rows!(0 1 2 3 4);
