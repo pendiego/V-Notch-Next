@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -74,40 +75,56 @@ pub fn press(settings: &NotchSettings) {
             }
         }
         Press::Start => {
+            let Ok((mods, vk)) = crate::notch::hotkey::parse(&settings.speech_to_text_ptt_hotkey) else {
+                return;
+            };
+            // The watcher starts before the microphone opens, so a release during start-up is timed when it happens.
+            let (session, sessions) = mpsc::channel();
+            let spawned = thread::Builder::new()
+                .name("speech-ptt".to_owned())
+                .spawn(move || watch(&sessions, mods, vk, begun));
+            if let Err(e) = spawned {
+                log::error("SPEECH", &format!("push-to-talk watcher not started: {e}"));
+                return;
+            }
             let Some(control) = listen(settings) else { return };
             *phase = Phase::Listening {
                 control: Arc::clone(&control),
                 gesture: settings.speech_to_text_hotkey.clone(),
             };
             drop(phase);
-            let Ok((mods, vk)) = crate::notch::hotkey::parse(&settings.speech_to_text_ptt_hotkey) else {
-                return;
-            };
-            let spawned = thread::Builder::new()
-                .name("speech-ptt".to_owned())
-                .spawn(move || watch(&control, mods, vk, begun));
-            if let Err(e) = spawned {
-                log::error("SPEECH", &format!("push-to-talk watcher not started: {e}"));
-                super::stop();
-            }
+            let _ = session.send(control);
         }
     }
 }
 
-/// Polls the shortcut until it is released or the dictation ends by other means, then ends the dictation.
-fn watch(control: &Arc<Control>, mods: u32, vk: u32, begun: Instant) {
+/// Polls the shortcut from the press until it is released or the dictation ends by other means, then ends the
+/// dictation. The session arrives on `sessions` once the microphone is open; none arrives if it did not start.
+fn watch(sessions: &Receiver<Arc<Control>>, mods: u32, vk: u32, begun: Instant) {
+    let mut control = None;
     while shortcut_down(mods, vk) {
-        if control.stop.load(Ordering::Acquire) {
+        if control.is_none() {
+            match sessions.try_recv() {
+                Ok(c) => control = Some(c),
+                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        if control.as_ref().is_some_and(|c| c.stop.load(Ordering::Acquire)) {
             return;
         }
         thread::sleep(POLL);
     }
+    let held = begun.elapsed();
+    let Some(control) = control.or_else(|| sessions.recv().ok()) else {
+        return;
+    };
     // A newer dictation must not be ended by an old watcher.
-    let current = matches!(&*lock(&PHASE), Phase::Listening { control: c, .. } if Arc::ptr_eq(c, control));
+    let current = matches!(&*lock(&PHASE), Phase::Listening { control: c, .. } if Arc::ptr_eq(c, &control));
     if !current {
         return;
     }
-    match on_release(begun.elapsed()) {
+    match on_release(held) {
         Release::Stop => control.stop.store(true, Ordering::Release),
         Release::Cancel => super::cancel(),
     }
