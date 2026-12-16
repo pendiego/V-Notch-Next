@@ -119,15 +119,11 @@ fn watch(sessions: &Receiver<Arc<Control>>, mods: u32, vk: u32, begun: Instant) 
     let Some(control) = control.or_else(|| sessions.recv().ok()) else {
         return;
     };
-    // A newer dictation must not be ended by an old watcher.
-    let current = matches!(&*lock(&PHASE), Phase::Listening { control: c, .. } if Arc::ptr_eq(c, &control));
-    if !current {
-        return;
+    // Only this watcher's own session is ended; a newer dictation has another control.
+    if on_release(held) == Release::Cancel {
+        control.discard.store(true, Ordering::Release);
     }
-    match on_release(held) {
-        Release::Stop => control.stop.store(true, Ordering::Release),
-        Release::Cancel => super::cancel(),
-    }
+    control.stop.store(true, Ordering::Release);
 }
 
 /// Whether the main key and every modifier of the shortcut are down.
