@@ -45,6 +45,8 @@ pub(crate) enum Pulse {
     DoubleTap,
     Middle,
     TrackChange,
+    /// A copy was saved (`PlayClipboardPeek`).
+    ClipboardPeek,
 }
 
 impl Pulse {
@@ -68,6 +70,10 @@ impl Pulse {
             Self::TrackChange => (
                 &[(150.0, 1.12, QuadOut), (800.0, 1.0, Spring)],
                 &[(150.0, 0.92, QuadOut), (800.0, 1.0, Spring)],
+            ),
+            Self::ClipboardPeek => (
+                &[(100.0, 1.06, QuadOut), (500.0, 1.0, Spring)],
+                &[(100.0, 0.95, QuadOut), (500.0, 1.0, Spring)],
             ),
         }
     }
