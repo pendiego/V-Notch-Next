@@ -205,6 +205,11 @@ impl Shell {
         self.view
     }
 
+    /// Whether `view` is one of the tabs the settings show.
+    pub(crate) fn has_tab(&self, view: NotchView) -> bool {
+        self.tabs.contains(&view)
+    }
+
     /// Whether the notch is expanded or expanding.
     pub(crate) fn is_expanded(&self) -> bool {
         self.rt.is_expanded()
