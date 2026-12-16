@@ -10,3 +10,6 @@ rust/.kache-cache/
 
 # omp agent local state
 .omp/
+
+# graphify knowledge graph (local, regenerable; graph.json ~35 MB)
+graphify-out/
