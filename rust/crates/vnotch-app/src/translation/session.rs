@@ -54,6 +54,8 @@ const TAG: &str = "TRANSLATION";
 const DEFAULT_DPI: u32 = 96;
 /// How often the window applies engine events, worker results and the translation timeout.
 const POLL: Duration = Duration::from_millis(100);
+/// The exit fade of the window (C# `ExitMilliseconds`) plus a frame.
+const EXIT: Duration = Duration::from_millis(150);
 
 thread_local! {
     /// The window and its model once first shown; kept for the life of the process.
@@ -70,6 +72,8 @@ struct Open {
     visible: bool,
     /// Drives [`Translation::poll`]; stops itself while the window is hidden and the model idle.
     poll: Timer,
+    /// Hides the window when its exit fade is over.
+    leave: Timer,
 }
 
 /// Shows the window with `text` in its input (an empty input is prefilled from the clipboard),
@@ -85,6 +89,8 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
     act(|o| {
         o.model.open(text);
         o.view.set_popup(0);
+        o.leave.stop();
+        o.view.set_leaving(false);
         o.view.set_go(false);
         set_options(&o.view);
         sync(o);
@@ -136,6 +142,7 @@ fn build(settings: &NotchSettings) -> Option<Open> {
         shown,
         visible: false,
         poll: Timer::default(),
+        leave: Timer::default(),
     })
 }
 
@@ -219,9 +226,19 @@ fn poll(o: &mut Open) {
 
 /// Hides the window; the model keeps its state.
 fn hide(o: &mut Open) {
+    if !o.visible {
+        return;
+    }
     o.view.set_popup(0);
-    o.view.set_go(false);
+    o.view.set_leaving(true);
     o.visible = false;
+    o.leave.start(TimerMode::SingleShot, EXIT, || act(finish_hide));
+}
+
+/// Takes the faded-out window off the screen.
+fn finish_hide(o: &mut Open) {
+    o.view.set_go(false);
+    o.view.set_leaving(false);
     if let Err(e) = o.view.hide() {
         log::error(TAG, &format!("hide: {e}"));
     }

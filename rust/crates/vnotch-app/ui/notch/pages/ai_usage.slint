@@ -4,9 +4,13 @@
 // contents are relative to the card, which starts at `Midnight.top`.
 import { Midnight } from "../../theme/midnight.slint";
 import { MButton } from "../../theme/components.slint";
+import { FlowCell, FlowText } from "ai_stat.slint";
 
 // One quota row: its label, percentage, reset line and bar.
 export struct AiRowData {
+    // The card this row belongs to, and its place among that card's rows (the entrance stagger).
+    pane: int,
+    k: int,
     // Top of the label line; the bar and the reset line are placed by Rust.
     top: length,
     bar-top: length,
@@ -21,6 +25,9 @@ export struct AiRowData {
     percent: string,
     reset: string,
     has-reset: bool,
+    // The percentage as a rolling text (`NumberFlow`): cells while it rolls, else empty; `percent-progress` is the roll.
+    percent-cells: [FlowCell],
+    percent-progress: float,
 }
 
 // One provider card.
@@ -42,7 +49,10 @@ export struct AiPaneData {
     opens-settings: bool,
     // The first row's number as "58%"; empty without quota rows.
     focal: string,
-    rows: [AiRowData],
+    focal-cells: [FlowCell],
+    focal-progress: float,
+    // How many quota rows the card has (the footer's place in the entrance).
+    row-count: int,
     status: string,
     has-button: bool,
     status-height: length,
@@ -53,6 +63,9 @@ export struct AiPaneData {
 
 export global AiUsageBridge {
     in property <[AiPaneData]> panes;
+    // Every card's quota rows in one list (`AiRowData.pane` says whose), so a row updates in place and its bar
+    // and number can animate; a nested model would be rebuilt with the card.
+    in property <[AiRowData]> rows;
     // Shown when no provider is.
     in property <string> empty-message;
     in property <string> refresh-glyph;
@@ -141,14 +154,21 @@ component Row inherits Rectangle {
     animate grow { delay: root.go ? root.lead : 0ms; duration: root.go ? 520ms : 0ms; easing: Ease.view; }
     // ds-allow: C# entrance timings
     animate sweep { delay: root.go ? root.lead : 0ms; duration: root.go ? 600ms : 0ms; easing: Ease.view; }
-    percent := Line {
+    // The bar eases to a new reading in 300 ms (C# `BindBar`) and flashes white while it moves.
+    property <float> shown-fill: root.data.fill;
+    // ds-allow: C# BindBar timing
+    animate shown-fill { duration: 300ms; easing: Ease.view; }
+    property <float> flash: min(abs(root.data.fill - root.shown-fill) * 0.2, 0.24);
+    percent := FlowText {
         x: 14px + root.inner-width - self.preferred-width;
         width: self.preferred-width;
-        cy: root.data.top + 7px;
+        y: root.data.top + 7px - 7px;
+        height: 14px;
         text: root.data.percent;
-        color: Midnight.ink;
-        font-weight: Midnight.bold;
-        overflow: clip;
+        cells: root.data.percent-cells;
+        progress: root.data.percent-progress;
+        size: Midnight.caption;
+        ink: Midnight.ink;
     }
     // The percentage keeps its room; a long label is elided beside it.
     Line {
@@ -168,7 +188,7 @@ component Row inherits Rectangle {
         clip: true;
         bar := Rectangle {
             x: 0px;
-            width: max(track.height * root.grow, track.width * clamp(root.data.fill / 100 * root.grow, 0, 1));
+            width: max(track.height * root.grow, track.width * clamp(root.shown-fill / 100 * root.grow, 0, 1));
             border-radius: track.height / 2;
             background: root.data.state == 0 ? Midnight.ok : root.data.state == 1 ? Midnight.warn : root.data.state == 2 ? Midnight.danger : Midnight.accent;
             clip: true;
@@ -177,6 +197,10 @@ component Row inherits Rectangle {
                 x: (root.sweep * 2 - 1) * bar.width;
                 opacity: 0.5 * min(root.sweep / 0.4, (1 - root.sweep) / 0.6);
                 background: @linear-gradient(90deg, transparent 25%, white 55%, transparent 85%);
+            }
+            Rectangle {
+                background: white;
+                opacity: root.flash;
             }
         }
     }
@@ -276,36 +300,37 @@ export component AiUsagePage {
             pane: index;
             section: 0;
             distance: 0px;
-            if pane.focal != "": Text {
+            if pane.focal != "": FlowText {
                 x: 14px;
+                width: self.preferred-width;
                 y: 30px;
-                width: inner;
                 height: 48px;
-                vertical-alignment: center;
                 text: pane.focal;
-                font-size: Midnight.display;
-                font-weight: Midnight.bold;
-                color: Midnight.ink;
-                overflow: elide;
+                cells: pane.focal-cells;
+                progress: pane.focal-progress;
+                size: Midnight.display;
+                ink: Midnight.ink;
             }
         }
-        for r[k] in pane.rows: Reveal {
-            go: AiUsageBridge.go;
-            pane: index;
-            section: 1 + k;
-            distance: 16px;
-            Row {
-                data: r;
-                inner-width: inner;
+        for r in AiUsageBridge.rows: Rectangle {
+            if r.pane == index: Reveal {
                 go: AiUsageBridge.go;
                 pane: index;
-                section: 1 + k;
+                section: 1 + r.k;
+                distance: 16px;
+                Row {
+                    data: r;
+                    inner-width: inner;
+                    go: AiUsageBridge.go;
+                    pane: index;
+                    section: 1 + r.k;
+                }
             }
         }
         Reveal {
             go: AiUsageBridge.go;
             pane: index;
-            section: 1 + pane.rows.length;
+            section: 1 + pane.row-count;
             distance: 16px;
             if pane.footer != "": Line {
                 x: 14px;

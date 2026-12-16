@@ -175,6 +175,29 @@ component FlowRow {
 
 export component TimerPage {
     property <TimerLook> look: TimerBridge.look;
+// The speaker shrinks to 0.6 in 70 ms, swaps its glyph, and pops back in 140 ms with a back ease (C#
+// `WhiteNoiseStrip.SetIcon`). `icon-muted` is the glyph on screen; it follows `look.muted` half way through.
+property <bool> want-muted: look.muted;
+property <bool> icon-muted: look.muted;
+property <bool> shrinking;
+property <float> pop: 1;
+// ds-allow: C# speaker swap 70 ms / 140 ms
+animate pop { duration: root.shrinking ? 70ms : 140ms; easing: root.shrinking ? Midnight.ease-out : Midnight.ease-pop; }
+changed want-muted => {
+    root.shrinking = true;
+    root.pop = 0.6;
+    swap-icon.running = true;
+}
+swap-icon := Timer {
+    interval: 70ms;
+    running: false;
+    triggered => {
+        self.running = false;
+        root.icon-muted = root.want-muted;
+        root.shrinking = false;
+        root.pop = 1;
+    }
+}
     // Eight 64 DIP chips spread over the 560 DIP content width.
     property <length> chip-pitch: 64px + 48px / 7;
 
@@ -515,7 +538,8 @@ export component TimerPage {
     }
 
     // Volume row: speaker, slider, sync switch.
-    if !look.muted: Path {
+    if !root.icon-muted: Path {
+        transform-scale: root.pop;
         width: 14px;
         height: 15px;
         x: 20px;
@@ -527,7 +551,8 @@ export component TimerPage {
         commands: "M3,9 H7 L12,5 V19 L7,15 H3 Z M14.2,8.2 A5,5 0 0 1 14.2,15.8 L13,14.4 A3.2,3.2 0 0 0 13,9.6 Z";
         fill: Midnight.ink2;
     }
-    if look.muted: Path {
+    if root.icon-muted: Path {
+        transform-scale: root.pop;
         width: 15px;
         height: 11.667px;
         x: 20px;
