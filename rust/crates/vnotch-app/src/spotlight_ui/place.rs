@@ -6,7 +6,8 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO,
     MonitorFromPoint, SetWindowRgn,
 };
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
@@ -59,12 +60,13 @@ impl Target {
         }
     }
 
-    /// Top-left corner in device pixels of a window `width_dip` wide: centred on the work area, about 18 % down.
+    /// Top-left corner in device pixels of a window `width_dip` wide whose panel sits `margin_dip` in from its edges:
+    /// the panel is centred on the work area, about 18 % down.
     #[must_use]
-    pub fn corner(&self, width_dip: f32) -> (i32, i32) {
+    pub fn corner(&self, width_dip: f32, margin_dip: f32) -> (i32, i32) {
         let width = (width_dip * self.scale).round() as i32;
         let work_height = (self.work.bottom - self.work.top) as f32;
-        let top_dip = MIN_TOP.max(work_height / self.scale * TOP_FRACTION);
+        let top_dip = MIN_TOP.max(work_height / self.scale * TOP_FRACTION) - margin_dip;
         (
             self.work.left + (self.work.right - self.work.left - width) / 2,
             self.work.top + (top_dip * self.scale).round() as i32,
@@ -116,8 +118,19 @@ pub fn bring_to_front(hwnd: HWND) {
     }
 }
 
+/// Clips the window to a rectangle of `width` by `height` device pixels from its top-left.
+pub fn clip_rect(hwnd: HWND, (width, height): (i32, i32)) {
+    // SAFETY: the window is live; a region the window accepts is owned by it afterwards, else it is deleted here.
+    unsafe {
+        let region = CreateRectRgn(0, 0, width, height);
+        if SetWindowRgn(hwnd, region, 1) == 0 {
+            DeleteObject(region);
+        }
+    }
+}
+
 /// Clips the window to a rounded rectangle of `width` by `height` device pixels from its top-left; `diameter` is the
-/// corner's diameter.
+/// corner's diameter. The tray menu uses it too.
 pub fn clip_rounded(hwnd: HWND, (width, height): (i32, i32), diameter: i32) {
     // SAFETY: the window is live; a region the window accepts is owned by it afterwards, else it is deleted here.
     unsafe {

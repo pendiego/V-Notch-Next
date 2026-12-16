@@ -13,7 +13,7 @@ use std::thread;
 #[cfg(windows)]
 use serde_json::json;
 #[cfg(windows)]
-use vnotch_core::spotlight::SpotlightSearchItem;
+use vnotch_core::spotlight::{SpotlightPreferencesState, SpotlightResultKind, SpotlightSearchItem};
 #[cfg(windows)]
 use vnotch_rust::events::EventQueue;
 #[cfg(windows)]
@@ -118,7 +118,12 @@ fn serve(
     queue: Arc<EventQueue<SpotlightEvent>>,
     outcomes: &Mailbox<Outcome>,
 ) {
-    let engine = match SpotlightSearchEngine::new(queue, &config_json()) {
+    // A saved file the engine cannot parse must not take the bar down: start without saved state then.
+    let started = SpotlightSearchEngine::new(Arc::clone(&queue), &config_json(true)).or_else(|e| {
+        log::error("SPOTLIGHT", &format!("saved search state ignored: {e}"));
+        SpotlightSearchEngine::new(Arc::clone(&queue), &config_json(false))
+    });
+    let engine = match started {
         Ok(engine) => Arc::new(engine),
         Err(e) => {
             log::error("SPOTLIGHT", &format!("engine unavailable: {e}"));
@@ -127,18 +132,31 @@ fn serve(
     };
     engine.warmup();
     for job in inbox {
-        handle(&engine, job, outcomes);
+        handle(&engine, &queue, job, outcomes);
     }
 }
 
 #[cfg(windows)]
-fn handle(engine: &Arc<SpotlightSearchEngine>, job: Job, outcomes: &Mailbox<Outcome>) {
+fn handle(
+    engine: &Arc<SpotlightSearchEngine>,
+    queue: &EventQueue<SpotlightEvent>,
+    job: Job,
+    outcomes: &Mailbox<Outcome>,
+) {
     match job {
-        Job::Query(text) => {
-            if let Err(e) = engine.submit_query(&text, RESULT_LIMIT) {
-                log::error("SPOTLIGHT", &format!("query failed: {e}"));
+        Job::Query(text) => match engine.submit_query(&text, RESULT_LIMIT) {
+            // An empty query lists the pinned apps, as the batch of the same generation that follows its empty answer.
+            Ok(generation) if text.trim().is_empty() => {
+                let items = pinned_items(engine);
+                let _ = queue.push(SpotlightEvent::SpotlightUpdate {
+                    generation,
+                    is_final: true,
+                    items,
+                });
             }
-        }
+            Ok(_) => {}
+            Err(e) => log::error("SPOTLIGHT", &format!("query failed: {e}")),
+        },
         Job::Run {
             item,
             reveal,
@@ -190,12 +208,55 @@ fn record(engine: &SpotlightSearchEngine, item: &SpotlightSearchItem, query: &st
 
 /// The engine's JSON configuration: the usage file under `%LOCALAPPDATA%\V-Notch`, and the default number format.
 #[cfg(windows)]
-fn config_json() -> String {
+fn config_json(persisted: bool) -> String {
     let mut config = json!({ "decimalSeparator": ".", "negativeSign": "-" });
     if let Some(dir) = local_dir() {
-        config["usagePath"] = json!(dir.join("spotlight-usage.json").display().to_string());
+        let usage = dir.join("spotlight-usage.json");
+        let prefs = dir.join("spotlight-usage.preferences.json");
+        config["usagePath"] = json!(usage.display().to_string());
+        config["prefsPath"] = json!(prefs.display().to_string());
+        // The engine takes saved launch history and pinned apps inline; it does not read the files itself.
+        if persisted {
+            for (key, path) in [("usage", &usage), ("preferences", &prefs)] {
+                if let Some(saved) = std::fs::read_to_string(path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                {
+                    config[key] = saved;
+                }
+            }
+        }
     }
     config.to_string()
+}
+
+/// The pinned apps of the saved preferences, shown while the query is empty.
+#[cfg(windows)]
+fn pinned_items(engine: &SpotlightSearchEngine) -> Vec<SpotlightSearchItem> {
+    let Ok(state) = engine.prefs_command(0, "{}") else {
+        return Vec::new();
+    };
+    let Ok(state) = serde_json::from_str::<SpotlightPreferencesState>(&state) else {
+        return Vec::new();
+    };
+    state
+        .apps
+        .into_iter()
+        .filter(|app| app.pinned && !app.target.trim().is_empty())
+        .take(usize::try_from(RESULT_LIMIT).unwrap_or_default())
+        .map(|app| {
+            let id = if app.id.is_empty() {
+                format!("app:{}", app.target)
+            } else {
+                app.id
+            };
+            let mut item =
+                SpotlightSearchItem::new(id, SpotlightResultKind::Application, app.title, app.target);
+            item.icon_path = app.icon_path;
+            item.is_pinned = true;
+            item
+        })
+        .collect()
 }
 
 /// The Linux stand-in for the Windows search engine, which is not ported: it never starts.

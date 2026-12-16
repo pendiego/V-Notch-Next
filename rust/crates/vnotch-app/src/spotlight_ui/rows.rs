@@ -3,6 +3,7 @@
 //!
 //! Pure: translation comes in as a function, so the rules are testable without the locale service.
 
+use vnotch_core::foundation::controls::highlighted_text_fill_mask_utf8;
 use vnotch_core::spotlight::{
     SpotlightResultKind, SpotlightSearchItem, requires_system_confirmation,
 };
@@ -206,9 +207,81 @@ pub fn system_glyph(target: &str) -> char {
     }
 }
 
+/// One run of a title: `hit` when the query matches it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// The run's text.
+    pub text: String,
+    /// Whether the query matches the run.
+    pub hit: bool,
+}
+
+/// `title` cut into runs at the places every space-separated word of `query` matches, ignoring case; empty when no
+/// word matches (the title is then drawn whole).
+#[must_use]
+pub fn title_parts(title: &str, query: &str) -> Vec<Part> {
+    let mut mask = vec![0u8; title.encode_utf16().count()];
+    if !matches!(highlighted_text_fill_mask_utf8(title, query, &mut mask), Ok((true, _))) {
+        return Vec::new();
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    let mut unit = 0;
+    for ch in title.chars() {
+        let hit = mask[unit] != 0;
+        unit += ch.len_utf16();
+        match parts.last_mut() {
+            Some(last) if last.hit == hit => last.text.push(ch),
+            _ => parts.push(Part {
+                text: ch.to_string(),
+                hit,
+            }),
+        }
+    }
+    parts
+}
+
+/// The rest of `title` after `query` when the title starts with the query (ignoring case) and is longer: the dim
+/// inline completion.
+#[must_use]
+pub fn completion<'a>(query: &str, title: &'a str) -> Option<&'a str> {
+    if query.is_empty() {
+        return None;
+    }
+    let (cut, _) = title.char_indices().nth(query.chars().count())?;
+    (title[..cut].to_lowercase() == query.to_lowercase()).then(|| &title[cut..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_mark_every_matching_word_and_skip_unmatched_titles() {
+        let parts = title_parts("Visual Studio Code", "co vis");
+        let shown: Vec<(&str, bool)> = parts.iter().map(|p| (p.text.as_str(), p.hit)).collect();
+        assert_eq!(
+            shown,
+            [("Vis", true), ("ual Studio ", false), ("Co", true), ("de", false)]
+        );
+        assert!(title_parts("Calculator", "zzz").is_empty());
+        assert!(title_parts("Calculator", "  ").is_empty());
+    }
+
+    #[test]
+    fn parts_keep_wide_characters_whole() {
+        let parts = title_parts("𝒜 café", "caf");
+        assert_eq!(parts.iter().map(|p| p.text.as_str()).collect::<String>(), "𝒜 café");
+        assert!(parts.iter().any(|p| p.hit && p.text == "caf"));
+    }
+
+    #[test]
+    fn completion_is_the_title_tail_only_for_a_longer_title_with_the_query_as_prefix() {
+        assert_eq!(completion("vis", "Visual Studio"), Some("ual Studio"));
+        assert_eq!(completion("VISUAL STUDIO", "Visual Studio"), None);
+        assert_eq!(completion("x", "Visual"), None);
+        assert_eq!(completion("", "Visual"), None);
+        assert_eq!(completion("é", "École"), Some("cole"));
+    }
 
     fn identity(key: &str) -> String {
         key.to_owned()

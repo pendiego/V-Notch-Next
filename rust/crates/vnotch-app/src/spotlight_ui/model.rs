@@ -28,7 +28,7 @@ use super::engine::{Debounce, Engine, Outcome, Stale};
 use super::icons::Icons;
 use super::layout;
 use super::list::List;
-use super::rows::{Icon, Row, chip_label, confirm_key};
+use super::rows::{Icon, Row, chip_label, completion, confirm_key};
 
 /// Quiet time after the last keystroke before a query is sent.
 const DEBOUNCE_MS: f64 = 60.0;
@@ -40,6 +40,25 @@ const CLOSE_MS: f64 = 160.0;
 const SEARCHING_GRACE_MS: f64 = 250.0;
 /// Rows scrolled per wheel notch.
 const WHEEL_ROWS: f32 = 3.0;
+/// Shortest time between two shakes.
+const SHAKE_COOLDOWN_MS: f64 = 350.0;
+/// Duration of the shake.
+const SHAKE_MS: f64 = 320.0;
+/// Sideways offsets of the shake in DIPs, evenly spread over its duration.
+const SHAKE_OFFSETS: [f32; 6] = [0.0, -10.0, 8.0, -5.0, 2.0, 0.0];
+
+/// Offset of the panel `elapsed_ms` into a shake: linear between the keyframes, zero before and after.
+#[must_use]
+pub fn shake_offset(elapsed_ms: f64) -> f32 {
+    if !(0.0..SHAKE_MS).contains(&elapsed_ms) {
+        return 0.0;
+    }
+    let at = (elapsed_ms / SHAKE_MS) as f32 * (SHAKE_OFFSETS.len() - 1) as f32;
+    let i = at.floor() as usize;
+    let (from, to) = (SHAKE_OFFSETS[i], SHAKE_OFFSETS[i + 1]);
+    from + (to - from) * (at - i as f32)
+}
+
 /// Most engine messages taken from the queue per tick.
 #[cfg(windows)]
 const DRAIN_MAX: usize = 256;
@@ -136,6 +155,15 @@ pub struct Spotlight {
     search_url: String,
     chip: Option<String>,
     pending: bool,
+    /// The query the shown rows answer, for highlighting; the completion also waits for it.
+    published_query: String,
+    /// Whether the rows answer the current query, so the first row may complete it.
+    rows_current: bool,
+    /// Enter pressed while the search ran: run the first result when it arrives, for this query.
+    pending_launch: Option<String>,
+    /// When the running shake started, and when the last one did, in `now_ms` time.
+    shake_at: f64,
+    last_shake: f64,
     /// When the search in flight started, in `now_ms` time.
     searching_since: f64,
     activated: bool,
@@ -168,6 +196,11 @@ impl Spotlight {
             search_url: String::new(),
             chip: None,
             pending: false,
+            published_query: String::new(),
+            rows_current: false,
+            pending_launch: None,
+            shake_at: f64::NEG_INFINITY,
+            last_shake: f64::NEG_INFINITY,
             searching_since: 0.0,
             activated: false,
             hide_requested: false,
@@ -222,6 +255,9 @@ impl Spotlight {
         self.pending = false;
         self.debounce.cancel();
         self.activated = false;
+        self.rows_current = false;
+        self.pending_launch = None;
+        self.shake_at = f64::NEG_INFINITY;
         self.hide_requested = false;
         self.rows_rev += 1;
         if !self.closing {
@@ -250,6 +286,8 @@ impl Spotlight {
             return;
         }
         text.clone_into(&mut self.query);
+        self.rows_current = false;
+        self.pending_launch = None;
         self.disarm();
         self.list.reset();
         if !self.pending {
@@ -316,11 +354,9 @@ impl Spotlight {
         }
     }
 
-    /// The pointer entered the row in on-screen `slot`.
-    pub fn hover(&mut self, slot: usize) {
-        if slot < self.slots() {
-            self.select_slot(slot);
-        }
+    /// The pointer pressed the transparent margin around the panel: close the bar.
+    pub const fn dismiss(&mut self) {
+        self.hide_requested = true;
     }
 
     /// The wheel moved `lines` notches (positive is away from the user).
@@ -351,9 +387,54 @@ impl Spotlight {
         self.sync_gate();
     }
 
+    /// Enter with no row: wait for the running search to answer, or shake when there is nothing to wait for.
+    fn no_target(&mut self) {
+        if self.query.trim().is_empty() {
+            return;
+        }
+        if self.pending {
+            self.pending_launch = Some(self.query.clone());
+        } else {
+            self.shake();
+        }
+    }
+
+    /// Starts a shake of the panel, unless one started within the cooldown.
+    fn shake(&mut self) {
+        let now = now_ms();
+        if now - self.last_shake >= SHAKE_COOLDOWN_MS {
+            self.last_shake = now;
+            self.shake_at = now;
+        }
+    }
+
+    /// Sideways offset of the panel in DIPs: non-zero while it shakes.
+    #[must_use]
+    pub fn shake_x(&self) -> f32 {
+        shake_offset(now_ms() - self.shake_at)
+    }
+
+    /// The dim tail after the typed text, and the whole title it completes: the top result's title when it starts
+    /// with the query.
+    #[must_use]
+    pub fn completion(&self) -> Option<(&str, &str)> {
+        if !self.rows_current {
+            return None;
+        }
+        let title = self.rows.first()?.title.as_str();
+        completion(&self.query, title).map(|tail| (tail, title))
+    }
+
+    /// The query the shown rows answer.
+    #[must_use]
+    pub fn published_query(&self) -> &str {
+        &self.published_query
+    }
+
     /// Runs the selected row, or arms its confirmation when the action is destructive.
     fn activate(&mut self, reveal: bool) {
         let Some(row) = self.selected_row().cloned() else {
+            self.no_target();
             return;
         };
         if row.needs_confirmation() {
@@ -456,7 +537,26 @@ impl Spotlight {
         self.list.set_len(self.rows.len());
         self.pending = !is_final;
         self.rows_rev += 1;
+        self.published_query.clone_from(&query);
+        self.rows_current = true;
         self.sync_gate();
+        self.run_pending_launch(is_final);
+    }
+
+    /// A fast type-and-Enter runs the first real result once it arrives; at the end of the search it runs the browser
+    /// entry or, with no row at all, shakes.
+    fn run_pending_launch(&mut self, is_final: bool) {
+        if self.pending_launch.as_deref() != Some(self.query.as_str()) {
+            return;
+        }
+        let found = self.rows.iter().any(|row| row.item().is_some());
+        if found || (is_final && !self.rows.is_empty()) {
+            self.pending_launch = None;
+            self.activate(false);
+        } else if is_final {
+            self.pending_launch = None;
+            self.shake();
+        }
     }
 
     fn on_outcome(&mut self, outcome: Outcome) {
@@ -465,6 +565,7 @@ impl Spotlight {
             Outcome::Failed(label) => {
                 let message = fill(&tr("spotlight.launchFailed"), &[label.as_str()]);
                 self.status = Some((message, Tone::Danger));
+                self.shake();
             }
         }
     }
@@ -651,7 +752,8 @@ mod tests {
         assert_eq!(Key::from_code(1), Some(Key::Escape));
         assert_eq!(Key::from_code(10), Some(Key::End));
         assert_eq!(Key::from_code(0), None);
-        assert_eq!(Key::from_code(11), None);
+        assert_eq!(Key::from_code(11), Some(Key::Digit(1)));
+        assert_eq!(Key::from_code(20), None);
     }
 
     #[test]
@@ -714,6 +816,48 @@ mod tests {
         assert!(b.empty_message().is_some());
         assert_eq!(b.slots(), 1);
         assert_eq!(b.selected_slot(), None);
+    }
+
+    #[test]
+    fn the_shake_runs_the_keyframes_then_rests() {
+        assert!(shake_offset(-1.0).abs() < f32::EPSILON);
+        assert!(shake_offset(0.0).abs() < f32::EPSILON);
+        assert!((shake_offset(64.0) + 10.0).abs() < 1e-3);
+        assert!((shake_offset(128.0) - 8.0).abs() < 1e-3);
+        assert!((shake_offset(96.0) + 1.0).abs() < 1e-3);
+        assert!(shake_offset(320.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn enter_on_nothing_shakes_once_per_cooldown_and_waits_while_searching() {
+        let mut b = bar();
+        b.search_url.clear();
+        b.activate(false);
+        assert!(b.shake_x().abs() < f32::EPSILON, "an empty query does not shake");
+        b.edited("zzz");
+        b.activate(false);
+        assert_eq!(b.pending_launch.as_deref(), Some("zzz"));
+        b.set_results(Vec::new(), true);
+        assert!(b.pending_launch.is_none());
+        assert!(b.shake_at.is_finite(), "the finished empty search shook");
+        let first = b.shake_at;
+        b.shake();
+        assert!((b.shake_at - first).abs() < f64::EPSILON, "the cooldown holds");
+    }
+
+    #[test]
+    fn the_top_title_completes_the_query_only_for_its_own_rows() {
+        use vnotch_core::spotlight::SpotlightResultKind::Application;
+        let mut b = bar();
+        b.edited("vis");
+        assert_eq!(b.completion(), None);
+        b.set_results(
+            vec![SpotlightSearchItem::new("a", Application, "Visual Studio", "a")],
+            true,
+        );
+        assert_eq!(b.completion(), Some(("ual Studio", "Visual Studio")));
+        b.edited("visu");
+        assert_eq!(b.completion(), None, "stale rows do not complete a newer query");
     }
 
     #[test]
