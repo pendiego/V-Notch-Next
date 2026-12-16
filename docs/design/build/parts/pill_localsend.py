@@ -1,4 +1,4 @@
-"""LocalSend send pills (Pill/send-*): the folded pill while a tray item goes to a phone (ENVIO_LOCALSEND_PLAN.md).
+"""LocalSend send pills (Pill/send-*): the folded pill while a tray item goes to a phone (docs/plans/envio-localsend.md).
 Same frame, width, inset and baseline as Pill/download, so the notch does not resize between states. The leading chip
 carries the state glyph (phone = waiting, arrow = sending, check = sent, cross = failed) and the words repeat it, so no
 state rests on colour alone. The alias elides with an ellipsis when it would run into the trailing content."""

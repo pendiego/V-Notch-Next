@@ -1,6 +1,6 @@
 """LocalSend in the clipboard tray, "Midnight" language: the card menu with its "Send to <alias>" group (and the Private
 variant without it), and the status toast of each send state. Built on win_capture_overlays (menu metrics, toast strip,
-notch page) and overlays (glyph fitting). Strings: section 6 of ENVIO_LOCALSEND_PLAN.md, used verbatim until they are in
+notch page) and overlays (glyph fitting). Strings: section 6 of docs/plans/envio-localsend.md, used verbatim until they are in
 Locales/en.json (then the NEW table below goes away).
 Device names are sample aliases. The phone glyph is the app's DEV_PHONE; the tablet is drawn (no tablet glyph exists)."""
 import math, os, re, sys
