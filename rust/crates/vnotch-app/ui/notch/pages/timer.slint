@@ -12,6 +12,7 @@ export struct TimerLook {
     running: bool,
     reset-scale: float,
     start-scale: float,
+    speaker-scale: float,
     stepper-alpha: float,
     // Hover glow of the step buttons, 0..1.
     plus-hover: float,
@@ -539,7 +540,7 @@ swap-icon := Timer {
 
     // Volume row: speaker, slider, sync switch.
     if !root.icon-muted: Path {
-        transform-scale: root.pop;
+        transform-scale: root.pop * look.speaker-scale;
         width: 14px;
         height: 15px;
         x: 20px;
@@ -552,7 +553,7 @@ swap-icon := Timer {
         fill: Midnight.ink2;
     }
     if root.icon-muted: Path {
-        transform-scale: root.pop;
+        transform-scale: root.pop * look.speaker-scale;
         width: 15px;
         height: 11.667px;
         x: 20px;

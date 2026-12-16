@@ -1,6 +1,7 @@
 import { Midnight } from "../theme/midnight.slint";
 import { MButton } from "../theme/components.slint";
-// The translation window in the Midnight language (board parts/win_spotlight_translation.py), 560 x 372 DIPs.
+// The translation window in the Midnight language (board parts/win_spotlight_translation.py), a 560 x 372 DIP panel
+// (the result card grows with its text) inside a 26 DIP transparent margin for the shadow (C# `TranslationWindow.xaml`).
 export global TranslationBridge {
     // Enter: translate this text.
     callback submit(string);
@@ -21,6 +22,10 @@ export global TranslationBridge {
     // A row of the language list, by its index in `source-options` / `target-options`.
     callback pick-source(int);
     callback pick-target(int);
+    // The window's height in DIPs changed (the result card morphs): Rust resizes the native window.
+    callback resized(length);
+    // The header was pressed: Rust starts a native window drag.
+    callback drag();
 }
 
 // A button as wide as its label needs, up to `limit`.
@@ -203,9 +208,27 @@ export component TranslationWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    width: 560px;
-    height: 372px;
+    // Rust resizes the window to `total-h` (see `resized`); these are the size of an empty result.
+    width: 612px;
+    height: 424px;
     default-font-family: Midnight.font;
+
+    // The transparent margin that holds the drop shadow (C# `PopupSurface` Margin 26).
+    property <length> margin: 26px;
+    // The result viewport wanted by the text: 56 DIPs for a short one, up to 260 (C# `ResultScroll` MaxHeight).
+    property <length> result-want: root.has-result && !root.has-card ? min(260px, max(56px, measure-result.preferred-height)) : 56px;
+    // The viewport as shown: it morphs to the wanted height (C# `TranslationHeightHost`: 220 ms CubicEase out).
+    property <length> result-h: root.result-want;
+    // ds-allow: C# TranslationHeightHost 220 ms CubicEase out
+    animate result-h { duration: 220ms; easing: cubic-bezier(0.215, 0.61, 0.355, 1); }
+    // How far everything under the result card has moved down.
+    property <length> dy: root.result-h - 56px;
+    // Height of the panel and of the window.
+    out property <length> panel-h: 372px + root.dy;
+    out property <length> total-h: root.panel-h + 2 * root.margin;
+    changed total-h => {
+        TranslationBridge.resized(root.total-h);
+    }
 
     out property <bool> glyph-shown: root.tone != 0 || root.status-ready;
 
@@ -232,13 +255,45 @@ export component TranslationWindow inherits Window {
             self.running = false;
         }
     }
+    // Measures the result at the width the card gives it.
+    measure-result := Text {
+        visible: false;
+        width: 492px;
+        text: root.result;
+        wrap: word-wrap;
+        font-size: root.result-long ? Midnight.body : Midnight.title;
+        font-weight: Midnight.bold;
+    }
+
     Rectangle {
-        x: (root.intro - 1) * 24px - root.exit * 10px;
+        x: root.margin + (root.intro - 1) * 24px - root.exit * 10px;
+        y: root.margin;
+        width: 560px;
+        height: root.panel-h;
         opacity: root.intro * (1 - root.exit);
         Rectangle {
             // ds-allow: translation window corner, one-off
             border-radius: 22px;
             background: Midnight.notch.with-alpha(0.98);
+            // C# `PopupShadowBorder`: black, blur 24, depth 6 down, 0.65.
+            // ds-allow: C# translation popup shadow
+            drop-shadow-color: #000000a6;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 6px;
+        }
+
+        // Dragging the header moves the window (C# `TranslationDragHandle`, size-all cursor).
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 44px;
+            mouse-cursor: MouseCursor.move;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    TranslationBridge.drag();
+                }
+            }
         }
 
         // Header.
@@ -427,7 +482,7 @@ export component TranslationWindow inherits Window {
             x: Midnight.pad;
             y: 212px;
             width: parent.width - 2 * Midnight.pad;
-            height: 92px;
+            height: 36px + root.result-h;
             border-radius: Midnight.r-md;
             background: root.has-result || root.translating ? Midnight.s2 : transparent;
             border-width: root.has-result || root.translating ? 0px : Midnight.bw;
@@ -490,7 +545,7 @@ export component TranslationWindow inherits Window {
                 x: 14px;
                 y: 30px;
                 width: parent.width - 28px;
-                height: 56px;
+                height: root.result-h;
                 clip: true;
                 flick := Flickable {
                     // Scrolls back to the top for every new result.
@@ -613,7 +668,7 @@ export component TranslationWindow inherits Window {
         Path {
             visible: root.glyph-shown;
             x: Midnight.pad;
-            y: 311px;
+            y: 311px + root.dy;
             width: 14px;
             height: 14px;
             viewbox-width: 24;
@@ -628,7 +683,7 @@ export component TranslationWindow inherits Window {
 
         Text {
             x: Midnight.pad + (root.glyph-shown ? 22px : 0px);
-            y: 310px;
+            y: 310px + root.dy;
             width: parent.width - 2 * Midnight.pad - (root.glyph-shown ? 22px : 0px);
             height: 16px;
             text: root.status;
@@ -641,7 +696,7 @@ export component TranslationWindow inherits Window {
         // Footer: the model actions on the left, Copy (or Translate) and Close on the right.
         right-actions := HorizontalLayout {
             x: parent.width - Midnight.pad - self.preferred-width;
-            y: 332px;
+            y: 332px + root.dy;
             height: 28px;
             spacing: Midnight.sp-8;
 
@@ -673,7 +728,7 @@ export component TranslationWindow inherits Window {
 
         HorizontalLayout {
             x: Midnight.pad;
-            y: 332px;
+            y: 332px + root.dy;
             height: 28px;
             spacing: Midnight.sp-8;
             alignment: start;
@@ -698,7 +753,7 @@ export component TranslationWindow inherits Window {
             property <[string]> options: root.popup == 1 ? root.source-options : root.target-options;
             property <int> chosen: root.popup == 1 ? root.source-index : root.target-index;
 
-            x: root.popup == 1 ? Midnight.pad : root.width - Midnight.pad - 240px;
+            x: root.popup == 1 ? Midnight.pad : parent.width - Midnight.pad - 240px;
             y: 100px;
             width: 240px;
             height: 232px;
