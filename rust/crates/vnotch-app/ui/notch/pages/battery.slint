@@ -76,6 +76,7 @@ component Row {
     property <length> text-left: 38px;
     property <length> text-width: col-width - text-left;
     property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+    animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
 
     Rectangle {
         x: 0px;
@@ -84,6 +85,7 @@ component Row {
         height: 28px;
         border-radius: Midnight.r-md;
         background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+        animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
     }
     Glyph {
         x: 6px;
@@ -146,6 +148,7 @@ component Row {
         y: 24px;
         width: text-width;
         value: max(0, data.fill);
+        animated: true;
         fill: data.fill < 0 ? transparent : data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
     }
 }
@@ -156,6 +159,7 @@ component WideRow {
     in property <BatteryRowData> data;
     in property <bool> hero;
     property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+    animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
     property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
     property <length> pad: hero ? Midnight.sp-16 : Midnight.sp-8;
     property <length> badge: hero ? 44px : 26px;
@@ -175,6 +179,7 @@ component WideRow {
         height: root.badge;
         border-radius: self.height / 2;
         background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+        animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
     }
     Glyph {
         x: root.pad + (root.badge - self.width) / 2;
@@ -234,6 +239,7 @@ component WideRow {
         width: root.hero ? root.width - 2 * root.pad : root.width - root.text-left - root.pad;
         height: root.hero ? 6px : 4px;
         value: max(0, data.fill);
+        animated: true;
         fill: data.fill < 0 ? transparent : root.bar-ink;
     }
 }

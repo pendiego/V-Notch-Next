@@ -118,6 +118,8 @@ export component MSlider inherits Rectangle {
 export component MProgress inherits Rectangle {
     in property <float> value;
     in property <color> fill: Midnight.accent;
+    // A reading's bar: the fill follows a new value over 300 ms and a new tone over 200 ms (C# battery fill).
+    in property <bool> animated: false;
 
     height: 4px;
     border-radius: self.height / 2;
@@ -127,6 +129,8 @@ export component MProgress inherits Rectangle {
         width: max(root.height, root.width * clamp(root.value, 0, 1));
         border-radius: root.height / 2;
         background: root.fill;
+        animate width { duration: root.animated ? Midnight.dur-fill : Midnight.dur-none; easing: Midnight.ease-in-out; }
+        animate background { duration: root.animated ? Midnight.dur-tone : Midnight.dur-none; easing: Midnight.ease-in-out; }
     }
 }
 
