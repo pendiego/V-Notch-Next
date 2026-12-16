@@ -229,6 +229,8 @@
   "localsend.cancel": "Cancelar",
   "localsend.pickDevice": "Escolha um dispositivo primeiro",
   "localsend.dropHint": "Ou solte arquivos aqui",
+  "localsend.dropTo": "Solte para enviar para {0}",
+  "localsend.dropOnDevice": "Arraste até um dispositivo para escolher",
   "localsend.emptyClipboard": "Nada para enviar na área de transferência",
   "localsend.chooseTitle": "Escolher arquivos para enviar",
   "localsend.cancelled": "Envio para {0} cancelado",

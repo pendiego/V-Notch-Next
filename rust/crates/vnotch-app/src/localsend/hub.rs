@@ -190,6 +190,11 @@ impl Hub {
         let mut i = lock(&shared.inner);
         if shared.refresh(&mut i) && (force || i.tried.is_none_or(|at| at.elapsed() >= RETRY)) {
             i.tried = Some(Instant::now());
+            if i.discovery.as_ref().is_some_and(Discovery::moved) {
+                i.discovery = None;
+                i.phones.clear();
+                shared.bump();
+            }
             if i.discovery.is_none() {
                 match (shared.start)() {
                     Ok(discovery) => {
@@ -677,5 +682,22 @@ mod tests {
         );
         assert_eq!(DeviceKind::parse(Some("toaster")), DeviceKind::Unknown);
         assert_eq!(DeviceKind::parse(None), DeviceKind::Unknown);
+    }
+
+    #[test]
+    fn a_send_queued_for_a_device_of_the_old_network_fails_on_the_new_one() {
+        let heard = |fingerprint: &str| {
+            let mut store = super::super::Store::default();
+            let info = DeviceInfo {
+                fingerprint: fingerprint.to_owned(),
+                ..DeviceInfo::default()
+            };
+            store.upsert(&info, Ipv4Addr::LOCALHOST);
+            store.recent()
+        };
+        let home = heard("phone-a");
+        let hub = seeded();
+        lock(&hub.shared.inner).phones = heard("phone-b");
+        assert_eq!(begin(&hub, home[0].id, text(), "hi".to_owned(), None), Err(GONE));
     }
 }

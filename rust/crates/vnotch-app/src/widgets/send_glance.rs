@@ -1,19 +1,42 @@
 //! The folded pill while a tray item goes to a phone over LocalSend (board `Pill/send-*`): the download card's frame,
-//! width and text column, a 24 DIP chip with the state glyph (phone = waiting, arrow = sending, check = sent, cross =
-//! failed), and words that repeat the state, so no state rests on colour alone.
+//! width and text column, a 24 DIP chip holding the LocalSend logo, and words that repeat the state, so no state rests
+//! on colour or motion alone.
+//!
+//! The logo turns slowly while waiting (the dots pulse in turn) and faster while sending (a thin ring around the chip
+//! shows the percent). Done pops a green check badge onto the chip; failed pops a red cross and shakes the chip. With
+//! `Motion::still` nothing turns, pulses or shakes and the badge sits at full size.
 
-use crate::widgets::canvas::shim::{RectF, Result};
+use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result, Vector2};
 
 use super::canvas::Canvas;
 use super::pill_layout::{INSET_DIP, mid_y};
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::localsend::{SendPill, SendState};
 use crate::{i18n, icon_data, theme};
+use std::f32::consts::TAU;
 
 /// The state chip's diameter, in DIPs.
 const CHIP_DIP: f32 = 24.0;
-/// The glyph box inside the chip, in DIPs.
-const GLYPH_DIP: f32 = 12.0;
+/// The logo's box inside the chip, in DIPs.
+const GLYPH_DIP: f32 = 14.0;
+/// LocalSend's teal (`Ls.teal` in `ui/notch/pages/localsend.slint`).
+const LOCALSEND_TEAL: Color = Color(0x26, 0xA6, 0x9A, 255);
+/// One turn of the logo while waiting and while sending, in ms.
+const SPIN_WAIT_MS: f64 = 2400.0;
+const SPIN_SEND_MS: f64 = 1200.0;
+/// The waiting dots' pulse cycle, in ms.
+const DOT_CYCLE_MS: f64 = 1200.0;
+/// The progress ring's width, in DIPs; it sits flush outside the chip.
+const RING_DIP: f32 = 1.5;
+/// The badge's centre offset from the chip's centre, and its radius, in DIPs.
+const BADGE_OFFSET_DIP: f32 = 8.0;
+const BADGE_R_DIP: f32 = 5.0;
+/// The badge pop (0 to 1.15 to 1) and the failed shake, in ms.
+pub const POP_MS: f64 = 320.0;
+pub const SHAKE_MS: f64 = 420.0;
+/// The shake's amplitude in DIPs and its swings.
+const SHAKE_DIP: f32 = 3.0;
+const SHAKE_SWINGS: f32 = 3.0;
 /// Between groups, in DIPs.
 const GAP_DIP: f32 = 12.0;
 /// Between an icon and its word, in DIPs.
@@ -30,10 +53,113 @@ const BAR_DIP: f32 = 3.0;
 const DOT_R_DIP: f32 = 2.0;
 const DOT_PITCH_DIP: f32 = 6.0;
 const DOTS_DIP: f32 = 16.0;
-/// Arrow up onto a tray, on a 24 unit canvas.
-const SEND: &str = "M12 15V3 M6 9l6-6 6 6 M19 21H5";
+/// Check and cross strokes on a 24 unit canvas.
 const CHECK: &str = "M5,12.5 L10,17.5 L19,7.5";
 const CROSS: &str = "M7,7 L17,17 M17,7 L7,17";
+
+/// How the send chip moves this frame.
+#[derive(Debug, Clone, Copy)]
+pub struct Motion {
+    /// The clock, in ms.
+    pub now_ms: f64,
+    /// How long the current state has lasted, in ms.
+    pub elapsed_ms: f64,
+    /// Reduced motion or battery saver: draw the end pose.
+    pub still: bool,
+}
+
+/// Whether `state` moves `elapsed_ms` after it began (so the pill wants frames).
+#[must_use]
+pub fn animating(state: SendState, elapsed_ms: f64) -> bool {
+    match state {
+        SendState::Waiting | SendState::Progress(_) => true,
+        SendState::Done => elapsed_ms < POP_MS,
+        SendState::Failed => elapsed_ms < SHAKE_MS,
+    }
+}
+
+/// The badge's scale `t_ms` after the state began: 0 to 1.15 over the first 60%, settling to 1.
+fn pop_scale(t_ms: f64) -> f32 {
+    let t = pop_fraction(t_ms);
+    let ease = |x: f32| 1.0 - (1.0 - x) * (1.0 - x);
+    if t >= 1.0 {
+        1.0
+    } else if t < 0.6 {
+        1.15 * ease(t / 0.6)
+    } else {
+        1.15 - 0.15 * ease((t - 0.6) / 0.4)
+    }
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "a clamped 0..=1 fraction")]
+fn pop_fraction(t_ms: f64) -> f32 {
+    (t_ms / POP_MS).clamp(0.0, 1.0) as f32
+}
+
+/// The chip's horizontal offset in DIPs `t_ms` after a failure: a decaying sine.
+#[allow(clippy::cast_possible_truncation, reason = "a clamped 0..=1 fraction")]
+fn shake_dx(t_ms: f64) -> f32 {
+    let t = (t_ms / SHAKE_MS).clamp(0.0, 1.0) as f32;
+    SHAKE_DIP * (TAU * SHAKE_SWINGS * t).sin() * (1.0 - t)
+}
+
+/// Where `ms` falls in a cycle of `period` ms, 0 to 1.
+#[allow(clippy::cast_possible_truncation, reason = "a 0..=1 fraction")]
+fn cycle(ms: f64, period: f64) -> f32 {
+    (ms.rem_euclid(period) / period) as f32
+}
+
+/// The LocalSend logo fitted to `glyph` (a square) and turned `turn` (0 to 1) about its centre.
+fn logo(cx: &dyn Canvas, centre: (f32, f32), glyph: f32, turn: f32) -> Result<()> {
+    let Some((x0, y0, x1, y1)) = cx.path_bounds(icon_data::NAV_LOCALSEND) else {
+        return Ok(());
+    };
+    let (w, h) = (x1 - x0, y1 - y0);
+    if w <= 0.0 || h <= 0.0 {
+        return Ok(());
+    }
+    let k = (glyph / w).min(glyph / h);
+    let fit = Matrix3x2 {
+        M11: k,
+        M12: 0.0,
+        M21: 0.0,
+        M22: k,
+        M31: centre.0 - (x0 + x1) / 2.0 * k,
+        M32: centre.1 - (y0 + y1) / 2.0 * k,
+    };
+    let spin = Matrix3x2::rotation_around(
+        turn * 360.0,
+        Vector2 {
+            X: centre.0,
+            Y: centre.1,
+        },
+    );
+    let paint = crate::icons::PathPaint {
+        fill: Some(LOCALSEND_TEAL),
+        stroke: None,
+    };
+    cx.path(icon_data::NAV_LOCALSEND, fit * spin, &paint)
+}
+
+/// The done or failed badge at the chip's lower right, `scale` times its size.
+fn badge(cx: &dyn Canvas, chip: (f32, f32), s: f32, (data, color, scale): (&str, Color, f32)) -> Result<()> {
+    if scale <= 0.0 {
+        return Ok(());
+    }
+    let centre = (
+        chip.0 + BADGE_OFFSET_DIP * s,
+        chip.1 + BADGE_OFFSET_DIP * s,
+    );
+    let r = BADGE_R_DIP * s * scale;
+    cx.circle(centre, r + 1.0 * s * scale, theme::SURFACE_2)?;
+    cx.circle(centre, r, color)?;
+    let g = r * 1.2;
+    cx.icon_stroke(
+        data,
+        (centre.0 - g / 2.0, centre.1 - g / 2.0, g, g),
+        (1.4 * s * scale, Color(255, 255, 255, 255)),
+    )
+}
 
 /// Draws `pill` in the folded pill `area` (window pixels).
 ///
@@ -41,27 +167,46 @@ const CROSS: &str = "M7,7 L17,17 M17,7 L7,17";
 /// Returns the failing painter call.
 #[allow(
     clippy::too_many_lines,
-    reason = "the four board states side by side, each a few calls"
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the four board states side by side, each a few calls; the dot alpha is within 90..=255"
 )]
-pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill) -> Result<()> {
+pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
-    let chip = (area.left + (INSET_DIP + CHIP_DIP / 2.0) * s, mid);
+    let Motion {
+        now_ms,
+        elapsed_ms,
+        still,
+    } = motion;
+    let dx = if still || pill.state != SendState::Failed {
+        0.0
+    } else {
+        shake_dx(elapsed_ms) * s
+    };
+    let chip = (area.left + (INSET_DIP + CHIP_DIP / 2.0) * s + dx, mid);
     cx.circle(chip, CHIP_DIP / 2.0 * s, theme::SURFACE_2)?;
     let g = GLYPH_DIP * s;
-    let glyph = (chip.0 - g / 2.0, chip.1 - g / 2.0, g, g);
+    let spin = |period: f64| if still { 0.0 } else { cycle(now_ms, period) };
+    let pop = if still { 1.0 } else { pop_scale(elapsed_ms) };
     let name_x = area.left + (INSET_DIP + CHIP_DIP + GAP_DIP) * s;
     let right = area.right - INSET_DIP * s;
     let accent = theme::accent();
     match pill.state {
         SendState::Waiting => {
-            cx.icon(icon_data::DEV_PHONE, glyph, theme::INK)?;
+            logo(cx, chip, g, spin(SPIN_WAIT_MS))?;
             let word = i18n::tr("clipboard.sendWaitingShort");
             let word_w = cx.text_width(&caption(&word, s))?;
             let dots_x = right - word_w - (GAP_IN_DIP + DOTS_DIP) * s;
             for i in 0..3u8 {
                 let x = dots_x + (DOT_R_DIP + DOT_PITCH_DIP * f32::from(i)) * s;
-                cx.circle((x, mid), DOT_R_DIP * s, accent)?;
+                let wave = if still {
+                    1.0
+                } else {
+                    0.5 + 0.5 * (TAU * (cycle(now_ms, DOT_CYCLE_MS) - f32::from(i) / 3.0)).cos()
+                };
+                let ink = Color(accent.0, accent.1, accent.2, 90 + (165.0 * wave) as u8);
+                cx.circle((x, mid), DOT_R_DIP * s * (0.7 + 0.4 * wave), ink)?;
             }
             text(cx, &caption(&word, s), (right, mid), (Anchor::Right, None))?;
             body(
@@ -72,7 +217,10 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill) -> Result<()> {
             )
         }
         SendState::Progress(pct) => {
-            cx.icon_stroke(SEND, glyph, (1.3 * s, accent))?;
+            logo(cx, chip, g, spin(SPIN_SEND_MS))?;
+            let ring = ((chip), (CHIP_DIP / 2.0 + RING_DIP / 2.0) * s, RING_DIP * s);
+            cx.ring_arc(ring, 1.0, theme::TRACK)?;
+            cx.ring_arc(ring, f32::from(pct.min(100)) / 100.0, accent)?;
             let line = mid - LINE_UP_DIP * s;
             let label = format!("{pct}%");
             let pct_w = text(
@@ -93,12 +241,14 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill) -> Result<()> {
             cx.rounded_rect((bar.0, bar.1, fill, bar.3), bar.3 / 2.0, accent)
         }
         SendState::Done => {
-            cx.icon_stroke(CHECK, glyph, (1.6 * s, theme::OK))?;
+            logo(cx, chip, g, 0.0)?;
+            badge(cx, chip, s, (CHECK, theme::OK, pop))?;
             let message = i18n::tr("clipboard.sendDone").replace("{0}", &pill.alias);
             body(cx, &message, (name_x, mid), right - name_x)
         }
         SendState::Failed => {
-            cx.icon_stroke(CROSS, glyph, (1.6 * s, theme::DANGER))?;
+            logo(cx, chip, g, 0.0)?;
+            badge(cx, chip, s, (CROSS, theme::DANGER, pop))?;
             let message = i18n::tr("clipboard.sendFailed").replace("{0}", &pill.alias);
             body(cx, &message, (name_x, mid), right - name_x)
         }
@@ -138,4 +288,30 @@ fn text(
         max_width,
     };
     cx.text_with(block, at, options)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pop_overshoots_then_settles() {
+        assert_eq!(pop_scale(0.0), 0.0);
+        assert!(pop_scale(POP_MS * 0.6) > 1.14);
+        assert_eq!(pop_scale(POP_MS), 1.0);
+    }
+
+    #[test]
+    fn shake_dies_out() {
+        assert!(shake_dx(SHAKE_MS * 0.1).abs() > 1.0);
+        assert!(shake_dx(SHAKE_MS).abs() < 1e-4);
+    }
+
+    #[test]
+    fn only_the_pop_and_shake_windows_animate_the_end_states() {
+        assert!(animating(SendState::Done, 100.0));
+        assert!(!animating(SendState::Done, POP_MS));
+        assert!(!animating(SendState::Failed, SHAKE_MS));
+        assert!(animating(SendState::Progress(5), 1.0e6));
+    }
 }

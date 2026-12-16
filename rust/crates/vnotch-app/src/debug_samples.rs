@@ -140,10 +140,18 @@ pub fn pill_transfer() -> vnotch_core::pill_status::Transfer {
 }
 
 /// The send the send sample shows: 62% of the way to a phone, as on the board's `Pill/send-progress`.
+/// `VNOTCH_PILL_SEND=waiting|progress|done|failed` picks another state.
 #[must_use]
 pub fn pill_send() -> crate::localsend::SendPill {
+    use crate::localsend::SendState;
+    let state = match std::env::var("VNOTCH_PILL_SEND").as_deref() {
+        Ok("waiting") => SendState::Waiting,
+        Ok("done") => SendState::Done,
+        Ok("failed") => SendState::Failed,
+        _ => SendState::Progress(62),
+    };
     crate::localsend::SendPill {
         alias: "Pixel 8".to_owned(),
-        state: crate::localsend::SendState::Progress(62),
+        state,
     }
 }
