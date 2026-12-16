@@ -193,6 +193,18 @@ impl MediaPage {
         self.feed.send(TransportAction::TogglePlayPause);
     }
 
+    /// Skips to the next or previous track (the pill's swipe, C# `ExecuteGestureSwipe*Async`).
+    pub fn skip(&self, next: bool) {
+        if next {
+            self.progress.prepare_next();
+            self.feed.send(TransportAction::Next);
+        } else {
+            let frame = self.feed.progress(crate::ticks::now_ticks()).as_ref().map(engine_frame);
+            self.progress.prepare_previous(frame);
+            self.feed.send(TransportAction::Previous);
+        }
+    }
+
     /// The accent of the artwork in use, which tints the compact bars and the pill's edge; `None` without artwork.
     pub fn wave_tint(&self) -> Option<Color> {
         if debug_samples::pill_sample() == Some(PillContent::Music) {

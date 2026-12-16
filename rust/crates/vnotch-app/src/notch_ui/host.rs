@@ -45,6 +45,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::bridge::{FrameRequest, Pacer, Wake, frame_period};
 use super::geometry::{self, NotchRect, Region};
 use super::pages::{self, PageCx};
+use super::pill_gesture::Outcome;
 use super::shell::{FrameIn, Shell};
 use crate::notch::hotkey::{self, Action, Hotkeys};
 use crate::notch::{autohide, commands, drag, hover, pin};
@@ -207,6 +208,8 @@ struct Host {
     bench_timer: Timer,
     /// When the middle click last toggled the music (250 ms debounce).
     middle_at: Cell<Option<Instant>>,
+    /// A press on the folded pill is tracked as a swipe or double tap.
+    gesturing: Cell<bool>,
     /// The settings' global shortcuts as registered on the window.
     hotkeys: Hotkeys,
 }
@@ -372,6 +375,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         hotkeys: Hotkeys::default(),
         bench_timer: Timer::default(),
         middle_at: Cell::new(None),
+        gesturing: Cell::new(false),
         view,
     });
     host.shell.borrow_mut().bind(&host.view, &host.frames);
@@ -744,6 +748,10 @@ impl Host {
                     self.shell.borrow_mut().overlay_cancel();
                     self.pacer.request();
                 }
+                if self.gesturing.take() {
+                    self.shell.borrow_mut().gesture_cancel();
+                    self.pacer.request();
+                }
                 self.end_drag();
             }
             ("down", "middle") => self.middle_click(),
@@ -784,6 +792,8 @@ impl Host {
         }
         self.middle_at.set(Some(now));
         self.shell.borrow().toggle_media_play_pause();
+        self.shell.borrow_mut().middle_feedback();
+        self.pacer.request();
     }
 
     fn left_down(&self, w: (f64, f64)) {
@@ -804,7 +814,8 @@ impl Host {
             }
         }
         self.press.set(Some(Press::Body));
-        if live::current().allow_notch_dragging
+        let cfg = live::current();
+        if cfg.allow_notch_dragging
             && let Some(start) = drag::cursor()
         {
             self.drag.set(Some(WindowDrag {
@@ -812,6 +823,14 @@ impl Host {
                 origin: self.place.get(),
                 moved: false,
             }));
+        } else if !cfg.allow_notch_dragging
+            && self
+                .shell
+                .borrow_mut()
+                .gesture_begin(w, cfg.enable_gesture_controls)
+        {
+            // Dragging the window wins over gestures, as in the C# `NotchBorder_MouseLeftButtonDown`.
+            self.gesturing.set(true);
         }
     }
 
@@ -822,6 +841,14 @@ impl Host {
                 if self.shell.borrow_mut().nav_move(p.0) {
                     self.pacer.request();
                 }
+            }
+            Some(Press::Body) if self.gesturing.get() => {
+                let outcome = self.shell.borrow_mut().gesture_move(w);
+                if outcome == Outcome::Down {
+                    self.set_expanded(true);
+                    self.shell.borrow_mut().set_view(NotchView::Secondary);
+                }
+                self.pacer.request();
             }
             Some(Press::Body) => self.step_drag(),
             Some(Press::Card) if self.shell.borrow_mut().overlay_move(w) => self.pacer.request(),
@@ -885,6 +912,13 @@ impl Host {
                 self.pacer.request();
             }
             return;
+        }
+        if self.gesturing.take() {
+            let (outcome, swiped) = self.shell.borrow_mut().gesture_end(w);
+            self.pacer.request();
+            if swiped || outcome == Outcome::DoubleTap {
+                return;
+            }
         }
         if self.end_drag() {
             return;

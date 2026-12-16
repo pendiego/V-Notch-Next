@@ -20,6 +20,7 @@ use super::pill_cx::PillCx;
 use crate::ai_feed::AiUsageFeed;
 use crate::debug_samples;
 use crate::draw::LocalTime;
+use crate::easing::Ease;
 use crate::localsend::SendPill;
 use crate::media_art::Artwork;
 use crate::media_feed::MediaConfig;
@@ -72,6 +73,74 @@ pub(crate) struct Thumb {
     pub image: Image,
     /// Left and top in pill DIPs.
     pub at: (f32, f32),
+    /// The previous track's artwork while it crossfades out.
+    pub prev: Option<Image>,
+    /// The crossfade's opacities and scales.
+    pub look: ThumbLook,
+}
+
+/// How the artwork crossfades on a track change: the old art and the new art, as opacity and scale.
+#[derive(Clone, Copy)]
+pub(crate) struct ThumbLook {
+    pub alpha: f32,
+    pub scale: f32,
+    pub prev_alpha: f32,
+    pub prev_scale: f32,
+}
+
+impl ThumbLook {
+    const REST: Self = Self { alpha: 1.0, scale: 1.0, prev_alpha: 0.0, prev_scale: 1.0 };
+}
+
+/// `AnimateThumbnailSwitchOnly`: the old art fades out over 560 ms (cubic in) while it shrinks to 0.96 over 820 ms
+/// (sine in-out); the new art waits 220 ms, then fades in over 600 ms (cubic out) from 1.05 down to 1 (quintic out).
+#[derive(Default)]
+struct ThumbSwitch {
+    generation: Option<u64>,
+    image: Option<Image>,
+    prev: Option<Image>,
+    since: f64,
+}
+
+impl ThumbSwitch {
+    const OUT_MS: f64 = 560.0;
+    const IN_MS: f64 = 600.0;
+    const OVERLAP_MS: f64 = 220.0;
+    const TOTAL_MS: f64 = Self::OVERLAP_MS + Self::IN_MS;
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn active(&self, now: f64) -> bool {
+        self.prev.is_some() && now - self.since < Self::TOTAL_MS
+    }
+
+    /// Follows the artwork on show; returns the fading old image, if any, and the look at `now`.
+    #[allow(clippy::cast_possible_truncation, reason = "opacities and scales fit in f32")]
+    fn step(&mut self, generation: u64, image: &Image, now: f64) -> (Option<Image>, ThumbLook) {
+        if self.generation.is_some_and(|g| g != generation) {
+            self.prev = self.image.take();
+            self.since = now;
+        }
+        self.generation = Some(generation);
+        self.image = Some(image.clone());
+        let e = now - self.since;
+        if self.prev.is_some() && e >= Self::TOTAL_MS {
+            self.prev = None;
+        }
+        if self.prev.is_none() {
+            return (None, ThumbLook::REST);
+        }
+        let in_t = ((e - Self::OVERLAP_MS) / Self::IN_MS).clamp(0.0, 1.0);
+        let look = ThumbLook {
+            alpha: if e < Self::OVERLAP_MS { 0.0 } else { Ease::CubicOut.apply(in_t) as f32 },
+            scale: if e < Self::OVERLAP_MS { 1.05 } else { (1.05 - 0.05 * Ease::PowerOut(5.0).apply(in_t)) as f32 },
+            prev_alpha: (1.0 - Ease::CubicIn.apply((e / Self::OUT_MS).clamp(0.0, 1.0))) as f32,
+            prev_scale: (1.0 - 0.04 * Ease::SineInOut.apply((e / Self::TOTAL_MS).clamp(0.0, 1.0))) as f32,
+        };
+        (self.prev.clone(), look)
+    }
 }
 
 /// One frame of the pill: its rows, the artwork thumbnail when it shows one, and what the shell must schedule.
@@ -130,6 +199,10 @@ pub(crate) struct PillModel {
     last_send: RefCell<Option<SendPill>>,
     /// When the send's state variant last changed (ms), for the chip's pop and shake.
     send_since: Cell<f64>,
+    /// The artwork crossfade between two tracks.
+    switch: RefCell<ThumbSwitch>,
+    /// The artwork switched: the shell plays the track-change bounce.
+    bounce: Cell<bool>,
 }
 
 impl PillModel {
@@ -150,6 +223,8 @@ impl PillModel {
             last_minute: Cell::new(0),
             last_send: RefCell::new(None),
             send_since: Cell::new(0.0),
+            switch: RefCell::new(ThumbSwitch::default()),
+            bounce: Cell::new(false),
         }
     }
 
@@ -216,6 +291,16 @@ impl PillModel {
     /// Plays or pauses the media session (the middle click).
     pub(crate) fn toggle_play_pause(&self) {
         self.media.toggle_play_pause();
+    }
+
+    /// Skips to the next or previous track (the swipe on the pill).
+    pub(crate) fn skip(&self, next: bool) {
+        self.media.skip(next);
+    }
+
+    /// Whether the artwork switched to another track since the last call (the pill bounces).
+    pub(crate) fn take_track_bounce(&self) -> bool {
+        self.bounce.replace(false)
     }
 
     /// Whether a recording, the music or a timer keeps the pill from idling away (`autohide`).
@@ -428,6 +513,7 @@ impl PillModel {
             || recorder::is_recording()
             || self.bluetooth.borrow().wants_frames(now_ms)
             || self.exit.borrow().is_armed()
+            || self.switch.borrow().active(now_ms)
     }
 
     fn weather_on(&self) -> bool {
@@ -668,7 +754,12 @@ impl PillModel {
             return Ok(());
         }
         let faded = crate::widgets::canvas::Faded::new(scene.cx, alpha);
-        self.sensors.draw_collapsed(&faded, scene.area, temp_left)
+        // The music pill keeps the dot 34 DIPs from its edge, the plain pill 27 (`PrivacyDotCompactMusicRightMargin`).
+        let mut area = scene.area;
+        if self.compact_shown.get() {
+            area.right -= 7.0 * scene.cx.scale();
+        }
+        self.sensors.draw_collapsed(&faded, area, temp_left)
     }
 
     fn draw_clock(&self, scene: &Scene<'_>, charge: Option<&idle_pill::Charge>) -> Result<()> {
@@ -734,6 +825,7 @@ impl PillModel {
     fn compact(&self, scene: &Scene<'_>) -> Result<Option<Thumb>> {
         let (cx, area) = (scene.cx, scene.area);
         if !self.compact_shown.get() {
+            self.switch.borrow_mut().reset();
             return Ok(None);
         }
         let s = cx.scale();
@@ -751,9 +843,16 @@ impl PillModel {
                 THUMB_SIZE,
                 self.media.pill_pin_reveal(),
             )?;
+            let image = self.image(&art);
+            let (prev, look) = self.switch.borrow_mut().step(art.generation, &image, scene.now);
+            if prev.is_some() && look.prev_alpha >= 1.0 {
+                self.bounce.set(true);
+            }
             thumb = Some(Thumb {
-                image: self.image(&art),
+                image,
                 at: (at.0 / s, at.1 / s),
+                prev,
+                look,
             });
         } else {
             // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.

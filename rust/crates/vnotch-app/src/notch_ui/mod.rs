@@ -493,6 +493,7 @@ pub(crate) mod overlay;
 pub(crate) mod pages;
 pub(crate) mod pill;
 mod pill_cx;
+mod pill_gesture;
 mod shell;
 
 use std::path::Path;
