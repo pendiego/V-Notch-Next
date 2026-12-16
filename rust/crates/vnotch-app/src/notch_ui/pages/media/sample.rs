@@ -50,7 +50,27 @@ pub(super) fn state() -> MediaState {
     st.artwork = Some(Arc::new(cover(96)));
     st.polled = true;
     st.track_generation = 1;
+    if std::env::var_os("VNOTCH_MEDIA_LYRICS").is_some_and(|v| v == "1") {
+        st.lyrics.lines = Some(Arc::new(lyrics()));
+    }
     st
+}
+
+/// One lyric line, started before the sample's position (`VNOTCH_MEDIA_LYRICS=1`).
+fn lyrics() -> vnotch_core::lyrics::ParsedLyrics {
+    use vnotch_core::lyrics::{ParsedLyricLine, ParsedLyrics};
+    let text = "All the sudden, I'm hypnotized".to_owned();
+    ParsedLyrics {
+        lines: vec![ParsedLyricLine {
+            start_ticks: 0,
+            utf8_offset: 0,
+            utf8_len: text.len() as u32,
+            word_offset: 0,
+            word_count: 0,
+        }],
+        words: Vec::new(),
+        text,
+    }
 }
 
 /// The sample's progress frame.
