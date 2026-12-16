@@ -287,6 +287,16 @@ pub(super) fn push_view(b: &ClipboardBridge<'_>, view: &View, last: Option<&View
     if last.is_none_or(|l| l.status != view.status) {
         push_status(b, view.status.as_ref());
     }
+    if !same(|v| v.drop_hover) {
+        b.set_drop_hover(view.drop_hover);
+    }
+    if last.is_none_or(|l| l.drop_glow.to_bits() != view.drop_glow.to_bits()) {
+        b.set_drop_glow(view.drop_glow);
+    }
+    if last.is_none_or(|l| l.drop_badge != view.drop_badge) {
+        b.set_drop_badge(view.drop_badge.0);
+        b.set_drop_badge_scale(view.drop_badge.1);
+    }
 }
 
 /// The status toast's text, state glyph and progress bar (an empty text hides it).
@@ -329,6 +339,9 @@ pub(super) fn clear(b: &ClipboardBridge<'_>) {
     b.set_groups(model(Vec::<ClipGroup>::new()));
     b.set_chips(model(Vec::<ClipChip>::new()));
     b.set_panel(0);
+    b.set_drop_hover(false);
+    b.set_drop_glow(0.0);
+    b.set_drop_badge(0.0);
     b.set_dialog(0);
     b.set_locked(false);
     b.set_approval(false);

@@ -4,6 +4,7 @@
 //! a text edit makes, without any drawing, region or native popup involved.
 
 use std::ops::Range;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use vnotch_core::clipboard::model::{
@@ -32,6 +33,29 @@ const SHORT_FIELD: usize = 6;
 const HIDDEN_FADE: f32 = 0.8;
 /// The blur radius of a hidden sensitive card in DIPs (`DustOverlay::blur_radius`).
 const FULL_BLUR: f32 = 12.0;
+
+/// `PlayClipboardDropFeedback`: the outline flash fades in 250 ms (`TrayMotion.EaseOut`); the check stays 650 ms, then
+/// fades in 180 ms, and springs in from 0.85 over the overshoot 1.035 to 1.0 (150 + 110 ms).
+const DROP_GLOW_MS: f64 = 250.0;
+const DROP_BADGE_HOLD_MS: f64 = 650.0;
+const DROP_BADGE_FADE_MS: f64 = 180.0;
+
+/// The flash opacity and the check's (opacity, scale) `elapsed` ms after a drop was stored; zeros once it is over.
+fn drop_feedback(elapsed: Option<f64>) -> (f32, (f32, f32)) {
+    use crate::easing::{Ease, TRAY_OUT};
+    let Some(e) = elapsed.filter(|e| *e >= 0.0) else {
+        return (0.0, (0.0, 1.0));
+    };
+    let glow = 1.0 - TRAY_OUT.apply(e / DROP_GLOW_MS);
+    let fade = TRAY_OUT.apply((e - DROP_BADGE_HOLD_MS) / DROP_BADGE_FADE_MS);
+    let opacity = if e < DROP_BADGE_HOLD_MS + DROP_BADGE_FADE_MS { 1.0 - fade } else { 0.0 };
+    let scale = if e < 150.0 {
+        0.85 + (1.035 - 0.85) * Ease::Bezier([0.2, 0.8, 0.25, 1.0]).apply(e / 150.0)
+    } else {
+        1.035 - 0.035 * Ease::Bezier([0.25, 1.0, 0.5, 1.0]).apply((e - 150.0) / 110.0)
+    };
+    (glow as f32, (opacity as f32, scale as f32))
+}
 
 /// The status toast: its text, its state glyph and its progress bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,6 +256,12 @@ pub(crate) struct View {
     pub animating: bool,
     /// Something changes on its own clock or waits for the store: the copied badge, the status toast, a search.
     pub timed: bool,
+    /// A drag the history would take is over the notch.
+    pub drop_hover: bool,
+    /// The confirmation flash of the outline, `0..=1`.
+    pub drop_glow: f32,
+    /// The opacity and scale of the confirmation check.
+    pub drop_badge: (f32, f32),
 }
 
 /// A row of the card menu.
@@ -500,11 +530,15 @@ impl ClipboardPage {
             || st.chip_scroll.last.is_some()
             || self.dirty.get()
             || sensitive_shown;
+        let drop_hover = self.feed.drop_state().hover.load(Ordering::Acquire);
+        let (drop_glow, drop_badge) = drop_feedback(st.drop_flash.map(|at| now_ms - at));
         let timed = st.status.is_some()
             || st.copied.is_some()
             || st.awaiting.is_some()
             || st.search_due.is_some()
-            || st.synced.is_none();
+            || st.synced.is_none()
+            || drop_hover;
+        let animating = animating || drop_glow > 0.0 || drop_badge.0 > 0.0;
         View {
             focus: st.focus,
             chips: st
@@ -537,6 +571,9 @@ impl ClipboardPage {
                 .map(|(capture, size)| approval_text(capture, *size)),
             status: st.status.as_ref().map(|(t, _)| StatusView::of(t)),
             animating,
+            drop_hover,
+            drop_glow,
+            drop_badge,
             timed,
         }
     }
