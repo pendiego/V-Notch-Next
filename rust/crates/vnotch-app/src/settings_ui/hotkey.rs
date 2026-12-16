@@ -273,6 +273,9 @@ mod tests {
             assert!(crate::notch::hotkey::parse(gesture).is_ok(), "{gesture}");
         }
         assert!(crate::notch::hotkey::parse("A").is_err());
+        for gesture in ["F12", "Shift+F12", "Ctrl+Alt+F12"] {
+            assert_eq!(unusable(gesture, &[]), Some(Unusable::Reserved), "{gesture}");
+        }
     }
 
     #[test]

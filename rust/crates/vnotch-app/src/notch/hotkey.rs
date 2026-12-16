@@ -279,9 +279,18 @@ fn parse_standalone(gesture: &str) -> Option<(u32, u32)> {
 
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
 pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
-    if let Some(keys) = parse_standalone(gesture) {
-        return Ok(keys);
+    let (modifiers, vk) = match parse_standalone(gesture) {
+        Some(keys) => keys,
+        None => parse_with_modifiers(gesture)?,
+    };
+    if is_os_reserved_hotkey(modifiers, vk) {
+        return Err("is reserved by Windows");
     }
+    Ok((modifiers, vk))
+}
+
+/// The modifiers and key of a gesture that has Ctrl, Alt or Win.
+fn parse_with_modifiers(gesture: &str) -> Result<(u32, u32), &'static str> {
     let text: Vec<u16> = gesture.encode_utf16().collect();
     let parsed = parse_hotkey_modifiers_utf16(&text);
     if !parsed.valid {
@@ -289,9 +298,6 @@ pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
     }
     let key = &text[parsed.key_start..parsed.key_start + parsed.key_len];
     let vk = vk_of(&String::from_utf16_lossy(key)).ok_or("names an unknown key")?;
-    if is_os_reserved_hotkey(parsed.modifiers, vk) {
-        return Err("is reserved by Windows");
-    }
     Ok((parsed.modifiers, vk))
 }
 

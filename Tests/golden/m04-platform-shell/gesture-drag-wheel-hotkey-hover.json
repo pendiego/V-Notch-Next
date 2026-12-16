@@ -55,7 +55,10 @@
     { "modifiers": 8, "vk": 9, "expectedReserved": true },
     { "modifiers": 8, "vk": 44, "expectedReserved": true },
     { "modifiers": 6, "vk": 86, "expectedReserved": false },
-    { "modifiers": 8, "vk": 65, "expectedReserved": false }
+    { "modifiers": 8, "vk": 65, "expectedReserved": false },
+    { "modifiers": 0, "vk": 123, "expectedReserved": true },
+    { "modifiers": 6, "vk": 123, "expectedReserved": true },
+    { "modifiers": 0, "vk": 124, "expectedReserved": false }
   ],
   "hoverTopEdgeCases": [
     { "notchLeft": 800.0, "notchTop": 0.0, "notchWidth": 200.0, "notchHeight": 32.0, "margin": 50, "px": 900.0, "py": 0.0, "expectedInZone": true },
