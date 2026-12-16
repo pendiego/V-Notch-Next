@@ -60,17 +60,12 @@ pub fn write_snapshot(path: &Path, scale: f32, query: Option<&str>) -> Result<()
     let samples = if query.is_empty() {
         Vec::new()
     } else {
-        rows::group_rows(sample_rows(query))
+        sample_rows(query)
     };
-    let headers: Vec<_> = (0..samples.len())
-        .map(|i| rows::header_above(&samples, i).map(rows::Group::label_key))
-        .collect();
     let shown = std::rc::Rc::new(VecModel::default());
-    session::fill_rows(&shown, &samples, &headers, |icon| {
-        sample_icon(icon, &samples)
-    });
-    let header_count = headers.iter().flatten().count();
-    view.set_list_height(layout::list_height(header_count, samples.len()));
+    session::fill_rows(&shown, &samples, 0, |icon| sample_icon(icon, &samples));
+    view.set_animated(false);
+    view.set_list_height(layout::list_height(samples.len(), false));
     view.set_rows(ModelRc::from(std::rc::Rc::clone(&shown)));
     view.set_selected_slot(if samples.is_empty() { -1 } else { 0 });
     view.set_query(query.into());

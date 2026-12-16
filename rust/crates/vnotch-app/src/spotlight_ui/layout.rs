@@ -1,10 +1,10 @@
-//! The layout facts Rust owns: how many rows are on screen for a result count, and how tall the list is with its group
-//! headers. Everything else (offsets, hit areas) is laid out in `ui/spotlight/spotlight.slint`.
+//! The layout facts Rust owns: how many rows are on screen for a result count, and how tall the list is. Everything
+//! else (offsets, hit areas) is laid out in `ui/spotlight/spotlight.slint`.
 
-/// Height of one result row in DIPs; `Metrics.row-h` in `spotlight.slint`.
-pub const ROW_H: f32 = 46.0;
-/// Height of a group header in DIPs; `Metrics.head-h` in `spotlight.slint`.
-pub const HEAD_H: f32 = 22.0;
+/// Height of one result row in DIPs, margins included; `Metrics.row-h` in `spotlight.slint`.
+pub const ROW_H: f32 = 58.0;
+/// Height of the empty-state panel (no results, searching) in DIPs; `Metrics.empty-h` in `spotlight.slint`.
+pub const EMPTY_H: f32 = 112.0;
 
 /// Rows shown for `rows` results with room for `max` on screen: at least one, so an empty list keeps its message
 /// row, and at most `max`.
@@ -19,10 +19,17 @@ pub const fn visible_slots(rows: usize, max: usize) -> usize {
     }
 }
 
-/// Height of the list for `headers` group headers and `rows` result rows on screen (one row's height when empty).
+/// Height of the list for `rows` result rows on screen; with none, the empty-state panel when `empty_state` is set
+/// and nothing otherwise.
 #[must_use]
-pub fn list_height(headers: usize, rows: usize) -> f32 {
-    HEAD_H * headers as f32 + ROW_H * rows.max(1) as f32
+pub fn list_height(rows: usize, empty_state: bool) -> f32 {
+    if rows > 0 {
+        ROW_H * rows as f32
+    } else if empty_state {
+        EMPTY_H
+    } else {
+        0.0
+    }
 }
 
 #[cfg(test)]
@@ -37,8 +44,9 @@ mod tests {
     }
 
     #[test]
-    fn list_height_adds_headers_and_keeps_a_row_for_the_empty_message() {
-        assert!((list_height(0, 0) - 46.0).abs() < f32::EPSILON);
-        assert!((list_height(3, 4) - (66.0 + 184.0)).abs() < f32::EPSILON);
+    fn list_height_is_rows_then_the_empty_panel_then_nothing() {
+        assert!((list_height(4, false) - 232.0).abs() < f32::EPSILON);
+        assert!((list_height(0, true) - EMPTY_H).abs() < f32::EPSILON);
+        assert!(list_height(0, false).abs() < f32::EPSILON);
     }
 }

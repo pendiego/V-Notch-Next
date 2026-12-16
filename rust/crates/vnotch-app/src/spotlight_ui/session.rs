@@ -13,7 +13,6 @@ use slint::{PhysicalPosition, WindowPosition};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
 
-use super::layout;
 use super::model::{Key, Mods, Spotlight, Tone};
 #[cfg(windows)]
 use super::place::{self, Target};
@@ -266,9 +265,7 @@ fn refresh(bar: &Bar) {
     let shown = (model.rows_rev(), range.start, range.end);
     if bar.shown.get() != shown {
         bar.shown.set(shown);
-        fill_rows(&bar.rows, rows, &model.headers(), |icon| {
-            model.icon_image(icon)
-        });
+        fill_rows(&bar.rows, rows, range.start, |icon| model.icon_image(icon));
     }
     view.set_selected_slot(
         model
@@ -283,6 +280,8 @@ fn refresh(bar: &Bar) {
     view.set_strip_text(strip.into());
     view.set_strip_danger(danger);
     view.set_empty_message(model.empty_message().unwrap_or_default().into());
+    view.set_empty_hint(model.empty_hint().unwrap_or_default().into());
+    view.set_searching(model.searching());
     view.set_open_progress(model.open_progress());
     drop(model);
     #[cfg(windows)]
@@ -310,32 +309,23 @@ fn clip(bar: &Bar) {
     }
 }
 
-/// Sets the window's translated texts: the placeholder and the keyboard hints.
+/// Sets the window's translated placeholder.
 pub(super) fn set_texts(view: &SpotlightWindow) {
     view.set_placeholder(tr("spotlight.placeholder").into());
-    view.set_hint_navigate(tr("spotlight.navigate").into());
-    view.set_hint_open(tr("spotlight.open").into());
-    view.set_hint_close(tr("spotlight.close").into());
 }
 
-/// Makes `model` show `rows` under their group `headers`, changing the rows in place so a row under the pointer keeps
-/// its hover state.
+/// Makes `model` show `rows`, the first of which is row `first` of the list, changing the rows in place so a row under
+/// the pointer keeps its hover state.
 pub(super) fn fill_rows(
     model: &VecModel<SpotlightRow>,
     rows: &[Row],
-    headers: &[Option<&'static str>],
+    first: usize,
     icon_image: impl Fn(&Icon) -> Option<Image>,
 ) {
     use slint::Model;
 
-    let mut top = 0.0;
     for (i, row) in rows.iter().enumerate() {
-        let header = headers.get(i).copied().flatten();
-        if header.is_some() {
-            top += layout::HEAD_H;
-        }
-        let data = row_data(row, icon_image(&row.icon), (header, top));
-        top += layout::ROW_H;
+        let data = row_data(row, icon_image(&row.icon), first + i);
         if i < model.row_count() {
             model.set_row_data(i, data);
         } else {
@@ -347,8 +337,9 @@ pub(super) fn fill_rows(
     }
 }
 
-/// The window's data for `row`, with its shell icon when it has loaded, its group header and its top in the list.
-fn row_data(row: &Row, image: Option<Image>, (header, top): (Option<&str>, f32)) -> SpotlightRow {
+/// The window's data for the `index`th row of the list, with its shell icon when it has loaded and its Ctrl+digit
+/// badge when one of the first nine.
+fn row_data(row: &Row, image: Option<Image>, index: usize) -> SpotlightRow {
     let glyph = match &row.icon {
         Icon::Glyph(glyph)
         | Icon::Shell {
@@ -361,7 +352,10 @@ fn row_data(row: &Row, image: Option<Image>, (header, top): (Option<&str>, f32))
         glyph: glyph.to_string().into(),
         has_icon: image.is_some(),
         icon: image.unwrap_or_default(),
-        header: header.map_or_default(tr).into(),
-        top,
+        hotkey: if index < 9 {
+            format!("Ctrl+{}", index + 1).into()
+        } else {
+            SharedString::new()
+        },
     }
 }

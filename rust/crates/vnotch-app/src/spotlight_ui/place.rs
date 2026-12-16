@@ -22,9 +22,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// The Windows default DPI, which a scale of 1.0 means.
 const DEFAULT_DPI: u32 = 96;
 /// The window opens at least this far below the top of the work area, in DIPs.
-const MIN_TOP: f32 = 96.0;
+const MIN_TOP: f32 = 72.0;
 /// The window opens this fraction of the work area's height below its top.
-const TOP_FRACTION: f32 = 0.28;
+const TOP_FRACTION: f32 = 0.18;
 
 /// Where the bar opens: the work area and device scale of the monitor under the pointer.
 pub struct Target {
@@ -59,7 +59,7 @@ impl Target {
         }
     }
 
-    /// Top-left corner in device pixels of a window `width_dip` wide: centred on the work area, about 28 % down.
+    /// Top-left corner in device pixels of a window `width_dip` wide: centred on the work area, about 18 % down.
     #[must_use]
     pub fn corner(&self, width_dip: f32) -> (i32, i32) {
         let width = (width_dip * self.scale).round() as i32;
