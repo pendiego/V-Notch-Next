@@ -28,14 +28,16 @@ use super::engine::{Debounce, Engine, Outcome, Stale};
 use super::icons::Icons;
 use super::layout;
 use super::list::List;
-use super::rows::{Group, Icon, Row, chip_label, confirm_key, group_rows, header_above};
+use super::rows::{Icon, Row, chip_label, confirm_key};
 
 /// Quiet time after the last keystroke before a query is sent.
 const DEBOUNCE_MS: f64 = 60.0;
 /// Duration of the open animation.
-const OPEN_MS: f64 = 220.0;
+const OPEN_MS: f64 = 360.0;
 /// Duration of the close animation: shorter than the open one.
-const CLOSE_MS: f64 = 120.0;
+const CLOSE_MS: f64 = 160.0;
+/// How long a search runs before the empty list says "Searching" instead of staying collapsed.
+const SEARCHING_GRACE_MS: f64 = 250.0;
 /// Rows scrolled per wheel notch.
 const WHEEL_ROWS: f32 = 3.0;
 /// Most engine messages taken from the queue per tick.
@@ -65,6 +67,8 @@ pub enum Key {
     Home,
     /// End.
     End,
+    /// A digit 1 to 9, with Ctrl: runs that row.
+    Digit(u8),
 }
 
 impl Key {
@@ -82,6 +86,15 @@ impl Key {
             8 => Self::Backtab,
             9 => Self::Home,
             10 => Self::End,
+            11 => Self::Digit(1),
+            12 => Self::Digit(2),
+            13 => Self::Digit(3),
+            14 => Self::Digit(4),
+            15 => Self::Digit(5),
+            16 => Self::Digit(6),
+            17 => Self::Digit(7),
+            18 => Self::Digit(8),
+            19 => Self::Digit(9),
             _ => return None,
         })
     }
@@ -123,6 +136,8 @@ pub struct Spotlight {
     search_url: String,
     chip: Option<String>,
     pending: bool,
+    /// When the search in flight started, in `now_ms` time.
+    searching_since: f64,
     activated: bool,
     hide_requested: bool,
     /// Whether the close animation has started; the bar hides when it ends.
@@ -153,6 +168,7 @@ impl Spotlight {
             search_url: String::new(),
             chip: None,
             pending: false,
+            searching_since: 0.0,
             activated: false,
             hide_requested: false,
             closing: false,
@@ -236,6 +252,9 @@ impl Spotlight {
         text.clone_into(&mut self.query);
         self.disarm();
         self.list.reset();
+        if !self.pending {
+            self.searching_since = now_ms();
+        }
         self.pending = true;
         self.debounce.touch(now_ms());
     }
@@ -257,7 +276,7 @@ impl Spotlight {
             Key::PageDown => self.move_list(|list| list.page(1)),
             Key::Tab => self.move_list(|list| list.step(if shift { -1 } else { 1 })),
             Key::Backtab => self.move_list(|list| list.step(-1)),
-            Key::Home | Key::End => return false,
+            Key::Home | Key::End | Key::Digit(_) => return false,
         }
         true
     }
@@ -267,6 +286,14 @@ impl Spotlight {
             Key::Enter => self.activate(false),
             Key::Home => self.move_list(List::select_first),
             Key::End => self.move_list(List::select_last),
+            Key::Digit(n) => {
+                let index = usize::from(n).saturating_sub(1);
+                if index >= self.list.len() {
+                    return false;
+                }
+                self.move_list(|list| list.select(index));
+                self.activate(false);
+            }
             _ => return false,
         }
         true
@@ -425,7 +452,7 @@ impl Spotlight {
         if !query.is_empty() && build_search_url(&self.search_url, &query).is_some() {
             rows.push(Row::web(&query, &self.search_url, tr));
         }
-        self.rows = group_rows(rows);
+        self.rows = rows;
         self.list.set_len(self.rows.len());
         self.pending = !is_final;
         self.rows_rev += 1;
@@ -476,20 +503,10 @@ impl Spotlight {
         layout::visible_slots(self.list.len(), self.max_slots)
     }
 
-    /// The locale key of the group header drawn above each row on screen, `None` for a row that continues its group.
-    #[must_use]
-    pub fn headers(&self) -> Vec<Option<&'static str>> {
-        self.list
-            .range()
-            .map(|index| header_above(&self.rows, index).map(Group::label_key))
-            .collect()
-    }
-
-    /// Height of the list on screen: its rows and the group headers above them.
+    /// Height of the list on screen: its rows, or the empty-state panel when the query has no rows.
     #[must_use]
     pub fn list_height(&self) -> f32 {
-        let headers = self.headers().iter().flatten().count();
-        layout::list_height(headers, self.list.range().len())
+        layout::list_height(self.list.range().len(), self.empty_message().is_some())
     }
 
     /// The rows on screen and their position in the list.
@@ -537,16 +554,38 @@ impl Spotlight {
             .map(|(text, tone)| (text.as_str(), *tone))
     }
 
-    /// What the list shows when it has no rows: a search in flight, or nothing for an empty query.
+    /// What the list shows when it has no rows: a search that has run past the grace period, or no results; nothing
+    /// for an empty query or a search that may still answer in time.
     #[must_use]
     pub fn empty_message(&self) -> Option<String> {
         if !self.list.is_empty() || self.query.is_empty() {
             None
         } else if self.pending {
-            Some(tr("spotlight.searching"))
+            self.searching().then(|| tr("spotlight.searching"))
         } else {
             Some(tr("spotlight.noResults"))
         }
+    }
+
+    /// The line under [`Self::empty_message`].
+    #[must_use]
+    pub fn empty_hint(&self) -> Option<String> {
+        self.empty_message().map(|_| {
+            tr(if self.pending {
+                "spotlight.searching.hint"
+            } else {
+                "spotlight.noResults.hint"
+            })
+        })
+    }
+
+    /// Whether the empty list is waiting on a search that outlasted the grace period: the spinner shows.
+    #[must_use]
+    pub fn searching(&self) -> bool {
+        self.pending
+            && self.list.is_empty()
+            && !self.query.is_empty()
+            && now_ms() - self.searching_since >= SEARCHING_GRACE_MS
     }
 
     /// Progress of the open animation, `0.0` to `1.0`.
@@ -669,37 +708,24 @@ mod tests {
         let mut b = bar();
         assert_eq!(b.empty_message(), None);
         b.edited("x");
+        assert_eq!(b.empty_message(), None, "a search inside the grace period shows nothing");
+        b.searching_since = now_ms() - SEARCHING_GRACE_MS;
+        assert!(b.searching());
         assert!(b.empty_message().is_some());
         assert_eq!(b.slots(), 1);
         assert_eq!(b.selected_slot(), None);
     }
 
     #[test]
-    fn results_sit_under_group_headers_and_selection_never_lands_on_one() {
+    fn ctrl_digit_runs_the_nth_row_and_a_digit_past_the_list_runs_nothing() {
         use vnotch_core::spotlight::SpotlightResultKind::{Application, File};
         let item = |kind, title: &str| SpotlightSearchItem::new(title, kind, title, title);
         let mut b = bar();
         b.edited("x");
-        b.set_results(
-            vec![
-                item(Application, "a1"),
-                item(File, "f"),
-                item(Application, "a2"),
-            ],
-            true,
-        );
-        assert_eq!(
-            b.headers(),
-            [
-                Some("spotlight.section.apps"),
-                None,
-                Some("spotlight.section.files"),
-                Some("spotlight.section.web")
-            ]
-        );
-        assert!((b.list_height() - (3.0 * 22.0 + 4.0 * 46.0)).abs() < f32::EPSILON);
-        b.move_list(|list| list.select(1));
-        b.key(Key::Down, Mods::default());
+        b.set_results(vec![item(Application, "a1"), item(File, "f")], true);
+        assert!(!b.key(Key::Digit(9), Mods { ctrl: true, shift: false }));
+        assert!(b.key(Key::Down, Mods::default()));
         assert_eq!(b.selected_row().map(|r| r.title.as_str()), Some("f"));
+        assert!((b.list_height() - 3.0 * 58.0).abs() < f32::EPSILON);
     }
 }
