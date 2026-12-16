@@ -1,5 +1,6 @@
 //! The collapsed pill's recording glances: a screen recording shows its elapsed time, the format, the region icon and a
-//! Stop button; a voice-to-text recording shows its level bars, the elapsed time, a cancel cross and a stop button.
+//! Stop button; a voice-typing dictation shows its level bars, the live transcript (or the elapsed time), a cancel
+//! cross and a stop button.
 //! Positions are DIPs from the pill's top left, measured from Island's pills (`ref/live-pills.png`, 175% scale).
 
 use std::time::Duration;
@@ -11,7 +12,8 @@ use super::canvas::{Canvas, text};
 use super::pill_layout::{INSET_DIP, PRIMARY_DIP, SECONDARY_DIP};
 use super::pill_width::PillContent;
 use crate::draw::{Anchor, Color, FitText, Weight};
-use crate::{debug_samples, recorder, theme};
+use crate::speech::{Live, LivePhase};
+use crate::{debug_samples, i18n, recorder, speech, theme};
 
 /// Which recording glance the pill shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,20 +24,53 @@ pub enum Glance {
     Voice,
 }
 
-const RED: Color = theme::DANGER;
-const DOT_RED: Color = theme::DANGER;
-const STOP_INK: Color = theme::INK;
+fn red() -> Color {
+    theme::danger()
+}
+fn dot_red() -> Color {
+    theme::danger()
+}
+fn stop_ink() -> Color {
+    theme::ink()
+}
 /// The Stop button's chip, and the voice glance's round buttons.
-const STOP_FILL: Color = theme::SURFACE_2;
-const GREY: Color = theme::INK_DIM;
+fn stop_fill() -> Color {
+    theme::surface_2()
+}
+fn grey() -> Color {
+    theme::ink_dim()
+}
 /// The voice cross's ink.
-const CROSS: Color = theme::INK_DIM;
-const ICON_GREY: Color = theme::INK_DIM;
-const DISC: Color = theme::SURFACE_2;
+fn cross() -> Color {
+    theme::ink_dim()
+}
+fn icon_grey() -> Color {
+    theme::ink_dim()
+}
+fn disc() -> Color {
+    theme::surface_2()
+}
 
-/// Elapsed times the samples show: a screen recording at 1:24, a voice recording at 0:07.
+/// Elapsed time the screen sample shows.
 const SAMPLE_SCREEN: Duration = Duration::from_secs(84);
-const SAMPLE_VOICE: Duration = Duration::from_secs(7);
+/// The voice sample (snapshots): `VNOTCH_PILL_VOICE=time|transcribing` picks the variant, else it shows a partial.
+fn sample_voice() -> Live {
+    let variant = std::env::var("VNOTCH_PILL_VOICE").unwrap_or_default();
+    Live {
+        phase: if variant == "transcribing" {
+            LivePhase::Transcribing
+        } else {
+            LivePhase::Listening
+        },
+        elapsed: Duration::from_secs(7),
+        levels: [0.85, 0.55, 0.3],
+        partial: if variant == "time" {
+            String::new()
+        } else {
+            "ask not what your country can do for you".to_owned()
+        },
+    }
+}
 
 /// Vertical offset of the screen row below the pill's middle, and of the voice row.
 const SCREEN_ROW: f32 = 1.0;
@@ -66,7 +101,13 @@ const BARS: [(f32, f32); 5] = [
     (68.3, 10.3),
 ];
 const BAR_WIDTH: f32 = 3.43;
-/// The red dot's soft halo: radius in DIPs and alpha (`theme::DANGER` at the soft alpha 0x2E).
+/// Air between the voice text and the cancel chip's left edge.
+const TEXT_GAP: f32 = 6.0;
+/// The most characters of a live transcript considered for the voice text: only its tail can fit.
+const TAIL_CHARS: usize = 48;
+/// Seconds the bars take to pulse once while the final transcription runs.
+const PULSE_SECS: f32 = 1.2;
+/// The red dot's soft halo: radius in DIPs and alpha (`theme::danger()` at the soft alpha 0x2E).
 const DOT_GLOW: [(f32, u8); 1] = [(8.6, 0x2E)];
 const VOICE_TIME_LEFT: f32 = 78.4;
 const CROSS_RIGHT_INSET: f32 = 55.9;
@@ -89,6 +130,7 @@ pub fn active() -> Option<Glance> {
         Some(PillContent::Recording) => Some(Glance::Screen),
         Some(PillContent::Voice) => Some(Glance::Voice),
         Some(_) => None,
+        None if speech::is_live() => Some(Glance::Voice),
         None => recorder::elapsed().map(|_| Glance::Screen),
     }
 }
@@ -103,8 +145,24 @@ pub fn stop_hit(x: f32, y: f32, size: (f32, f32)) -> bool {
     x >= left && x <= left + width && y >= top && y <= top + height
 }
 
-/// Stops the screen recording when `(x, y)` is on its Stop button; returns whether it was.
+/// Handles a press at `(x, y)` in a pill of `size` (DIPs): the Stop button of a screen recording stops it; on the
+/// voice glance, the stop disc ends the dictation (it is typed) and the cross cancels it. Returns whether it hit.
 pub fn click_stop(x: f32, y: f32, size: (f32, f32)) -> bool {
+    if active() == Some(Glance::Voice) {
+        let row = size.1 / 2.0 + VOICE_ROW;
+        let within = |right_inset: f32, radius: f32| {
+            (x - (size.0 - right_inset)).hypot(y - row) <= radius
+        };
+        if within(DISC_RIGHT_INSET, DISC_RADIUS) {
+            speech::stop();
+            return true;
+        }
+        if within(CROSS_RIGHT_INSET, CROSS_DISC_RADIUS) {
+            speech::cancel();
+            return true;
+        }
+        return false;
+    }
     let hit = stop_hit(x, y, size);
     if hit {
         recorder::stop();
@@ -128,23 +186,32 @@ fn stop_box(width: f32, row: f32) -> (f32, f32, f32, f32) {
 /// # Errors
 /// Returns the failing painter call.
 pub fn draw(cx: &dyn Canvas, area: RectF) -> Result<bool> {
-    let Some(glance) = active() else {
+    if active() != Some(Glance::Screen) {
         return Ok(false);
-    };
-    let frame = Frame::new(cx, area);
-    match glance {
-        Glance::Screen => draw_screen(&frame, elapsed(glance))?,
-        Glance::Voice => draw_voice(&frame, elapsed(glance))?,
     }
+    let elapsed = if debug_samples::pill_sample().is_some() {
+        SAMPLE_SCREEN
+    } else {
+        recorder::elapsed().unwrap_or_default()
+    };
+    draw_screen(&Frame::new(cx, area), elapsed)?;
     Ok(true)
 }
 
-fn elapsed(glance: Glance) -> Duration {
-    match glance {
-        Glance::Voice => SAMPLE_VOICE,
-        Glance::Screen if debug_samples::pill_sample().is_some() => SAMPLE_SCREEN,
-        Glance::Screen => recorder::elapsed().unwrap_or_default(),
-    }
+/// Draws the voice-typing glance over the whole collapsed notch `area`. `still` keeps the bars at rest (reduced
+/// motion, battery saver).
+///
+/// # Errors
+/// Returns the failing painter call.
+pub fn draw_voice_glance(cx: &dyn Canvas, area: RectF, still: bool) -> Result<()> {
+    let live = if debug_samples::pill_sample().is_some() {
+        sample_voice()
+    } else if let Some(live) = speech::live() {
+        live
+    } else {
+        return Ok(());
+    };
+    draw_voice(&Frame::new(cx, area), &live, still)
 }
 
 /// A point in DIPs from the pill's top left.
@@ -236,12 +303,52 @@ impl<'c> Frame<'c> {
     }
 
     fn label(&self, label: Label<'_>) -> Result<()> {
-        let block = FitText {
+        self.cx
+            .text_anchored(&self.block(&label), self.at(label.at), label.anchor)
+    }
+
+    fn block<'a>(&self, label: &Label<'a>) -> FitText<'a> {
+        FitText {
             weight: Weight::PillText,
             ..text(label.text, label.size, label.color, self.cx)
+        }
+    }
+
+    /// The end of `full` that fits in `room` DIPs, with a leading ellipsis when it was cut.
+    fn tail(&self, full: &str, room: f32) -> String {
+        let chars = full.chars().count();
+        let full = full
+            .char_indices()
+            .nth(chars.saturating_sub(TAIL_CHARS))
+            .map_or(full, |(i, _)| &full[i..]);
+        let fits = |t: &str| {
+            let label = Label {
+                text: t,
+                size: PRIMARY_DIP,
+                color: theme::ink(),
+                at: (0.0, 0.0),
+                anchor: Anchor::Left,
+            };
+            self.cx
+                .text_width(&self.block(&label))
+                .is_ok_and(|w| w / self.scale <= room)
         };
-        self.cx
-            .text_anchored(&block, self.at(label.at), label.anchor)
+        if fits(full) && chars <= TAIL_CHARS {
+            return full.to_owned();
+        }
+        let starts: Vec<usize> = full.char_indices().map(|(i, _)| i).collect();
+        let cut = |k: usize| format!("…{}", full[starts[k]..].trim_start());
+        // Fewest cut characters whose text fits: the width only shrinks as `k` grows.
+        let (mut lo, mut hi) = (usize::from(chars <= TAIL_CHARS), starts.len());
+        while lo < hi {
+            let mid = usize::midpoint(lo, hi);
+            if fits(&cut(mid)) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        if lo < starts.len() { cut(lo) } else { "…".to_owned() }
     }
 }
 
@@ -249,20 +356,20 @@ fn draw_screen(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
     let row = f.mid + SCREEN_ROW;
     let center = (INSET_DIP + DOT_RADIUS, row);
     for (radius, alpha) in DOT_GLOW {
-        f.disc(center, radius, Color(RED.0, RED.1, RED.2, alpha))?;
+        f.disc(center, radius, Color(red().0, red().1, red().2, alpha))?;
     }
-    f.disc(center, DOT_RADIUS, DOT_RED)?;
+    f.disc(center, DOT_RADIUS, dot_red())?;
     f.label(Label {
         text: &recorder::format_elapsed(elapsed),
         size: PRIMARY_DIP,
-        color: theme::INK,
+        color: theme::ink(),
         at: (TIME_LEFT, row),
         anchor: Anchor::Left,
     })?;
     f.label(Label {
         text: "MP4",
         size: SECONDARY_DIP,
-        color: GREY,
+        color: grey(),
         at: (f.width - FORMAT_RIGHT_INSET, row),
         anchor: Anchor::Right,
     })?;
@@ -278,14 +385,14 @@ fn draw_region_icon(f: &Frame<'_>, center: (f32, f32)) -> Result<()> {
     for side in 0..4 {
         f.dash(
             (corners[side], corners[(side + 1) % 4]),
-            (STROKE, ICON_GREY),
+            (STROKE, icon_grey()),
         )?;
     }
     let pointer = [p(6.6, 5.3), p(12.8, 9.6), p(8.6, 11.7)];
     for side in 0..3 {
         f.line(
             (pointer[side], pointer[(side + 1) % 3]),
-            (STROKE, ICON_GREY),
+            (STROKE, icon_grey()),
         )?;
     }
     Ok(())
@@ -293,46 +400,78 @@ fn draw_region_icon(f: &Frame<'_>, center: (f32, f32)) -> Result<()> {
 
 fn draw_stop(f: &Frame<'_>, row: f32) -> Result<()> {
     let (left, top, width, height) = stop_box(f.width, row);
-    f.fill_rect((left, top, width, height), height / 2.0, STOP_FILL)?;
-    f.square((left + STOP_SQUARE_LEFT, row), RED)?;
+    f.fill_rect((left, top, width, height), height / 2.0, stop_fill())?;
+    f.square((left + STOP_SQUARE_LEFT, row), red())?;
     f.label(Label {
         text: "Stop",
         size: SECONDARY_DIP,
-        color: STOP_INK,
+        color: stop_ink(),
         at: (left + STOP_LABEL_LEFT, row),
         anchor: Anchor::Left,
     })
 }
 
-fn draw_voice(f: &Frame<'_>, elapsed: Duration) -> Result<()> {
+fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
     let row = f.mid + VOICE_ROW;
+    let transcribing = live.phase == LivePhase::Transcribing;
     draw_mic(f)?;
-    for (x, height) in BARS {
+    // The newest level in the middle bar, older ones rippling outwards; at rest the bars keep their sample heights.
+    let [now, older, oldest] = live.levels;
+    let bar_ink = if transcribing {
+        let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
+        let pulse = if still {
+            0.5
+        } else {
+            phase.sin().mul_add(0.5, 0.5)
+        };
+        Color(
+            red().0,
+            red().1,
+            red().2,
+            (255.0 * pulse.mul_add(0.45, 0.35)) as u8,
+        )
+    } else {
+        red()
+    };
+    for ((x, tall), level) in BARS.into_iter().zip([oldest, older, now, older, oldest]) {
+        let height = if still || transcribing {
+            tall
+        } else {
+            (tall - BAR_WIDTH).mul_add(level.clamp(0.0, 1.0), BAR_WIDTH)
+        };
         f.fill_rect(
             (x - BAR_WIDTH / 2.0, row - height / 2.0, BAR_WIDTH, height),
             BAR_WIDTH / 2.0,
-            RED,
+            bar_ink,
         )?;
     }
+    let room = f.width - CROSS_RIGHT_INSET - CROSS_DISC_RADIUS - TEXT_GAP - VOICE_TIME_LEFT;
+    let words = if !live.partial.is_empty() {
+        f.tail(&live.partial, room)
+    } else if transcribing {
+        i18n::tr("speech.transcribing")
+    } else {
+        recorder::format_elapsed(live.elapsed)
+    };
     f.label(Label {
-        text: &recorder::format_elapsed(elapsed),
+        text: &words,
         size: PRIMARY_DIP,
-        color: theme::INK,
+        color: theme::ink(),
         at: (VOICE_TIME_LEFT, row),
         anchor: Anchor::Left,
     })?;
     let cross = (f.width - CROSS_RIGHT_INSET, row);
-    f.disc(cross, CROSS_DISC_RADIUS, DISC)?;
+    f.disc(cross, CROSS_DISC_RADIUS, disc())?;
     draw_cross(f, cross)?;
-    f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, DISC)?;
-    f.square((f.width - DISC_RIGHT_INSET, row), RED)
+    f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, disc())?;
+    f.square((f.width - DISC_RIGHT_INSET, row), red())
 }
 
 /// The microphone outline: a capsule, its stand arc and the stem.
 fn draw_mic(f: &Frame<'_>) -> Result<()> {
     let (left, top, width, height) = MIC_CAPSULE;
     let (px_left, px_top) = f.at((left, top));
-    let stroke = (STROKE * f.scale, RED);
+    let stroke = (STROKE * f.scale, red());
     stroke_rounded_rect(
         f.cx,
         (px_left, px_top, width * f.scale, height * f.scale),
@@ -347,11 +486,11 @@ fn draw_mic(f: &Frame<'_>) -> Result<()> {
         )
     };
     for i in 1..=8 {
-        f.line((arc(i - 1), arc(i)), (STROKE, RED))?;
+        f.line((arc(i - 1), arc(i)), (STROKE, red()))?;
     }
     f.line(
         ((MIC_X, MIC_ARC_Y + MIC_ARC_R), (MIC_X, MIC_STEM_END)),
-        (STROKE, RED),
+        (STROKE, red()),
     )
 }
 
@@ -362,13 +501,13 @@ fn draw_cross(f: &Frame<'_>, (x, y): (f32, f32)) -> Result<()> {
             (x - CROSS_HALF, y - CROSS_HALF),
             (x + CROSS_HALF, y + CROSS_HALF),
         ),
-        (STROKE, CROSS),
+        (STROKE, cross()),
     )?;
     f.line(
         (
             (x + CROSS_HALF, y - CROSS_HALF),
             (x - CROSS_HALF, y + CROSS_HALF),
         ),
-        (STROKE, CROSS),
+        (STROKE, cross()),
     )
 }

@@ -2,7 +2,6 @@
 //! marked, and the update action for a newer release. One window on the shared Slint thread;
 //! [`open`] brings it to the front when it is already showing.
 
-mod markdown;
 mod model;
 mod page;
 mod session;
@@ -58,7 +57,7 @@ pub fn write_snapshot(path: &Path, scale: f32, fixture: bool) -> Result<(), Stri
     };
     let window = offscreen::install()?;
     let view = WhatsNewWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     session::apply(&view, &page.scene());
     offscreen::render_png(&window, &view, SIZE_DIP, scale, path)
 }
@@ -68,7 +67,7 @@ pub fn write_snapshot(path: &Path, scale: f32, fixture: bool) -> Result<(), Stri
 fn fixture_state() -> UpdateState {
     let mut newest = fixture_entry(
         "v0.2.0",
-        "## Highlights\n- Settings window drawn with Slint\n- Faster startup",
+        "### Added\n- **Settings:** Redesigned window drawn with Slint\n- **LocalSend:** Drag and drop files onto device tiles\n\n### Fixed\n- **Rendering:** Blend translucent icons cleanly\n\n### Performance\n- **Startup:** Faster initialization with the software renderer",
         "2026-12-01T00:00:00Z",
     );
     newest.is_latest = true;

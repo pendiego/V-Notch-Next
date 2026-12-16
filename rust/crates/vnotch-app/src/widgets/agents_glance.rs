@@ -13,8 +13,12 @@ use crate::i18n;
 use crate::theme;
 
 const DOT_DIP: f32 = 3.0;
-const AMBER: Color = theme::WARN;
-const GREEN: Color = theme::OK;
+fn amber() -> Color {
+    theme::warn()
+}
+fn green() -> Color {
+    theme::ok()
+}
 
 /// Draws `glance` inside the collapsed notch `area` (window pixels).
 ///
@@ -24,15 +28,15 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, glance: &Glance) -> Result<()> 
     let s = cx.scale();
     let mid = mid_y(area);
     let (dot, key) = match glance.status {
-        Status::NeedsAttention => (AMBER, "agents.needsYou"),
+        Status::NeedsAttention => (amber(), "agents.needsYou"),
         Status::Working => (theme::accent(), "agents.working"),
-        Status::Done => (GREEN, "agents.done"),
+        Status::Done => (green(), "agents.done"),
         Status::Idle => return Ok(()),
     };
     let left = left_edge(area, s);
     cx.circle((left + DOT_DIP * s, mid), DOT_DIP * s, dot)?;
     let label = i18n::tr(key);
-    let block = text(&label, SECONDARY_DIP, theme::INK, cx);
+    let block = text(&label, SECONDARY_DIP, theme::ink(), cx);
     cx.text_anchored(
         &block,
         (left + (DOT_DIP * 2.0 + GAP_DIP) * s, mid),
@@ -40,7 +44,7 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, glance: &Glance) -> Result<()> 
     )?;
     if glance.active > 1 {
         let digits = glance.active.to_string();
-        let count = text(&digits, SECONDARY_DIP, theme::INK_DIM, cx);
+        let count = text(&digits, SECONDARY_DIP, theme::ink_dim(), cx);
         let right = right_edge(area, s);
         cx.text_anchored(&count, (right, mid), Anchor::Right)?;
     }

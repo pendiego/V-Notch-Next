@@ -17,6 +17,25 @@ use super::base64::{protect_string, unprotect_string};
 use crate::error::VnCoreError;
 use crate::seam::SecretProtector;
 
+/// An explicit `null` theme is the default one, like an absent key.
+fn deserialize_null_theme<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(|| DEFAULT_THEME.to_owned()))
+}
+
+/// An explicit `null` window theme is the default one, like an absent key.
+fn deserialize_null_window_theme<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?
+        .unwrap_or_else(|| DEFAULT_WINDOW_THEME.to_owned()))
+}
+
+/// Id of the default colour theme (`Midnight`).
+pub const DEFAULT_THEME: &str = "midnight";
+
+/// Default look of the settings window: `"dark"`, `"light"` or `"system"` (Windows' apps theme).
+pub const DEFAULT_WINDOW_THEME: &str = "dark";
+
 /// Current settings schema version matching `SettingsMigrator.CurrentVersion`.
 pub const CURRENT_SETTINGS_VERSION: i32 = 15;
 /// The tab set of `NotchSettings::default()`: 1 added Controls, Notes, Battery and LocalSend to the C# tabs.
@@ -262,6 +281,14 @@ pub struct NotchSettings {
     /// Last executed application version string.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub last_run_version: String,
+    /// Colour theme id (a `theme::PALETTES` id, e.g. "catppuccin-mocha"). An unknown id is kept as stored and shows
+    /// as the default theme.
+    #[serde(deserialize_with = "deserialize_null_theme")]
+    pub theme: String,
+    /// Look of the settings window: `"dark"`, `"light"` or `"system"`; anything else shows as dark. The notch stays
+    /// black.
+    #[serde(deserialize_with = "deserialize_null_window_theme")]
+    pub settings_window_theme: String,
     /// Accent color name or hex code.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub accent_color: String,
@@ -698,6 +725,17 @@ pub struct NotchSettings {
     pub calendar_refresh_minutes: i32,
     /// The Calendar tab shows "Busy" instead of event titles and hides locations (for screen sharing).
     pub calendar_hide_titles: bool,
+    /// Voice typing (on-device speech-to-text) is on.
+    pub speech_to_text_enabled: bool,
+    /// Global shortcut that starts and stops dictation.
+    pub speech_to_text_hotkey: String,
+    /// Global push-to-talk shortcut: dictation runs while it is held. Empty = off.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub speech_to_text_ptt_hotkey: String,
+    /// Spoken language code (`auto` or one of `speech::LANGUAGES`).
+    pub speech_to_text_language: String,
+    /// Whisper model id (one of `speech::MODELS`).
+    pub speech_to_text_model: String,
     /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
@@ -719,6 +757,8 @@ impl Default for NotchSettings {
             interaction_sound_volume: 0.55,
             last_run_version: String::new(),
             accent_color: "default".to_owned(),
+            theme: DEFAULT_THEME.to_owned(),
+            settings_window_theme: DEFAULT_WINDOW_THEME.to_owned(),
             width: 230,
             dynamic_island_width: 220,
             dynamic_island_height: 40,
@@ -734,7 +774,7 @@ impl Default for NotchSettings {
             pill_show_ai: false,
             pill_ai_weekly: false,
             pill_ai_percent: true,
-            pill_ai_over_music: true,
+            pill_ai_over_music: false,
             pill_pet: false,
             pill_garland: false,
             pill_clock_seconds: false,
@@ -845,7 +885,7 @@ impl Default for NotchSettings {
             enable_gesture_controls: true,
             enable_hello_greeting: true,
             enable_spotlight: true,
-            enable_spotify_lyrics: true,
+            enable_spotify_lyrics: false,
             lyrics_provider_priority: DEFAULT_LYRICS_PROVIDER_PRIORITY.to_owned(),
             enable_spotify_canvas: false,
             spotify_canvas_consent_version: 0,
@@ -917,6 +957,11 @@ impl Default for NotchSettings {
             calendar_days: DEFAULT_CALENDAR_DAYS,
             calendar_refresh_minutes: DEFAULT_CALENDAR_REFRESH_MINUTES,
             calendar_hide_titles: false,
+            speech_to_text_enabled: false,
+            speech_to_text_hotkey: crate::speech::DEFAULT_HOTKEY.to_owned(),
+            speech_to_text_ptt_hotkey: String::new(),
+            speech_to_text_language: "auto".to_owned(),
+            speech_to_text_model: crate::speech::DEFAULT_MODEL.to_owned(),
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -1233,6 +1278,11 @@ impl NotchSettings {
             && self.calendar_days == o.calendar_days
             && self.calendar_refresh_minutes == o.calendar_refresh_minutes
             && self.calendar_hide_titles == o.calendar_hide_titles
+            && self.speech_to_text_enabled == o.speech_to_text_enabled
+            && self.speech_to_text_hotkey == o.speech_to_text_hotkey
+            && self.speech_to_text_ptt_hotkey == o.speech_to_text_ptt_hotkey
+            && self.speech_to_text_language == o.speech_to_text_language
+            && self.speech_to_text_model == o.speech_to_text_model
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {
@@ -1284,6 +1334,8 @@ impl NotchSettings {
     fn core_trans_strings_eq(&self, o: &Self) -> bool {
         str_bytes_eq(&self.last_run_version, &o.last_run_version)
             && str_bytes_eq(&self.accent_color, &o.accent_color)
+            && str_bytes_eq(&self.theme, &o.theme)
+            && str_bytes_eq(&self.settings_window_theme, &o.settings_window_theme)
             && str_bytes_eq(&self.monitor_device_id, &o.monitor_device_id)
             && str_bytes_eq(&self.clipboard_hotkey, &o.clipboard_hotkey)
             && str_bytes_eq(
@@ -1765,6 +1817,44 @@ mod tests {
         assert!((parsed.liquid_glass.blur_amount - 0.3).abs() < f64::EPSILON);
         assert_eq!(parsed.manual_city, "");
         assert!(NotchSettings::from_plain_json_str(r#"{"Width":null}"#).is_err());
+    }
+
+    #[test]
+    fn settings_window_theme_defaults_when_absent_or_null() {
+        for json in ["{}", r#"{"SettingsWindowTheme":null}"#] {
+            assert_eq!(
+                NotchSettings::from_plain_json_str(json)
+                    .unwrap()
+                    .settings_window_theme,
+                "dark"
+            );
+        }
+        assert_eq!(
+            NotchSettings::from_plain_json_str(r#"{"SettingsWindowTheme":"light"}"#)
+                .unwrap()
+                .settings_window_theme,
+            "light"
+        );
+    }
+
+    #[test]
+    fn theme_defaults_when_absent_or_null() {
+        assert_eq!(
+            NotchSettings::from_plain_json_str("{}").unwrap().theme,
+            "midnight"
+        );
+        assert_eq!(
+            NotchSettings::from_plain_json_str(r#"{"Theme":null}"#)
+                .unwrap()
+                .theme,
+            "midnight"
+        );
+        assert_eq!(
+            NotchSettings::from_plain_json_str(r#"{"Theme":"nord"}"#)
+                .unwrap()
+                .theme,
+            "nord"
+        );
     }
 
     #[test]

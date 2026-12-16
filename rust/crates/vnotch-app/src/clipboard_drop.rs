@@ -10,7 +10,9 @@
 
 #[cfg(windows)]
 use std::ptr::null_mut;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+#[cfg(windows)]
+use std::sync::atomic::AtomicU8;
 #[cfg(windows)]
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
@@ -71,17 +73,105 @@ const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
 static LOCALSEND_DROPS: Mutex<Option<(u64, Vec<String>)>> = Mutex::new(None);
 /// Whether the LocalSend page is the active one: file drops then go to it instead of the tray.
 static LOCALSEND_ACCEPTING: AtomicBool = AtomicBool::new(false);
-/// The device a drop on the LocalSend page goes to; `None` refuses drops (no device picked).
-static LOCALSEND_TARGET: Mutex<Option<u64>> = Mutex::new(None);
+/// Bumped whenever the LocalSend page stops accepting: a drop captured in an earlier session is never queued.
+static LOCALSEND_SESSION: AtomicU64 = AtomicU64::new(0);
+/// Where a drop on the LocalSend page goes: the live device tile under the release point, nothing over a gone one,
+/// else the selected device.
+static LOCALSEND_RECIPIENTS: Mutex<Recipients> = Mutex::new(Recipients {
+    selected: None,
+    tiles: Vec::new(),
+});
+/// Screen point (physical px) of a file drag over the notch while the LocalSend page accepts.
+static LOCALSEND_DRAG: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+
+/// A device tile's content: a device files can go to, or a slot kept during a drag whose device vanished.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Live(u64),
+    Gone,
+}
+
+/// The selected device and the device tiles on screen, as `[left, top, right, bottom]` in physical px.
+struct Recipients {
+    selected: Option<u64>,
+    tiles: Vec<([i32; 4], Slot)>,
+}
+
+thread_local! {
+    /// Asks the LocalSend page for a frame; OLE calls the drop target on the UI thread, where the page set it.
+    static LOCALSEND_WAKE: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+    /// Asks the host to open the LocalSend page when a file drag enters the notch where no page takes it.
+    static FILE_DRAG_OPEN: std::cell::RefCell<Option<Box<dyn Fn(u64)>>> = const { std::cell::RefCell::new(None) };
+    /// Bumped by every drag that enters, leaves or drops on the notch: the token handed to [`FILE_DRAG_OPEN`] is
+    /// stale once the drag it came from is gone.
+    static FILE_DRAG_TOKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Sets (or clears) the call that wakes the LocalSend page when a file drag starts over it; UI thread only.
+pub fn set_localsend_wake(wake: Option<Box<dyn Fn()>>) {
+    LOCALSEND_WAKE.with(|slot| *slot.borrow_mut() = wake);
+}
+
+/// Sets (or clears) the call that opens the LocalSend page for a file drag no page takes; it gets the drag's token for
+/// [`file_drag_live`]. UI thread only.
+pub fn set_file_drag_open(open: Option<Box<dyn Fn(u64)>>) {
+    FILE_DRAG_OPEN.with(|slot| *slot.borrow_mut() = open);
+}
+
+/// Whether the file drag of `token` is still over the notch (not left, dropped or replaced). UI thread only.
+pub fn file_drag_live(token: u64) -> bool {
+    FILE_DRAG_TOKEN.get() == token
+}
+
+/// Invalidates the token of the drag that was over the notch and returns the next one.
+fn next_file_drag_token() -> u64 {
+    let token = FILE_DRAG_TOKEN.get().wrapping_add(1);
+    FILE_DRAG_TOKEN.set(token);
+    token
+}
+
+/// Publishes the drag point; a drag that just started wakes the page.
+fn set_localsend_drag(point: Option<(i32, i32)>) {
+    let started = {
+        let mut slot = LOCALSEND_DRAG
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let started = slot.is_none() && point.is_some();
+        *slot = point;
+        started
+    };
+    if started {
+        LOCALSEND_WAKE.with(|slot| {
+            if let Some(wake) = slot.borrow().as_ref() {
+                wake();
+            }
+        });
+    }
+}
+
+/// Where a file drag is over the notch while the LocalSend page accepts, in screen pixels.
+pub fn localsend_drag() -> Option<(i32, i32)> {
+    *LOCALSEND_DRAG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The LocalSend page is the active page with `target` as the recipient a drop goes to, or (`on` false) stopped
 /// being it, which also drops what it has not taken yet.
 pub fn set_localsend_accepting(on: bool, target: Option<u64>) {
-    *LOCALSEND_TARGET
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = target.filter(|_| on);
+    {
+        let mut to = LOCALSEND_RECIPIENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        to.selected = target.filter(|_| on);
+        if !on {
+            to.tiles.clear();
+        }
+    }
     LOCALSEND_ACCEPTING.store(on, std::sync::atomic::Ordering::Release);
     if !on {
+        LOCALSEND_SESSION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        set_localsend_drag(None);
         LOCALSEND_DROPS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -89,10 +179,47 @@ pub fn set_localsend_accepting(on: bool, target: Option<u64>) {
     }
 }
 
-fn localsend_target() -> Option<u64> {
-    *LOCALSEND_TARGET
+/// What the LocalSend page shows, published at once: the selected device and the device tiles in screen pixels.
+pub fn set_localsend_recipients(selected: Option<u64>, tiles: Vec<([i32; 4], Slot)>) {
+    let mut to = LOCALSEND_RECIPIENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    to.selected = selected;
+    to.tiles = tiles;
+}
+
+/// The tile under screen point `(x, y)`.
+fn localsend_slot_at((x, y): (i32, i32)) -> Option<Slot> {
+    LOCALSEND_RECIPIENTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .tiles
+        .iter()
+        .find(|([l, t, r, b], _)| (*l..*r).contains(&x) && (*t..*b).contains(&y))
+        .map(|(_, slot)| *slot)
+}
+
+/// The live device whose tile is under screen point `pt`.
+pub fn localsend_tile_at(pt: (i32, i32)) -> Option<u64> {
+    match localsend_slot_at(pt)? {
+        Slot::Live(id) => Some(id),
+        Slot::Gone => None,
+    }
+}
+
+/// The recipient of a drop released at `pt`.
+#[cfg(any(windows, test))]
+fn localsend_recipient(pt: (i32, i32)) -> Option<u64> {
+    match localsend_slot_at(pt) {
+        Some(Slot::Live(id)) => Some(id),
+        Some(Slot::Gone) => None,
+        None => {
+            LOCALSEND_RECIPIENTS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .selected
+        }
+    }
 }
 
 /// The files dropped since the last call and the recipient they were dropped for.
@@ -103,8 +230,17 @@ pub fn take_localsend_drops() -> Option<(u64, Vec<String>)> {
         .take()
 }
 
-/// Queues `files` for `target`; a drop for another device replaces what that one has not taken.
-fn queue_localsend(target: u64, files: Vec<String>) {
+/// The page session a drop is captured in.
+fn localsend_session() -> u64 {
+    LOCALSEND_SESSION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Queues `files` for `target` if the page is still in `session`; a drop for another device replaces what that one
+/// has not taken. Returns whether they were queued.
+fn queue_localsend(target: u64, session: u64, files: Vec<String>) -> bool {
+    if session != localsend_session() {
+        return false;
+    }
     let mut drops = LOCALSEND_DROPS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -112,6 +248,7 @@ fn queue_localsend(target: u64, files: Vec<String>) {
         Some((id, queued)) if *id == target => queued.extend(files),
         _ => *drops = Some((target, files)),
     }
+    true
 }
 
 /// State shared between the Clipboard page and its drop target.
@@ -363,6 +500,48 @@ fn read_payload(data: &IDataObject) -> Option<DropPayload> {
     payload.has_content().then_some(payload)
 }
 
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum DragKind {
+    None,
+    Storable,
+    Files,
+}
+
+#[cfg(windows)]
+impl DragKind {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Storable,
+            2 => Self::Files,
+            _ => Self::None,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn kind_of(data: &IDataObject) -> DragKind {
+    if !can_take(data) {
+        DragKind::None
+    } else if has_format(data, CF_HDROP) {
+        DragKind::Files
+    } else {
+        DragKind::Storable
+    }
+}
+
+/// Where one drop goes, decided once before its data is read.
+#[cfg(windows)]
+enum Route {
+    /// The files go to this LocalSend device, if the page is still in the session they were captured in.
+    LocalSend { target: u64, session: u64 },
+    /// The content is imported into the history under this category (`None` for All).
+    History(Option<String>),
+    /// The files go to the shelf.
+    Shelf,
+}
+
 /// Accepts drops while the page takes them and hands the payload to the store worker. While the notch is folded, file
 /// drops go to the shelf instead.
 #[cfg(windows)]
@@ -371,8 +550,7 @@ pub struct DropSink {
     jobs: Sender<Job>,
     state: Arc<DropState>,
     shelf: Arc<Shelf>,
-    /// Whether the drag in progress can be dropped, decided once on entry.
-    current: AtomicBool,
+    kind: AtomicU8,
 }
 
 #[cfg(windows)]
@@ -384,7 +562,7 @@ impl DropSink {
             jobs,
             state,
             shelf,
-            current: AtomicBool::new(false),
+            kind: AtomicU8::new(DragKind::None as u8),
         }
     }
 
@@ -393,14 +571,28 @@ impl DropSink {
             && !self.state.dragging_out.load(Ordering::Acquire)
     }
 
-    /// Whether `data` can be dropped now: local files on the LocalSend page with a recipient shown, any storable
-    /// content on the history page, or local files on the shelf.
-    fn accepts(&self, data: &IDataObject) -> bool {
+    /// Where a drag of `kind` released at `pt` goes now: the device under it or selected on the LocalSend page (which
+    /// never lets a drag fall through to the history or shelf), any storable content on the history page, or files on
+    /// the shelf.
+    fn route(&self, kind: DragKind, pt: (i32, i32)) -> Option<Route> {
         if LOCALSEND_ACCEPTING.load(Ordering::Acquire) {
-            return localsend_target().is_some() && has_format(data, CF_HDROP) && can_take(data);
+            let session = localsend_session();
+            return (kind == DragKind::Files)
+                .then(|| localsend_recipient(pt))
+                .flatten()
+                .map(|target| Route::LocalSend { target, session });
         }
-        (self.open() && can_take(data))
-            || (self.shelf.is_open() && has_format(data, CF_HDROP) && can_take(data))
+        if self.open() && kind != DragKind::None {
+            return Some(Route::History(self.state.target_category()));
+        }
+        (self.shelf.is_open() && kind == DragKind::Files).then_some(Route::Shelf)
+    }
+
+    /// Publishes the pointer of a file drag over the LocalSend page and returns whether the drag would be taken there.
+    fn track(&self, kind: DragKind, pt: &POINTL) -> bool {
+        let over = LOCALSEND_ACCEPTING.load(Ordering::Acquire) && kind == DragKind::Files;
+        set_localsend_drag(over.then_some((pt.x, pt.y)));
+        self.route(kind, (pt.x, pt.y)).is_some()
     }
 }
 
@@ -424,27 +616,42 @@ impl IDropTarget_Impl for DropSink_Impl {
         &self,
         pdataobj: Ref<'_, IDataObject>,
         _grfkeystate: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> Result<()> {
-        let take = pdataobj.ok().is_ok_and(|data| self.accepts(data));
-        self.current.store(take, Ordering::Release);
-        set_effect(pdweffect, take);
+        let kind = pdataobj.ok().map_or(DragKind::None, kind_of);
+        self.kind.store(kind as u8, Ordering::Release);
+        let token = next_file_drag_token();
+        // The Clipboard page (including its own cards dragged out) keeps file drags for the history.
+        if kind == DragKind::Files
+            && !LOCALSEND_ACCEPTING.load(Ordering::Acquire)
+            && !self.state.accepting.load(Ordering::Acquire)
+        {
+            FILE_DRAG_OPEN.with(|slot| {
+                if let Some(open) = slot.borrow().as_ref() {
+                    open(token);
+                }
+            });
+        }
+        set_effect(pdweffect, self.track(kind, pt));
         Ok(())
     }
 
     fn DragOver(
         &self,
         _grfkeystate: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> Result<()> {
-        set_effect(pdweffect, self.current.load(Ordering::Acquire));
+        let kind = DragKind::from_u8(self.kind.load(Ordering::Acquire));
+        set_effect(pdweffect, self.track(kind, pt));
         Ok(())
     }
 
     fn DragLeave(&self) -> Result<()> {
-        self.current.store(false, Ordering::Release);
+        self.kind.store(DragKind::None as u8, Ordering::Release);
+        next_file_drag_token();
+        set_localsend_drag(None);
         Ok(())
     }
 
@@ -452,32 +659,35 @@ impl IDropTarget_Impl for DropSink_Impl {
         &self,
         pdataobj: Ref<'_, IDataObject>,
         _grfkeystate: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
+        pt: &POINTL,
         pdweffect: *mut DROPEFFECT,
     ) -> Result<()> {
-        let take = self.current.swap(false, Ordering::AcqRel);
-        let payload = match pdataobj.ok() {
-            Ok(data) if take => read_payload(data),
+        let kind = DragKind::from_u8(self.kind.swap(DragKind::None as u8, Ordering::AcqRel));
+        next_file_drag_token();
+        set_localsend_drag(None);
+        let pt = (pt.x, pt.y);
+        let route = self.route(kind, pt);
+        let payload = match (&route, pdataobj.ok()) {
+            (Some(_), Ok(data)) => read_payload(data),
             _ => None,
         };
-        let mut copy = payload.is_some();
-        if let Some(payload) = payload {
-            if LOCALSEND_ACCEPTING.load(Ordering::Acquire) {
-                // The recipient is the one shown when the files landed, never one picked later.
-                match localsend_target() {
-                    Some(target) => queue_localsend(target, payload.files),
-                    None => copy = false,
-                }
-            } else if self.open() {
-                let category = self.state.target_category();
+        let copy = match (route, payload) {
+            (Some(Route::LocalSend { target, session }), Some(payload)) => {
+                queue_localsend(target, session, payload.files)
+            }
+            (Some(Route::History(category)), Some(payload)) => {
                 let _ = self.jobs.send(Job::ImportDrop {
                     payload: Box::new(payload),
                     category,
                 });
-            } else if self.shelf.is_open() {
-                self.shelf.add(&payload.files);
+                true
             }
-        }
+            (Some(Route::Shelf), Some(payload)) => {
+                self.shelf.add(&payload.files);
+                true
+            }
+            _ => false,
+        };
         set_effect(pdweffect, copy);
         Ok(())
     }
@@ -656,18 +866,43 @@ mod tests {
     #[test]
     fn localsend_drops_stay_bound_to_their_recipient_and_die_with_the_page() {
         set_localsend_accepting(true, Some(7));
-        queue_localsend(7, vec!["a".into()]);
-        queue_localsend(7, vec!["b".into()]);
+        let s = localsend_session();
+        assert!(queue_localsend(7, s, vec!["a".into()]));
+        assert!(queue_localsend(7, s, vec!["b".into()]));
         set_localsend_accepting(true, Some(9));
         assert_eq!(take_localsend_drops(), Some((7, vec!["a".into(), "b".into()])));
 
-        queue_localsend(9, vec!["c".into()]);
+        assert!(queue_localsend(9, s, vec!["c".into()]));
         set_localsend_accepting(false, Some(9));
         assert_eq!(take_localsend_drops(), None);
-        assert_eq!(localsend_target(), None);
+        assert_eq!(localsend_recipient((0, 0)), None);
+
+        set_localsend_accepting(true, Some(9));
+        let captured = localsend_session();
+        set_localsend_accepting(false, None);
+        set_localsend_accepting(true, Some(9));
+        assert!(!queue_localsend(9, captured, vec!["late".into()]));
+        assert_eq!(take_localsend_drops(), None);
 
         set_localsend_accepting(true, None);
-        assert_eq!(localsend_target(), None);
+        assert_eq!(localsend_recipient((0, 0)), None);
+
+        set_localsend_accepting(true, None);
+        set_localsend_recipients(Some(1), vec![([0, 0, 100, 80], Slot::Live(1)), ([110, 0, 210, 80], Slot::Live(2))]);
+        assert_eq!(localsend_recipient((150, 40)), Some(2));
+        assert_eq!(localsend_recipient((105, 40)), Some(1));
+        set_localsend_recipients(Some(2), vec![([0, 0, 100, 80], Slot::Live(2)), ([110, 0, 210, 80], Slot::Live(1))]);
+        assert_eq!(localsend_recipient((50, 40)), Some(2));
+        assert_eq!(localsend_recipient((150, 40)), Some(1));
+        assert_eq!(localsend_tile_at((105, 40)), None);
+        set_localsend_recipients(Some(2), vec![([0, 0, 100, 80], Slot::Live(2)), ([110, 0, 210, 80], Slot::Gone)]);
+        assert_eq!(localsend_recipient((150, 40)), None);
+        assert_eq!(localsend_tile_at((150, 40)), None);
+
+        set_localsend_drag(Some((10, 20)));
+        assert_eq!(localsend_drag(), Some((10, 20)));
         set_localsend_accepting(false, None);
+        assert_eq!(localsend_drag(), None);
+        assert_eq!(localsend_tile_at((150, 40)), None);
     }
 }

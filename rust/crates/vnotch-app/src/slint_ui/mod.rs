@@ -23,12 +23,60 @@ pub(crate) mod generated {
     slint::include_modules!();
 }
 
-/// Pushes the user's accent (`theme::accent`) to the `Midnight` global of `ui`.
-pub(crate) fn sync_accent<C: slint::ComponentHandle>(ui: &C)
+/// Pushes the active theme (`theme::palette`) and accent (`theme::accent`) to the `Midnight` global of `ui`.
+pub(crate) fn sync_theme<C: slint::ComponentHandle>(ui: &C)
 where
     for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
 {
-    let c = crate::theme::accent();
-    ui.global::<generated::Midnight<'_>>()
-        .set_accent(slint::Color::from_rgb_u8(c.0, c.1, c.2));
+    push_palette(ui, crate::theme::palette(), crate::theme::accent(), false);
+}
+
+/// Like [`sync_theme`] for the settings window: `draft.settings_window_theme` picks dark (the active theme), light
+/// (the light palette with the accent darkened to read on white) or the Windows apps setting.
+pub(crate) fn sync_settings_theme<C: slint::ComponentHandle>(
+    ui: &C,
+    draft: &vnotch_core::settings::model::NotchSettings,
+) where
+    for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
+{
+    let light = match draft.settings_window_theme.as_str() {
+        "light" => true,
+        "system" => crate::controls::theme::read_dark() == Some(false),
+        _ => false,
+    };
+    if light {
+        let accent = crate::theme::accent_on_light(crate::theme::accent());
+        push_palette(ui, &crate::theme::LIGHT, accent, true);
+    } else {
+        sync_theme(ui);
+    }
+}
+
+fn push_palette<C: slint::ComponentHandle>(
+    ui: &C,
+    p: &crate::theme::Palette,
+    accent: crate::draw::Color,
+    light: bool,
+) where
+    for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
+{
+    let col = |c: crate::draw::Color| slint::Color::from_argb_u8(c.3, c.0, c.1, c.2);
+    let m = ui.global::<generated::Midnight<'_>>();
+    m.set_s1(col(p.s1));
+    m.set_s2(col(p.s2));
+    m.set_s3(col(p.s3));
+    m.set_hair(col(p.hair));
+    m.set_hair_strong(col(p.hair_strong));
+    m.set_ink(col(p.ink));
+    m.set_ink2(col(p.ink2));
+    m.set_ink3(col(p.ink3));
+    m.set_track(col(p.track));
+    m.set_ok(col(p.ok));
+    m.set_warn(col(p.warn));
+    m.set_danger(col(p.danger));
+    m.set_win_bg(col(p.win_bg));
+    m.set_win_sidebar(col(p.win_sidebar));
+    m.set_on_accent(col(p.on_accent));
+    m.set_accent(col(accent));
+    m.set_light(light);
 }

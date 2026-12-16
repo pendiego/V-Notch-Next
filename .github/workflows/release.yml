@@ -23,6 +23,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Read version and check for an existing release
         id: ver
@@ -53,6 +55,14 @@ jobs:
           key: cargo-release-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
           restore-keys: cargo-release-${{ runner.os }}-
 
+      - name: Check crate licence list
+        if: steps.ver.outputs.exists == 'false'
+        working-directory: rust
+        run: |
+          python tools/crate_licenses.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- ../docs/licenses/RUST_CRATES.txt
+
       - name: Build
         if: steps.ver.outputs.exists == 'false'
         working-directory: rust
@@ -69,6 +79,9 @@ jobs:
           New-Item -ItemType Directory -Path dist/$name | Out-Null
           Copy-Item rust/target/release/vnotch.exe dist/$name/
           Copy-Item LICENSE, NOTICE, README.md dist/$name/
+          New-Item -ItemType Directory -Path dist/$name/docs/licenses | Out-Null
+          Copy-Item docs/THIRD_PARTY_NOTICES.md, docs/PRIVACY_POLICY*.md, docs/TERMS_OF_SERVICE*.md, docs/wireless-protocol-sources.md dist/$name/docs/
+          Copy-Item docs/licenses/Lucide-ISC.txt, docs/licenses/PhosphorIcons-MIT.txt, docs/licenses/RUST_CRATES.txt dist/$name/docs/licenses/
           Compress-Archive -Path dist/$name/* -DestinationPath dist/$name.zip
           (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii dist/SHA256SUMS.txt
 
@@ -85,6 +98,16 @@ jobs:
           Copy-Item rust/target/release/vnotch.exe dist/V-Notch-Setup.exe
           ./.github/scripts/sign-update.ps1 -Installer dist/V-Notch-Setup.exe -Version $env:VERSION
 
+      - name: Generate release notes
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python .github/scripts/generate_changelog.py --version $env:VERSION --output dist/release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content dist/release-notes.md
+
       - name: Publish release
         if: steps.ver.outputs.exists == 'false'
         env:
@@ -97,4 +120,4 @@ jobs:
             dist/V-Notch-Setup.exe.manifest.json dist/V-Notch-Setup.exe.manifest.sig `
             --target $env:GITHUB_SHA `
             --title "V-Notch Next v$env:VERSION" `
-            --generate-notes
+            --notes-file dist/release-notes.md

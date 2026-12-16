@@ -6,7 +6,7 @@
 //! elapsed time while the recording runs, and a failure reaches the banner through [`take_notices`].
 
 #[cfg(windows)]
-mod audio;
+pub(crate) mod audio;
 #[cfg(windows)]
 mod capture;
 #[cfg(windows)]

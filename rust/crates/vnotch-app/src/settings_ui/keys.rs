@@ -140,8 +140,16 @@ impl Ui {
 
     /// C# `ClipboardHotkey_LostFocus` validation, done at capture time.
     fn capture(&mut self, key: Key) -> Reaction {
-        match hotkey::capture(key.vk, key.mods) {
-            Capture::Pending => return Reaction::None,
+        let lone_key_ok =
+            matches!(self.focus, Focus::Field(e) if e.row().label == "settings.speech.ptt");
+        match hotkey::capture(key.vk, key.mods, lone_key_ok) {
+            Capture::Pending => {
+                if key.mods == hotkey::Mods::default() {
+                    return Reaction::None;
+                }
+                self.field = TextBuf::new(&hotkey::preview(key.mods));
+                return Reaction::Redraw;
+            }
             Capture::Clear => self.field = TextBuf::default(),
             Capture::Shortcut(s) => {
                 if let Some(why) = self.unusable_shortcut(&s) {
@@ -366,6 +374,16 @@ mod tests {
         };
         ui.key(Key { vk, mods });
         (ui, entry)
+    }
+
+    #[test]
+    fn plain_text_ending_in_an_ellipsis_is_saved() {
+        let entry = behavior_entry("settings.searchUrl");
+        let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
+        ui.focus = Focus::Field(entry);
+        ui.field = TextBuf::new("https://example.com/?q=%s…");
+        ui.sync_field(true);
+        assert_eq!(ui.draft.search_url, "https://example.com/?q=%s…");
     }
 
     #[test]

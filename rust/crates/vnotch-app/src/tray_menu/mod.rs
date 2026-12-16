@@ -34,7 +34,7 @@ pub fn write_snapshot(path: &Path, scale: f32, state: MenuState) -> Result<(), S
     i18n::init(&live::current().language);
     let window = offscreen::install()?;
     let view = TrayMenuWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     let menu = entries(state, i18n::tr);
     view.set_rows(ModelRc::from(Rc::new(VecModel::from(
         menu.iter().map(row).collect::<Vec<_>>(),

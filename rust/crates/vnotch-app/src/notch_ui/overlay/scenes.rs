@@ -35,12 +35,16 @@ pub(super) fn greeting(trace: &Trace, area: (f32, f32)) -> Vec<OverlayItem> {
                 items::polyline_commands(figures),
                 area,
                 trace.stroke_width,
-                items::color(theme::INK, 1.0),
+                items::color(theme::ink(), 1.0),
             )
         })
         .collect();
     if let Some((centre, radius, alpha)) = trace.dot {
-        out.push(items::disc(centre, radius, items::color(theme::INK, alpha)));
+        out.push(items::disc(
+            centre,
+            radius,
+            items::color(theme::ink(), alpha),
+        ));
     }
     out
 }
@@ -55,13 +59,13 @@ pub(super) fn hud(scene: &HudScene) -> Vec<OverlayItem> {
             icon_data::AUDIO_OUTPUT,
             (left, top),
             (side, side),
-            items::color(theme::INK, 1.0),
+            items::color(theme::ink(), 1.0),
         ),
         items::rect(
             (bar.x, bar.y),
             (bar.w, bar.h),
             radius,
-            items::color(theme::TRACK, 1.0),
+            items::color(theme::track(), 1.0),
         ),
     ];
     if bar.level > 0.0 {
@@ -77,7 +81,7 @@ pub(super) fn hud(scene: &HudScene) -> Vec<OverlayItem> {
     out.push(items::text(
         (*right, *y),
         None,
-        (*font, items::color(theme::INK, 1.0), true),
+        (*font, items::color(theme::ink(), 1.0), true),
         Align::Right,
         label,
     ));
@@ -98,9 +102,9 @@ fn panel_column(out: &mut Vec<OverlayItem>, text: &str, (x, top, width): (f32, f
         let heading = line == title || headings.iter().any(|h| h == line);
         // (row height, size, ink, bold): headings are labels, the title in primary ink; readings are monospace.
         let (h, size, ink, bold) = match (heading, line == title) {
-            (true, true) => (HEADING_H, LABEL_DIP, theme::INK, true),
-            (true, false) => (HEADING_H, LABEL_DIP, theme::INK_DIM, true),
-            (false, _) => (LINE_H, VALUE_DIP, theme::INK, false),
+            (true, true) => (HEADING_H, LABEL_DIP, theme::ink(), true),
+            (true, false) => (HEADING_H, LABEL_DIP, theme::ink_dim(), true),
+            (false, _) => (LINE_H, VALUE_DIP, theme::ink(), false),
         };
         out.push(OverlayItem {
             mono: !heading,

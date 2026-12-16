@@ -194,7 +194,7 @@ pub(crate) fn status(row: &BatteryRow) -> Option<(&'static str, Color)> {
     } else if row.percent.is_some_and(|p| p <= LOW_PERCENT) {
         Some(("batteryHub.low", LOW_RED))
     } else if row.asleep {
-        Some(("batteryHub.asleep", theme::INK_FAINT))
+        Some(("batteryHub.asleep", theme::ink_faint()))
     } else {
         None
     }

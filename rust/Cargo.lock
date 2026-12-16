@@ -6131,6 +6131,7 @@ dependencies = [
  "windows-numerics",
  "windows-sys 0.61.2",
  "zbus",
+ "zip",
 ]
 
 [[package]]

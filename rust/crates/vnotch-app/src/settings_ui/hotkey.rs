@@ -70,6 +70,7 @@ fn named_key(vk: u32) -> Option<&'static str> {
         0x27 => "Right",
         0x28 => "Down",
         0x2C => "PrintScreen",
+        0x91 => "Scroll",
         0x2D => "Insert",
         0x2E => "Delete",
         _ => return symbol_key(vk),
@@ -150,9 +151,36 @@ pub fn unusable(gesture: &str, others: &[(&'static str, String)]) -> Option<Unus
         .map(|(label, _)| Unusable::Taken(label))
 }
 
-/// Interprets a key press `vk` with `mods` held while the shortcut box has focus.
+/// Text shown while only modifiers are held (`Ctrl+Win+…`); never a value, see [`is_preview`].
 #[must_use]
-pub fn capture(vk: u32, mods: Mods) -> Capture {
+pub fn preview(mods: Mods) -> String {
+    let mut text = parts(mods).join("+");
+    text.push_str("+…");
+    text
+}
+
+/// Whether `text` is a [`preview`], which must not reach the settings.
+#[must_use]
+pub fn is_preview(text: &str) -> bool {
+    text.ends_with('…')
+}
+
+fn parts(mods: Mods) -> Vec<&'static str> {
+    [
+        (mods.ctrl, "Ctrl"),
+        (mods.alt, "Alt"),
+        (mods.shift, "Shift"),
+        (mods.win, "Win"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect()
+}
+
+/// Interprets a key press `vk` with `mods` held while the shortcut box has focus. `lone_key_ok` (push-to-talk)
+/// also accepts a standalone key such as `F13`, alone or with Shift.
+#[must_use]
+pub fn capture(vk: u32, mods: Mods, lone_key_ok: bool) -> Capture {
     let has_command = mods.ctrl || mods.alt || mods.win;
     if !has_command && !mods.shift && (vk == VK_BACK || vk == VK_DELETE) {
         return Capture::Clear;
@@ -160,22 +188,10 @@ pub fn capture(vk: u32, mods: Mods) -> Capture {
     let Some(key) = key_name(vk) else {
         return Capture::Pending;
     };
-    if !has_command {
+    if !has_command && !(lone_key_ok && crate::notch::hotkey::is_standalone_vk(vk)) {
         return Capture::Invalid;
     }
-    let mut parts: Vec<&str> = Vec::with_capacity(5);
-    if mods.ctrl {
-        parts.push("Ctrl");
-    }
-    if mods.alt {
-        parts.push("Alt");
-    }
-    if mods.shift {
-        parts.push("Shift");
-    }
-    if mods.win {
-        parts.push("Win");
-    }
+    let mut parts = parts(mods);
     parts.push(&key);
     Capture::Shortcut(parts.join("+"))
 }
@@ -204,7 +220,7 @@ mod tests {
     #[test]
     fn shortcut_orders_modifiers_like_the_csharp_hint() {
         assert_eq!(
-            capture(0x56, CTRL_ALT),
+            capture(0x56, CTRL_ALT, false),
             Capture::Shortcut("Ctrl+Alt+V".to_owned())
         );
         let all = Mods {
@@ -214,28 +230,72 @@ mod tests {
             win: true,
         };
         assert_eq!(
-            capture(0x20, all),
+            capture(0x20, all, false),
             Capture::Shortcut("Ctrl+Alt+Shift+Win+Space".to_owned())
         );
     }
 
     #[test]
     fn bare_keys_are_invalid_and_modifiers_alone_wait() {
-        assert_eq!(capture(0x56, Mods::default()), Capture::Invalid);
+        assert_eq!(capture(0x56, Mods::default(), false), Capture::Invalid);
         let shift = Mods {
             shift: true,
             ..Mods::default()
         };
-        assert_eq!(capture(0x56, shift), Capture::Invalid);
-        assert_eq!(capture(0x11, CTRL_ALT), Capture::Pending);
+        assert_eq!(capture(0x56, shift, false), Capture::Invalid);
+        assert_eq!(capture(0x11, CTRL_ALT, false), Capture::Pending);
+        assert_eq!(capture(0x7C, Mods::default(), false), Capture::Invalid);
+        assert_eq!(capture(0x56, Mods::default(), true), Capture::Invalid);
+        assert_eq!(capture(0x56, shift, true), Capture::Invalid);
+    }
+
+    #[test]
+    fn push_to_talk_records_standalone_keys() {
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        let f13 = Capture::Shortcut("F13".to_owned());
+        assert_eq!(capture(0x7C, Mods::default(), true), f13);
+        assert_eq!(
+            capture(0x78, shift, true),
+            Capture::Shortcut("Shift+F9".to_owned())
+        );
+        assert_eq!(
+            capture(0x20, CTRL_ALT, true),
+            Capture::Shortcut("Ctrl+Alt+Space".to_owned())
+        );
+        assert_eq!(
+            capture(0x91, Mods::default(), true),
+            Capture::Shortcut("Scroll".to_owned())
+        );
+        for gesture in ["F13", "Shift+F9", "Ctrl+Alt+Space", "Scroll"] {
+            assert!(crate::notch::hotkey::parse(gesture).is_ok(), "{gesture}");
+        }
+        assert!(crate::notch::hotkey::parse("A").is_err());
+        for gesture in ["F12", "Shift+F12", "Ctrl+Alt+F12"] {
+            assert_eq!(unusable(gesture, &[]), Some(Unusable::Reserved), "{gesture}");
+        }
+    }
+
+    #[test]
+    fn held_modifiers_preview_as_text() {
+        let all = Mods {
+            ctrl: true,
+            win: true,
+            ..Mods::default()
+        };
+        assert_eq!(preview(all), "Ctrl+Win+…");
+        assert!(is_preview(&preview(all)));
+        assert!(!is_preview("Ctrl+Win+V"));
     }
 
     #[test]
     fn backspace_alone_clears() {
-        assert_eq!(capture(0x08, Mods::default()), Capture::Clear);
-        assert_eq!(capture(0x2E, Mods::default()), Capture::Clear);
+        assert_eq!(capture(0x08, Mods::default(), false), Capture::Clear);
+        assert_eq!(capture(0x2E, Mods::default(), false), Capture::Clear);
         assert_eq!(
-            capture(0x2E, CTRL_ALT),
+            capture(0x2E, CTRL_ALT, false),
             Capture::Shortcut("Ctrl+Alt+Delete".to_owned())
         );
     }

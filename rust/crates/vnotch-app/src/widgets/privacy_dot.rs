@@ -28,7 +28,7 @@ const GLOW_RINGS: [(f32, f32); 1] = [(2.2, 0.35)];
 /// How far the halo reaches past the dot, in DIPs.
 const HALO: f32 = 2.2;
 
-/// Screen recording and microphone: the danger red; camera: the warning amber (`theme::DANGER`, `theme::WARN`).
+/// Screen recording and microphone: the danger red; camera: the warning amber (`theme::danger()`, `theme::warn()`).
 const SCREEN_RECORDING: [f64; 3] = [255.0, 95.0, 87.0];
 const MICROPHONE: [f64; 3] = [255.0, 95.0, 87.0];
 const CAMERA: [f64; 3] = [255.0, 178.0, 36.0];

@@ -50,8 +50,8 @@ fn ellipsize(name: &str, size: f32, width: f32) -> String {
 fn button_style(tone: Tone, selected: bool) -> (Ink, Ink) {
     match (tone, selected) {
         (_, true) | (Tone::Accent, _) => (theme::accent(), ACCENT_INK),
-        (Tone::Danger, false) => (DANGER_FILL, theme::DANGER),
-        (Tone::Plain, false) => (PLAIN_FILL, theme::INK),
+        (Tone::Danger, false) => (DANGER_FILL, theme::danger()),
+        (Tone::Plain, false) => (PLAIN_FILL, theme::ink()),
     }
 }
 

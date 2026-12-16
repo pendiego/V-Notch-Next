@@ -28,7 +28,9 @@ pub const STAGE_RADIUS: f32 = 14.0;
 pub const CARD_WHEEL: f32 = 150.0;
 pub const CHIP_WHEEL: f32 = 120.0;
 
-pub const GOLD: Color = theme::GOLD;
+pub fn gold() -> Color {
+    theme::warn()
+}
 pub const CYAN: Color = Color(0x5C, 0xD6, 0xFF, 255);
 pub const GREEN: Color = Color(0x6B, 0xE0, 0x8C, 255);
 

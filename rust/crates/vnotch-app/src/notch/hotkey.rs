@@ -77,6 +77,10 @@ const INVISIBLE_ID: i32 = 0x5650;
 pub(crate) const PLAIN_PASTE_ID: i32 = 0x5651;
 /// Hotkey id of the screen-recording shortcut (Ctrl+Alt+Shift+R by default).
 pub(crate) const RECORDING_ID: i32 = 0x5652;
+/// Hotkey id of the voice-typing shortcut (Ctrl+Alt+Shift+D by default).
+pub(crate) const SPEECH_ID: i32 = 0x5671;
+/// Hotkey id of the push-to-talk voice-typing shortcut (hold to dictate).
+pub(crate) const SPEECH_PTT_ID: i32 = 0x5672;
 /// Hotkey id of the Spotlight search bar shortcut (Alt+Space by default).
 pub(crate) const SPOTLIGHT_ID: i32 = 0x5670;
 /// The virtual key of `I`.
@@ -97,6 +101,8 @@ pub struct Hotkeys {
     plain_paste: RefCell<String>,
     spotlight: RefCell<String>,
     recording: RefCell<String>,
+    speech: RefCell<String>,
+    speech_ptt: RefCell<String>,
 }
 
 /// Registers the Invisible-mode shortcut (Ctrl+Alt+Shift+I) on the notch window.
@@ -154,6 +160,18 @@ impl Hotkeys {
             apply_gesture(hwnd, RECORDING_ID, &self.recording, &cfg.recording_hotkey);
             apply_gesture(
                 hwnd,
+                SPEECH_ID,
+                &self.speech,
+                &crate::speech::hotkey_gesture(cfg),
+            );
+            apply_gesture(
+                hwnd,
+                SPEECH_PTT_ID,
+                &self.speech_ptt,
+                &crate::speech::ptt_hotkey_gesture(cfg),
+            );
+            apply_gesture(
+                hwnd,
                 SPOTLIGHT_ID,
                 &self.spotlight,
                 &crate::spotlight_ui::hotkey_gesture(cfg),
@@ -178,6 +196,10 @@ pub(crate) enum Action {
     Notes,
     /// Toggle the Spotlight search bar.
     Spotlight,
+    /// Start or stop voice typing.
+    Speech,
+    /// Dictate while the shortcut is held.
+    SpeechPtt,
     /// A screen-capture shortcut, by its id ([`crate::capture::hotkeys::on_hotkey`]).
     Capture(i32),
 }
@@ -192,6 +214,8 @@ pub(crate) const fn action(id: i32) -> Action {
         RECORDING_ID => Action::Recording,
         NOTES_ID => Action::Notes,
         SPOTLIGHT_ID => Action::Spotlight,
+        SPEECH_ID => Action::Speech,
+        SPEECH_PTT_ID => Action::SpeechPtt,
         other => Action::Capture(other),
     }
 }
@@ -234,8 +258,39 @@ unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &
     note_registration(id, refused);
 }
 
+/// Whether `vk` is a key a shortcut may use without Ctrl, Alt or Win: one that types nothing (F1-F24, Pause,
+/// Scroll Lock, Insert, Page Up/Down, End, Home). Push-to-talk records these alone or with Shift.
+#[must_use]
+pub(crate) const fn is_standalone_vk(vk: u32) -> bool {
+    matches!(vk, 0x13 | 0x21..=0x24 | 0x2D | 0x70..=0x87 | 0x91)
+}
+
+/// A gesture of only a standalone key, optionally after `Shift+` (`F13`, `Shift+F9`).
+fn parse_standalone(gesture: &str) -> Option<(u32, u32)> {
+    let mut tokens = gesture.split('+').map(str::trim);
+    let (shift, key) = match (tokens.next()?, tokens.next(), tokens.next()) {
+        (key, None, _) => (false, key),
+        (shift, Some(key), None) if shift.eq_ignore_ascii_case("shift") => (true, key),
+        _ => return None,
+    };
+    let vk = vk_of(key).filter(|vk| is_standalone_vk(*vk))?;
+    Some((if shift { MOD_SHIFT } else { 0 }, vk))
+}
+
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
 pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
+    let (modifiers, vk) = match parse_standalone(gesture) {
+        Some(keys) => keys,
+        None => parse_with_modifiers(gesture)?,
+    };
+    if is_os_reserved_hotkey(modifiers, vk) {
+        return Err("is reserved by Windows");
+    }
+    Ok((modifiers, vk))
+}
+
+/// The modifiers and key of a gesture that has Ctrl, Alt or Win.
+fn parse_with_modifiers(gesture: &str) -> Result<(u32, u32), &'static str> {
     let text: Vec<u16> = gesture.encode_utf16().collect();
     let parsed = parse_hotkey_modifiers_utf16(&text);
     if !parsed.valid {
@@ -243,9 +298,6 @@ pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
     }
     let key = &text[parsed.key_start..parsed.key_start + parsed.key_len];
     let vk = vk_of(&String::from_utf16_lossy(key)).ok_or("names an unknown key")?;
-    if is_os_reserved_hotkey(parsed.modifiers, vk) {
-        return Err("is reserved by Windows");
-    }
     Ok((parsed.modifiers, vk))
 }
 
@@ -296,6 +348,7 @@ fn named_vk(name: &str) -> Option<u32> {
         "end" => 0x23,
         "home" => 0x24,
         "left" => 0x25,
+        "scroll" => 0x91,
         "up" => 0x26,
         "right" => 0x27,
         "down" => 0x28,
@@ -341,6 +394,8 @@ pub(crate) unsafe fn release(hwnd: HWND) {
         UnregisterHotKey(hwnd, PLAIN_PASTE_ID);
         UnregisterHotKey(hwnd, RECORDING_ID);
         UnregisterHotKey(hwnd, SPOTLIGHT_ID);
+        UnregisterHotKey(hwnd, SPEECH_ID);
+        UnregisterHotKey(hwnd, SPEECH_PTT_ID);
         UnregisterHotKey(hwnd, INVISIBLE_ID);
         crate::capture::hotkeys::release(hwnd);
         UnregisterHotKey(hwnd, NOTES_ID);

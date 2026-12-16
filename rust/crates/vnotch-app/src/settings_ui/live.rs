@@ -9,7 +9,7 @@ use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::{normalize_process_priority, normalize_settings};
 #[cfg(windows)]
 use vnotch_core::settings::normalize::PRIORITY_HIGH;
-use vnotch_core::settings::store::{PresetSessionState, SettingsEditSession};
+use vnotch_core::settings::store::{PerformancePresetSession, PresetSessionState, SettingsEditSession};
 use super::HWND;
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
@@ -52,7 +52,15 @@ struct Live {
     file: Option<Mutex<SettingsFile>>,
     current: RwLock<Arc<NotchSettings>>,
     session: Mutex<Option<SettingsEditSession>>,
+    preset_pick: Mutex<Option<PresetPick>>,
     subscribers: Mutex<Vec<isize>>,
+}
+
+/// Performance presets picked in the open settings window since the last save. Picks are recorded in the store at
+/// once (so a second pick knows the first one); the next [`apply`] writes their backup, [`revert`] undoes them.
+struct PresetPick {
+    /// The preset selection before the first unsaved pick.
+    checkpoint: PerformancePresetSession,
 }
 
 static LIVE: OnceLock<Live> = OnceLock::new();
@@ -62,12 +70,14 @@ static LIVE: OnceLock<Live> = OnceLock::new();
 pub fn init() -> String {
     let (file, settings, how) = open_and_load();
     apply_priority(&settings);
+    crate::theme::set_theme(&settings.theme);
     apply_accent(&settings.accent_color);
     i18n::init(&settings.language);
     let live = Live {
         file,
         current: RwLock::new(Arc::new(settings)),
         session: Mutex::new(None),
+        preset_pick: Mutex::new(None),
         subscribers: Mutex::new(Vec::new()),
     };
     let _ = LIVE.set(live);
@@ -117,6 +127,14 @@ pub fn current() -> Arc<NotchSettings> {
 pub fn subscribe(hwnd: HWND) {
     if let Some(live) = LIVE.get() {
         lock(&live.subscribers).push(hwnd as isize);
+    }
+}
+
+/// Sends [`SETTINGS_CHANGED`] to the subscribers without a settings change, for state the settings depend on that
+/// changed elsewhere (a feature finished installing, so its shortcut must be registered).
+pub fn refresh_subscribers() {
+    if let Some(live) = LIVE.get() {
+        notify(live);
     }
 }
 
@@ -203,6 +221,10 @@ pub fn apply() -> Result<(), String> {
     if let Some(session) = lock(&live.session).as_mut() {
         session.commit(&snapshot);
     }
+    let picked = lock(&live.preset_pick).take().is_some();
+    if picked && let Some(file) = &live.file {
+        lock(file).flush_backup();
+    }
     log::info("SETTINGS", "saved");
     // The committed settings changed, which gates what the monitors may query: tell the windows.
     notify(live);
@@ -250,6 +272,10 @@ pub fn revert() {
     let Some(live) = LIVE.get() else {
         return;
     };
+    let pick = lock(&live.preset_pick).take();
+    if let (Some(pick), Some(file)) = (pick, &live.file) {
+        lock(file).restore_presets(pick.checkpoint);
+    }
     let baseline = lock(&live.session)
         .as_mut()
         .map(SettingsEditSession::revert);
@@ -266,8 +292,34 @@ pub fn end_session() {
 }
 
 /// Runs `f` on the store's performance-preset session; `None` when the store is unavailable.
-pub fn with_store<R>(f: impl FnOnce(&mut SettingsFile) -> R) -> Option<R> {
+fn with_store<R>(f: impl FnOnce(&mut SettingsFile) -> R) -> Option<R> {
     LIVE.get()?.file.as_ref().map(|file| f(&mut lock(file)))
+}
+
+/// Prepares performance preset `id` (`-2` = the user backup) over `draft` for a preview. The selection and any backup
+/// it captures are kept only when the edit is saved; `None` when the store is unavailable or `id` is invalid.
+pub fn prepare_preset(id: i32, draft: &NotchSettings) -> Option<PresetSessionState> {
+    let live = LIVE.get()?;
+    let mut file = lock(live.file.as_ref()?);
+    lock(&live.preset_pick).get_or_insert_with(|| PresetPick {
+        checkpoint: file.presets_checkpoint(),
+    });
+    if id == -2 {
+        Some(file.prepare_rollback(draft))
+    } else {
+        file.prepare_preset(id, draft).ok()
+    }
+}
+
+/// Records `previewed`, the live settings the pick prepared last produced, as the applied preset (or restored backup).
+pub fn stage_preset(previewed: &NotchSettings, rollback: bool) {
+    with_store(|file| {
+        if rollback {
+            file.commit_rollback(previewed);
+        } else {
+            file.commit_preset(previewed);
+        }
+    });
 }
 
 /// The preset selection state for `snapshot` (custom when the store is unavailable).
@@ -292,6 +344,9 @@ fn notify(_live: &Live) {}
 /// Process-wide effects of a change that C# applies immediately on preview: language, process
 /// priority and the per-app GPU preference.
 fn apply_effects(before: &NotchSettings, next: &NotchSettings) {
+    if next.theme != before.theme {
+        crate::theme::set_theme(&next.theme);
+    }
     if next.accent_color != before.accent_color {
         apply_accent(&next.accent_color);
     }

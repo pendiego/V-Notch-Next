@@ -47,6 +47,7 @@ pub fn set_enabled(enabled: bool) {
 #[must_use]
 pub fn take() -> Vec<AppNotice> {
     let mut notices = crate::recorder::take_notices();
+    notices.extend(crate::speech::take_notices());
     let Some(monitor) = MONITOR.get() else {
         return notices;
     };
@@ -158,7 +159,9 @@ pub fn set_enabled(_enabled: bool) {}
 #[cfg(not(windows))]
 #[must_use]
 pub fn take() -> Vec<AppNotice> {
-    crate::recorder::take_notices()
+    let mut notices = crate::recorder::take_notices();
+    notices.extend(crate::speech::take_notices());
+    notices
 }
 
 /// No app activation on this platform.

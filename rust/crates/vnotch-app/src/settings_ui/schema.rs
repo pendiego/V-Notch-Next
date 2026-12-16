@@ -71,6 +71,8 @@ pub struct Notice {
     pub text: String,
     /// Colour family.
     pub tone: Tone,
+    /// Whole percent of a progress bar drawn under the text, when set.
+    pub progress: Option<u8>,
 }
 
 impl Notice {
@@ -80,7 +82,15 @@ impl Notice {
         Self {
             text: text.into(),
             tone,
+            progress: None,
         }
+    }
+
+    /// The same notice with a progress bar at `percent` (capped at 100).
+    #[must_use]
+    pub fn progress(mut self, percent: u64) -> Self {
+        self.progress = Some(percent.min(100) as u8);
+        self
     }
 }
 
@@ -90,11 +100,6 @@ pub struct ActionCx<'a> {
     pub hwnd: HWND,
     /// The edited settings; changes are previewed on the running notch after the action returns.
     pub draft: &'a mut NotchSettings,
-    /// Set by the action when the edited settings were replaced wholesale and must be saved at once
-    /// (import, performance presets), as C# `ApplyImportedSettingsAsync` does.
-    pub commit: bool,
-    /// Set by the action to show the restart-required banner.
-    pub restart: bool,
 }
 
 /// A confirmation asked before a destructive or consent-bearing change; texts are i18n keys.
@@ -213,6 +218,8 @@ pub struct Button {
     pub confirm: Option<Confirm>,
     /// Accent-filled primary style.
     pub primary: bool,
+    /// Status line (optionally with a progress bar) shown under the label, in the button's own card.
+    pub status: Option<StatusFn>,
 }
 
 /// The editor on the right of (or under) a row.
@@ -297,8 +304,6 @@ pub struct Row {
     pub placeholder: Option<&'static str>,
     /// i18n key of the reason shown under the row while its enablement rule fails.
     pub off_hint: Option<&'static str>,
-    /// Section heading that starts unfolded (a page's first section always is).
-    pub open: bool,
 }
 
 impl Row {
@@ -316,14 +321,7 @@ impl Row {
             after: None,
             placeholder: None,
             off_hint: None,
-            open: false,
         }
-    }
-
-    /// Whether this row can share a line with a neighbour: a plain toggle or slider.
-    #[must_use]
-    pub const fn pairable(&self) -> bool {
-        !self.child && matches!(self.control, Control::Toggle { .. } | Control::Slider(..))
     }
 
     /// Section heading.
@@ -492,12 +490,6 @@ impl Row {
         }
     }
 
-    /// A section heading that starts unfolded.
-    #[must_use]
-    pub const fn open(self) -> Self {
-        Self { open: true, ..self }
-    }
-
     /// The same row, indented under the previous one.
     #[must_use]
     pub const fn child(self) -> Self {
@@ -545,6 +537,16 @@ impl Button {
             run,
             confirm: None,
             primary: false,
+            status: None,
+        }
+    }
+
+    /// The same button with a status line under its row's label.
+    #[must_use]
+    pub const fn status(self, f: StatusFn) -> Self {
+        Self {
+            status: Some(f),
+            ..self
         }
     }
 

@@ -555,13 +555,13 @@ impl State {
         bridge.set_title_b(title_b);
         bridge.set_artist_a(artist_a);
         bridge.set_artist_b(artist_b);
-        let ink = crate::theme::INK;
+        let ink = crate::theme::ink();
         bridge.set_title_color(color(if dim {
             Color(ink.0, ink.1, ink.2, DIM_ALPHA)
         } else {
             ink
         }));
-        bridge.set_artist_color(color(crate::theme::INK_DIM));
+        bridge.set_artist_color(color(crate::theme::ink_dim()));
         rows.title.animating(now) || rows.artist.animating(now)
     }
 

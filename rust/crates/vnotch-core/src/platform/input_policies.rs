@@ -536,11 +536,13 @@ fn modifier_flag_u16(tok: &[u16]) -> u32 {
     modifier_flag_u8(&buf[..tok.len()])
 }
 
-/// Returns whether `(modifiers, vk)` is reserved by Windows (`Win+V`, `Win+Shift+S`, `Win+Tab`, `Win+PrintScreen`).
+/// Returns whether `(modifiers, vk)` is reserved by Windows (`Win+V`, `Win+Shift+S`, `Win+Tab`, `Win+PrintScreen`, and F12
+/// with any modifiers, which `RegisterHotKey` keeps for the debugger).
 #[must_use]
 pub const fn is_os_reserved_hotkey(modifiers: u32, vk: u32) -> bool {
     let mods = modifiers & !MOD_NOREPEAT;
-    (mods == MOD_WIN && vk == 0x56)
+    vk == 0x7B
+        || (mods == MOD_WIN && vk == 0x56)
         || (mods == (MOD_WIN | MOD_SHIFT) && vk == 0x53)
         || (mods == MOD_WIN && vk == 0x09)
         || (mods == MOD_WIN && vk == 0x2C)

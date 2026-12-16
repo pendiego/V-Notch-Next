@@ -45,7 +45,7 @@ use crate::widgets::{
     agents_glance, idle_pill, music_pill, pill_garland, pill_pet, privacy_dot, recording_glance,
     send_glance,
 };
-use crate::{icon_data, local_time, recorder};
+use crate::{icon_data, local_time, recorder, speech};
 
 /// The countdown's text while the Timer page's timer runs, for the pill's timer row.
 static TIMER_TEXT: Mutex<Option<String>> = Mutex::new(None);
@@ -128,6 +128,8 @@ pub(crate) struct PillModel {
     last_minute: Cell<i64>,
     /// The send last drawn, to notice when it changes.
     last_send: RefCell<Option<SendPill>>,
+    /// When the send's state variant last changed (ms), for the chip's pop and shake.
+    send_since: Cell<f64>,
 }
 
 impl PillModel {
@@ -147,6 +149,7 @@ impl PillModel {
             pointer: Cell::new((-1e4, -1e4)),
             last_minute: Cell::new(0),
             last_send: RefCell::new(None),
+            send_since: Cell::new(0.0),
         }
     }
 
@@ -220,6 +223,7 @@ impl PillModel {
         self.media_playing()
             || timer_text().is_some()
             || recorder::elapsed().is_some()
+            || speech::is_live()
             || self.send().is_some()
     }
 
@@ -238,6 +242,9 @@ impl PillModel {
         if let Some(sample) = debug_samples::pill_sample() {
             return sample;
         }
+        if speech::is_live() {
+            return PillContent::Voice;
+        }
         if self.bluetooth.borrow().is_visible() || self.sensors.glance_visible() {
             return PillContent::Charging;
         }
@@ -248,16 +255,11 @@ impl PillModel {
             return PillContent::Send;
         }
         let resting = self.resting_content();
-        if self.compact_shown.get() {
-            let rings = resting == PillContent::Ai
-                && crate::settings_ui::live::current().pill_ai_over_music;
-            return if rings {
-                PillContent::Ai
-            } else {
-                PillContent::Music
-            };
-        }
-        resting
+        over_music(
+            resting,
+            self.compact_shown.get(),
+            crate::settings_ui::live::current().pill_ai_over_music,
+        )
     }
 
     fn ai_pill_on(&self, cfg: &NotchSettings) -> bool {
@@ -379,6 +381,10 @@ impl PillModel {
         flags: crate::bluetooth_feed::NotchFlags,
         banner_active: bool,
     ) -> bool {
+        // Compact state follows the media, never the draw path: a takeover row skips `compact`.
+        if !flags.expanded {
+            self.update_compact(now_ms);
+        }
         self.sensors.tick();
         let mut changed = self.status.take_changed() | self.status.counting();
         {
@@ -388,7 +394,12 @@ impl PillModel {
         }
         changed |= crate::agents::take_changed();
         let send = self.send();
-        changed |= self.last_send.replace(send.clone()) != send;
+        let previous = self.last_send.replace(send.clone());
+        let variant = |p: &Option<SendPill>| p.as_ref().map(|p| std::mem::discriminant(&p.state));
+        if variant(&previous) != variant(&send) {
+            self.send_since.set(now_ms);
+        }
+        changed |= previous != send;
         let content = self.content();
         let ai = content == PillContent::Ai;
         changed |= self.readout.tick(content)
@@ -479,6 +490,8 @@ impl PillModel {
         } else if self.visualizer.borrow().wants_frames()
             || self.content() == PillContent::Garland
             || self.pet_gaze_live(input)
+            || self.send_moving(input, now_ms)
+            || (speech::is_live() && !self.voice_still(input))
         {
             wake = wake.min(Wake::After(Duration::from_millis(33)));
         }
@@ -489,8 +502,41 @@ impl PillModel {
         }
     }
 
+    /// Whether the voice glance keeps its bars at rest: reduced motion or battery saver.
+    fn voice_still(&self, input: &PillIn) -> bool {
+        input.reduce_motion || self.battery_saver()
+    }
+
     fn pet_gaze_live(&self, input: &PillIn) -> bool {
         self.content() == PillContent::Pet && !input.reduce_motion
+    }
+
+    /// How the send chip moves at `now_ms`.
+    fn send_motion(&self, input: &PillIn, now_ms: f64) -> send_glance::Motion {
+        send_glance::Motion {
+            now_ms,
+            elapsed_ms: self.send_elapsed(now_ms),
+            still: input.reduce_motion || self.battery_saver(),
+        }
+    }
+
+    /// How long the send state has lasted; a forced snapshot sample is one frame, so it shows the settled pose.
+    fn send_elapsed(&self, now_ms: f64) -> f64 {
+        if debug_samples::pill_sample().is_some() {
+            f64::INFINITY
+        } else {
+            now_ms - self.send_since.get()
+        }
+    }
+
+    /// Whether the send state on show moves, so the pill wants frames.
+    fn send_moving(&self, input: &PillIn, now_ms: f64) -> bool {
+        let motion = self.send_motion(input, now_ms);
+        self.content() == PillContent::Send
+            && !motion.still
+            && self
+                .send()
+                .is_some_and(|s| send_glance::animating(s.state, motion.elapsed_ms))
     }
 
     /// `Widget::draw_collapsed`: what the folded pill draws, in the old order.
@@ -561,7 +607,9 @@ impl PillModel {
     /// one did.
     fn takeover(&self, scene: &Scene<'_>) -> Result<bool> {
         let (cx, area) = (scene.cx, scene.area);
-        if self.bluetooth.borrow().is_visible() {
+        if recording_glance::active() == Some(recording_glance::Glance::Voice) {
+            recording_glance::draw_voice_glance(cx, area, self.voice_still(scene.input))?;
+        } else if self.bluetooth.borrow().is_visible() {
             self.bluetooth.borrow().draw(cx, area, scene.now)?;
         } else if self.sensors.glance_visible() {
             self.sensors.draw_glance(cx, area)?;
@@ -575,7 +623,7 @@ impl PillModel {
         } else if self.content() == PillContent::Send
             && let Some(send) = self.send()
         {
-            send_glance::draw(cx, area, &send)?;
+            send_glance::draw(cx, area, &send, self.send_motion(scene.input, scene.now))?;
             self.pill_line(scene)?;
         } else if let Some(transfer) = self.download() {
             crate::pill_status::draw_download(cx, area, &transfer)?;
@@ -673,11 +721,7 @@ impl PillModel {
             },
             bottom: area.bottom,
             color: tint.map_or(
-                if playing {
-                    theme::WAVE
-                } else {
-                    theme::PILL_LINE
-                },
+                if playing { theme::WAVE } else { theme::track() },
                 music_pill::edge_ink,
             ),
         };
@@ -691,7 +735,7 @@ impl PillModel {
     )]
     fn compact(&self, scene: &Scene<'_>) -> Result<Option<Thumb>> {
         let (cx, area) = (scene.cx, scene.area);
-        if !self.update_compact(scene.now) {
+        if !self.compact_shown.get() {
             return Ok(None);
         }
         let s = cx.scale();
@@ -715,13 +759,13 @@ impl PillModel {
             });
         } else {
             // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.
-            cx.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s, theme::TRACK)?;
+            cx.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s, theme::track())?;
             let glyph = size * 0.55;
             let inset = (size - glyph) / 2.0;
             cx.icon(
                 icon_data::THUMBNAIL_FALLBACK,
                 (at.0 + inset, at.1 + inset, glyph, glyph),
-                theme::INK_DIM,
+                theme::ink_dim(),
             )?;
         }
         let origin = (
@@ -793,5 +837,26 @@ impl PillModel {
         let music_drawn = self.content() == PillContent::Music;
         visualizer.set_visible(music_drawn);
         self.compact_shown.get()
+    }
+}
+
+/// Music replaces the resting content while a track shows, unless the AI rings are set to win.
+fn over_music(resting: PillContent, compact_shown: bool, ai_over_music: bool) -> PillContent {
+    match (compact_shown, resting == PillContent::Ai && ai_over_music) {
+        (false, _) | (true, true) => resting,
+        (true, false) => PillContent::Music,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn music_beats_ai_rings_unless_the_setting_says_otherwise() {
+        assert_eq!(over_music(PillContent::Ai, true, false), PillContent::Music);
+        assert_eq!(over_music(PillContent::Ai, true, true), PillContent::Ai);
+        assert_eq!(over_music(PillContent::Ai, false, false), PillContent::Ai);
+        assert_eq!(over_music(PillContent::Idle, true, true), PillContent::Music);
     }
 }

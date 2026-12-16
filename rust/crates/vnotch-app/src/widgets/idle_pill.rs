@@ -35,7 +35,9 @@ const PERCENT_GAP_DIP: f32 = 12.0;
 const BATTERY_DROP_DIP: f32 = 0.7;
 /// Horizontal offset of the clock row from the pill's centre, in DIPs: the reference centres the row slightly left.
 const ROW_SHIFT_DIP: f32 = -0.7;
-const RIM: Color = theme::INK_FAINT;
+fn rim() -> Color {
+    theme::ink_faint()
+}
 
 /// The battery readout the charging row shows: the percentage text and the charge ratio the fill is drawn at.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,11 +93,11 @@ pub fn draw_clock(cx: &dyn Canvas, area: RectF, text: &str, charge: Option<&Char
         f32::midpoint(area.left, area.right) + ROW_SHIFT_DIP * s,
         mid_y(area),
     );
-    let clock = figure(text, PRIMARY_DIP, theme::INK, cx);
+    let clock = figure(text, PRIMARY_DIP, theme::ink(), cx);
     let Some(charge) = charge else {
         return cx.text_anchored(&clock, center, Anchor::Center);
     };
-    let percent = figure(&charge.percent, PERCENT_DIP, theme::INK, cx);
+    let percent = figure(&charge.percent, PERCENT_DIP, theme::ink(), cx);
     let clock_w = cx.text_width(&clock)?;
     let percent_w = cx.text_width(&percent)?;
     let body_w = BODY_DIP.0 * s;
@@ -133,20 +135,20 @@ fn draw_battery(cx: &dyn Canvas, (left, mid): (f32, f32), ratio: f32) -> Result<
             h - 2.0 * half_rim,
         ),
         BODY_RADIUS_DIP * s - half_rim,
-        (RIM_DIP * s, RIM),
+        (RIM_DIP * s, rim()),
     )?;
     let inset = FILL_INSET_DIP * s;
     let fill_w = (w - 2.0 * inset) * ratio.clamp(0.0, 1.0);
     cx.rounded_rect(
         (left + inset, top + inset, fill_w, h - 2.0 * inset),
         FILL_RADIUS_DIP * s,
-        theme::OK,
+        theme::ok(),
     )?;
     let (nub_w, nub_h) = (NUB_DIP.0 * s, NUB_DIP.1 * s);
     cx.rounded_rect(
         (left + w, mid - nub_h / 2.0, nub_w, nub_h),
         nub_w / 2.0,
-        RIM,
+        rim(),
     )
 }
 

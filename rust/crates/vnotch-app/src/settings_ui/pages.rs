@@ -15,7 +15,7 @@ use super::schema::{
     ActionCx, Button, Choice, Confirm, Control, Hint, Notice, Num, Options, OrderList, Page, Range,
     Row, Store, TextKind, Tone,
 };
-use super::{actions, ai_usage_page, devices, glass, has_tr, translation_page};
+use super::{actions, ai_usage_page, devices, glass, has_tr, speech_page, translation_page};
 use crate::i18n::tr;
 
 const EXPERIMENTAL: &str = "settings.badge.experimental";
@@ -220,6 +220,14 @@ fn layout_preset(s: &NotchSettings) -> String {
     "custom".to_owned()
 }
 
+/// Colour themes by id; names are proper nouns, so they are not translated.
+fn theme_options(_: &NotchSettings) -> Vec<Choice> {
+    crate::theme::PALETTES
+        .iter()
+        .map(|p| Choice::new(p.id, p.name))
+        .collect()
+}
+
 fn layout_preset_options(_: &NotchSettings) -> Vec<Choice> {
     LAYOUT_PRESETS
         .iter()
@@ -250,9 +258,10 @@ macro_rules! hotkey_row {
         Row::text($label, |s| &mut s.$field, TextKind::Hotkey).hint(Hint::Dynamic(hint))
     }};
 }
+pub(super) use hotkey_row;
 
 /// The usual hint of shortcut row `label`, followed by a warning while the shortcut is set but not registered.
-fn hotkey_hint(label: &str, id: i32, gesture: &str) -> String {
+pub(super) fn hotkey_hint(label: &str, id: i32, gesture: &str) -> String {
     let key = format!("{label}.hint");
     let base = if has_tr(&key) {
         tr(&key)
@@ -300,6 +309,7 @@ const CLOCK_STYLES: &[(&str, &str)] = &[
 fn reset_appearance(cx: &mut ActionCx<'_>) -> Option<Notice> {
     let d = NotchSettings::default();
     let s = &mut *cx.draft;
+    s.theme = d.theme;
     s.accent_color = d.accent_color;
     s.enable_dynamic_island_mode = d.enable_dynamic_island_mode;
     s.dynamic_island_width = d.dynamic_island_width;
@@ -336,8 +346,25 @@ fn sync_controls_tab(s: &mut NotchSettings) {
         super::value::csv_with_token(&s.visible_nav_tabs, "Controls", s.module_controls);
 }
 
+/// Look of the settings window, in the order of the preview cards.
+pub(super) const WINDOW_THEMES: &[(&str, &str)] = &[
+    ("dark", "settings.windowTheme.dark"),
+    ("light", "settings.windowTheme.light"),
+    ("system", "settings.windowTheme.system"),
+];
+
 const APPEARANCE: &[Row] = &[
     Row::section("settings.appearance"),
+    Row::choice(
+        "settings.windowTheme",
+        Store::Str(|s| &mut s.settings_window_theme),
+        Options::Fixed(WINDOW_THEMES),
+    ),
+    Row::choice(
+        "settings.theme",
+        Store::Str(|s| &mut s.theme),
+        Options::Dynamic(theme_options),
+    ),
     Row::custom("settings.accentColor", Control::Accent),
     Row::choice(
         "settings.layoutPreset",
@@ -362,7 +389,7 @@ const APPEARANCE: &[Row] = &[
     )
     .when(island)
     .child(),
-    Row::section("settings.secTabs").open(),
+    Row::section("settings.secTabs"),
     Row::custom("settings.navTabs", Control::NavTabs),
     Row::button(
         "settings.tab.reset",
@@ -370,7 +397,7 @@ const APPEARANCE: &[Row] = &[
     )
     .hint(Hint::None)
     .child(),
-    Row::section("settings.secSize").open(),
+    Row::section("settings.secSize"),
     Row::slider(
         "settings.width",
         Num::Int(|s| &mut s.width),
@@ -397,7 +424,7 @@ const APPEARANCE: &[Row] = &[
         Button::new("settings.resetAppearance", reset_appearance).confirm(RESET_APPEARANCE_CONFIRM),
     )
     .hint(Hint::None),
-    Row::section("settings.skins").open(),
+    Row::section("settings.skins"),
     Row::choice(
         "settings.skin",
         Store::Str(|s| &mut s.notch_style),
@@ -461,7 +488,9 @@ const APPEARANCE: &[Row] = &[
         glass_percent(-50.0, 50.0, 5.0)
     ),
     Row::section("settings.secPill"),
-    Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather).when(weather_feed),
+    Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather)
+        .when(weather_feed)
+        .why_off("settings.why.weather"),
     Row::toggle("settings.pillShowSensors", |s| &mut s.pill_show_sensors)
         .when(no_character)
         .why_off("settings.why.character"),
@@ -780,6 +809,13 @@ fn invisible_hint(_: &NotchSettings) -> String {
     format!("{} {}", tr("settings.privacy.invisible.hint"), tr(shortcut))
 }
 
+const CLEAR_LOG_CONFIRM: Confirm = Confirm {
+    title: "settings.privacy.clearLog.title",
+    message: "settings.privacy.clearLog.confirm",
+    detail: None,
+    danger: true,
+};
+
 const PRIVACY: &[Row] = &[
     Row::section("settings.header.privacy"),
     Row::toggle("settings.privacy.localOnly", |s| {
@@ -790,13 +826,19 @@ const PRIVACY: &[Row] = &[
     Row::toggle("settings.privacy.onlineLyrics", |s| {
         &mut s.enable_online_lyrics
     })
-    .when(online),
-    Row::toggle("settings.privacy.ai", |s| &mut s.allow_online_ai).when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
+    Row::toggle("settings.privacy.ai", |s| &mut s.allow_online_ai)
+        .when(online)
+        .why_off("settings.why.localOnly"),
     Row::toggle("settings.privacy.subtitles", |s| {
         &mut s.allow_online_subtitles
     })
-    .when(online),
-    Row::toggle("settings.privacy.weather", |s| &mut s.allow_online_weather).when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
+    Row::toggle("settings.privacy.weather", |s| &mut s.allow_online_weather)
+        .when(online)
+        .why_off("settings.why.localOnly"),
     Row::section("settings.privacy.section.sensors"),
     Row::toggle("settings.privacy.indicators", |s| {
         &mut s.enable_privacy_indicators
@@ -807,7 +849,9 @@ const PRIVACY: &[Row] = &[
     Row::section("settings.privacy.section.storage"),
     Row::custom(
         "settings.privacy.clearLog",
-        Control::Button(Button::new("settings.privacy.clearLog", actions::clear_log)),
+        Control::Button(
+            Button::new("settings.privacy.clearLog", actions::clear_log).confirm(CLEAR_LOG_CONFIRM),
+        ),
     )
     .hint(Hint::None),
     Row::toggle("settings.privacy.invisible", |s| &mut s.invisible_mode)
@@ -841,7 +885,8 @@ const FILE_TRAY: &[Row] = &[
         Num::Int(|s| &mut s.clipboard_capture_delay),
         Range::new(100.0, 2000.0, 50.0, " ms"),
     )
-    .when(any_capture),
+    .when(any_capture)
+    .why_off("settings.why.capture"),
     Row::text(
         "settings.trayExcludedApps",
         |s| &mut s.clipboard_excluded_apps,
@@ -948,7 +993,8 @@ const ADVANCED: &[Row] = &[
     Row::toggle("settings.enableSpotifyLyrics", |s| {
         &mut s.enable_spotify_lyrics
     })
-    .when(lyrics_online),
+    .when(lyrics_online)
+    .why_off("settings.why.onlineLyrics"),
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
         .when(lyrics)
         .child(),
@@ -957,7 +1003,8 @@ const ADVANCED: &[Row] = &[
         &mut s.enable_you_tube_subtitles
     })
     .badge(EXPERIMENTAL)
-    .when(subtitles_online),
+    .when(subtitles_online)
+    .why_off("settings.why.onlineSubtitles"),
     Row::toggle("settings.ignoreYouTubeAutoSubtitles", |s| {
         &mut s.ignore_you_tube_auto_subtitles
     })
@@ -1033,18 +1080,20 @@ const UPDATES: &[Row] = &[
         &mut s.auto_check_updates
     })
     .hint(Hint::Key("settings.privacy.autoUpdates.hint"))
-    .when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::toggle("settings.updates.prerelease", |s| {
         &mut s.include_prerelease_updates
     })
     .hint(Hint::Key("settings.updates.prerelease.hint"))
-    .when(online),
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::button(
         "tooltip.checkUpdates",
         Button::new("settings.checkUpdate", check_updates),
     )
-    .when(online),
-    Row::note("update.localOnly").shown(local_only),
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::button(
         "settings.clearCache",
         Button::new("settings.clearCache", actions::clear_cache)
@@ -1087,19 +1136,25 @@ pub const PAGES: &[Page] = &[
     Page {
         id: "aiusage",
         label: "nav.aiUsage",
-        tooltip: "aiUsage.hint",
+        tooltip: "tooltip.nav.aiusage",
         rows: ai_usage_page::ROWS,
     },
     Page {
         id: "translation",
         label: "translation.title",
-        tooltip: "translation.fromClipboard",
+        tooltip: "tooltip.nav.translation",
         rows: translation_page::ROWS,
+    },
+    Page {
+        id: "speech",
+        label: "settings.nav.speech",
+        tooltip: "tooltip.nav.speech",
+        rows: speech_page::ROWS,
     },
     Page {
         id: "filetray",
         label: "settings.trayAdvanced",
-        tooltip: "settings.trayAdvanced.hint",
+        tooltip: "tooltip.nav.filetray",
         rows: FILE_TRAY,
     },
     Page {
@@ -1144,6 +1199,7 @@ pub(super) fn icon(id: &str) -> &'static str {
         "translation" => {
             "M3,5 H13 M8,3 V5 M5,5 C6,9 9,12 13,13 M11,5 C10,9 7,12 3,13 M14,21 L18,11 L22,21 M15.5,17 H20.5"
         }
+        "speech" => "M12,3 A3,3 0 0,1 15,6 V11 A3,3 0 0,1 9,11 V6 A3,3 0 0,1 12,3 Z M5,11 A7,7 0 0,0 19,11 M12,18 V21 M8,21 H16",
         "filetray" => "M3,13 L6,5 H18 L21,13 V19 H3 Z M3,13 H8 L9.5,15.5 H14.5 L16,13 H21",
         "advanced" => "M4,7 L9,12 L4,17 M12,17 H20",
         "performance" => "M3.5,16 A8.5,8.5 0 1,1 20.5,16 M12,16 L15.5,10.5",
@@ -1183,6 +1239,7 @@ mod tests {
     #[test]
     fn reset_look_touches_only_the_look() {
         let mut s = NotchSettings {
+            theme: "nord".to_owned(),
             accent_color: "Teal".to_owned(),
             enable_dynamic_island_mode: true,
             width: 300,
@@ -1195,8 +1252,6 @@ mod tests {
         let mut cx = ActionCx {
             hwnd: std::ptr::null_mut(),
             draft: &mut s,
-            commit: false,
-            restart: false,
         };
         assert!(reset_appearance(&mut cx).is_none());
         let d = NotchSettings::default();
@@ -1215,6 +1270,7 @@ mod tests {
             )
         );
         assert!(!s.enable_dynamic_island_mode && s.notch_style == d.notch_style);
+        assert_eq!(s.theme, "midnight");
         assert!(s.enable_weather, "settings outside the look stay");
     }
 
@@ -1348,8 +1404,6 @@ mod tests {
         let mut cx = ActionCx {
             hwnd: std::ptr::null_mut(),
             draft: &mut s,
-            commit: false,
-            restart: false,
         };
         let notice = reset_tabs(&mut cx);
         assert!(notice.is_none());

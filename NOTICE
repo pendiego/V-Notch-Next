@@ -3,13 +3,23 @@ Copyright 2026 pendiego
 
 Derived from V-Notch (https://github.com/w0otdev/V-Notch), Copyright w0otdev and
 contributors, licensed under the Apache License, Version 2.0 (see LICENSE).
-Changes: the Rust application was rebranded as "V-Notch Next" with its own settings
-window chrome, accent colour handling and release pipeline.
+Changes: V-Notch Next is a rewrite of the application in Rust with the Slint user interface,
+branded "V-Notch Next". It adds its own settings window, accent colour handling, installer and
+uninstaller, signed-update release pipeline, native wireless-device battery readers,
+calendar, LocalSend sending, coding-agent status hooks, screen capture and recording, and other
+features, and it omits upstream features that were not carried over.
 
-Bundled fonts (Fonts/) keep their own licences; see docs/THIRD_PARTY_NOTICES.md.
+The user interface uses Slint (https://slint.dev) under the Slint Royalty-free Desktop, Mobile, and
+Web Applications License 2.0. rust/vendor/i-slint-renderer-software is a modified copy of Slint's
+software renderer, used under that licence; its licence files are kept in that folder.
+
+Third-party components and assets keep their own licences; see docs/THIRD_PARTY_NOTICES.md.
 
 Wireless battery drivers (rust/crates/vnotch-app/src/wireless/) were written from protocol notes in
-docs/wireless-protocols/, not from the GPLv3 BatteryHub. Facts about the AULA/MCHOSE and Logitech HID
+docs/wireless-protocol-sources.md, not from the GPLv3 BatteryHub. Facts about the AULA/MCHOSE and Logitech HID
 protocols come from permissively licensed projects (MIT: PyFlat/Device-Battery-Info, ushineko/sanshoku,
 sdparklab/Voltide, deepan-alve/womier-l65-linux, libratbag; 0BSD: lus/logy; MIT OR Apache-2.0: AprilNEA/OpenLogi)
 and Logitech public HID++ documentation. No code was copied; see docs/wireless-protocol-sources.md.
+
+Colour themes (rust/crates/vnotch-app/src/theme/palettes.rs) are adapted from the superfile theme list
+(https://github.com/yorukot/superfile, MIT licence).

@@ -6,15 +6,16 @@ export component MButton inherits Rectangle {
     in property <string> label;
     in property <int> kind: 1;
     in property <bool> enabled: true;
+    in property <length> radius: min(Midnight.r-md, self.height / 2);
     callback clicked();
 
     private property <bool> hot: ta.has-hover && root.enabled;
     private property <bool> down: ta.pressed && root.enabled;
 
-    border-radius: min(Midnight.r-md, self.height / 2);
+    border-radius: root.radius;
     opacity: root.enabled ? 1.0 : 0.4;
     border-width: root.kind == 3 || fs.has-focus ? Midnight.bw : 0px;
-    border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
+    border-color: fs.has-focus ? (root.kind == 0 ? Midnight.ink : Midnight.accent) : Midnight.hair-strong;
     background: root.kind == 0 ? (root.down ? Midnight.accent.darker(0.1) : root.hot ? Midnight.accent.brighter(0.1) : Midnight.accent)
         : root.kind == 2 ? Midnight.danger-soft
         : root.kind == 3 ? (root.down ? Midnight.s1 : root.hot ? Midnight.s2 : Midnight.s2.with-alpha(0.0))
@@ -85,6 +86,7 @@ export component MSlider inherits Rectangle {
         border-radius: Midnight.r-hair;
         background: Midnight.track;
         Rectangle {
+            x: 0px;
             width: parent.width * clamp(root.value, 0, 1);
             border-radius: Midnight.r-hair;
             background: Midnight.accent;
@@ -96,6 +98,9 @@ export component MSlider inherits Rectangle {
         height: 14px;
         border-radius: self.height / 2;
         background: Midnight.white;
+        // A white knob on a white window needs an edge.
+        border-width: Midnight.light ? Midnight.bw : 0px;
+        border-color: Midnight.edge;
     }
     TouchArea {
         function set(x: length) {
@@ -133,6 +138,8 @@ export component MToggle inherits Rectangle {
     height: 20px;
     border-radius: self.height / 2;
     background: root.on ? Midnight.accent : Midnight.track;
+    border-width: !root.on ? Midnight.bw : 0px;
+    border-color: Midnight.edge;
     animate background { duration: Midnight.dur-base; easing: Midnight.ease-out; }
     Rectangle {
         x: root.on ? 16px : 2px;
@@ -142,6 +149,8 @@ export component MToggle inherits Rectangle {
         height: 16px;
         border-radius: self.height / 2;
         background: Midnight.white;
+        border-width: !root.on ? Midnight.bw : 0px;
+        border-color: Midnight.edge;
     }
     TouchArea {
         clicked => {
@@ -203,7 +212,7 @@ export component MField inherits Rectangle {
     background: Midnight.s2;
     border-radius: Midnight.r-sm;
     border-width: Midnight.bw;
-    border-color: root.error ? Midnight.danger : root.focused ? Midnight.accent : Midnight.hair;
+    border-color: root.error ? Midnight.danger : root.focused ? Midnight.accent : Midnight.edge;
     animate border-color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     Text {
         x: 12px;

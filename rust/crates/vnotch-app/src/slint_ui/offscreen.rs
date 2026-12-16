@@ -55,12 +55,33 @@ pub(crate) fn render_png(
     scale: f32,
     path: &Path,
 ) -> Result<(), String> {
+    render_png_with(window, view, size_dip, scale, path, || {})
+}
+
+/// [`render_png`], running `before_draw` once the window is shown and sized, just before it is drawn.
+///
+/// # Errors
+///
+/// Returns a message when the window cannot be shown, drawn, or saved.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the window, its view, size, scale, output and hook are all needed to render one frame"
+)]
+pub(crate) fn render_png_with(
+    window: &MinimalSoftwareWindow,
+    view: &impl ComponentHandle,
+    size_dip: (f32, f32),
+    scale: f32,
+    path: &Path,
+    before_draw: impl FnOnce(),
+) -> Result<(), String> {
     let (width, height) = (device_px(size_dip.0, scale), device_px(size_dip.1, scale));
     window.dispatch_event(WindowEvent::ScaleFactorChanged {
         scale_factor: scale,
     });
     window.set_size(PhysicalSize::new(width, height));
     view.show().map_err(|e| format!("show: {e}"))?;
+    before_draw();
     window.request_redraw();
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
     let drawn = window.draw_if_needed(|renderer| {

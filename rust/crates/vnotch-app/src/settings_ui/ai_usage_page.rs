@@ -741,7 +741,8 @@ pub const ROWS: &[Row] = &[
     Row::section("aiUsage.pillSection"),
     Row::toggle("aiUsage.pillRings", |s| &mut s.pill_show_ai)
         .hint(Hint::Key("aiUsage.pillHint"))
-        .when(monitoring),
+        .when(monitoring)
+        .why_off("aiUsage.why.monitoring"),
     Row::radio(
         "aiUsage.pillWindow",
         |s| &mut s.pill_ai_weekly,

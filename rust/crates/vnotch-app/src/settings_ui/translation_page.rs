@@ -487,21 +487,29 @@ pub const ROWS: &[Row] = &[
     Row::note("translation.qualityHint"),
     action(Button::new("translation.download", request_download).caption_fn(download_caption))
         .shown(download_shown),
-    action(Button::new("translation.import", request_folder_import)).when(import_enabled),
-    action(Button::new("translation.modelSource", open_model_source)).when(has_source),
-    action(Button::new("translation.remove", request_remove)).when(remove_enabled),
+    action(Button::new("translation.import", request_folder_import))
+        .when(import_enabled)
+        .why_off("translation.why.noProfile"),
+    action(Button::new("translation.modelSource", open_model_source))
+        .when(has_source)
+        .why_off("translation.why.noSource"),
+    action(Button::new("translation.remove", request_remove))
+        .when(remove_enabled)
+        .why_off("translation.why.nothingToRemove"),
     Row::note("translation.downloadPrivacy").shown(has_source),
     Row::choice(
         "translation.customPrompt",
         Store::Custom(custom_kind_value, set_custom_kind),
         Options::Dynamic(prompt_choices),
     )
-    .when(model_actions_open),
+    .when(model_actions_open)
+    .why_off("translation.why.busy"),
     action(Button::new(
         "translation.customImport",
         request_custom_import,
     ))
-    .when(model_actions_open),
+    .when(model_actions_open)
+    .why_off("translation.why.busy"),
     Row::note("translation.customHint"),
     Row::section("translation.advanced"),
     Row::note("translation.advancedHint"),
@@ -588,8 +596,6 @@ mod tests {
         let mut cx = ActionCx {
             hwnd: std::ptr::null_mut(),
             draft: s,
-            commit: false,
-            restart: false,
         };
         run(&mut cx);
     }

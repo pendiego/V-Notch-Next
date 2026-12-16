@@ -240,7 +240,7 @@ impl Drop for Open {
 
 /// Joins the multithreaded apartment. `RPC_E_CHANGED_MODE` means the thread is already in another one, which COM
 /// still lets this code use.
-fn join_com() -> Result<(), String> {
+pub(crate) fn join_com() -> Result<(), String> {
     // SAFETY: initialises COM on this capture thread; paired with nothing, as the thread ends with the capture.
     let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     if init.is_err() && init != RPC_E_CHANGED_MODE {
@@ -263,7 +263,7 @@ fn default_client() -> Result<IAudioClient, String> {
 }
 
 /// The COM-allocated mix format, freed on drop.
-struct MixFormat(*mut WAVEFORMATEX);
+pub(crate) struct MixFormat(pub(crate) *mut WAVEFORMATEX);
 
 impl Drop for MixFormat {
     fn drop(&mut self) {
@@ -276,7 +276,7 @@ impl Drop for MixFormat {
 ///
 /// # Errors
 /// Returns why the format is not one the recorder reads (anything but float32 or 16-bit PCM).
-fn parse_format(format: *const WAVEFORMATEX) -> Result<(u32, usize, SampleKind), String> {
+pub(crate) fn parse_format(format: *const WAVEFORMATEX) -> Result<(u32, usize, SampleKind), String> {
     if format.is_null() {
         return Err("no mix format".to_owned());
     }

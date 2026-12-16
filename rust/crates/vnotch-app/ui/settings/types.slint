@@ -18,6 +18,7 @@ export enum RowKind {
     presets,
     button,
     status,
+    themes,
 }
 
 export enum ToneKind {
@@ -30,6 +31,8 @@ export enum ToneKind {
 export struct Line {
     text: string,
     tone: ToneKind,
+    // Percent of a bar under the text; -1 for none.
+    progress: int,
 }
 
 export struct ListItem {
@@ -43,6 +46,15 @@ export struct ListItem {
     separator-after: bool,
 }
 
+export struct ThemePreview {
+    bg: color,
+    side: color,
+    surface: color,
+    accent: color,
+    ink: color,
+    muted: color,
+}
+
 export struct RowData {
     page: int,
     row: int,
@@ -52,9 +64,6 @@ export struct RowData {
     label: string,
     badge: string,
     lines: [Line],
-    foldable: bool,
-    folded: bool,
-    count: int,
     on: bool,
     options: [string],
     value: float,
@@ -69,14 +78,23 @@ export struct RowData {
     swatches: [color],
     caption: string,
     primary: bool,
+    danger: bool,
     items: [ListItem],
+    previews: [ThemePreview],
+}
+
+// Where a block sits in a run of consecutive rows. `free` is not a control row (heading, note, warning).
+export enum Seat {
+    free,
+    lone,
+    first,
+    middle,
+    last,
 }
 
 export struct BlockData {
-    pair: bool,
-    wide: RowData,
-    left: [RowData],
-    right: [RowData],
+    seat: Seat,
+    row: RowData,
 }
 
 export struct NavData {
@@ -84,7 +102,7 @@ export struct NavData {
     tooltip: string,
     icon: string,
     customized: bool,
-    divider-before: bool,
+    group: string,
 }
 
 export enum TargetKind {
@@ -100,6 +118,7 @@ export enum TargetKind {
     confirm-no,
     row,
     quit,
+    section,
 }
 
 export enum PartKind {

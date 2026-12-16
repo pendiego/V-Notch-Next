@@ -82,7 +82,7 @@ fn ensure() -> Option<Rc<Menu>> {
 
 fn create() -> Result<Rc<Menu>, String> {
     let view = TrayMenuWindow::new().map_err(|e| format!("menu could not open: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     let rows = Rc::new(VecModel::default());
     view.set_rows(ModelRc::from(Rc::clone(&rows)));
     let menu = Rc::new(Menu {
@@ -135,6 +135,7 @@ fn wire(menu: &Rc<Menu>) {
 
 /// Fills the menu with `entries`, places it at the pointer and gives it the foreground.
 fn open(menu: &Rc<Menu>, owner: HWND, entries: Vec<Entry>) {
+    crate::slint_ui::sync_theme(&menu.view);
     let rows: Vec<TrayMenuRow> = entries.iter().map(row).collect();
     let height = model::panel_height(&entries);
     let target = Target::under_pointer();

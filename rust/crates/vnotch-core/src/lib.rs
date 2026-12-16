@@ -34,6 +34,7 @@ pub mod seam;
 pub mod security;
 pub mod settings;
 pub mod setup;
+pub mod speech;
 pub mod spotlight;
 pub mod translation;
 pub mod updater;

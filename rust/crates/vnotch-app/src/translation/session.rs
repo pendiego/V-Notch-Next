@@ -120,7 +120,7 @@ fn build(settings: &NotchSettings) -> Option<Open> {
             return None;
         }
     };
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     set_options(&view);
     wire(&view);
     let shown = model.scene();
@@ -335,7 +335,7 @@ fn apply_result(view: &TranslationWindow, scene: &Scene) {
 pub(super) fn write_snapshot(model: &Translation, path: &Path, scale: f32) -> Result<(), String> {
     let window = offscreen::install()?;
     let view = TranslationWindow::new().map_err(|e| format!("window: {e}"))?;
-    crate::slint_ui::sync_accent(&view);
+    crate::slint_ui::sync_theme(&view);
     set_options(&view);
     apply(&view, &model.scene());
     view.set_input_text(model.input.as_str().into());

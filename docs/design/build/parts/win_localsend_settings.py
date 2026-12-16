@@ -1,4 +1,4 @@
-"""File Tray page with the LocalSend send group (ENVIO_LOCALSEND_PLAN.md sections 2, 5, 6) in the Midnight settings shell.
+"""File Tray page with the LocalSend send group (docs/plans/envio-localsend.md sections 2, 5, 6) in the Midnight settings shell.
 
 Window/settings-filetray-localsend-off: the File Tray rows of pages.rs FILE_TRAY, with the group "Send to phone with LocalSend" (off) and its hint right after settings.trayDeleteSensitive (plan section 2); the FILTERS & LIMITS rows follow it.
 Window/settings-filetray-localsend-draft: the toggle flipped on but not applied yet (unsaved dot, Apply enabled). Nothing is discovered yet: the plan starts discovery when the tray opens with the saved setting on.

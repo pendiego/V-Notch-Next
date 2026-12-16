@@ -3,6 +3,11 @@ import { ScrollView } from "std-widgets.slint";
 import { Icon } from "../settings/icons.slint";
 import { MButton } from "../theme/components.slint";
 
+// Structured release-note block rendered inside the What's New scroll area.
+// kind: 0 heading chip, 1 bullet, 2 paragraph.
+// tone: 0 neutral, 1 accent, 2 ok, 3 warn, 4 danger.
+export struct NoteBlockItem { kind: int, tone: int, text: string }
+
 // A 28 DIP round navigation button with a chevron; dimmed while it cannot move.
 component NavButton inherits Rectangle {
     in property <string> chevron;
@@ -42,7 +47,7 @@ export component WhatsNewWindow inherits Window {
     in property <bool> prerelease;
     in property <[string]> badges;
     in property <string> date;
-    in property <string> notes;
+    in property <[NoteBlockItem]> note-blocks;
     in property <string> message;
     in property <bool> has-list;
     in property <string> counter;
@@ -207,19 +212,63 @@ export component WhatsNewWindow inherits Window {
             y: 156px;
             width: 472px;
             height: 196px;
+            content-width: self.visible-width;
             visible: root.message == "";
             vertical-scrollbar-policy: always-off;
 
-            Text {
-                x: 0px;
-                y: 0px;
-                width: body.width - 10px;
-                text: root.notes;
-                color: Midnight.ink;
-                font-size: Midnight.body;
-                font-weight: Midnight.regular;
-                wrap: word-wrap;
-                vertical-alignment: top;
+            VerticalLayout {
+                width: body.visible-width - 10px;
+                alignment: start;
+                for block[i] in root.note-blocks : HorizontalLayout {
+                    padding-top: block.kind == 0 && i > 0 ? Midnight.sp-10 : 0px;
+                    padding-bottom: Midnight.sp-6;
+                    alignment: block.kind == 0 ? start : stretch;
+                    if block.kind == 0 : Rectangle {
+                        width: chip-text.preferred-width + 20px;
+                        height: 20px;
+                        border-radius: self.height / 2;
+                        background: block.tone == 1 ? Midnight.accent-soft
+                            : block.tone == 2 ? Midnight.ok-soft
+                            : block.tone == 3 ? Midnight.warn-soft
+                            : block.tone == 4 ? Midnight.danger-soft
+                            : Midnight.s2;
+                        chip-text := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: block.text;
+                            color: block.tone == 1 ? Midnight.accent-ink
+                                : block.tone == 2 ? Midnight.ok
+                                : block.tone == 3 ? Midnight.warn
+                                : block.tone == 4 ? Midnight.danger
+                                : Midnight.ink2;
+                            font-size: Midnight.small;
+                            font-weight: Midnight.semibold;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if block.kind == 1 : Rectangle {
+                        width: 14px;
+                        horizontal-stretch: 0;
+                        Rectangle {
+                            x: 2px;
+                            y: 6px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: self.height / 2;
+                            background: Midnight.ink3;
+                        }
+                    }
+                    if block.kind == 1 || block.kind == 2 : Text {
+                        horizontal-stretch: 1;
+                        text: block.text;
+                        color: block.kind == 1 ? Midnight.ink : Midnight.ink2;
+                        font-size: Midnight.body;
+                        font-weight: Midnight.regular;
+                        wrap: word-wrap;
+                        horizontal-alignment: left;
+                    }
+                }
             }
         }
 

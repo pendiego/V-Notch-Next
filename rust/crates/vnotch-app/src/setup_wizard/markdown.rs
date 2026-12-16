@@ -1,5 +1,9 @@
 //! The Markdown the terms of service use, reduced to blocks: headings, paragraphs and bullets.
-//! Inline emphasis, code spans and links are flattened to plain text.
+//! Inline emphasis and code spans are flattened to plain text; a link keeps its target after the label, since the
+//! wizard draws text only and the reader must still be able to find a linked document before agreeing.
+
+/// Where a relative link in `docs/` points on the project site.
+const DOCS_BASE: &str = "https://github.com/pendiego/V-Notch-Next/blob/master/docs/";
 
 /// What a block is drawn as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +87,8 @@ fn bullet(line: &str) -> Option<&str> {
         .map(str::trim)
 }
 
-/// Removes emphasis markers and code ticks, and keeps the label of each `[label](target)` link.
+/// Removes emphasis markers and code ticks, and writes each `[label](target)` link as `label (target)`, with a
+/// relative target resolved on the project site and the target dropped when it repeats the label.
 #[must_use]
 pub fn plain(text: &str) -> String {
     let unmarked = text.replace("**", "").replace(['`', '*'], "");
@@ -101,11 +106,17 @@ fn strip_links(text: &str) -> String {
             return out;
         };
         let label = &after[..close];
-        let target = after[close + 1..]
+        let link = after[close + 1..]
             .strip_prefix('(')
-            .and_then(|tail| tail.find(')').map(|end| &tail[end + 1..]));
-        if let Some(remaining) = target {
+            .and_then(|tail| tail.find(')').map(|end| (&tail[..end], &tail[end + 1..])));
+        if let Some((target, remaining)) = link {
             out.push_str(label);
+            let shown = address(target);
+            if shown != label {
+                out.push_str(" (");
+                out.push_str(&shown);
+                out.push(')');
+            }
             rest = remaining;
         } else {
             out.push('[');
@@ -114,4 +125,33 @@ fn strip_links(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The address of a link target: as written when absolute, else resolved against [`DOCS_BASE`].
+fn address(target: &str) -> String {
+    if target.contains("://") || target.starts_with("mailto:") {
+        return target.to_owned();
+    }
+    match target.strip_prefix("../") {
+        Some(up) => format!("{}{up}", DOCS_BASE.trim_end_matches("docs/")),
+        None => format!("{DOCS_BASE}{target}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_keep_a_target_the_reader_can_open() {
+        assert_eq!(
+            plain("See the [Privacy Policy](PRIVACY_POLICY_PT.md) and [LICENSE](../LICENSE)."),
+            "See the Privacy Policy (https://github.com/pendiego/V-Notch-Next/blob/master/docs/PRIVACY_POLICY_PT.md) \
+             and LICENSE (https://github.com/pendiego/V-Notch-Next/blob/master/LICENSE)."
+        );
+        assert_eq!(
+            plain("[https://slint.dev](https://slint.dev) or [issues](https://example.org/i)"),
+            "https://slint.dev or issues (https://example.org/i)"
+        );
+    }
 }

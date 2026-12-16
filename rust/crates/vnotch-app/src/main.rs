@@ -97,6 +97,7 @@ mod settings;
 mod settings_ui;
 mod setup_wizard;
 mod slint_ui;
+mod speech;
 mod spotlight_ui;
 mod theme;
 mod ticks;
@@ -147,6 +148,14 @@ mod shell_windows;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    // The speech workers are this exe started headless: they must never reach single-instance or shell startup.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some(speech::openvino::WORKER_FLAG) {
+        return speech::openvino::run(&args[2..]);
+    }
+    if args.get(1).map(String::as_str) == Some(speech::whisper_worker::WORKER_FLAG) {
+        return speech::whisper_worker::run(&args[2..]);
+    }
     shell_windows::main()
 }
 

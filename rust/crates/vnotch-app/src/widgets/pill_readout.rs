@@ -73,18 +73,30 @@ const TIMER_CLOCK_DIP: f32 = 13.8;
 const ROW_DIP: f32 = 14.0;
 const READOUT_DIP: f32 = 12.0;
 /// Ink of the clock, the temperature and the readouts, their icons, and the timer's state colour.
-const INK: Color = theme::INK;
-const READOUT: Color = theme::INK;
-const ICON: Color = theme::INK_DIM;
-const ORANGE: Color = theme::WARN;
+fn ink() -> Color {
+    theme::ink()
+}
+fn readout_ink() -> Color {
+    theme::ink()
+}
+fn icon_ink() -> Color {
+    theme::ink_dim()
+}
+fn orange() -> Color {
+    theme::warn()
+}
 /// The timer's label: secondary ink, as the board's "Report" caption.
-const ORANGE_LABEL: Color = theme::INK_DIM;
+fn orange_label() -> Color {
+    theme::ink_dim()
+}
 /// Side of an AI usage ring, its stroke and the logo inside it, in DIPs.
 const USAGE_DIP: f32 = 18.0;
 const USAGE_STROKE_DIP: f32 = 2.4;
 const USAGE_LOGO_DIP: f32 = 9.6;
 /// The unfilled part of a usage ring.
-const USAGE_TRACK: Color = theme::TRACK;
+fn usage_track() -> Color {
+    theme::track()
+}
 /// Gap after a provider's readout, and after a ring with no readout, in DIPs.
 const USAGE_GAP: f32 = 12.0;
 /// The sample the snapshot tool draws for the AI row: a short window at 73% and a second provider at 21%.
@@ -163,15 +175,15 @@ fn row_text<'a>(value: &'a str, dip: f32, color: Color, cx: &dyn Canvas) -> FitT
 }
 
 fn readout<'a>(cx: &dyn Canvas, value: &'a str) -> Piece<'a> {
-    Piece::Text(row_text(value, READOUT_DIP, READOUT, cx))
+    Piece::Text(row_text(value, READOUT_DIP, readout_ink(), cx))
 }
 
 /// An outlined icon on a `(width, height)` DIP box.
-const fn icon(path: &'static str, size: (f32, f32)) -> Piece<'static> {
+fn icon(path: &'static str, size: (f32, f32)) -> Piece<'static> {
     Piece::Icon {
         path,
         size,
-        ink: ICON,
+        ink: icon_ink(),
     }
 }
 
@@ -255,7 +267,7 @@ fn draw_usage(cx: &dyn Canvas, ring: &PillRing, (x, mid): (f32, f32)) -> Result<
     let center = (x + d / 2.0, mid);
     let stroke = USAGE_STROKE_DIP * s;
     let radius = (d - stroke) / 2.0;
-    cx.ring_arc((center, radius, stroke), 1.0, USAGE_TRACK)?;
+    cx.ring_arc((center, radius, stroke), 1.0, usage_track())?;
     if let Some(p) = ring.percent {
         let ink = Color(ring.rgb[0], ring.rgb[1], ring.rgb[2], 255);
         cx.ring_arc((center, radius, stroke), fraction(p), ink)?;
@@ -264,7 +276,7 @@ fn draw_usage(cx: &dyn Canvas, ring: &PillRing, (x, mid): (f32, f32)) -> Result<
     cx.icon(
         ring.logo,
         (center.0 - l / 2.0, center.1 - l / 2.0, l, l),
-        INK,
+        ink(),
     )
 }
 
@@ -288,7 +300,7 @@ fn draw_piece(cx: &dyn Canvas, area: RectF, piece: &Piece<'_>, x: f32) -> Result
                 canvas: (24.0, 24.0),
                 dest: (x, mid - d / 2.0, d, d),
             };
-            cx.icon_canvas(RING_PATH, &view, ORANGE)
+            cx.icon_canvas(RING_PATH, &view, orange())
         }
         Piece::Usage(ring) => draw_usage(cx, ring, (x, mid)),
     }
@@ -499,7 +511,7 @@ fn draw_ai(cx: &dyn Canvas, area: RectF, feed: &Feed, dot_dip: f32) -> Result<Op
         row.push((Piece::Glyph(forecast), GLYPH_GAP));
     }
     row.push((
-        Piece::Text(row_text(&feed.clock, ROW_DIP, INK, cx)),
+        Piece::Text(row_text(&feed.clock, ROW_DIP, ink(), cx)),
         CLOCK_GAP,
     ));
     for (ring, label) in feed.rings.iter().zip(&labels) {
@@ -513,7 +525,7 @@ fn draw_ai(cx: &dyn Canvas, area: RectF, feed: &Feed, dot_dip: f32) -> Result<Op
     if let (Some(label), Some(last)) = (&temp, row.last_mut()) {
         // The privacy dot sits left of the temperature: leave its room in the gap before it.
         last.1 = TEMP_GAP.max(dot_dip + DOT_SLACK);
-        row.push((Piece::Text(row_text(label, ROW_DIP, INK, cx)), 0.0));
+        row.push((Piece::Text(row_text(label, ROW_DIP, ink(), cx)), 0.0));
     }
     let start = f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0;
     let last = draw_line(cx, area, &row, start)?;
@@ -546,7 +558,7 @@ fn sensors_row<'a>(
         row.push((Piece::Glyph(forecast), GLYPH_GAP));
     }
     row.push((
-        Piece::Text(row_text(&feed.clock, ROW_DIP, INK, cx)),
+        Piece::Text(row_text(&feed.clock, ROW_DIP, ink(), cx)),
         CLOCK_GAP,
     ));
     row.push((icon(CPU_PATH, (11.4, 11.4)), ICON_GAP_WIDE));
@@ -571,7 +583,7 @@ fn sensors_row<'a>(
     if let (Some(label), Some(last)) = (&t.temp, row.last_mut()) {
         // Whichever readout ends the row (readouts may have been dropped), keep the dot's room before the temperature.
         last.1 = last.1.max(temp_gap);
-        row.push((Piece::Text(row_text(label, ROW_DIP, INK, cx)), 0.0));
+        row.push((Piece::Text(row_text(label, ROW_DIP, ink(), cx)), 0.0));
     }
     row
 }
@@ -592,7 +604,7 @@ fn draw_timer(cx: &dyn Canvas, area: RectF, feed: &Feed) -> Result<Option<f32>> 
         row.push((
             Piece::Text(FitText {
                 weight: Weight::Regular,
-                ..text(label, LABEL_DIP, ORANGE_LABEL, cx)
+                ..text(label, LABEL_DIP, orange_label(), cx)
             }),
             RING_GAP,
         ));
@@ -600,11 +612,11 @@ fn draw_timer(cx: &dyn Canvas, area: RectF, feed: &Feed) -> Result<Option<f32>> 
     let countdown = feed.timer.as_deref().unwrap_or_default();
     row.push((Piece::Ring, RING_GAP));
     row.push((
-        Piece::Text(row_text(countdown, COUNT_DIP, ORANGE, cx)),
+        Piece::Text(row_text(countdown, COUNT_DIP, orange(), cx)),
         COUNT_GAP,
     ));
     row.push((
-        Piece::Text(row_text(&feed.clock, TIMER_CLOCK_DIP, INK, cx)),
+        Piece::Text(row_text(&feed.clock, TIMER_CLOCK_DIP, ink(), cx)),
         0.0,
     ));
     let start = f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0
@@ -616,7 +628,7 @@ fn draw_timer(cx: &dyn Canvas, area: RectF, feed: &Feed) -> Result<Option<f32>> 
 /// The temperature at the right end of the pill, in the row's face; returns its left edge in pixels.
 fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<f32> {
     let label = temp_label(forecast);
-    let block = row_text(&label, ROW_DIP, INK, cx);
+    let block = row_text(&label, ROW_DIP, ink(), cx);
     let right = right_edge(area, cx.scale());
     cx.text_anchored(
         &block,
