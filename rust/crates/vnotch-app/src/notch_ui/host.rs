@@ -719,8 +719,13 @@ impl Host {
         } else {
             self.behind_timer.stop();
             // Without the setting the notch lives on top again.
-            if !self.behind.replace(Behind::default()).promoted {
+            let old = self.behind.replace(Behind::default());
+            if !old.promoted {
                 self.set_layer(true);
+            }
+            if old.demoting || old.promoting {
+                // Mid-slide: nothing will finish it any more, so bring the notch back.
+                self.set_slide(true, true);
             }
         }
         self.fullscreen_tick(true);
