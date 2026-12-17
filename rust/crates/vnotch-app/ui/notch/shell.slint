@@ -50,6 +50,18 @@ export global NotchBridge {
     in property <image> glass-backdrop;
     in property <float> glass-backdrop-opacity: 1;
     in property <float> glass-tint-opacity: 0.5;
+    // The grain tile (`vnotch_core::glass::rim::grain_tile`, repeated) at C# `Noise * 1.5`, the optical rim stack
+    // (`render_rim`, body-sized, `glass-rim-on` once it exists) and the touch light: `glass-touch` is the C#
+    // `TouchLight` strength, `touch-x`/`touch-y` the pointer in window DIPs and `touch-level` how lit the spot is
+    // (0 at rest, set by the root input area).
+    in property <image> glass-grain;
+    in property <float> glass-grain-opacity;
+    in property <image> glass-rim;
+    in property <bool> glass-rim-on;
+    in property <float> glass-touch;
+    in-out property <length> touch-x;
+    in-out property <length> touch-y;
+    in-out property <float> touch-level;
     // Navigation row.
     in property <[NotchTab]> tabs;
     in property <int> active: -1;
@@ -129,7 +141,19 @@ global Nav {
 component Forward inherits TouchArea {
     in property <length> ox;
     in property <length> oy;
+    // The root area feeds the Liquid Glass touch light (C# `LiquidGlassInteractionController`).
+    in property <bool> lights: false;
+    function light() {
+        if (lights) {
+            NotchBridge.touch-x = ox + self.mouse-x;
+            NotchBridge.touch-y = oy + self.mouse-y;
+            NotchBridge.touch-level = self.pressed ? 1 : self.has-hover ? 0.6 : 0;
+        }
+    }
+    changed has-hover => { light(); }
+    changed pressed => { light(); }
     pointer-event(event) => {
+        light();
         NotchBridge.pointer(
             event.kind == PointerEventKind.down ? "down" : event.kind == PointerEventKind.up ? "up" : event.kind == PointerEventKind.cancel ? "cancel" : "move",
             event.button == PointerEventButton.left ? "left" : event.button == PointerEventButton.right ? "right" : event.button == PointerEventButton.middle ? "middle" : "other",
@@ -137,6 +161,7 @@ component Forward inherits TouchArea {
             (oy + self.mouse-y) / 1px);
     }
     moved => {
+        light();
         NotchBridge.pointer("move", "", (ox + self.mouse-x) / 1px, (oy + self.mouse-y) / 1px);
     }
     scroll-event(event) => {
@@ -371,6 +396,7 @@ export component NotchShell {
         height: root.height;
         ox: 0;
         oy: 0;
+        lights: true;
     }
 
     Rectangle {
@@ -392,7 +418,7 @@ export component NotchShell {
             height: NotchBridge.round-top ? NotchBridge.notch-h : NotchBridge.notch-h + NotchBridge.radius;
             border-radius: NotchBridge.radius;
             background: NotchBridge.glass ? NotchBridge.glass-fill : Midnight.notch;
-            border-width: NotchBridge.glass ? NotchBridge.glass-edge-width : 0px;
+            border-width: NotchBridge.glass && !NotchBridge.glass-rim-on ? NotchBridge.glass-edge-width : 0px;
             border-color: NotchBridge.glass-edge;
             // The captured backdrop under C# `GlassTintOverlay`, clipped to the body, then the outline again on top.
             if NotchBridge.glass && NotchBridge.glass-live: Rectangle {
@@ -408,6 +434,17 @@ export component NotchShell {
                     image-fit: fill;
                     opacity: NotchBridge.glass-backdrop-opacity;
                 }
+                // C# `GlassGrainOverlay`: between the backdrop and the tint.
+                Image {
+                    y: NotchBridge.round-top ? 0 : NotchBridge.radius;
+                    width: NotchBridge.notch-w;
+                    height: NotchBridge.notch-h;
+                    source: NotchBridge.glass-grain;
+                    horizontal-tiling: repeat;
+                    vertical-tiling: repeat;
+                    image-rendering: pixelated;
+                    opacity: NotchBridge.glass-grain-opacity;
+                }
                 Rectangle {
                     y: NotchBridge.round-top ? 0 : NotchBridge.radius;
                     width: NotchBridge.notch-w;
@@ -416,12 +453,38 @@ export component NotchShell {
                     // ds-allow: the C# GlassTintOverlay stops (#0CFFFFFF, #06FFFFFF, #160A0E14), a material, not a palette colour
                     background: @linear-gradient(180deg, #ffffff0c 0%, #ffffff06 50%, #0a0e1416 100%);
                 }
-                Rectangle {
+                if !NotchBridge.glass-rim-on: Rectangle {
                     width: parent.width;
                     height: parent.height;
                     border-radius: NotchBridge.radius;
                     border-width: NotchBridge.glass-edge-width;
                     border-color: NotchBridge.glass-edge;
+                }
+            }
+            // The rim stack of `MainWindow.xaml` (depth, spectral split, Fresnel, glint), rendered as one image.
+            if NotchBridge.glass && NotchBridge.glass-rim-on: Image {
+                width: parent.width;
+                height: parent.height;
+                source: NotchBridge.glass-rim;
+                image-fit: fill;
+            }
+            // Touch light: a soft spot under the pointer, clipped to the body. Animated only while the pointer moves.
+            if NotchBridge.glass && NotchBridge.glass-touch > 0.001 && NotchBridge.touch-level > 0.001: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                clip: true;
+                Rectangle {
+                    property <length> d: min(NotchBridge.notch-w * 0.8, 260px);
+                    width: d;
+                    height: d;
+                    x: NotchBridge.touch-x - NotchBridge.notch-x - d / 2;
+                    y: NotchBridge.touch-y - (NotchBridge.round-top ? NotchBridge.notch-y : NotchBridge.notch-y - NotchBridge.radius) - d / 2;
+                    opacity: min(NotchBridge.touch-level * NotchBridge.glass-touch, 1);
+                    // ds-allow: a white light spot, the C# touch light's ambient glow
+                    background: @radial-gradient(circle, #ffffff2e 0%, #ffffff00 70%);
+                    animate x, y { duration: Midnight.dur-fast; easing: ease-out; }
+                    animate opacity { duration: Midnight.dur-tone; easing: ease-out; }
                 }
             }
             // The glass skin's specular sheen, fading out from the top edge.
@@ -433,7 +496,7 @@ export component NotchShell {
             }
             // A lit top rim that fades toward the corners, and a soft shade pooling at the bottom edge: the glass
             // reads as a slab with thickness (the C# material refracts the backdrop, which Slint cannot sample).
-            if NotchBridge.glass: Rectangle {
+            if NotchBridge.glass && !NotchBridge.glass-rim-on: Rectangle {
                 x: NotchBridge.radius;
                 y: 0;
                 width: parent.width - 2 * NotchBridge.radius;

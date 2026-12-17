@@ -214,6 +214,8 @@ struct Host {
     hotkeys: Hotkeys,
     /// The Liquid Glass skin's captured backdrop.
     glass: crate::glass_backdrop::Backdrop,
+    /// The Liquid Glass rim stack drawn on the notch body.
+    rim: RefCell<crate::glass::RimCache>,
 }
 
 /// Dresses the notch window's winit attributes before it exists: never activated on show, no taskbar button, no
@@ -379,6 +381,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         middle_at: Cell::new(None),
         gesturing: Cell::new(false),
         glass: crate::glass_backdrop::Backdrop::new(view.as_weak()),
+        rim: RefCell::default(),
         view,
     });
     host.shell.borrow_mut().bind(&host.view, &host.frames);
@@ -556,6 +559,17 @@ impl Host {
         } else {
             0.0
         };
+        let body_h = px(rect.h) + if self.shell.borrow().round_top() { 0 } else { px(rect.radius) };
+        self.rim.borrow_mut().sync(
+            &self.view.global::<NotchBridge<'_>>(),
+            crate::glass::rim_spec(
+                cfg,
+                u32::try_from(px(rect.w)).unwrap_or(0),
+                u32::try_from(body_h).unwrap_or(0),
+                rect.radius,
+                scale,
+            ),
+        );
         self.glass.update(crate::glass_backdrop::Target::new(
             cfg,
             self.shown.get(),

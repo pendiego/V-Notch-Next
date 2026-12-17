@@ -5,7 +5,11 @@
 //! or when every capture source fails, the body is smoked glass: a tinted fill whose opacity, brightness and
 //! saturation come from the Liquid Glass settings.
 
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use vnotch_core::glass::rim::{GRAIN_TILE, RimSpec, grain_tile, render_rim};
 use vnotch_core::settings::model::NotchSettings;
+
+use crate::slint_ui::generated::NotchBridge;
 
 /// Whether `NotchStyle` selects the Liquid Glass skin (`liquidglass` as the C# app writes it).
 #[must_use]
@@ -40,6 +44,10 @@ pub struct GlassLook {
     pub backdrop: u8,
     /// Opacity of the tint gradient over the backdrop (C# `GlassTintOverlay.Opacity`), 0 to 255.
     pub tint: u8,
+    /// Opacity of the grain overlay (C# `Noise * 1.5`), 0 to 255.
+    pub grain: u8,
+    /// `TouchLight`, 0 to 2 as 0 to 255.
+    pub touch: u8,
 }
 
 fn byte(v: f64) -> u8 {
@@ -98,7 +106,55 @@ pub fn look(cfg: &NotchSettings, accent: (u8, u8, u8)) -> Option<GlassLook> {
         sheen: (255, 255, 255, byte(sheen_alpha * 255.0)),
         backdrop: byte(g.opacity.clamp(0.0, 1.0) * 255.0),
         tint: byte(tint_opacity * 255.0),
+        grain: byte((g.noise * 1.5).clamp(0.0, 1.0) * 255.0),
+        touch: byte(g.touch_light.clamp(0.0, 2.0) * 127.5),
     })
+}
+
+/// The rim stack of `cfg` for a body of `w` x `h` physical pixels with corner `radius` DIPs, `None` off the glass skin.
+#[must_use]
+pub fn rim_spec(cfg: &NotchSettings, w: u32, h: u32, radius: f64, scale: f64) -> Option<RimSpec> {
+    let g = &cfg.liquid_glass;
+    is_glass_style(&cfg.notch_style).then_some(RimSpec {
+        w,
+        h,
+        top_radius: radius * scale,
+        bottom_radius: radius * scale,
+        scale,
+        edge: g.edge_highlight,
+        specular: g.specular,
+        fresnel: g.fresnel,
+        chroma: g.chromatic_aberration,
+    })
+}
+
+/// The rim image last pushed to the notch, so a tick with the same body costs one comparison.
+#[derive(Default)]
+pub struct RimCache(Option<RimSpec>);
+
+impl RimCache {
+    /// Renders and shows the rim of `spec` when it differs from the one shown; `None` switches it off.
+    pub fn sync(&mut self, bridge: &NotchBridge<'_>, spec: Option<RimSpec>) {
+        if self.0 == spec {
+            return;
+        }
+        self.0 = spec;
+        let Some(spec) = spec else {
+            bridge.set_glass_rim_on(false);
+            return;
+        };
+        let px = render_rim(&spec);
+        let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&px, spec.w, spec.h);
+        bridge.set_glass_rim(Image::from_rgba8(buf));
+        bridge.set_glass_rim_on(spec.w > 0 && spec.h > 0);
+    }
+}
+
+/// The grain tile as a Slint image (C# `GlassGrainBrush`).
+#[must_use]
+pub fn grain_image() -> Image {
+    let n = u32::try_from(GRAIN_TILE).unwrap_or(256);
+    Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&grain_tile(), n, n))
 }
 
 #[cfg(test)]

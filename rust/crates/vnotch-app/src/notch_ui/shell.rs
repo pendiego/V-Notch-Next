@@ -1262,6 +1262,11 @@ fn push_glass(bridge: &NotchBridge<'_>, look: Option<crate::glass::GlassLook>) {
         bridge.set_glass_sheen(color(look.sheen));
         bridge.set_glass_backdrop_opacity(f32::from(look.backdrop) / 255.0);
         bridge.set_glass_tint_opacity(f32::from(look.tint) / 255.0);
+        bridge.set_glass_grain_opacity(f32::from(look.grain) / 255.0);
+        if look.grain > 0 {
+            bridge.set_glass_grain(crate::glass::grain_image());
+        }
+        bridge.set_glass_touch(f32::from(look.touch) / 127.5);
     }
 }
 
