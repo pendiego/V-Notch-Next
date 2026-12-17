@@ -213,7 +213,13 @@ impl Hub {
         if shared.refresh(&mut i) && (force || i.tried.is_none_or(|at| at.elapsed() >= RETRY)) {
             i.tried = Some(Instant::now());
             if i.discovery.as_ref().is_some_and(Discovery::moved) {
-                i.discovery = None;
+                // Renewed in place: a fresh start would race the old server thread for port 53317.
+                match i.discovery.as_mut().map(Discovery::renew) {
+                    Some(Ok(())) => {
+                        i.address = i.discovery.as_ref().map(Discovery::address).unwrap_or_default();
+                    }
+                    _ => i.discovery = None,
+                }
                 i.phones.clear();
                 shared.bump();
             }
