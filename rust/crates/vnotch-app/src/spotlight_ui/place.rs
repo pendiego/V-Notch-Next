@@ -14,9 +14,9 @@ use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadI
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowThreadProcessId, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW,
+    SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_EX_APPWINDOW,
     WS_EX_TOOLWINDOW,
 };
 
@@ -74,13 +74,19 @@ impl Target {
     }
 }
 
-/// Makes the window a tool window (no taskbar button, no Alt+Tab entry) and keeps it topmost.
+/// Makes the window a tool window (no taskbar button, no Alt+Tab entry) without a caption, and keeps it topmost.
+/// winit keeps `WS_CAPTION` on frameless windows; once the window has a region (`SetWindowRgn`) DWM stops drawing its
+/// frame and `DefWindowProc` paints the caption over the client top on `WM_NCACTIVATE`, the transparent margin then
+/// shows a title strip. winit restores the style on show, so every show calls this again.
 pub fn apply_styles(hwnd: HWND) {
     // SAFETY: `hwnd` is the live window of the bar, changed on its own thread.
     unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let new_style = style & !(WS_CAPTION as isize);
         let new = (ex | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
-        if new != ex {
+        if new != ex || new_style != style {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
             SetWindowPos(
                 hwnd,
