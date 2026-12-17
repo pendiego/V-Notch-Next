@@ -317,29 +317,13 @@ impl Sensors {
         Ok(true)
     }
 
-    /// Draws the weather of the music pill (Island's music layout): the glyph beside the clock and the temperature
-    /// at the right. Nothing is drawn until the weather is loaded.
-    ///
-    /// # Errors
-    /// Returns the failing painter call.
-    pub fn draw_music_weather(&self, cx: &dyn Canvas, area: RectF) -> Result<()> {
-        let Some(forecast) = self.pill_forecast() else {
-            if self.pill_weather_loading() {
-                let (glyph, temp) = super::music_pill::weather_areas(area, cx.scale());
-                super::weather_glance::draw_glyph_skeleton(cx, glyph)?;
-                super::weather_glance::draw_temp_skeleton(cx, temp)?;
-            }
-            return Ok(());
-        };
-        let (glyph, mut temp) = super::music_pill::weather_areas(area, cx.scale());
-        // The reference's `0°` is one digit; wider readings (`17°`, `-3°`) grow to the right so they never touch the glyph.
-        let mut sample = forecast.clone();
-        sample.temperature = 0;
-        let grow = super::weather_glance::temp_left(cx, temp, &sample)?
-            - super::weather_glance::temp_left(cx, temp, &forecast)?;
-        temp.right += grow;
-        super::weather_glance::draw_glyph(cx, glyph, &forecast)?;
-        super::weather_glance::draw_temp(cx, temp, &forecast)
+    pub(crate) fn music_weather(&self) -> super::music_pill::Weather {
+        use super::music_pill::Weather;
+        match self.pill_forecast() {
+            Some(forecast) => Weather::Ready(forecast),
+            None if self.pill_weather_loading() => Weather::Loading,
+            None => Weather::Hidden,
+        }
     }
 
     /// Draws the privacy dot in the collapsed notch `area`; `keep_left_of` is the temperature's left edge, if shown.

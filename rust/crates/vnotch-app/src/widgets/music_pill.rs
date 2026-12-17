@@ -1,22 +1,24 @@
-//! The folded pill while music plays (Island's music layout): the artwork at the left, the clock left of centre with
-//! the weather beside it, the four artwork-tinted bars at the right, and the quick ripple on the pill's edge. The
+//! The folded pill while music plays (Island's music layout): the artwork at the left, the clock and the weather in
+//! one centred row, the four artwork-tinted bars at the right, and the quick ripple on the pill's edge. The
 //! snapshot tool forces this state with a procedural sunset, a fixed bar pose and a fixed ripple phase, so the
 //! comparison with `ref/live-pills.png` is deterministic.
 
-use crate::widgets::canvas::shim::RectF;
+use crate::widgets::canvas::shim::{RectF, Result};
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 
-use super::pill_layout::INSET_DIP;
-use crate::draw::Color;
+use vnotch_core::power::weather::WeatherForecast;
+
+use super::canvas::Canvas;
+use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y};
+use super::weather_glance::{self, GLYPH_DIP, GLYPH_SHIFT_DIP, SKELETON_TEMP_DIP};
+use crate::draw::{Anchor, Color};
 use crate::media_art::Artwork;
 
-/// Where the clock's centre sits from the pill's centre, in DIPs (Island's music clock is left of centre).
-pub(crate) const CLOCK_DX_DIP: f32 = -27.7;
-/// Left edge of the weather glyph's box from the pill's centre, in DIPs.
-const GLYPH_LEFT_DIP: f32 = 0.9;
-/// Right edge of the temperature from the pill's centre, in DIPs.
-const TEMP_RIGHT_DIP: f32 = 37.4;
+/// Space between the clock and the weather glyph, in DIPs.
+const CLOCK_GLYPH_GAP_DIP: f32 = 10.0;
+/// Space between the weather glyph and the temperature, in DIPs.
+const GLYPH_TEMP_GAP_DIP: f32 = 5.0;
 /// Period of the music ripple on the pill's edge, in milliseconds.
 const RIPPLE_CYCLE_MS: f64 = 700.0;
 /// Ripple phase of the snapshot pose, in radians at the pill's left edge (fitted to Island's sheet: line and sag).
@@ -39,7 +41,7 @@ pub(crate) fn ripple_phase(now_ms: f64) -> f32 {
 
 /// `area` moved horizontally by `dx` pixels.
 #[must_use]
-pub(crate) const fn shift_x(area: RectF, dx: f32) -> RectF {
+const fn shift_x(area: RectF, dx: f32) -> RectF {
     RectF {
         left: area.left + dx,
         right: area.right + dx,
@@ -47,16 +49,52 @@ pub(crate) const fn shift_x(area: RectF, dx: f32) -> RectF {
     }
 }
 
-/// The areas the weather glyph and the temperature are drawn in: each is `area` moved so its edge lands on the
-/// music layout's position, the glyph's left edge and the temperature's right edge (pixels).
-#[must_use]
-pub(crate) fn weather_areas(area: RectF, scale: f32) -> (RectF, RectF) {
-    let centre = f32::midpoint(area.left, area.right);
-    let glyph_left = centre + GLYPH_LEFT_DIP * scale;
-    let temp_right = centre + TEMP_RIGHT_DIP * scale;
-    let glyph = shift_x(area, glyph_left - (area.left + INSET_DIP * scale));
-    let temp = shift_x(area, temp_right - (area.right - INSET_DIP * scale));
-    (glyph, temp)
+/// The weather beside the music pill's clock.
+pub(crate) enum Weather {
+    Hidden,
+    Loading,
+    Ready(WeatherForecast),
+}
+
+/// Draws the clock `text` with the weather after it, the row centred on the pill `area`.
+///
+/// # Errors
+/// Returns the failing painter call.
+pub(crate) fn draw_clock_row(
+    cx: &dyn Canvas,
+    area: RectF,
+    text: &str,
+    weather: &Weather,
+) -> Result<()> {
+    let s = cx.scale();
+    let clock = super::idle_pill::figure(text, PRIMARY_DIP, crate::theme::ink(), cx);
+    let clock_w = cx.text_width(&clock)?;
+    let temp_w = match weather {
+        Weather::Hidden => None,
+        Weather::Loading => Some(SKELETON_TEMP_DIP.0 * s),
+        Weather::Ready(forecast) => Some(weather_glance::temp_width(cx, forecast)?),
+    };
+    let weather_w = temp_w.map_or(0.0, |w| {
+        (CLOCK_GLYPH_GAP_DIP + GLYPH_DIP + GLYPH_TEMP_GAP_DIP) * s + w
+    });
+    let mut x = f32::midpoint(area.left, area.right) - f32::midpoint(clock_w, weather_w);
+    cx.text_anchored(&clock, (x, mid_y(area)), Anchor::Left)?;
+    x += clock_w + CLOCK_GLYPH_GAP_DIP * s;
+    let glyph = shift_x(area, x + GLYPH_SHIFT_DIP * s - left_edge(area, s));
+    x += (GLYPH_DIP + GLYPH_TEMP_GAP_DIP) * s;
+    match weather {
+        Weather::Hidden => Ok(()),
+        Weather::Loading => {
+            weather_glance::draw_glyph_skeleton(cx, glyph)?;
+            let temp = shift_x(area, x - weather_glance::skeleton_temp_left(area, s));
+            weather_glance::draw_temp_skeleton(cx, temp)
+        }
+        Weather::Ready(forecast) => {
+            weather_glance::draw_glyph(cx, glyph, forecast)?;
+            let temp = shift_x(area, x - weather_glance::temp_left(cx, area, forecast)?);
+            weather_glance::draw_temp(cx, temp, forecast)
+        }
+    }
 }
 
 /// The sample artwork of the snapshot's Music pill, built once.

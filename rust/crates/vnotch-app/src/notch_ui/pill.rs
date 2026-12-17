@@ -799,16 +799,12 @@ impl PillModel {
             return idle_pill::draw_clock(cx, area, &text, charge);
         }
         let cfg = crate::settings_ui::live::current();
-        idle_pill::draw_clock(
-            cx,
-            music_pill::shift_x(area, music_pill::CLOCK_DX_DIP * cx.scale()),
-            &text,
-            None,
-        )?;
-        if cfg.pill_show_weather && self.status.chips().is_empty() {
-            self.sensors.draw_music_weather(cx, area)?;
-        }
-        Ok(())
+        let weather = if cfg.pill_show_weather && self.status.chips().is_empty() {
+            self.sensors.music_weather()
+        } else {
+            music_pill::Weather::Hidden
+        };
+        music_pill::draw_clock_row(cx, area, &text, &weather)
     }
 
     /// The thin line inside the pill's bottom edge, which carries the music ripple and its tint.
@@ -909,9 +905,8 @@ impl PillModel {
             area.right - place.viz_inset * s,
             area.top + place.viz_top * s,
         );
-        self.visualizer
-            .borrow()
-            .draw_canvas(cx, origin, theme::accent())?;
+        let tint = self.media.wave_tint().unwrap_or_else(theme::accent);
+        self.visualizer.borrow().draw_canvas(cx, origin, tint)?;
         self.draw_compact_text(scene, &place)?;
         Ok(thumb)
     }
