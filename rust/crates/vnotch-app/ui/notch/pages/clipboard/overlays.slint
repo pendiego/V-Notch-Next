@@ -440,11 +440,11 @@ export component StatusToast inherits Rectangle {
     }
     opacity: root.landed && !root.leaving ? 1.0 : 0.0;
     animate opacity {
-        duration: root.leaving ? Midnight.dur-base : Midnight.dur-enter;
+        duration: root.leaving ? ClipboardBridge.dur(Midnight.dur-base) : ClipboardBridge.dur(Midnight.dur-enter);
         easing: root.leaving ? Midnight.ease-in : Midnight.ease-out;
     }
     animate y {
-        duration: Midnight.dur-enter;
+        duration: ClipboardBridge.dur(Midnight.dur-enter);
         easing: Midnight.ease-out;
     }
     border-radius: self.height / 2;
@@ -565,7 +565,7 @@ export component DeleteDialog inherits Rectangle {
         height: 16px + self.body-h + 14px + 30px + 16px;
         y: (302px - self.height) / 2 + (root.landed ? 0px : 6px);
         animate y {
-            duration: Midnight.dur-enter;
+            duration: ClipboardBridge.dur(Midnight.dur-enter);
             easing: Midnight.ease-out;
         }
         background: Midnight.s2;
@@ -640,7 +640,7 @@ export component LabelDialog inherits Rectangle {
         height: 16px + 20px + 6px + root.hint-h + 14px + 34px + root.error-h + 14px + 32px + 16px;
         y: (302px - self.height) / 2 + (root.landed ? 0px : 6px);
         animate y {
-            duration: Midnight.dur-enter;
+            duration: ClipboardBridge.dur(Midnight.dur-enter);
             easing: Midnight.ease-out;
         }
         background: Midnight.s2;
@@ -750,8 +750,8 @@ export component CardMenu inherits Rectangle {
         opacity: menu-box.landed ? 1.0 : 0.0;
         transform-scale: menu-box.landed ? 1.0 : 0.96;
         animate opacity, transform-scale {
-            duration: Midnight.dur-base;
-            easing: Midnight.ease-spring;
+            duration: ClipboardBridge.dur(Midnight.dur-base);
+            easing: ClipboardBridge.motion ? Midnight.ease-spring : Midnight.ease-out;
         }
         border-radius: Midnight.r-lg;
         background: Midnight.notch;
@@ -780,7 +780,7 @@ export component CardMenu inherits Rectangle {
                     background: row-box.hov ? Midnight.s3 : Midnight.s3.with-alpha(0);
                     opacity: row-ta.pressed ? 0.7 : 1.0;
                     animate background, opacity {
-                        duration: Midnight.dur-fast;
+                        duration: ClipboardBridge.dur(Midnight.dur-fast);
                         easing: Midnight.ease-out;
                     }
                     Glyph {

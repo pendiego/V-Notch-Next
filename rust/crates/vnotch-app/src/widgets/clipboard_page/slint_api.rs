@@ -260,6 +260,8 @@ pub(crate) struct View {
     pub timed: bool,
     /// A drag the history would take is over the notch.
     pub drop_hover: bool,
+    /// The chip a taken drag is over, dimmed to 0.7 (`Category_DragOver`); -1 for none.
+    pub drop_chip: i32,
     /// The confirmation flash of the outline, `0..=1`.
     pub drop_glow: f32,
     /// The opacity and scale of the confirmation check.
@@ -284,6 +286,16 @@ pub(crate) struct MenuView {
     pub rows: Vec<MenuRow>,
     /// Left edge in page DIPs, beside the card.
     pub x: f32,
+}
+
+/// Why chip `key` refuses the drag (`GetCategoryRejectReason`).
+fn category_reject_text(key: &str) -> String {
+    i18n::tr(match key {
+        "Images" => "clipboard.categoryOnlyImages",
+        "Links" => "clipboard.categoryOnlyLinks",
+        "Files" => "clipboard.categoryOnlyFiles",
+        _ => "clipboard.categoryMismatch",
+    })
 }
 
 /// The cards that intersect the strip scrolled to `offset`, of `count`.
@@ -535,13 +547,35 @@ impl ClipboardPage {
             || self.dirty.get()
             || sensitive_shown;
         let drop_hover = self.feed.drop_state().hover.load(Ordering::Acquire);
+        let chip_over = self
+            .feed
+            .drop_state()
+            .chip_over
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let drop_chip = chip_over
+            .as_ref()
+            .filter(|(_, ok)| *ok)
+            .and_then(|(key, _)| st.chips.iter().position(|c| c.key.eq_ignore_ascii_case(key)))
+            .map_or(-1, |i| i as i32);
+        // The reject reason shows while the drag hovers the chip and goes with it.
+        let reject = chip_over
+            .as_ref()
+            .filter(|(_, ok)| !*ok)
+            .map(|(key, _)| StatusView {
+                text: category_reject_text(key),
+                tone: 4,
+                progress: -1,
+            });
         let (drop_glow, drop_badge) = drop_feedback(st.drop_flash.map(|at| now_ms - at));
         let timed = st.status.is_some()
             || st.copied.is_some()
             || st.awaiting.is_some()
             || st.search_due.is_some()
             || st.synced.is_none()
-            || drop_hover;
+            || drop_hover
+            || chip_over.is_some();
         let animating = animating || drop_glow > 0.0 || drop_badge.0 > 0.0;
         View {
             focus: st.focus,
@@ -573,9 +607,10 @@ impl ClipboardPage {
                 .approvals
                 .front()
                 .map(|(capture, size)| approval_text(capture, *size)),
-            status: st.status.as_ref().map(|(t, _)| StatusView::of(t)),
+            status: reject.or_else(|| st.status.as_ref().map(|(t, _)| StatusView::of(t))),
             animating,
             drop_hover,
+            drop_chip,
             drop_glow,
             drop_badge,
             timed,
@@ -765,6 +800,11 @@ impl ClipboardPage {
         let mut st = self.state.borrow_mut();
         let to = (st.chip_scroll.pos + delta).clamp(0.0, st.chip_scroll.max);
         st.chip_scroll.jump(to);
+    }
+
+    /// The key of chip `index`.
+    pub(crate) fn slint_chip_key(&self, index: usize) -> Option<String> {
+        self.state.borrow().chips.get(index).map(|c| c.key.clone())
     }
 
     /// How many chips the row holds.

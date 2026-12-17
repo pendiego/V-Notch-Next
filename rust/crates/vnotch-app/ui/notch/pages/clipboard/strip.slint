@@ -100,7 +100,7 @@ export component Header inherits Rectangle {
         border-width: Midnight.bw;
         border-color: search.has-focus ? Midnight.accent : Midnight.accent.with-alpha(0);
         animate border-color {
-            duration: Midnight.dur-fast;
+            duration: ClipboardBridge.dur(Midnight.dur-fast);
             easing: Midnight.ease-out;
         }
         TouchArea {
@@ -154,7 +154,7 @@ export component Header inherits Rectangle {
             }
             opacity: clr.landed ? 1.0 : 0.0;
             animate opacity {
-                duration: Midnight.dur-base;
+                duration: ClipboardBridge.dur(Midnight.dur-base);
                 easing: Midnight.ease-out;
             }
             TouchArea {
@@ -167,7 +167,7 @@ export component Header inherits Rectangle {
                 x: 8px;
                 y: (parent.height - 12px) / 2 + (parent.landed ? 0px : 3px);
                 animate y {
-                    duration: Midnight.dur-base;
+                    duration: ClipboardBridge.dur(Midnight.dur-base);
                     easing: Midnight.ease-out;
                 }
                 width: 12px;
@@ -192,7 +192,7 @@ component EdgeFade inherits Rectangle {
     width: 26px;
     opacity: root.active ? 1.0 : 0.0;
     animate opacity {
-        duration: Midnight.dur-edge;
+        duration: ClipboardBridge.dur(Midnight.dur-edge);
         easing: Midnight.ease-out;
     }
     background: root.left
@@ -248,15 +248,19 @@ export component ChipRow inherits Rectangle {
                 x: ClipboardBridge.chip-shifts[i];
                 width: parent.width;
                 height: parent.height;
-                opacity: ClipboardBridge.chip-hide == i ? 0 : 1;
+                opacity: ClipboardBridge.chip-hide == i ? 0 : (ClipboardBridge.chip-dim == i ? 0.7 : 1);
+                animate opacity {
+                    duration: ClipboardBridge.chip-hide >= 0 ? Midnight.dur-none : ClipboardBridge.dur(Midnight.dur-fast);
+                    easing: Midnight.ease-out;
+                }
                 border-radius: self.height / 2;
                 background: chip.selected ? Midnight.accent-soft : Midnight.s2;
                 animate x {
-                    duration: ClipboardBridge.chip-drag-src >= 0 ? Midnight.dur-slide : Midnight.dur-none;
+                    duration: ClipboardBridge.chip-drag-src >= 0 ? ClipboardBridge.dur(Midnight.dur-slide) : Midnight.dur-none;
                     easing: Midnight.ease-out;
                 }
                 animate background {
-                    duration: Midnight.dur-base;
+                    duration: ClipboardBridge.dur(Midnight.dur-base);
                     easing: Midnight.ease-out;
                 }
                 chip-label := Text {
@@ -267,7 +271,7 @@ export component ChipRow inherits Rectangle {
                     font-weight: chip.selected ? Midnight.bold : Midnight.regular;
                     color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
                     animate color {
-                        duration: Midnight.dur-base;
+                        duration: ClipboardBridge.dur(Midnight.dur-base);
                         easing: Midnight.ease-out;
                     }
                     horizontal-alignment: center;
@@ -305,7 +309,7 @@ export component ChipRow inherits Rectangle {
         border-width: Midnight.bw;
         border-color: Midnight.white.transparentize(0.78);
         animate x {
-            duration: Midnight.dur-slide;
+            duration: ClipboardBridge.dur(Midnight.dur-slide);
             easing: Midnight.ease-out;
         }
     }
@@ -325,11 +329,11 @@ export component ChipRow inherits Rectangle {
         drop-shadow-offset-y: 3px;
         transform-scale: ClipboardBridge.chip-drag-src >= 0 && !ClipboardBridge.chip-landing ? 1.04 : 1;
         animate x, y {
-            duration: ClipboardBridge.chip-landing ? Midnight.dur-land : Midnight.dur-none;
+            duration: ClipboardBridge.chip-landing ? ClipboardBridge.dur(Midnight.dur-land) : Midnight.dur-none;
             easing: Midnight.ease-out;
         }
         animate transform-scale {
-            duration: ClipboardBridge.chip-landing ? Midnight.dur-land : Midnight.dur-lift;
+            duration: ClipboardBridge.chip-landing ? ClipboardBridge.dur(Midnight.dur-land) : ClipboardBridge.dur(Midnight.dur-lift);
             easing: Midnight.ease-out;
         }
         Text {
@@ -524,12 +528,12 @@ component Card inherits Rectangle {
     out property <float> shown: root.placed ? 1.0 : 0.0;
     property <duration> wait: root.from-intro ? 60ms + min(root.slot, 7) * 40ms : 0ms;
     animate rise {
-        duration: Midnight.dur-jump;
+        duration: ClipboardBridge.dur(Midnight.dur-jump);
         delay: root.wait;
-        easing: Midnight.ease-spring;
+        easing: ClipboardBridge.motion ? Midnight.ease-spring : Midnight.ease-out;
     }
     animate shown {
-        duration: Midnight.dur-fade;
+        duration: ClipboardBridge.dur(Midnight.dur-fade);
         delay: root.wait;
         easing: Midnight.ease-out;
     }
@@ -540,13 +544,13 @@ component Card inherits Rectangle {
     border-width: Midnight.bw;
     border-color: card.selected ? Midnight.accent : (hov ? Midnight.hair-strong : Midnight.hair-strong.with-alpha(0));
     animate border-color {
-        duration: Midnight.dur-base;
+        duration: ClipboardBridge.dur(Midnight.dur-base);
         easing: Midnight.ease-out;
     }
     // Press: the card shrinks to 0.95 in 120 ms and settles back in 180 ms (`AnimateCardPress`).
     transform-scale: ta.pressed && ta.has-hover && !ta.dragged && ta.target == 0 ? 0.95 : 1.0;
     animate transform-scale {
-        duration: ta.pressed ? Midnight.dur-fast : Midnight.dur-base;
+        duration: ta.pressed ? ClipboardBridge.dur(Midnight.dur-fast) : ClipboardBridge.dur(Midnight.dur-base);
         easing: Midnight.ease-out;
     }
     property <bool> hov: ta.has-hover;
@@ -554,7 +558,7 @@ component Card inherits Rectangle {
     // The body dims to 0.45 while the copied mark shows (`CardContentGrid`).
     property <float> content: root.card.copied ? 0.45 : 1.0;
     animate content {
-        duration: Midnight.dur-pop;
+        duration: ClipboardBridge.dur(Midnight.dur-pop);
         easing: Midnight.ease-out;
     }
     Preview {
@@ -571,7 +575,7 @@ component Card inherits Rectangle {
         background: Midnight.ink.with-alpha(0.05);
         opacity: root.hov ? 1.0 : 0.0;
         animate opacity {
-            duration: Midnight.dur-base;
+            duration: ClipboardBridge.dur(Midnight.dur-base);
             easing: Midnight.ease-out;
         }
     }
@@ -580,7 +584,7 @@ component Card inherits Rectangle {
         background: Midnight.ink.with-alpha(0.09);
         opacity: root.card.selected ? 1.0 : 0.0;
         animate opacity {
-            duration: Midnight.dur-base;
+            duration: ClipboardBridge.dur(Midnight.dur-base);
             easing: Midnight.ease-out;
         }
     }
@@ -621,14 +625,14 @@ component Card inherits Rectangle {
         ink: Midnight.accent;
         opacity: root.card.pinned && !root.actions ? 1.0 : 0.0;
         animate opacity {
-            duration: Midnight.dur-base;
+            duration: ClipboardBridge.dur(Midnight.dur-base);
             easing: Midnight.ease-out;
         }
     }
     Rectangle {
         opacity: root.actions ? 1.0 : 0.0;
         animate opacity {
-            duration: Midnight.dur-base;
+            duration: ClipboardBridge.dur(Midnight.dur-base);
             easing: Midnight.ease-out;
         }
         x: 83px;
@@ -689,17 +693,17 @@ component Card inherits Rectangle {
                 copied-badge.transform-scale: 1.0;
                 in {
                     animate opacity {
-                        duration: Midnight.dur-pop;
+                        duration: ClipboardBridge.dur(Midnight.dur-pop);
                         easing: Midnight.ease-out;
                     }
                     animate copied-badge.transform-scale {
-                        duration: Midnight.dur-pop;
-                        easing: Midnight.ease-pop;
+                        duration: ClipboardBridge.dur(Midnight.dur-pop);
+                        easing: ClipboardBridge.motion ? Midnight.ease-pop : Midnight.ease-out;
                     }
                 }
                 out {
                     animate opacity, copied-badge.transform-scale {
-                        duration: Midnight.dur-exit;
+                        duration: ClipboardBridge.dur(Midnight.dur-exit);
                         easing: Midnight.ease-in;
                     }
                 }

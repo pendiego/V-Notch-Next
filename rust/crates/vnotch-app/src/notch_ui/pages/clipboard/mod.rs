@@ -119,6 +119,11 @@ const fn slot(field: Focus) -> Option<usize> {
 
 const FIELDS: [Focus; 4] = [Focus::Search, Focus::Label, Focus::Pin, Focus::Reset];
 
+/// Whole-page motion follows the battery saver (`AnimationConfig.ReduceMotion`) and is off in snapshots.
+fn sync_motion(b: &ClipboardBridge<'_>) {
+    b.set_motion(!crate::slint_ui::offscreen::active() && !crate::easing::reduce_motion());
+}
+
 /// The text and caret `field` holds in Slint.
 fn read_field(b: &ClipboardBridge<'_>, field: Focus) -> (String, usize) {
     let (text, caret) = match field {
@@ -262,6 +267,7 @@ impl Shared {
     )]
     fn tick(&self, b: &ClipboardBridge<'_>, scale: f32, now: Instant) -> Wake {
         self.show(true);
+        sync_motion(b);
         self.page.set_frame_time(now_ms());
         self.page.slint_frame();
         self.absorb_thumbs();
@@ -528,7 +534,11 @@ impl NotchPage for Clipboard {
             frames: cx.frames.clone(),
         };
         let b = cx.ui.global::<ClipboardBridge<'_>>();
-        b.set_motion(!crate::slint_ui::offscreen::active());
+        sync_motion(&b);
+        let (shared, ui) = (Rc::clone(&self.shared), cx.ui.as_weak());
+        crate::clipboard_drop::set_chip_resolver(Some(Box::new(move |pt| {
+            shared.chip_at(&ui.upgrade()?, pt)
+        })));
         let l = link.clone();
         b.on_search_edited(move || l.run(|s, b| s.edited(b, Focus::Search)));
         let l = link.clone();

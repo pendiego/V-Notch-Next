@@ -496,6 +496,9 @@ pub(super) fn push_view(
     if !same(|v| v.drop_hover) {
         b.set_drop_hover(view.drop_hover);
     }
+    if last.is_none_or(|l| l.drop_chip != view.drop_chip) {
+        b.set_chip_dim(view.drop_chip);
+    }
     if last.is_none_or(|l| l.drop_glow.to_bits() != view.drop_glow.to_bits()) {
         b.set_drop_glow(view.drop_glow);
     }
@@ -547,6 +550,7 @@ pub(super) fn clear(b: &ClipboardBridge<'_>) {
     b.set_chips(model(Vec::<ClipChip>::new()));
     b.set_panel(0);
     b.set_drop_hover(false);
+    b.set_chip_dim(-1);
     b.set_drop_glow(0.0);
     b.set_drop_badge(0.0);
     b.set_dialog(0);

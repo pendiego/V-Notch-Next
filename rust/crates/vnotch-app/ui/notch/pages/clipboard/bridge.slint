@@ -109,6 +109,10 @@ export global ClipboardBridge {
     in property <int> focus;
     // False draws every entrance at rest (offscreen snapshots).
     in property <bool> motion: true;
+    // The motion of a tray animation: 80 ms at most while `motion` is off (`AnimationConfig.ReduceMotion`).
+    pure public function dur(d: duration) -> duration {
+        return motion || d <= 80ms ? d : 80ms;
+    }
 
     // Header and chips.
     in property <string> items-text;
@@ -206,6 +210,8 @@ export global ClipboardBridge {
     // take is over the notch; `drop-glow` is the confirmation flash after a drop was stored; `drop-badge` and
     // `drop-badge-scale` are the opacity and scale of the check.
     in property <bool> drop-hover;
+    // The chip a drag the tray takes is over, dimmed to 0.7 (`Category_DragOver`); -1 for none.
+    in property <int> chip-dim: -1;
     in property <float> drop-glow;
     in property <float> drop-badge;
     in property <float> drop-badge-scale: 1;

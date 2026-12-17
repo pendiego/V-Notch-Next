@@ -207,7 +207,7 @@ impl Scroll {
             current_offset: f64::from(self.pos),
             current_elastic_x: f64::from(self.elastic),
             seconds: now.duration_since(last).as_secs_f64().min(0.05),
-            reduce_motion: false,
+            reduce_motion: crate::easing::reduce_motion(),
         };
         let step = if chips {
             step_category_frame(input)

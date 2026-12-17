@@ -29,7 +29,7 @@ export component Enter inherits Rectangle {
     }
     opacity: root.landed && !root.leaving ? 1.0 : 0.0;
     animate opacity {
-        duration: root.leaving ? Midnight.dur-base : Midnight.dur-enter;
+        duration: root.leaving ? ClipboardBridge.dur(Midnight.dur-base) : ClipboardBridge.dur(Midnight.dur-enter);
         delay: root.leaving ? 0ms : root.wait;
         easing: root.leaving ? Midnight.ease-in : Midnight.ease-out;
     }
@@ -38,7 +38,7 @@ export component Enter inherits Rectangle {
         width: parent.width;
         height: parent.height;
         animate y {
-            duration: Midnight.dur-enter;
+            duration: ClipboardBridge.dur(Midnight.dur-enter);
             delay: root.wait;
             easing: Midnight.ease-out;
         }

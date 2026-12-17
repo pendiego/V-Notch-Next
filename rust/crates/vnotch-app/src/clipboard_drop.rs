@@ -105,6 +105,8 @@ thread_local! {
     /// Bumped by every drag that enters, leaves or drops on the notch: the token handed to [`FILE_DRAG_OPEN`] is
     /// stale once the drag it came from is gone.
     static FILE_DRAG_TOKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Finds the category chip under a screen point of the Clipboard page; the page sets it, OLE calls it on the UI thread.
+    static CHIP_AT: std::cell::RefCell<Option<Box<dyn Fn((i32, i32)) -> Option<String>>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Sets (or clears) the call that wakes the LocalSend page when a file drag starts over it; UI thread only.
@@ -116,6 +118,20 @@ pub fn set_localsend_wake(wake: Option<Box<dyn Fn()>>) {
 /// [`file_drag_live`]. UI thread only.
 pub fn set_file_drag_open(open: Option<Box<dyn Fn(u64)>>) {
     FILE_DRAG_OPEN.with(|slot| *slot.borrow_mut() = open);
+}
+
+/// Sets (or clears) the lookup of the category chip under a screen point, for drops on a chip; UI thread only.
+pub fn set_chip_resolver(at: Option<Box<dyn Fn((i32, i32)) -> Option<String>>>) {
+    CHIP_AT.with(|slot| *slot.borrow_mut() = at);
+}
+
+/// Whether chip `key` takes a drag (`ClipboardTray.Category_DragEnter`): files must match the category, other content
+/// is judged when it is read.
+#[cfg(any(windows, test))]
+fn chip_accepts(files: Option<&[String]>, key: &str) -> bool {
+    files.is_none_or(|files| {
+        vnotch_core::clipboard::classifier::eval_drop_category_entries(key, &[], files)
+    })
 }
 
 /// Whether the file drag of `token` is still over the notch (not left, dropped or replaced). UI thread only.
@@ -259,6 +275,8 @@ pub struct DropState {
     pub category: Mutex<String>,
     /// A drag the history would take is over the notch (`SetClipboardDropHover`): the page lights its outline.
     pub hover: AtomicBool,
+    /// The chip a drag is over and whether it takes the drag (`Category_DragOver`): the page dims it or says why not.
+    pub chip_over: Mutex<Option<(String, bool)>>,
 }
 
 impl DropState {
@@ -549,6 +567,8 @@ pub struct DropSink {
     state: Arc<DropState>,
     shelf: Arc<Shelf>,
     kind: AtomicU8,
+    /// The files of the drag in flight, read when it entered.
+    files: Mutex<Vec<String>>,
 }
 
 #[cfg(windows)]
@@ -561,6 +581,7 @@ impl DropSink {
             state,
             shelf,
             kind: AtomicU8::new(DragKind::None as u8),
+            files: Mutex::new(Vec::new()),
         }
     }
 
@@ -581,7 +602,12 @@ impl DropSink {
                 .map(|target| Route::LocalSend { target, session });
         }
         if self.open() && kind != DragKind::None {
-            return Some(Route::History(self.state.target_category()));
+            let Some(key) = chip_at(pt) else {
+                return Some(Route::History(self.state.target_category()));
+            };
+            let files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+            let ok = chip_accepts((kind == DragKind::Files).then_some(files.as_slice()), &key);
+            return ok.then(|| Route::History((key != "All").then_some(key)));
         }
         (self.shelf.is_open() && kind == DragKind::Files).then_some(Route::Shelf)
     }
@@ -594,8 +620,26 @@ impl DropSink {
         self.state
             .hover
             .store(matches!(route, Some(Route::History(_))), Ordering::Release);
+        let chip = (self.open() && kind != DragKind::None)
+            .then(|| chip_at((pt.x, pt.y)))
+            .flatten()
+            .map(|key| (key, route.is_some()));
+        *self.state.chip_over.lock().unwrap_or_else(PoisonError::into_inner) = chip;
         route.is_some()
     }
+
+    /// The drag is gone: nothing is lit or dimmed any more.
+    fn clear(&self) {
+        self.state.hover.store(false, Ordering::Release);
+        *self.state.chip_over.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}
+
+/// The chip under screen point `pt`, if the page set a lookup.
+#[cfg(windows)]
+fn chip_at(pt: (i32, i32)) -> Option<String> {
+    CHIP_AT.with(|slot| slot.borrow().as_ref().and_then(|at| at(pt)))
 }
 
 /// Writes `effect` through the caller's out-pointer when it is present.
@@ -623,6 +667,10 @@ impl IDropTarget_Impl for DropSink_Impl {
     ) -> Result<()> {
         let kind = pdataobj.ok().map_or(DragKind::None, kind_of);
         self.kind.store(kind as u8, Ordering::Release);
+        *self.files.lock().unwrap_or_else(PoisonError::into_inner) = match pdataobj.ok() {
+            Ok(data) if kind == DragKind::Files => read_files(data),
+            _ => Vec::new(),
+        };
         let token = next_file_drag_token();
         // The Clipboard page (including its own cards dragged out) keeps file drags for the history.
         if kind == DragKind::Files
@@ -654,7 +702,7 @@ impl IDropTarget_Impl for DropSink_Impl {
         self.kind.store(DragKind::None as u8, Ordering::Release);
         next_file_drag_token();
         set_localsend_drag(None);
-        self.state.hover.store(false, Ordering::Release);
+        self.clear();
         Ok(())
     }
 
@@ -667,10 +715,10 @@ impl IDropTarget_Impl for DropSink_Impl {
     ) -> Result<()> {
         let kind = DragKind::from_u8(self.kind.swap(DragKind::None as u8, Ordering::AcqRel));
         next_file_drag_token();
-        self.state.hover.store(false, Ordering::Release);
         set_localsend_drag(None);
         let pt = (pt.x, pt.y);
         let route = self.route(kind, pt);
+        self.clear();
         let payload = match (&route, pdataobj.ok()) {
             (Some(_), Ok(data)) => read_payload(data),
             _ => None,
@@ -908,5 +956,14 @@ mod tests {
         set_localsend_accepting(false, None);
         assert_eq!(localsend_drag(), None);
         assert_eq!(localsend_tile_at((150, 40)), None);
+    }
+
+    #[test]
+    fn a_chip_takes_files_of_its_kind_and_any_unread_content() {
+        let png = vec![r"C:\pics\a.png".to_owned()];
+        assert!(chip_accepts(Some(&png), "Images"));
+        assert!(chip_accepts(Some(&png), "All"));
+        assert!(!chip_accepts(Some(&png), "Links"));
+        assert!(chip_accepts(None, "Links"));
     }
 }

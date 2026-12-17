@@ -5,16 +5,19 @@
 
 use std::time::{Duration, Instant};
 
-use slint::{ModelRc, VecModel};
+use slint::winit_030::WinitWindowAccessor;
+use slint::{ComponentHandle, ModelRc, VecModel};
 use vnotch_core::clipboard::tray_ui::{
     CategoryDragPlan, category_drop_speed, plan_category_drag,
 };
 
-use super::{ClipboardBridge, Hit, Shared};
+use super::{ClipboardBridge, Hit, NotchBridge, NotchWindow, Shared};
 
 /// The row's width and the chip height (`ChipRow`).
 const ROW_W: f32 = 620.0;
 const CHIP_H: f32 = 24.0;
+/// The row's top in the page (`ChipRow` y).
+const ROW_TOP: f32 = 88.0;
 /// Where the first chip starts and the gap between chips.
 const LEFT: f32 = 20.0;
 const SPACING: f32 = 8.0;
@@ -292,6 +295,35 @@ impl Shared {
     }
 }
 
+/// The chip at (`x`, `y`) in the row's own coordinates, `None` in the gaps and outside the row.
+fn chip_index_at(widths: &[f32], offset: f32, x: f32, y: f32) -> Option<usize> {
+    if !(0.0..CHIP_H).contains(&y) || !(0.0..ROW_W).contains(&x) {
+        return None;
+    }
+    origins(widths, offset)
+        .iter()
+        .zip(widths)
+        .position(|(at, w)| (*at as f32..*at as f32 + w).contains(&x))
+}
+
+impl Shared {
+    /// The category chip under screen point `pt` (physical pixels), the lookup a drop on a chip resolves against
+    /// (`Category_Drop`). `None` outside the row or while the row is being edited.
+    pub(super) fn chip_at(&self, ui: &NotchWindow, pt: (i32, i32)) -> Option<String> {
+        let window = ui.window();
+        // The client area's origin: a native frame must not shift the row.
+        let pos = window.with_winit_window(|w| w.inner_position().ok()).flatten()?;
+        let scale = window.scale_factor();
+        let notch = ui.global::<NotchBridge<'_>>();
+        let x = (pt.0 - pos.x) as f32 / scale - notch.get_notch_x();
+        let y = (pt.1 - pos.y) as f32 / scale - notch.get_notch_y() - ROW_TOP;
+        let local = self.local.try_borrow().ok()?;
+        let index = chip_index_at(&local.chips.widths, self.page.slint_chip_pos(), x, y)?;
+        drop(local);
+        self.page.slint_chip_key(index)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,5 +332,15 @@ mod tests {
     fn origins_follow_widths_spacing_and_scroll() {
         assert_eq!(origins(&[60.0, 40.0], 0.0), vec![20.0, 88.0]);
         assert_eq!(origins(&[60.0, 40.0], 12.0), vec![8.0, 76.0]);
+    }
+
+    #[test]
+    fn a_point_finds_the_chip_under_it() {
+        let widths = [60.0, 40.0];
+        assert_eq!(chip_index_at(&widths, 0.0, 30.0, 10.0), Some(0));
+        assert_eq!(chip_index_at(&widths, 0.0, 84.0, 10.0), None);
+        assert_eq!(chip_index_at(&widths, 0.0, 100.0, 10.0), Some(1));
+        assert_eq!(chip_index_at(&widths, 0.0, 100.0, 30.0), None);
+        assert_eq!(chip_index_at(&widths, 50.0, 29.0, 10.0), Some(0));
     }
 }

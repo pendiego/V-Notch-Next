@@ -92,6 +92,19 @@ pub fn now_ms() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
+static REDUCE_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Follows the battery saver (`AnimationConfig.SetReduceMotion`): pages shorten their motion to 80 ms and drop springs.
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether motion is reduced (`AnimationConfig.ReduceMotion`).
+#[must_use]
+pub fn reduce_motion() -> bool {
+    REDUCE_MOTION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `ExponentialEase.EaseInCore`.
 fn exp_in(exponent: f64, t: f64) -> f64 {
     if exponent.abs() < 1e-9 {

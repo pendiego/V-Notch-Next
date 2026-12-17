@@ -297,6 +297,7 @@ impl Shell {
     pub(crate) fn set_reduce_motion(&mut self, on: bool) {
         self.rt.set_reduce_motion(on);
         self.overlays.set_reduce_motion(on);
+        crate::easing::set_reduce_motion(on);
     }
 
     /// Whether the active page holds the keyboard while the notch is open.
