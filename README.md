@@ -61,10 +61,10 @@ which pages appear and in what order; any page can be hidden, as long as one sta
 
 | Page | What it does |
 |---|---|
-| 🎵 **Media** | Now-playing card with artwork, progress, transport controls, lyrics and a visualizer. |
+| 🎵 **Media** | Now-playing card with artwork, progress, transport controls and a visualizer. Synced lyrics sit in their own column with word-by-word karaoke, and Spotify tracks can play their Canvas video behind them (opt-in, see [privacy policy](docs/PRIVACY_POLICY.md)). |
 | ⏱️ **Timer** | Countdown timer and reminders, with a completion animation and notification. |
 | 🔊 **Audio mixer** | Per-app volume and output / input device switching. |
-| 📋 **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space and sensitive-content filtering. |
+| 📋 **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space and sensitive-content filtering. Drag files onto the notch or onto a category chip; drag chips to reorder them. |
 | 📷 **Camera** | Live camera view from the notch, with a selectable camera. |
 | 📝 **Notes** | Short notes kept next to the rest of your widgets. |
 | 🎛️ **Controls** | Wi-Fi, Bluetooth and other quick toggles. |
@@ -76,10 +76,11 @@ which pages appear and in what order; any page can be hidden, as long as one sta
 
 Around the pages:
 
-- **Folded pill:** shows what matters at a glance (music, timer, charging, weather, privacy indicators) with a liquid animation.
-- **Dynamic Island mode** and a **Liquid Glass** skin with adjustable bevel and refraction.
-- **Spotlight search**, **live translation** ([offline, CPU-only](docs/TRANSLATION_LITE.md)) and an **agent card** that answers Claude Code / Codex permission requests from the notch.
-- **Voice typing:** press a shortcut, speak, and the text is typed into the active app. Runs on this PC with Whisper (OpenVINO on an Intel NPU from `storage.openvinotoolkit.org`, whisper.cpp with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` from `api.nuget.org` on Vulkan 1.2+ GPUs, or topology-tuned whisper.cpp on CPU from GitHub, with models from Hugging Face); you pick a model (Tiny to Large v3 Turbo, 30 to 570 MB) and it is installed from Settings only after you confirm.
+- **Folded pill:** shows what matters at a glance (music, timer, charging, weather, privacy indicators) with a liquid animation. Swipe it left or right to skip tracks, double-tap to play or pause, swipe down for the clipboard; hovering the artwork shows the title.
+- **Dynamic Island mode** and a **Liquid Glass** skin that blurs and refracts the desktop behind the notch, with grain, rim lighting and a light that follows the pointer.
+- **Spotlight search** (Alt+Space) that grows out of the notch, with Ctrl+1..9, inline completion, pinned apps and quick actions (open, run as administrator, show in folder, copy path), **live translation** ([offline, CPU-only](docs/TRANSLATION_LITE.md)) and an **agent card** that answers Claude Code / Codex permission requests from the notch.
+- **Voice typing:** press a shortcut, speak, and the text is typed into the active app. Runs on this PC with Whisper (OpenVINO on an Intel NPU from `storage.openvinotoolkit.org`, whisper.cpp with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` from `api.nuget.org` on Vulkan 1.2+ GPUs, or topology-tuned whisper.cpp on CPU from GitHub, with models from Hugging Face); you pick a model (Tiny to Large v3 Turbo, 30 to 570 MB) and it is installed from Settings only after you confirm. Settings let you pick the microphone, raise its gain and test its level.
+- **Motion from the original V-Notch:** expand, collapse, tab switches, cards and menus use the original app's timings and curves; battery saver shortens them.
 - **Settings window** with content presets (Minimal, Balanced, Everything), backup and transfer, accent colour and per-feature privacy switches.
 - **17 languages:** Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish and Vietnamese.
 

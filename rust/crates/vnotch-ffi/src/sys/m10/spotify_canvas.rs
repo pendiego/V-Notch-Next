@@ -154,8 +154,16 @@ impl SpotifyCanvasHost {
         if !consent.can_fetch(req.feature_enabled) {
             return Ok(self.push_canvas_event(job_id, key, None));
         }
-        if let Some(hit) = self.lru.lock().get(&key).cloned() {
-            return Ok(self.push_canvas_event(job_id, key, hit));
+        {
+            let mut lru = self.lru.lock();
+            if let Some(hit) = lru.get(&key).cloned() {
+                if !cached_file_missing(hit.as_deref()) {
+                    drop(lru);
+                    return Ok(self.push_canvas_event(job_id, key, hit));
+                }
+                // The disk cache keeps only a few files: a trimmed one is a miss, fetched again below.
+                lru.remove(&key);
+            }
         }
         let rt = runtime()?;
         let this = Arc::clone(self);
@@ -910,5 +918,26 @@ fn current_unix_ms() -> i64 {
     #[cfg(not(all(windows, not(miri))))]
     {
         1_735_000_000_000
+    }
+}
+
+/// Whether a cached answer names a local file that is gone (the answer is a remote URL when the download failed).
+fn cached_file_missing(answer: Option<&str>) -> bool {
+    answer.is_some_and(|a| !a.starts_with("http") && !Path::new(a).exists())
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::cached_file_missing;
+
+    #[test]
+    fn only_a_vanished_local_file_is_a_miss() {
+        assert!(!cached_file_missing(None));
+        assert!(!cached_file_missing(Some("https://canvaz.scdn.co/a.mp4")));
+        assert!(cached_file_missing(Some("/definitely/not/here/a.mp4")));
+        let f = std::env::temp_dir().join(format!("vn-canvas-ffi-{}.mp4", std::process::id()));
+        std::fs::write(&f, b"x").unwrap();
+        assert!(!cached_file_missing(f.to_str()));
+        let _ = std::fs::remove_file(f);
     }
 }

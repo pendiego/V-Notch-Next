@@ -62,6 +62,8 @@ const NOISES: [&str; 8] = [
     "whitenoise.brook",
 ];
 
+/// Speaker hover in and out (C# `AnimateScale(scale, 1.12 | 1, 140)`).
+const SPEAKER_HOVER: Anim = Anim::new(0.0, 1.0, 140.0, Ease::QuadOut);
 const HOVER_SCALE: Anim = Anim::new(0.0, 1.0, 150.0, Ease::QuadOut);
 /// Noise chip hover: the highlight fades and the label scales together (C# `WhiteNoiseStrip`).
 const CHIP_FADE: Anim = Anim::new(0.0, 1.0, 180.0, Ease::QuadOut);
@@ -74,6 +76,10 @@ const PROGRESS_MOVE: Anim = Anim::new(0.0, 1.0, 340.0, Ease::ExpOut(6.0));
 const CHIP_SLIDE: Anim = Anim::new(0.0, 1.0, 280.0, TRAY_OUT);
 const KNOB_SLIDE: Anim = Anim::new(0.0, 1.0, 180.0, Ease::CubicOut);
 const FILL_SLIDE: Anim = Anim::new(0.0, 1.0, 160.0, Ease::CubicOut);
+/// Volume bar thickness while hovered or dragged (C# `AnimateVolumeBarHover`: 1.5x in 200 ms, back in 160 ms).
+const BAR_IN: Anim = Anim::new(0.0, 1.0, 200.0, Ease::CubicOut);
+const BAR_OUT: Anim = Anim::new(0.0, 1.0, 160.0, Ease::CubicOut);
+const BAR_HOVER: f64 = 1.5;
 /// Caret blink half-period (Windows default).
 const CARET_BLINK_MS: f64 = 530.0;
 /// Step highlight opacity while hovered, and at the peak of a press flash.
@@ -124,6 +130,9 @@ struct Controls {
     chip_scale: [Motion; NOISES.len()],
     reset_scale: Motion,
     start_scale: Motion,
+    /// The mute speaker: hover 1.12 in 140 ms (C# `WhiteNoiseStrip` control button), a press dips to 0.88.
+    speaker_scale: Motion,
+    speaker_pressed: Option<f64>,
     reset_pressed: Option<f64>,
     start_pressed: Option<f64>,
     plus_glow: Tint,
@@ -141,6 +150,8 @@ impl Default for Controls {
             chip_scale: [Motion::at(1.0); NOISES.len()],
             reset_scale: Motion::at(1.0),
             start_scale: Motion::at(1.0),
+            speaker_scale: Motion::at(1.0),
+            speaker_pressed: None,
             reset_pressed: None,
             start_pressed: None,
             plus_glow: Tint::rest([0, 255, 255, 255]),
@@ -221,6 +232,7 @@ struct StripMotion {
     knob: Motion,
     sync: Option<bool>,
     fill: Motion,
+    bar: Motion,
 }
 
 impl Default for StripMotion {
@@ -233,6 +245,7 @@ impl Default for StripMotion {
             knob: Motion::at(0.0),
             sync: None,
             fill: Motion::at(-1.0),
+            bar: Motion::at(1.0),
         }
     }
 }
@@ -374,12 +387,37 @@ impl TimerPage {
     /// The pointer is over `(x, y)` (DIPs from the notch's top-left) on the Timer page; returns
     /// whether a hovered control changed.
     pub fn hover(&self, x: f32, y: f32) -> bool {
-        self.set_hover(countdown_hit(x, y), noise_at(x, y))
+        let bar = self.hover_bar(in_volume(x, y));
+        let speaker = self.hover_speaker(in_speaker(x, y));
+        self.set_hover(countdown_hit(x, y), noise_at(x, y)) || bar || speaker
+    }
+
+    /// Eases the speaker toward its hovered or rest scale; returns whether it moved.
+    fn hover_speaker(&self, over: bool) -> bool {
+        let target = if over { 1.12 } else { 1.0 };
+        let mut c = self.controls.borrow_mut();
+        if (c.speaker_scale.target() - target).abs() < 1e-9 {
+            return false;
+        }
+        c.speaker_scale.to(now_ms(), target, SPEAKER_HOVER);
+        true
+    }
+
+    /// Eases the volume bar's thickness toward its hovered (or dragged) or rest value; returns whether it moved.
+    fn hover_bar(&self, over: bool) -> bool {
+        let target = if over || self.dragging_volume.get() { BAR_HOVER } else { 1.0 };
+        let mut s = self.strip.borrow_mut();
+        if (s.bar.target() - target).abs() < 1e-9 {
+            return false;
+        }
+        let timing = if target > 1.0 { BAR_IN } else { BAR_OUT };
+        s.bar.to(now_ms(), target, timing);
+        true
     }
 
     /// The pointer left the page; returns whether a hover was cleared.
     pub fn leave(&self) -> bool {
-        let page = self.set_hover(None, None);
+        let page = self.set_hover(None, None) | self.hover_bar(false) | self.hover_speaker(false);
         let scaled = self.hover_pill_scale(false);
         self.hover_completion_button(None) || page || scaled
     }
@@ -589,6 +627,8 @@ impl TimerPage {
         let pressed = |at: Option<f64>| at.is_some_and(|t| now - t < 330.0);
         !c.reset_scale.done(now)
             || !c.start_scale.done(now)
+            || !c.speaker_scale.done(now)
+            || pressed(c.speaker_pressed)
             || pressed(c.reset_pressed)
             || pressed(c.start_pressed)
             || c.plus_glow.busy(now)
@@ -618,6 +658,7 @@ impl TimerPage {
             s.selection_height,
             s.knob,
             s.fill,
+            s.bar,
         ]
         .iter()
         .any(|a| !a.done(now))
@@ -702,6 +743,7 @@ impl TimerPage {
 
     fn click_volume_row(&self, x: f32, y: f32) -> bool {
         if in_speaker(x, y) {
+            self.controls.borrow_mut().speaker_pressed = Some(now_ms());
             let muted = self.noise.state().muted;
             self.noise.set_muted(!muted);
             log::info("NOISE", &format!("muted={}", !muted));

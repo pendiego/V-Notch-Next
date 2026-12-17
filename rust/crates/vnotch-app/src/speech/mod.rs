@@ -12,6 +12,8 @@ mod live;
 #[cfg(windows)]
 mod mic;
 #[cfg(windows)]
+pub mod mic_test;
+#[cfg(windows)]
 pub(crate) mod openvino;
 #[cfg(all(test, windows))]
 mod smoke;
@@ -54,6 +56,13 @@ struct Control {
     stop: AtomicBool,
     /// Set with `stop` to throw the recording away instead (voice typing was switched off).
     discard: AtomicBool,
+}
+
+/// The microphone a dictation records from: its endpoint id (empty = the default one) and gain.
+#[cfg(windows)]
+struct Input {
+    device_id: String,
+    gain: f32,
 }
 
 #[cfg(windows)]
@@ -217,7 +226,11 @@ fn listen(settings: &NotchSettings) -> Option<Arc<Control>> {
         model: selected(settings),
         language: settings.speech_to_text_language.clone(),
     };
-    match start_session(options) {
+    let input = Input {
+        device_id: settings.speech_to_text_microphone.clone(),
+        gain: settings.speech_to_text_input_gain as f32,
+    };
+    match start_session(options, input) {
         Ok(control) => Some(control),
         Err(reason) => {
             log::error("SPEECH", &format!("microphone not started: {reason}"));
@@ -279,14 +292,14 @@ pub fn take_notices() -> Vec<AppNotice> {
 
 /// Spawns the dictation worker and waits until the microphone is open. Returns the flags that end the recording.
 #[cfg(windows)]
-fn start_session(options: transcribe::Options) -> Result<Arc<Control>, String> {
+fn start_session(options: transcribe::Options, input: Input) -> Result<Arc<Control>, String> {
     let layout = layout().ok_or("no local app data directory")?;
     let control = Arc::new(Control::default());
     let worker_control = Arc::clone(&control);
     let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
     thread::Builder::new()
         .name("speech".to_owned())
-        .spawn(move || session(&layout, &options, &worker_control, &ready_tx))
+        .spawn(move || session(&layout, &options, &input, &worker_control, &ready_tx))
         .map_err(|e| format!("speech thread: {e}"))?;
     ready_rx
         .recv()
@@ -300,12 +313,13 @@ fn start_session(options: transcribe::Options) -> Result<Arc<Control>, String> {
 fn session(
     layout: &Layout,
     options: &transcribe::Options,
+    input: &Input,
     control: &Control,
     ready: &mpsc::SyncSender<Result<(), String>>,
 ) {
     // The engine starts loading now, so it is ready by the time the user stops talking.
     let mut pending = transcribe::prepare(layout, options);
-    let capture = match mic::Capture::open() {
+    let capture = match mic::Capture::open(&input.device_id, input.gain) {
         Ok(capture) => capture,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -375,6 +389,29 @@ fn deliver(outcome: Result<String, &'static str>) {
             }
         }
         Err(key) => notify(&i18n::tr("speech.error.title"), &i18n::tr(key)),
+    }
+}
+
+#[cfg(not(windows))]
+pub mod mic_test {
+    /// Microphone tests need Windows.
+    ///
+    /// # Errors
+    /// Always fails on this platform.
+    pub const fn start(_device_id: &str) -> Result<(), &'static str> {
+        Err("speech.error.mic")
+    }
+
+    pub const fn stop() {}
+
+    #[must_use]
+    pub const fn is_running() -> bool {
+        false
+    }
+
+    #[must_use]
+    pub const fn level(_gain: f64) -> Option<f32> {
+        None
     }
 }
 

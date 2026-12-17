@@ -12,6 +12,7 @@ export struct TimerLook {
     running: bool,
     reset-scale: float,
     start-scale: float,
+    speaker-scale: float,
     stepper-alpha: float,
     // Hover glow of the step buttons, 0..1.
     plus-hover: float,
@@ -36,6 +37,8 @@ export struct TimerLook {
     fill: float,
     sync-on: bool,
     knob: length,
+    // Volume bar thickness factor.
+    bar: float,
 }
 
 export struct TimerChip {
@@ -173,6 +176,29 @@ component FlowRow {
 
 export component TimerPage {
     property <TimerLook> look: TimerBridge.look;
+// The speaker shrinks to 0.6 in 70 ms, swaps its glyph, and pops back in 140 ms with a back ease (C#
+// `WhiteNoiseStrip.SetIcon`). `icon-muted` is the glyph on screen; it follows `look.muted` half way through.
+property <bool> want-muted: look.muted;
+property <bool> icon-muted: look.muted;
+property <bool> shrinking;
+property <float> pop: 1;
+// ds-allow: C# speaker swap 70 ms / 140 ms
+animate pop { duration: root.shrinking ? 70ms : 140ms; easing: root.shrinking ? Midnight.ease-out : Midnight.ease-pop; }
+changed want-muted => {
+    root.shrinking = true;
+    root.pop = 0.6;
+    swap-icon.running = true;
+}
+swap-icon := Timer {
+    interval: 70ms;
+    running: false;
+    triggered => {
+        self.running = false;
+        root.icon-muted = root.want-muted;
+        root.shrinking = false;
+        root.pop = 1;
+    }
+}
     // Eight 64 DIP chips spread over the 560 DIP content width.
     property <length> chip-pitch: 64px + 48px / 7;
 
@@ -184,6 +210,8 @@ export component TimerPage {
         height: 218px;
         border-radius: Midnight.r-md;
         background: Midnight.s1;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
     }
     Text {
         x: 36px;
@@ -215,6 +243,13 @@ export component TimerPage {
         width: 246px;
         height: 62px;
         clip: true;
+        // ds-allow: CountdownDisplayPanel gradient of the original
+        background: @linear-gradient(180deg, #0b0b0bf2 0%, #050505f7 100%);
+        // ds-allow: CountdownDisplayPanel radius of the original
+        border-radius: 13px;
+        border-width: Midnight.bw;
+        // ds-allow: CountdownDisplayPanel border of the original
+        border-color: #ffffff22;
         if look.digits-visible: Rectangle {
             x: 4px;
             y: 6px + look.digits-dy;
@@ -299,7 +334,18 @@ export component TimerPage {
             width: max(4px, parent.width * look.progress);
             height: 4px;
             border-radius: self.height / 2;
-            background: Midnight.accent;
+            background: @linear-gradient(90deg, Midnight.accent.mix(Midnight.white, 0.2) 0%, Midnight.accent 100%);
+            // The glowing head dot, only while a countdown has progress.
+            if look.progress > 0.001: Rectangle {
+                x: parent.width - 3px;
+                y: -0.5px;
+                width: 5px;
+                height: 5px;
+                border-radius: self.width / 2;
+                background: Midnight.accent.mix(Midnight.white, 0.4);
+                drop-shadow-color: Midnight.accent.transparentize(0.1);
+                drop-shadow-blur: 8px;
+            }
         }
     }
     // Start / pause.
@@ -309,7 +355,11 @@ export component TimerPage {
         width: 104px;
         height: 36px;
         border-radius: Midnight.r-md;
-        background: look.running ? Midnight.accent-soft : Midnight.accent;
+        background: look.running ? Midnight.accent-soft : @linear-gradient(180deg, Midnight.accent.mix(Midnight.white, 0.18) 0%, Midnight.accent 100%);
+        border-width: Midnight.bw;
+        border-color: look.running ? transparent : Midnight.hair-strong;
+        drop-shadow-color: look.running ? transparent : Midnight.accent.transparentize(0.6);
+        drop-shadow-blur: 16px;
         transform-scale: look.start-scale;
         Text {
             width: parent.width;
@@ -330,6 +380,8 @@ export component TimerPage {
         height: 36px;
         border-radius: self.width / 2;
         background: Midnight.s2;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair-strong;
         transform-scale: look.reset-scale;
         Rectangle {
             x: 12px;
@@ -351,6 +403,8 @@ export component TimerPage {
         Rectangle {
             border-radius: Midnight.r-md;
             background: Midnight.s2;
+            border-width: Midnight.bw;
+            border-color: Midnight.hair;
         }
         Rectangle {
             x: 0;
@@ -405,6 +459,8 @@ export component TimerPage {
         height: 218px;
         border-radius: Midnight.r-md;
         background: Midnight.s1;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
     }
     FlowRow {
         x: 326px;
@@ -490,7 +546,8 @@ export component TimerPage {
     }
 
     // Volume row: speaker, slider, sync switch.
-    if !look.muted: Path {
+    if !root.icon-muted: Path {
+        transform-scale: root.pop * look.speaker-scale;
         width: 14px;
         height: 15px;
         x: 20px;
@@ -502,7 +559,8 @@ export component TimerPage {
         commands: "M3,9 H7 L12,5 V19 L7,15 H3 Z M14.2,8.2 A5,5 0 0 1 14.2,15.8 L13,14.4 A3.2,3.2 0 0 0 13,9.6 Z";
         fill: Midnight.ink2;
     }
-    if look.muted: Path {
+    if root.icon-muted: Path {
+        transform-scale: root.pop * look.speaker-scale;
         width: 15px;
         height: 11.667px;
         x: 20px;
@@ -516,9 +574,9 @@ export component TimerPage {
     }
     Rectangle {
         x: 46px;
-        y: 334px;
+        y: 336px - 2px * look.bar;
         width: 310px;
-        height: 4px;
+        height: 4px * look.bar;
         border-radius: self.height / 2;
         background: Midnight.track;
         if look.fill > 0: Rectangle {

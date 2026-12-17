@@ -1,0 +1,56 @@
+// The tray's drop feedback, after `MainWindow.DropFeedback.cs` and the `ClipboardDropGlow` / `ClipboardDropBadge`
+// borders of `MainWindow.xaml`: an outline that lights while a drag is over the notch (0.65 in 140 ms), flashes once when
+// a drop was stored, and a 28 DIP check at the top right that springs in and fades out.
+
+import { Midnight } from "../../../theme/midnight.slint";
+import { ClipboardBridge } from "bridge.slint";
+
+export component DropFeedback inherits Rectangle {
+    // The hover part of the outline eases on its own clock; the flash after a drop comes from Rust.
+    property <float> hover-opacity: ClipboardBridge.drop-hover ? 0.65 : 0;
+    animate hover-opacity {
+        // ds-allow: the original's SetClipboardDropHover duration
+        duration: 140ms;
+        easing: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    property <float> glow: max(root.hover-opacity, ClipboardBridge.drop-glow);
+
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        visible: root.glow > 0.001;
+        opacity: root.glow;
+        border-bottom-left-radius: 20px;
+        border-bottom-right-radius: 20px;
+        border-width: Midnight.bw-strong;
+        border-color: Midnight.white.transparentize(0.435);
+        background: Midnight.white.transparentize(0.953);
+    }
+
+    Rectangle {
+        x: root.width - 14px - 28px;
+        y: 12px;
+        width: 28px;
+        height: 28px;
+        visible: ClipboardBridge.drop-badge > 0.001;
+        opacity: ClipboardBridge.drop-badge;
+        border-radius: self.height / 2;
+        background: Midnight.white.transparentize(0.07);
+        transform-scale: ClipboardBridge.drop-badge-scale;
+        Path {
+            x: 8px;
+            y: 9px;
+            width: 12px;
+            height: 10px;
+            viewbox-width: 12;
+            viewbox-height: 10;
+            commands: "M 0 5 L 4 9 L 11 1";
+            stroke: Midnight.on-accent;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+    }
+}

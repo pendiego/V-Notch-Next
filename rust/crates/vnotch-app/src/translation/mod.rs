@@ -49,9 +49,13 @@ const FIXTURE_TEXT: &str = "The notch remembers where you left the cursor, so th
 const FIXTURE_RESULT: &str =
     "O notch lembra onde você deixou o cursor, então a próxima tradução começa onde você parou.";
 
-/// Size of the translation window in DIPs.
+/// A translation long enough to scroll, for the `long` fixture (the result card grows to its 260 DIP cap).
+const FIXTURE_LONG: &str = "O notch lembra onde você deixou o cursor, então a próxima tradução começa onde você parou. Cada frase nova chega com o mesmo cuidado: o texto de origem fica guardado acima, o idioma de destino continua o mesmo e o resultado aparece logo abaixo, sem que a janela precise ser movida.\n\nQuando a tradução é longa, o cartão do resultado cresce com o texto até um limite e passa a rolar, com um esmaecido discreto nas bordas de cima e de baixo para mostrar que ainda há mais conteúdo. Ao copiar, o texto inteiro vai para a área de transferência, e a janela se fecha sozinha quando você clica fora dela.\n\nO tamanho da janela acompanha o conteúdo com uma animação curta, então nada salta de um estado para o outro.\n\nO resultado também aparece com um leve movimento: o texto sobe alguns pontos e ganha opacidade em uma única batida, e a posição de rolagem volta ao topo a cada nova tradução, para que a primeira linha esteja sempre à vista.";
+/// Size of the translation panel in DIPs, with an empty result card.
 const SIZE: (f32, f32) = (560.0, 372.0);
-/// Distance of the window's top edge from the top of the work area, in DIPs.
+/// Transparent margin around the panel that holds its shadow, in DIPs (C# `PopupSurface` Margin 26).
+const MARGIN: f32 = 26.0;
+/// Distance of the panel's top edge from the top of the work area, in DIPs.
 const TOP: f32 = 120.0;
 /// `NetworkFeature.TranslationModels` in the core privacy policy.
 const NETWORK_TRANSLATION_MODELS: i32 = 8;
@@ -312,7 +316,7 @@ impl Translation {
         }
     }
 
-    /// Puts the model in one of the states the design board shows, for `--fixture ready|loading|error`: a source
+    /// Puts the model in one of the states the design board shows, for `--fixture ready|long|loading|error`: a source
     /// text (unless `keep_input`) translated to Portuguese, being translated, or timed out. Nothing is translated.
     fn apply_fixture(&mut self, name: &str, keep_input: bool) -> Result<(), String> {
         if !keep_input {
@@ -325,6 +329,13 @@ impl Translation {
                 self.result = Some(Shown {
                     raw: FIXTURE_RESULT.to_owned(),
                     display: FIXTURE_RESULT.to_owned(),
+                });
+            }
+            "long" => {
+                self.model_installed = true;
+                self.result = Some(Shown {
+                    raw: FIXTURE_LONG.to_owned(),
+                    display: FIXTURE_LONG.to_owned(),
                 });
             }
             "loading" => {

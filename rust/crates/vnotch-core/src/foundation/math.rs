@@ -383,6 +383,19 @@ pub fn bezier_samples(
     Ok(())
 }
 
+/// Share of a word's width the soft head of the karaoke highlight spans (`KaraokeLyricsPresenter`: the gradient's head
+/// stop runs at `-0.28 + 1.28 p`, its tail at `1.28 p`).
+pub const KARAOKE_SOFT_HEAD: f64 = 0.28;
+
+/// Ink alpha at fraction `at` of an active word's width (`0..=1`) when the word is `progress` sung: opaque behind the
+/// head, `pending` ahead of the tail, linear between.
+#[must_use]
+pub fn karaoke_soft_alpha(progress: f64, at: f64, pending: f64) -> f64 {
+    let head = KARAOKE_SOFT_HEAD.mul_add(-1.0, (1.0 + KARAOKE_SOFT_HEAD) * progress);
+    let t = ((at - head) / KARAOKE_SOFT_HEAD).clamp(0.0, 1.0);
+    (1.0 - pending).mul_add(-t, 1.0)
+}
+
 /// Computes per-word karaoke progress (`-1.0` future, `-2.0` finished, `[0, 1)` active).
 ///
 /// # Errors
@@ -1932,6 +1945,20 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn karaoke_soft_head_slides_across_the_word() {
+        let alpha = |p, at| karaoke_soft_alpha(p, at, 0.4);
+        // Not started: the whole word is pending.
+        assert!((alpha(0.0, 0.0) - 0.4).abs() < 1e-9);
+        assert!((alpha(0.0, 1.0) - 0.4).abs() < 1e-9);
+        // Half sung: the head sits at 0.36, the tail at 0.64; the start is opaque, the end pending.
+        assert!((alpha(0.5, 0.0) - 1.0).abs() < 1e-9);
+        assert!((alpha(0.5, 0.5) - 0.7).abs() < 1e-9);
+        assert!((alpha(0.5, 1.0) - 0.4).abs() < 1e-9);
+        // Finished: head at 1.0, so only the word's very end blends.
+        assert!((alpha(1.0, 0.99) - 1.0).abs() < 0.03);
+    }
 
     #[test]
     fn bezier_and_karaoke_match_exact_boundaries() {

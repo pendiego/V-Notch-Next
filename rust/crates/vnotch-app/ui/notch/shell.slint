@@ -5,7 +5,7 @@
 import { NotchPages } from "pages/pages.slint";
 import { TimerCompletionPill } from "pages/timer.slint";
 import { NotchOverlay, OverlayBridge } from "overlay.slint";
-import { PillBridge, PillScene, PillThumb } from "pill.slint";
+import { PillBridge, PillScene, PillThumb, PillThumbMorph } from "pill.slint";
 import { Midnight } from "../theme/midnight.slint";
 
 // One navigation tab. `dx`, `dy` and `scale` are the reorder glide of its icon.
@@ -34,12 +34,34 @@ export global NotchBridge {
     in property <string> sag-path;
     in property <float> notch-alpha: 1;
     in property <float> content-alpha: 0;
+    // The folded content's entrance after a collapse, and `HoverGlow`'s opacity.
+    in property <float> pill-alpha: 1;
+    in property <float> pill-scale: 1;
+    in property <float> glow-alpha: 0;
     // The Liquid Glass skin (`src/glass.rs`): a translucent body, its outline and the specular sheen.
     in property <bool> glass;
     in property <color> glass-fill;
     in property <color> glass-edge;
     in property <length> glass-edge-width: 1px;
     in property <color> glass-sheen;
+    // The live backdrop (`src/glass_backdrop.rs`): the desktop under the notch, blurred and bent at the rim, in
+    // physical pixels of the notch rectangle; `glass-live` while frames arrive (the fill is then transparent).
+    in property <bool> glass-live;
+    in property <image> glass-backdrop;
+    in property <float> glass-backdrop-opacity: 1;
+    in property <float> glass-tint-opacity: 0.5;
+    // The grain tile (`vnotch_core::glass::rim::grain_tile`, repeated) at C# `Noise * 1.5`, the optical rim stack
+    // (`render_rim`, body-sized, `glass-rim-on` once it exists) and the touch light: `glass-touch` is the C#
+    // `TouchLight` strength, `touch-x`/`touch-y` the pointer in window DIPs and `touch-level` how lit the spot is
+    // (0 at rest, set by the root input area).
+    in property <image> glass-grain;
+    in property <float> glass-grain-opacity;
+    in property <image> glass-rim;
+    in property <bool> glass-rim-on;
+    in property <float> glass-touch;
+    in-out property <length> touch-x;
+    in-out property <length> touch-y;
+    in-out property <float> touch-level;
     // Navigation row.
     in property <[NotchTab]> tabs;
     in property <int> active: -1;
@@ -49,6 +71,11 @@ export global NotchBridge {
     // Status row.
     in property <bool> pinned;
     in property <length> pin-right: 81.2px;
+    // The folded pill's swipe feedback (`notch_ui/pill_gesture.rs`): the whole notch shifts by `gesture-dx` and squashes
+    // by `gesture-sx`/`gesture-sy` about its top centre.
+    in property <length> gesture-dx;
+    in property <float> gesture-sx: 1;
+    in property <float> gesture-sy: 1;
     in property <string> pin-icon;
     in property <string> pin-on-icon;
     in property <string> gear-icon;
@@ -58,6 +85,21 @@ export global NotchBridge {
     in property <string> page;
     in property <length> page-w: 480px;
     in property <length> page-h: 147px;
+    // The page's own motion apart from the notch: it rises in while the notch opens (`page-dy`), and a tab switch
+    // slides the new page in (`page-dx`) while the old one (`prev-page`, in its own box) slides and fades out.
+    in property <length> page-dy;
+    in property <float> page-alpha: 1;
+    in property <length> page-dx;
+    in property <string> prev-page;
+    in property <length> prev-w;
+    in property <length> prev-h;
+    in property <length> prev-dx;
+    in property <float> prev-alpha;
+    // The navigation and status rows slide down into place and fade in; the gear follows late and pops in.
+    in property <float> chrome-alpha: 1;
+    in property <length> chrome-dy;
+    in property <float> gear-alpha: 1;
+    in property <float> gear-scale: 1;
     in property <string> placeholder;
     // Width the active tab's label adds to its slot, written here so Rust hit-tests the drawn layout.
     in-out property <length> label-extra;
@@ -99,7 +141,19 @@ global Nav {
 component Forward inherits TouchArea {
     in property <length> ox;
     in property <length> oy;
+    // The root area feeds the Liquid Glass touch light (C# `LiquidGlassInteractionController`).
+    in property <bool> lights: false;
+    function light() {
+        if (lights) {
+            NotchBridge.touch-x = ox + self.mouse-x;
+            NotchBridge.touch-y = oy + self.mouse-y;
+            NotchBridge.touch-level = self.pressed ? 1 : self.has-hover ? 0.6 : 0;
+        }
+    }
+    changed has-hover => { light(); }
+    changed pressed => { light(); }
     pointer-event(event) => {
+        light();
         NotchBridge.pointer(
             event.kind == PointerEventKind.down ? "down" : event.kind == PointerEventKind.up ? "up" : event.kind == PointerEventKind.cancel ? "cancel" : "move",
             event.button == PointerEventButton.left ? "left" : event.button == PointerEventButton.right ? "right" : event.button == PointerEventButton.middle ? "middle" : "other",
@@ -107,6 +161,7 @@ component Forward inherits TouchArea {
             (oy + self.mouse-y) / 1px);
     }
     moved => {
+        light();
         NotchBridge.pointer("move", "", (ox + self.mouse-x) / 1px, (oy + self.mouse-y) / 1px);
     }
     scroll-event(event) => {
@@ -314,14 +369,15 @@ component StatusRow {
         oy: NotchBridge.notch-y + self.y;
     }
     Path {
-        x: NotchBridge.notch-w - Nav.gear-right - Nav.icon / 2;
-        y: Nav.status-top - Nav.icon / 2;
-        width: Nav.icon;
-        height: Nav.icon;
+        x: NotchBridge.notch-w - Nav.gear-right - self.width / 2;
+        y: Nav.status-top - self.height / 2;
+        width: Nav.icon * NotchBridge.gear-scale;
+        height: Nav.icon * NotchBridge.gear-scale;
         viewbox-width: 256;
         viewbox-height: 256;
         commands: NotchBridge.gear-icon;
         fill: Midnight.ink2;
+        opacity: NotchBridge.gear-alpha;
     }
     Forward {
         x: NotchBridge.notch-w - Nav.gear-right - Nav.target / 2;
@@ -340,14 +396,18 @@ export component NotchShell {
         height: root.height;
         ox: 0;
         oy: 0;
+        lights: true;
     }
 
     Rectangle {
-        x: 0;
+        x: NotchBridge.gesture-dx;
         y: 0;
         width: root.width;
         height: root.height;
         opacity: NotchBridge.notch-alpha;
+        transform-scale-x: NotchBridge.gesture-sx;
+        transform-scale-y: NotchBridge.gesture-sy;
+        transform-origin: { x: NotchBridge.notch-x + NotchBridge.notch-w / 2, y: 0px };
 
         // The panel, or the folded pill without its liquid edge. Without round top corners the rectangle starts one
         // radius above the screen edge, so only its bottom corners show.
@@ -358,14 +418,97 @@ export component NotchShell {
             height: NotchBridge.round-top ? NotchBridge.notch-h : NotchBridge.notch-h + NotchBridge.radius;
             border-radius: NotchBridge.radius;
             background: NotchBridge.glass ? NotchBridge.glass-fill : Midnight.notch;
-            border-width: NotchBridge.glass ? NotchBridge.glass-edge-width : 0px;
+            border-width: NotchBridge.glass && !NotchBridge.glass-rim-on ? NotchBridge.glass-edge-width : 0px;
             border-color: NotchBridge.glass-edge;
+            // The captured backdrop under C# `GlassTintOverlay`, clipped to the body, then the outline again on top.
+            if NotchBridge.glass && NotchBridge.glass-live: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                clip: true;
+                Image {
+                    y: NotchBridge.round-top ? 0 : NotchBridge.radius;
+                    width: NotchBridge.notch-w;
+                    height: NotchBridge.notch-h;
+                    source: NotchBridge.glass-backdrop;
+                    image-fit: fill;
+                    opacity: NotchBridge.glass-backdrop-opacity;
+                }
+                // C# `GlassGrainOverlay`: between the backdrop and the tint.
+                Image {
+                    y: NotchBridge.round-top ? 0 : NotchBridge.radius;
+                    width: NotchBridge.notch-w;
+                    height: NotchBridge.notch-h;
+                    source: NotchBridge.glass-grain;
+                    horizontal-tiling: repeat;
+                    vertical-tiling: repeat;
+                    image-rendering: pixelated;
+                    opacity: NotchBridge.glass-grain-opacity;
+                }
+                Rectangle {
+                    y: NotchBridge.round-top ? 0 : NotchBridge.radius;
+                    width: NotchBridge.notch-w;
+                    height: NotchBridge.notch-h;
+                    opacity: NotchBridge.glass-tint-opacity;
+                    // ds-allow: the C# GlassTintOverlay stops (#0CFFFFFF, #06FFFFFF, #160A0E14), a material, not a palette colour
+                    background: @linear-gradient(180deg, #ffffff0c 0%, #ffffff06 50%, #0a0e1416 100%);
+                }
+                if !NotchBridge.glass-rim-on: Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: NotchBridge.radius;
+                    border-width: NotchBridge.glass-edge-width;
+                    border-color: NotchBridge.glass-edge;
+                }
+            }
+            // The rim stack of `MainWindow.xaml` (depth, spectral split, Fresnel, glint), rendered as one image.
+            if NotchBridge.glass && NotchBridge.glass-rim-on: Image {
+                width: parent.width;
+                height: parent.height;
+                source: NotchBridge.glass-rim;
+                image-fit: fill;
+            }
+            // Touch light: a soft spot under the pointer, clipped to the body. Animated only while the pointer moves.
+            if NotchBridge.glass && NotchBridge.glass-touch > 0.001 && NotchBridge.touch-level > 0.001: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                clip: true;
+                Rectangle {
+                    property <length> d: min(NotchBridge.notch-w * 0.8, 260px);
+                    width: d;
+                    height: d;
+                    x: NotchBridge.touch-x - NotchBridge.notch-x - d / 2;
+                    y: NotchBridge.touch-y - (NotchBridge.round-top ? NotchBridge.notch-y : NotchBridge.notch-y - NotchBridge.radius) - d / 2;
+                    opacity: min(NotchBridge.touch-level * NotchBridge.glass-touch, 1);
+                    // ds-allow: a white light spot, the C# touch light's ambient glow
+                    background: @radial-gradient(circle, #ffffff2e 0%, #ffffff00 70%);
+                    animate x, y { duration: Midnight.dur-fast; easing: ease-out; }
+                    animate opacity { duration: Midnight.dur-tone; easing: ease-out; }
+                }
+            }
             // The glass skin's specular sheen, fading out from the top edge.
             if NotchBridge.glass: Rectangle {
                 width: parent.width;
                 height: parent.height;
                 border-radius: NotchBridge.radius;
                 background: @linear-gradient(180deg, NotchBridge.glass-sheen 0%, transparent 55%);
+            }
+            // A lit top rim that fades toward the corners, and a soft shade pooling at the bottom edge: the glass
+            // reads as a slab with thickness (the C# material refracts the backdrop, which Slint cannot sample).
+            if NotchBridge.glass && !NotchBridge.glass-rim-on: Rectangle {
+                x: NotchBridge.radius;
+                y: 0;
+                width: parent.width - 2 * NotchBridge.radius;
+                height: 1px;
+                background: @linear-gradient(90deg, transparent 0%, NotchBridge.glass-edge 50%, transparent 100%);
+            }
+            if NotchBridge.glass: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: NotchBridge.radius;
+                // ds-allow: original LiquidGlass bottom shade (#38 black), glass skin only
+                background: @linear-gradient(180deg, transparent 62%, #00000038 100%);
             }
         }
         // The path is in window DIPs; the element only spans the pill and the room its edge reaches below it
@@ -405,18 +548,46 @@ export component NotchShell {
         }
 
         // The folded pill's content (rows pushed by `src/notch_ui/pill.rs` only while the pill shows).
-        PillScene {
+        Rectangle {
             x: NotchBridge.notch-x;
             y: NotchBridge.notch-y;
             width: NotchBridge.notch-w;
             height: NotchBridge.notch-h;
-            items: PillBridge.items;
+            opacity: NotchBridge.pill-alpha;
+            transform-scale: NotchBridge.pill-scale;
+            PillScene {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                items: PillBridge.items;
+            }
+            PillThumb {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+            }
         }
-        PillThumb {
+
+        // `HoverGlow`: a soft white light from the top centre while the pointer rests on the pill.
+        if NotchBridge.glow-alpha > 0.002: Rectangle {
             x: NotchBridge.notch-x;
             y: NotchBridge.notch-y;
             width: NotchBridge.notch-w;
             height: NotchBridge.notch-h;
+            border-radius: NotchBridge.radius;
+            clip: true;
+            opacity: NotchBridge.glow-alpha;
+            Rectangle {
+                width: self.height;
+                height: parent.width * 1.27;
+                x: (parent.width - self.width) / 2;
+                y: -self.height / 2;
+                transform-scale-y: (parent.height * 1.1) / (parent.width * 0.9);
+                // ds-allow: HoverGlow's own white stops (#28/#08/#00), not a theme colour
+                background: @radial-gradient(circle, #FFFFFF28 0%, #FFFFFF08 65%, #FFFFFF00 100%);
+            }
         }
 
         // Timer completion overlay on the folded pill (wave N1, `notch_ui/pages/timer.rs`).
@@ -439,12 +610,31 @@ export component NotchShell {
             clip: true;
             opacity: NotchBridge.content-alpha;
 
-            NotchPages {
-                x: 0;
-                y: 0;
+            // The page being left during a tab switch, in the box it had.
+            if NotchBridge.prev-page != "": Rectangle {
+                x: NotchBridge.prev-dx;
+                y: NotchBridge.page-dy;
+                width: NotchBridge.prev-w;
+                height: NotchBridge.prev-h;
+                opacity: NotchBridge.prev-alpha;
+                NotchPages {
+                    width: parent.width;
+                    height: parent.height;
+                    page: NotchBridge.prev-page;
+                    outgoing: true;
+                }
+            }
+            Rectangle {
+                x: NotchBridge.page-dx;
+                y: NotchBridge.page-dy;
                 width: NotchBridge.page-w;
                 height: NotchBridge.page-h;
-                page: NotchBridge.page;
+                opacity: NotchBridge.page-alpha;
+                NotchPages {
+                    width: parent.width;
+                    height: parent.height;
+                    page: NotchBridge.page;
+                }
             }
             if NotchBridge.page == "": Text {
                 x: 0;
@@ -459,21 +649,44 @@ export component NotchShell {
                 wrap: word-wrap;
             }
 
-            if !NotchBridge.dictating: NavRow {
+            // The rows are one layer that slides down and fades in as the notch opens.
+            Rectangle {
                 x: 0;
-                y: 0;
+                y: NotchBridge.chrome-dy;
                 width: parent.width;
                 height: parent.height;
+                opacity: NotchBridge.chrome-alpha;
+                if !NotchBridge.dictating: NavRow {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                if NotchBridge.dictating: DictationStrip {
+                    x: Nav.left;
+                    y: Nav.top;
+                    width: max(120px, NotchBridge.notch-w - Nav.left - NotchBridge.pin-right - Nav.target / 2 - 8px);
+                    height: Nav.slot;
+                }
+                StatusRow {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                }
             }
-            if NotchBridge.dictating: DictationStrip {
-                x: Nav.left;
-                y: Nav.top;
-                width: max(120px, NotchBridge.notch-w - Nav.left - NotchBridge.pin-right - Nav.target / 2 - 8px);
-                height: Nav.slot;
-            }
-            StatusRow {
-                x: 0;
-                y: 0;
+        }
+
+        // The artwork flying between the folded pill and the Media cover, over the page and rows.
+        if PillBridge.morph-on: Rectangle {
+            x: NotchBridge.notch-x;
+            y: NotchBridge.notch-y;
+            width: NotchBridge.notch-w;
+            height: NotchBridge.notch-h;
+            clip: true;
+            PillThumbMorph {
+                x: 0px;
+                y: 0px;
                 width: parent.width;
                 height: parent.height;
             }

@@ -8,7 +8,12 @@
 //! (the pill agent owns that). The system monitor, AI usage and weather slots are in [`slots`].
 
 mod art;
+mod canvas;
+#[cfg(windows)]
+mod canvas_video;
 mod face;
+mod karaoke;
+mod lyrics;
 mod measure;
 mod sample;
 mod slots;
@@ -21,7 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::media_feed::TransportAction;
-use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
 use vnotch_core::platform::shell_state::NotchView;
 
 use self::face::{Analog, MonthRoll, Slot};
@@ -38,11 +43,12 @@ use crate::media_tint::{self, PRIMARY_MASK, SECONDARY_MASK};
 use crate::notch_ui::bridge::{FrameRequest, Wake};
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{
-    MediaArrow, MediaBox, MediaBridge, MediaDay, MediaGlyph, MediaLayer, NotchBridge, NotchWindow,
+    KaraokeRow, MediaArrow, MediaBox, MediaBridge, MediaDay, MediaGlyph, MediaLayer, NotchBridge,
+    NotchWindow,
 };
 use crate::ticks::now_ticks;
 use crate::widgets::calendar_strip::{self, CalendarStrip, DAYS, TODAY_INDEX, shifted};
-use crate::widgets::media_page::{engine_frame, media_of, ticks_of, title_row};
+use crate::widgets::media_page::{engine_frame, media_of, ticks_of};
 use crate::widgets::media_progress::ProgressView;
 use crate::widgets::media_transport::{Button, Transport};
 use crate::widgets::media_volume::{MediaVolume, bar_value};
@@ -53,8 +59,8 @@ use crate::{i18n, icon_data};
 const TEXT_WIDTH: f64 = 195.0;
 const TITLE_SIZE: f32 = 15.0;
 const ARTIST_SIZE: f32 = 11.5;
-/// The notice's ink alpha while it replaces the title.
-const DIM_ALPHA: u8 = 115;
+/// `LyricsBlurBackground`'s resting opacity (`FadeInLyricsBlurBackgroundIfActive` ends at 0.55).
+const LYRICS_BLUR_OPACITY: f32 = 0.55;
 const PIN_PATH: &str = "M6,3 Q5,3 5,4 Q5,5 6,5 L7,5 L7,9 L4.5,11.5 Q4,12 4,13 L9,13 L9,17 L10,19 L11,17 L11,13 L16,13 Q16,12 15.5,11.5 L13,9 L13,5 L14,5 Q15,5 15,4 Q15,3 14,3 Z";
 const PIN_IN_MS: f64 = 240.0;
 const PIN_OUT_MS: f64 = 160.0;
@@ -148,6 +154,7 @@ struct ArtKey {
 struct BackdropKey {
     generation: Option<u64>,
     shown: bool,
+    lyrics: bool,
     page: (u32, u32),
 }
 
@@ -169,6 +176,13 @@ struct State {
     calendar: CalendarStrip,
     measure: Measure,
     rows: Option<Rows>,
+    lyrics: lyrics::Lyrics,
+    /// The karaoke rows of the two lyric layers, updated in place.
+    lyric_rows: [Rc<VecModel<KaraokeRow>>; 2],
+    /// The Spotify Canvas video behind the lyrics column.
+    canvas: canvas::Canvas,
+    /// A Canvas bitmap is on the bridge.
+    canvas_set: bool,
     seen_snapshot: Option<Arc<EngineSnapshot>>,
     track_generation: u64,
     volume_track: u64,
@@ -219,7 +233,7 @@ impl State {
         let state = Rc::new(RefCell::new(Self {
             ui: None,
             me: Weak::new(),
-            feed: MediaFeed::start(MediaConfig::from_settings(&cfg)),
+            feed: MediaFeed::start(MediaConfig::gated(&cfg, &live::baseline())),
             background: crate::widgets::media_background::MediaBackground::default(),
             progress: ProgressView::new(cfg.enable_blur_effects),
             transport: Transport::new(),
@@ -228,6 +242,10 @@ impl State {
             calendar: CalendarStrip::new(),
             measure: Measure::new(),
             rows: None,
+            lyrics: lyrics::Lyrics::new(),
+            lyric_rows: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
+            canvas: canvas::Canvas::default(),
+            canvas_set: false,
             seen_snapshot: None,
             track_generation: 0,
             volume_track: 0,
@@ -274,7 +292,7 @@ impl State {
         }
         self.progress.set_blur_effects(cfg.enable_blur_effects);
         self.show_art_bg = cfg.show_media_art_background;
-        self.feed.configure(MediaConfig::from_settings(&cfg));
+        self.feed.configure(MediaConfig::gated(&cfg, &live::baseline()));
         self.slot = Slot::of(
             self.slot_override
                 .as_deref()
@@ -315,6 +333,7 @@ impl State {
         }
         self.refresh = true;
         self.feed.set_lyrics_visible(false);
+        self.canvas.hide();
     }
 
     /// The page shows (first tick after it was hidden): lyrics may be fetched and the volume row reads the session.
@@ -370,13 +389,26 @@ impl State {
         self.transport.present(state.is_playing());
         let (page_w, page_h) = page_size(ui);
         self.push_art(&bridge, &state, (page_w, page_h));
-        let rows_busy = self.push_rows(&bridge, &state, frame.as_ref(), now);
+        let rows_busy = self.push_rows(&bridge, &state, now);
+        let lyrics_busy = self.push_lyrics(ui, &bridge, &state, frame.as_ref(), now);
         let bar_busy = self.push_bar(&bridge, now);
         let transport_busy = self.push_transport(&bridge, now);
         let volume_busy = self.push_volume(&bridge, now);
         let slot_wake = self.push_slot(&bridge, now);
         let pin_busy = self.push_pin(&bridge, now);
-        let busy = rows_busy || bar_busy || transport_busy || volume_busy || pin_busy;
+        let (canvas_fading, canvas_running) = self.push_canvas(ui, &bridge, &state, now);
+        let busy = rows_busy
+            || lyrics_busy
+            || bar_busy
+            || transport_busy
+            || volume_busy
+            || pin_busy
+            || canvas_fading;
+        let slot_wake = if canvas_running {
+            slot_wake.min(Wake::After(canvas::TICK))
+        } else {
+            slot_wake
+        };
         if busy {
             Wake::Frame
         } else if state.is_playing() {
@@ -384,6 +416,51 @@ impl State {
         } else {
             slot_wake.min(Wake::After(IDLE_POLL))
         }
+    }
+
+    /// The Spotify Canvas behind the lyrics column, while the lyrics show; returns whether it fades and whether its
+    /// video runs (C# `IsSpotifyCanvasSurfaceVisible` gates the presenter the same way).
+    fn push_canvas(
+        &mut self,
+        ui: &NotchWindow,
+        bridge: &MediaBridge<'_>,
+        st: &MediaState,
+        now: f64,
+    ) -> (bool, bool) {
+        let brightness = self
+            .cfg
+            .as_ref()
+            .map_or(0.7, |c| c.spotify_canvas_brightness);
+        let want = st
+            .canvas
+            .as_ref()
+            .filter(|_| self.lyrics.active())
+            .map(|path| {
+                let (w, h) = page_size(ui);
+                let r = canvas::canvas_box(media_tint::footprint(f64::from(w), f64::from(h)).lyrics);
+                bridge.set_canvas_box(MediaBox {
+                    x: r.x as f32,
+                    y: r.y as f32,
+                    w: r.width.ceil() as f32,
+                    h: r.height.ceil() as f32,
+                });
+                bridge.set_canvas_radius(ui.global::<NotchBridge<'_>>().get_radius());
+                let scale = f64::from(ui.window().scale_factor());
+                let px = |v: f64| ((v * scale).ceil() as u32).max(1);
+                (Arc::clone(path), (px(r.width), px(r.height)), brightness)
+            });
+        let view = self
+            .canvas
+            .sync(want, st.is_playing(), ui.get_snapshot(), now);
+        if let Some(image) = view.image {
+            bridge.set_canvas(image);
+            self.canvas_set = true;
+        } else if view.clear && std::mem::take(&mut self.canvas_set) {
+            bridge.set_canvas(Image::default());
+        }
+        bridge.set_canvas_alpha(view.alpha);
+        bridge.set_lyric_bg_mix(view.blur);
+        (view.busy, view.running)
     }
 
     /// Feeds the bar the media update (when the snapshot changed) and the engine's frame.
@@ -448,6 +525,7 @@ impl State {
         let backdrop = BackdropKey {
             generation,
             shown: self.show_art_bg,
+            lyrics: self.lyrics.active(),
             page: (page.0 as u32, page.1 as u32),
         };
         if self.backdrop_key == backdrop {
@@ -466,6 +544,7 @@ impl State {
         let Some(blurred) = layers else {
             bridge.set_backdrop_a(Image::default());
             bridge.set_backdrop_b(Image::default());
+            bridge.set_lyric_bg(Image::default());
             bridge.set_dim(0.0);
             return;
         };
@@ -489,6 +568,16 @@ impl State {
             (SECONDARY_MASK, opacity * 0.85),
         ));
         bridge.set_backdrop_b_box(place(footprint.secondary));
+        if self.lyrics.active() {
+            bridge.set_lyric_bg(art::backdrop_layer(
+                blurred,
+                footprint.lyrics,
+                (media_tint::LYRICS_MASK, opacity * LYRICS_BLUR_OPACITY),
+            ));
+            bridge.set_lyric_bg_box(place(footprint.lyrics));
+        } else {
+            bridge.set_lyric_bg(Image::default());
+        }
         let dim = self.background.dim_opacity();
         bridge.set_dim(if dim > 0.001 {
             dim.clamp(0.0, 1.0)
@@ -507,12 +596,10 @@ impl State {
         &mut self,
         bridge: &MediaBridge<'_>,
         st: &MediaState,
-        frame: Option<&UiProgressFrame>,
         now: f64,
     ) -> bool {
-        let (title, dim) = title_row(st, frame);
         let (title, artist) = if st.has_track() {
-            (title, st.display.artist.clone())
+            (st.display.title.clone(), st.display.artist.clone())
         } else {
             (i18n::tr("media.nothingPlaying"), String::new())
         };
@@ -555,14 +642,50 @@ impl State {
         bridge.set_title_b(title_b);
         bridge.set_artist_a(artist_a);
         bridge.set_artist_b(artist_b);
-        let ink = crate::theme::ink();
-        bridge.set_title_color(color(if dim {
-            Color(ink.0, ink.1, ink.2, DIM_ALPHA)
-        } else {
-            ink
-        }));
+        bridge.set_title_color(color(crate::theme::ink()));
         bridge.set_artist_color(color(crate::theme::ink_dim()));
         rows.title.animating(now) || rows.artist.animating(now)
+    }
+
+    /// The lyrics column; returns whether it still moves.
+    fn push_lyrics(
+        &mut self,
+        ui: &NotchWindow,
+        bridge: &MediaBridge<'_>,
+        st: &MediaState,
+        frame: Option<&UiProgressFrame>,
+        now: f64,
+    ) -> bool {
+        let position = frame.map_or(0, |f| f.position_ticks);
+        let busy = self.lyrics.update(
+            &st.lyrics,
+            position,
+            (&st.display.title, &st.display.artist),
+            ui.get_snapshot() || crate::easing::reduce_motion(),
+            st.is_playing(),
+            &self.measure,
+            now,
+        );
+        let view = self.lyrics.view(now, position);
+        bridge.set_lyric_on(view.on);
+        bridge.set_lyric_alpha(view.alpha);
+        bridge.set_lyric_dy(view.dy);
+        bridge.set_lyric_scale(view.scale);
+        bridge.set_slot_alpha(view.slot_alpha);
+        let layer = |(text, opacity, offset): &(String, f32, f32)| MediaLayer {
+            text: text.as_str().into(),
+            opacity: *opacity,
+            offset: *offset,
+        };
+        bridge.set_lyric_a(layer(&view.layers[0]));
+        bridge.set_lyric_b(layer(&view.layers[1]));
+        bridge.set_lyric_search(layer(&view.layers[2]));
+        bridge.set_lyric_title(layer(&view.layers[3]));
+        bridge.set_lyric_artist(layer(&view.layers[4]));
+        for (model, rows) in self.lyric_rows.iter().zip(&view.rows) {
+            sync_karaoke_rows(model, rows);
+        }
+        busy
     }
 
     /// The bar, its labels and the controls' dimming; returns whether they still move.
@@ -935,6 +1058,15 @@ impl State {
     }
 }
 
+/// The page width: C# `SyncExpandedMediaWidth` (480, or 328 with no widget while no lyrics show).
+fn expanded_width(slot: Slot, lyrics_active: bool) -> f64 {
+    vnotch_core::platform::compute_expanded_width(vnotch_core::platform::ExpandedWidthFlags {
+        is_no_widget_mode: slot == Slot::Hidden,
+        is_lyrics_active: lyrics_active,
+        is_music_expanded: false,
+    })
+}
+
 /// The page box `(width, height)` the shell gave the page, in DIPs.
 fn page_size(ui: &NotchWindow) -> (f32, f32) {
     let bridge = ui.global::<NotchBridge<'_>>();
@@ -1015,6 +1147,31 @@ fn pin_path(reveal: f32) -> String {
 }
 
 /// Runs `f` on the page's state, then hands the notch what the callback asked for once the state is released.
+/// Brings `model` to `rows`: row by row while the line count holds, so a sweep only touches the rows that moved.
+fn sync_karaoke_rows(model: &VecModel<KaraokeRow>, rows: &[(String, karaoke::Head)]) {
+    let row = |(text, head): &(String, karaoke::Head)| KaraokeRow {
+        text: text.as_str().into(),
+        x0: head.x[0],
+        xa: head.x[1],
+        xb: head.x[2],
+        x1: head.x[3],
+        a0: head.a[0],
+        aa: head.a[1],
+        ab: head.a[2],
+        a1: head.a[3],
+    };
+    if model.row_count() != rows.len() {
+        model.set_vec(rows.iter().map(row).collect::<Vec<_>>());
+        return;
+    }
+    for (i, r) in rows.iter().enumerate() {
+        let new = row(r);
+        if model.row_data(i).as_ref() != Some(&new) {
+            model.set_row_data(i, new);
+        }
+    }
+}
+
 fn with(state: &Rc<RefCell<State>>, frames: &FrameRequest, f: impl FnOnce(&mut State)) {
     let forward = {
         let Ok(mut st) = state.try_borrow_mut() else {
@@ -1041,7 +1198,11 @@ impl NotchPage for Media {
     }
 
     fn size(&self, island: bool) -> (f64, f64) {
-        let (w, h) = crate::widgets::notch_chrome::page_size(self.view(), island);
+        let (_, h) = crate::widgets::notch_chrome::page_size(self.view(), island);
+        // Re-entrant calls (a callback mid-sync) keep the wide page.
+        let w = self.state.try_borrow().map_or(vnotch_core::platform::DEFAULT_EXPANDED_WIDTH, |st| {
+            expanded_width(st.slot, st.lyrics.active())
+        });
         (w, h + EXTRA_HEIGHT)
     }
 
@@ -1055,6 +1216,11 @@ impl NotchPage for Media {
         bridge.set_play_icon(icon_data::PLAY.into());
         bridge.set_volume_icon(icon_data::AUDIO_OUTPUT.into());
         bridge.set_cal_days(ModelRc::from(Rc::clone(&self.state.borrow().days)));
+        {
+            let st = self.state.borrow();
+            bridge.set_lyric_rows_a(ModelRc::from(Rc::clone(&st.lyric_rows[0])));
+            bridge.set_lyric_rows_b(ModelRc::from(Rc::clone(&st.lyric_rows[1])));
+        }
         {
             let mut st = self.state.borrow_mut();
             st.ui = Some(cx.ui.as_weak());

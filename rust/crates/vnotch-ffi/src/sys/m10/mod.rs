@@ -1,6 +1,5 @@
 //! OS integration seams for M10 (`MediaEngine`, `WinRT` SMTC, STA UIA/WinEvent, HTTP lyrics/Canvas).
 
-pub mod canvas_video;
 pub mod http_pipelines;
 pub(crate) mod http_shared;
 pub(crate) mod lyrics_providers;

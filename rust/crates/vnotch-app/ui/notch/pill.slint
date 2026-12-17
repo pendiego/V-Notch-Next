@@ -46,6 +46,21 @@ export global PillBridge {
     in property <length> thumb-y;
     in property <length> thumb-size: 25px;
     in property <length> thumb-radius: 7px;
+    // A track change: the old artwork fades out under the new one (`AnimateThumbnailSwitchOnly`).
+    in property <image> thumb-prev;
+    in property <bool> thumb-prev-visible;
+    in property <float> thumb-alpha: 1;
+    in property <float> thumb-scale: 1;
+    in property <float> thumb-prev-alpha;
+    in property <float> thumb-prev-scale: 1;
+    // The artwork's flight between the folded pill and the Media cover (`AnimateThumbnailExpandOverlay`), in
+    // notch-local DIPs.
+    in property <bool> morph-on;
+    in property <image> morph-image;
+    in property <length> morph-x;
+    in property <length> morph-y;
+    in property <length> morph-size;
+    in property <length> morph-radius;
 }
 
 global Margin {
@@ -123,10 +138,38 @@ export component PillThumb {
         height: PillBridge.thumb-size;
         border-radius: PillBridge.thumb-radius;
         clip: true;
+        if PillBridge.thumb-prev-visible: Image {
+            width: parent.width;
+            height: parent.height;
+            source: PillBridge.thumb-prev;
+            image-fit: cover;
+            opacity: PillBridge.thumb-prev-alpha;
+            transform-scale: PillBridge.thumb-prev-scale;
+        }
         Image {
             width: parent.width;
             height: parent.height;
             source: PillBridge.thumb;
+            image-fit: cover;
+            opacity: PillBridge.thumb-alpha;
+            transform-scale: PillBridge.thumb-scale;
+        }
+    }
+}
+
+// The flying artwork, drawn over the page; the caller clips it to the notch.
+export component PillThumbMorph {
+    if PillBridge.morph-on: Rectangle {
+        x: PillBridge.morph-x;
+        y: PillBridge.morph-y;
+        width: PillBridge.morph-size;
+        height: PillBridge.morph-size;
+        border-radius: PillBridge.morph-radius;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: PillBridge.morph-image;
             image-fit: cover;
         }
     }

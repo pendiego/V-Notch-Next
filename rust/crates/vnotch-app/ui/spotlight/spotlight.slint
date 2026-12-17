@@ -1,125 +1,209 @@
 import { Midnight } from "../theme/midnight.slint";
-// The Spotlight command bar in the Midnight language (board parts/win_spotlight_translation.py). Geometry in DIPs
-// from the window's top-left. The panel is opaque `notch` with a hair-strong outline; the window is transparent
-// around it, and Rust clips the window to the panel's rounded shape.
+// The Spotlight command bar in the Midnight language (board parts/win_spotlight_translation.py), laid out like the
+// original Spotlight window (SpotlightWindow.xaml). Geometry in DIPs from the window's top-left. The panel is opaque
+// `notch`; the window is transparent around it (a margin for the panel's shadow), and Rust clips the window to the panel
+// plus that margin.
+
+// One run of a result title: the parts of the title the query matches are `hit` and drawn in the accent.
+export struct TitlePart {
+    text: string,
+    hit: bool,
+}
 
 export struct SpotlightRow {
     title: string,
+    // The title split at the query's matches; empty when nothing matches, then `title` is drawn whole.
+    parts: [TitlePart],
+    // Second line: what the result is or where it lives.
     source: string,
     // Segoe Fluent Icons glyph, shown until the shell icon has loaded and when there is none.
     glyph: string,
     icon: image,
     has-icon: bool,
-    // Group name drawn above this row; empty when the row continues the group above.
-    header: string,
-    // Top of the row inside the list, below its header when it has one.
-    top: length,
+    // Ctrl+digit badge text of the first nine rows of the list; empty after that.
+    hotkey: string,
+    // A pinned application: the pin badge on its icon.
+    pinned: bool,
+}
+
+// One row of the quick actions list: its text and the glyph at its right edge.
+export struct ActionRow {
+    label: string,
+    glyph: string,
 }
 
 export global SpotlightBridge {
     // The user changed the query text.
     callback edited(string);
     // A key the text field does not own: code, ctrl, shift. Returns whether the bar took it.
-    // Codes: 1 Esc, 2 Enter, 3 Up, 4 Down, 5 PageUp, 6 PageDown, 7 Tab, 8 Backtab, 9 Home, 10 End.
+    // Codes: 1 Esc, 2 Enter, 3 Up, 4 Down, 5 PageUp, 6 PageDown, 7 Tab, 8 Backtab, 9 Home, 10 End, 11-19 digit 1-9 with Ctrl,
+    // 20 quick actions (Right at the end of the text, Apps key, Shift+F10), 21 Left and 22 Space while the quick actions
+    // are open, 23 Ctrl+Shift+C.
     callback key(int, bool, bool) -> bool;
-    // Pointer pressed on / entered the row in this on-screen slot.
+    // Pointer pressed on the row in this on-screen slot.
     callback press(int);
-    callback hover(int);
+    // Right button pressed on the row in this on-screen slot: its quick actions.
+    callback context(int);
+    // Pointer over / pressed on this quick action; the back arrow of the quick actions header.
+    callback action-hover(int);
+    callback action-press(int);
+    callback back();
+    // Pointer pressed on the transparent margin around the panel: closes the bar.
+    callback dismiss();
     // Wheel movement in notches, positive away from the user.
     callback wheel(float);
     // The query field gained or lost the window's focus.
     callback focus-changed(bool);
 }
 
-// A keyboard key in a pill: the Enter chip of the selected row and the footer hints.
+// A keyboard key in a pill: the Ctrl+digit badge of a row and the shortcut chip of the search row.
 component KeyChip inherits Rectangle {
     in property <string> key;
+    in property <color> ink: Midnight.ink2;
 
     width: key-text.preferred-width + 2 * Metrics.chip-pad;
-    height: Metrics.chip-h;
-    border-radius: Metrics.chip-h / 2;
+    height: key-text.preferred-height + 2 * Metrics.chip-pad-y;
+    border-radius: Midnight.r-xs;
     background: Midnight.s2;
+    border-width: Midnight.bw;
+    border-color: Midnight.hair-strong;
 
     key-text := Text {
         x: Metrics.chip-pad;
-        y: (parent.height - self.height) / 2;
+        y: Metrics.chip-pad-y;
         text: root.key;
         font-size: Midnight.small;
-        font-weight: Midnight.regular;
-        color: Midnight.ink2;
-    }
-}
-
-component Hint inherits Rectangle {
-    in property <string> key;
-    in property <string> label;
-
-    width: chip.width + 6px + hint-text.preferred-width + 2px;
-    height: Metrics.strip-h;
-
-    chip := KeyChip {
-        x: 0px;
-        y: (parent.height - self.height) / 2;
-        key: root.key;
-    }
-
-    hint-text := Text {
-        x: chip.width + 6px;
-        y: (parent.height - self.height) / 2;
-        text: root.label;
-        font-size: Midnight.caption;
-        font-weight: Midnight.regular;
-        color: Midnight.ink2;
+        font-weight: Midnight.bold;
+        color: root.ink;
     }
 }
 
 global Metrics {
     out property <length> width: 720px;
-    out property <length> corner: Midnight.r-lg;
-    out property <length> pad-x: 20px;
-    out property <length> search-h: 60px;
-    out property <length> list-pad: 6px;
-    out property <length> row-h: 46px;
-    out property <length> row-inset: 10px;
-    out property <length> head-h: 22px;
-    out property <length> row-radius: Midnight.r-md;
-    out property <length> row-pad: 14px;
-    out property <length> icon: 16px;
-    out property <length> icon-gap: 12px;
-    out property <length> field-x: 48px;
-    out property <length> chip-gap: 12px;
-    out property <length> chip-h: 24px;
+    out property <length> corner: Midnight.r-md;
+    // Search row: 64 tall, text field then shortcut chip then the magnifier at the right edge.
+    out property <length> search-h: 64px;
+    out property <length> pad-left: 22px;
+    out property <length> pad-right: 20px;
+    out property <length> field-x: 24px;
+    out property <length> search-font: 20px;
+    out property <length> search-icon: 19px;
+    out property <length> chip-gap: 14px;
+    out property <length> field-gap: 16px;
     out property <length> chip-pad: 9px;
+    out property <length> chip-pad-y: 3.5px;
+    // List: rows of 54 with 2 margin above and below, 7 in from the sides.
+    out property <length> list-pad: 6px;
+    out property <length> row-h: 58px;
+    out property <length> row-margin-y: 2px;
+    out property <length> row-inset: 7px;
+    out property <length> row-pad: 14px;
+    out property <length> icon: 32px;
+    out property <length> icon-col: 46px;
+    out property <length> text-gap: 4px;
+    out property <length> badge-gap: 16px;
+    out property <length> accent-bar: 3px;
+    out property <length> empty-h: 112px;
     out property <length> strip-h: 28px;
-    out property <length> foot-pad: 12px;
-    out property <length> enter-w: 46px;
-    out property <length> enter-gap: 10px;
-    out property <length> source-gap: 14px;
+    out property <length> strip-pad-x: 24px;
+    out property <length> slide: 8px;
+    // Transparent room around the panel for its shadow (blur 20, offset 4 down).
+    out property <length> margin: 32px;
+    // The caret of the query field: 2 x 22, one blink cycle 1040 ms.
+    out property <length> caret-h: 22px;
+    out property <length> caret-w: 2px;
+    // The quick actions panel: header 52 tall (24 px icon, title, "<- Esc"), a separator, rows of 34.
+    out property <length> actions-header-h: 52px;
+    out property <length> actions-sep-h: 7px;
+    out property <length> action-row-h: 34px;
+    out property <length> actions-pad: 22px;
+    out property <length> actions-icon: 24px;
+    out property <length> actions-slide: 24px;
+    out property <length> action-inset: 9px;
+    out property <length> action-pad: 15px;
+    out property <length> action-icon: 16px;
+    // The pin badge on a row's icon.
+    out property <length> pin-badge: 14px;
 }
 
 export component SpotlightWindow inherits Window {
-    // Rows that fit on screen at once; Rust sizes the list from this.
-    out property <int> max-slots: 8;
-    // Height of the list: its group headers plus its rows (one row's height for the empty message).
-    in property <length> list-height: Metrics.row-h;
+    // Rows that fit on screen at once (the list tops out at 440 DIPs); Rust sizes the list from this.
+    out property <int> max-slots: 7;
+    // Height of the list: its rows, the empty-state panel, or 0 when there is nothing to list.
+    in property <length> list-height: 0px;
     in property <[SpotlightRow]> rows;
     in property <int> selected-slot: -1;
     in property <string> placeholder;
     // The shortcut chip's text; empty when the shortcut is off.
     in property <string> chip;
-    in property <string> hint-navigate;
-    in property <string> hint-open;
-    in property <string> hint-close;
     in property <string> strip-text;
     in property <bool> strip-danger;
-    // Shown in the list when it has no rows; empty for nothing.
+    // Shown in the list when it has no rows, with its hint under it; empty for nothing.
     in property <string> empty-message;
+    in property <string> empty-hint;
+    // The empty list waits on a search: a spinner instead of the magnifier glyph.
+    in property <bool> searching;
     // Open animation, 0 to 1, driven from Rust.
     in property <float> open-progress: 1;
+    // False in offscreen snapshots so every size and position is its final one at the first frame.
+    in property <bool> animated: true;
+    // Dim tail of the top result's title after the typed text; empty for no completion.
+    in property <string> ghost;
+    // Horizontal offset of the panel while it shakes, from Rust.
+    in property <length> shake-x: 0px;
+    // The morph: where the panel starts (size, radius, and its centre and top relative to the resting panel), and the
+    // room the window has above the resting panel so a start rectangle in the notch is inside it.
+    in property <bool> morph-notch: false;
+    in property <length> morph-w: 0px;
+    in property <length> morph-h: 0px;
+    in property <length> morph-r: 0px;
+    in property <length> morph-dx: 0px;
+    in property <length> morph-dy: 0px;
+    in property <length> top-extra: 0px;
+    // The quick actions panel takes the list's place: the target row, its actions and the highlighted one.
+    in property <bool> actions-open: false;
+    in property <SpotlightRow> actions-target;
+    in property <[ActionRow]> actions;
+    in property <int> action-selected: 0;
     in-out property <string> query <=> input.text;
-    out property <length> panel-height: Metrics.search-h + Metrics.list-pad + root.list-height + Metrics.list-pad + Metrics.strip-h + Metrics.foot-pad;
+    // Motion timings of the original window, zero when `animated` is off.
+    property <duration> t-resize: root.animated ? 200ms : 0ms;
+    property <duration> t-fade: root.animated ? 220ms : 0ms;
+    property <duration> t-slide: root.animated ? 250ms : 0ms;
+    property <duration> t-glide: root.animated ? 165ms : 0ms;
+    property <duration> t-hover-in: root.animated ? 100ms : 0ms;
+    property <duration> t-hover-out: root.animated ? 160ms : 0ms;
+    property <duration> t-hover: root.animated ? Midnight.dur-fast : 0ms;
+    // The results area: its separator, rows and the strip under them. It slides and fades in when the first result
+    // arrives and its height follows the list.
+    property <bool> show-content: root.list-height > 0px || root.strip-text != "";
+    property <length> content-target: root.show-content ? Metrics.list-pad + root.list-height + Metrics.list-pad + (root.strip-text != "" ? Metrics.strip-h : 0px) + Midnight.bw : 0px;
+    property <length> content-h: root.content-target;
+    animate content-h {
+        duration: root.t-resize;
+        easing: cubic-bezier(0.22, 0.88, 0.28, 1);
+    }
+    // 0 while the list shows, 1 with the quick actions: they slide in 24 DIPs from the right as the list fades.
+    property <float> actions-t: root.actions-open ? 1 : 0;
+    animate actions-t {
+        duration: root.t-fade;
+        easing: cubic-bezier(0.22, 0.88, 0.28, 1);
+    }
+    out property <length> panel-height: Metrics.search-h + root.content-h;
     out property <length> panel-width: Metrics.width;
     out property <length> corner: Metrics.corner;
+    // The window: the panel plus its margin on every side, and the room above for the morph out of the notch.
+    out property <length> win-width: Metrics.width + 2 * Metrics.margin;
+    out property <length> win-height: root.panel-height + 2 * Metrics.margin + root.top-extra;
+    // The panel as it is drawn now, between its start (the notch, or 97 % x 82 % of itself) and its resting size.
+    property <float> p: max(0.0, min(1.0, root.open-progress));
+    property <length> cur-w: root.morph-w + (Metrics.width - root.morph-w) * root.p;
+    property <length> cur-h: root.morph-h + (root.panel-height - root.morph-h) * root.p;
+    property <length> cur-x: Metrics.margin + (Metrics.width - root.cur-w) / 2 + root.morph-dx * (1 - root.p) + root.shake-x;
+    property <length> cur-y: Metrics.margin + root.top-extra + root.morph-dy * (1 - root.p);
+    property <length> cur-r: root.morph-r + (Metrics.corner - root.morph-r) * root.p;
+    // Content fades in once the shell has grown a little (60 ms delay in the original) and slides 8 DIPs into place.
+    property <float> content-p: max(0.0, min(1.0, (root.p - 0.12) / 0.5));
     // Behind the panel; transparent in the app, a flat colour in offscreen snapshots.
     in property <color> backdrop: transparent;
 
@@ -132,295 +216,645 @@ export component SpotlightWindow inherits Window {
     always-on-top: true;
     background: root.backdrop;
     default-font-family: Midnight.font;
-    preferred-width: Metrics.width;
-    min-width: Metrics.width;
-    max-width: Metrics.width;
-    // Tallest panel: every row of a full list under a header of its own.
-    preferred-height: Metrics.search-h + Metrics.list-pad + (Metrics.row-h + Metrics.head-h) * root.max-slots + Metrics.list-pad + Metrics.strip-h + Metrics.foot-pad;
+    preferred-width: Metrics.width + 2 * Metrics.margin;
+    min-width: self.preferred-width;
+    max-width: self.preferred-width;
+    // Tallest panel: every row of a full list, with a strip under it.
+    preferred-height: root.top-extra + Metrics.margin + Metrics.search-h + Midnight.bw + Metrics.list-pad + Metrics.row-h * root.max-slots + Metrics.list-pad + Metrics.strip-h + Metrics.margin;
     min-height: self.preferred-height;
     max-height: self.preferred-height;
 
-    function key-code(t: string) -> int {
-        return t == Key.Escape ? 1 : t == Key.Return ? 2 : t == Key.UpArrow ? 3 : t == Key.DownArrow ? 4 : t == Key.PageUp ? 5 : t == Key.PageDown ? 6 : t == Key.Tab ? 7 : t == Key.Backtab ? 8 : t == Key.Home ? 9 : t == Key.End ? 10 : 0;
+    function key-code(t: string, ctrl: bool, shift: bool) -> int {
+        return t == Key.Escape ? 1 : t == Key.Return ? 2 : t == Key.UpArrow ? 3 : t == Key.DownArrow ? 4 : t == Key.PageUp ? 5 : t == Key.PageDown ? 6 : t == Key.Tab ? 7 : t == Key.Backtab ? 8 : t == Key.Home ? 9 : t == Key.End ? 10 : t == Key.Menu ? 20 : (t == Key.F10 && shift) ? 20 : (root.actions-open && t == Key.LeftArrow) ? 21 : (root.actions-open && t == Key.Space) ? 22 : (ctrl && shift && (t == "c" || t == "C" || t == "\u{3}")) ? 23 : !ctrl ? 0 : t == "1" ? 11 : t == "2" ? 12 : t == "3" ? 13 : t == "4" ? 14 : t == "5" ? 15 : t == "6" ? 16 : t == "7" ? 17 : t == "8" ? 18 : t == "9" ? 19 : 0;
     }
 
     FocusScope {
         width: root.width;
         height: root.height;
 
+        // The right arrow at the end of the text opens the quick actions of the selected row, as in the original.
         capture-key-pressed(event) => {
-            let code = root.key-code(event.text);
+            if (event.text == Key.RightArrow && !event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt
+                && !root.actions-open && root.rows.length > 0 && input.caret-visible && input.caret-x >= measure.preferred-width - 1px
+                && SpotlightBridge.key(20, false, false)) {
+                return accept;
+            }
+            let code = root.key-code(event.text, event.modifiers.control, event.modifiers.shift);
             if (code != 0 && SpotlightBridge.key(code, event.modifiers.control, event.modifiers.shift)) {
                 return accept;
             }
             return reject;
         }
 
-        panel := Rectangle {
-            x: 0px;
-            y: 0px;
-            width: Metrics.width;
-            height: root.panel-height;
-            border-radius: Metrics.corner;
+        // The transparent margin: a press there dismisses the bar.
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    SpotlightBridge.dismiss();
+                }
+            }
+        }
+
+        // The panel's shadow, drawn under it: the clip of the panel below would cut it off.
+        Rectangle {
+            x: root.cur-x;
+            y: root.cur-y;
+            width: root.cur-w;
+            height: root.cur-h;
+            border-radius: root.cur-r;
             background: Midnight.notch;
-            border-width: Midnight.bw;
-            border-color: Midnight.hair-strong;
-            opacity: max(0.0, min(1.0, root.open-progress));
-            transform-scale: 0.96 + 0.04 * max(0.0, min(1.0, root.open-progress));
+            drop-shadow-color: Colors.black.transparentize(0.4);
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 4px;
+            opacity: root.morph-notch ? 1.0 : root.p;
+        }
 
-            // Wheel anywhere on the panel; the rows and the field sit above it.
-            TouchArea {
-                scroll-event(e) => {
-                    SpotlightBridge.wheel(e.delta-y / 60px);
-                    return accept;
-                }
-            }
+        // The panel: the notch grows into it (or it grows in place) and its content, laid out at the final size and
+        // anchored top left, is revealed by the shell's clip.
+        panel := Rectangle {
+            x: root.cur-x;
+            y: root.cur-y;
+            width: root.cur-w;
+            height: root.cur-h;
+            border-radius: root.cur-r;
+            background: Midnight.notch;
+            clip: true;
+            opacity: root.morph-notch ? 1.0 : root.p;
 
-            // Search row.
-            Text {
-                x: Metrics.pad-x;
-                y: 0px;
-                width: 16px;
-                height: Metrics.search-h;
-                text: "\u{E721}";
-                font-family: "Segoe Fluent Icons";
-                font-size: Midnight.title-lg;
-                color: Midnight.ink2;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-
-            chip-box := Rectangle {
-                visible: root.chip != "";
-                width: chip-text.preferred-width + 2 * Metrics.chip-pad;
-                height: Metrics.chip-h;
-                x: Metrics.width - Metrics.pad-x - self.width;
-                y: (Metrics.search-h - self.height) / 2;
-                border-radius: Metrics.chip-h / 2;
-                background: Midnight.s2;
-
-                chip-text := Text {
-                    x: Metrics.chip-pad;
-                    y: (parent.height - self.height) / 2;
-                    text: root.chip;
-                    font-size: Midnight.small;
-                    font-weight: Midnight.regular;
-                    color: Midnight.ink2;
-                }
-            }
-
-            field := Rectangle {
-                x: Metrics.field-x;
-                y: 0px;
-                width: chip-box.visible ? chip-box.x - Metrics.chip-gap - Metrics.field-x : Metrics.width - Metrics.field-x - Metrics.pad-x;
-                height: Metrics.search-h;
-                clip: true;
-
-                input := TextInput {
-                    property <length> scroll-x: 0px;
-                    x: self.scroll-x;
-                    y: 0px;
-                    width: max(parent.width, self.preferred-width);
-                    height: parent.height;
-                    single-line: true;
-                    vertical-alignment: center;
-                    font-size: Midnight.title;
-                    font-weight: Midnight.bold;
-                    color: Midnight.ink;
-                    selection-background-color: Midnight.accent-soft;
-                    selection-foreground-color: Midnight.ink;
-                    text-cursor-width: 1.5px;
-                    accessible-role: text-input;
-                    accessible-placeholder-text: root.placeholder;
-
-                    cursor-position-changed(cursor-position) => {
-                        if (cursor-position.x + self.scroll-x < 0px) {
-                            self.scroll-x = -cursor-position.x;
-                        } else if (cursor-position.x + self.scroll-x > parent.width - self.text-cursor-width) {
-                            self.scroll-x = parent.width - cursor-position.x - self.text-cursor-width;
-                        }
-                    }
-
-                    edited => {
-                        SpotlightBridge.edited(self.text);
-                    }
-
-                    changed has-focus => {
-                        SpotlightBridge.focus-changed(self.has-focus);
-                    }
-
-                    changed text => {
-                        if (self.text == "") {
-                            self.scroll-x = 0px;
-                        }
-                    }
-                }
-
-                Text {
-                    visible: input.text == "" && input.preedit-text == "";
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: parent.height;
-                    text: root.placeholder;
-                    font-size: Midnight.title;
-                    font-weight: Midnight.bold;
-                    color: Midnight.ink3;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-
-            // Result rows, each under its group header when it starts a group.
-            for row[i] in root.rows: row-box := Rectangle {
-                property <bool> selected: root.selected-slot == i;
+            inner := Rectangle {
                 x: 0px;
-                y: Metrics.search-h + Metrics.list-pad + row.top;
+                y: (1 - root.content-p) * Metrics.slide;
                 width: Metrics.width;
-                height: Metrics.row-h;
+                height: root.panel-height;
+                opacity: root.content-p;
 
-                if row.header != "": Text {
-                    x: Metrics.row-inset + Metrics.row-pad;
-                    y: -Metrics.head-h;
-                    width: Metrics.width - 2 * (Metrics.row-inset + Metrics.row-pad);
-                    height: Metrics.head-h;
-                    text: row.header;
-                    font-size: Midnight.label;
-                    font-weight: Midnight.bold;
-                    color: Midnight.ink3;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-                Rectangle {
-                    x: Metrics.row-inset;
-                    width: Metrics.width - 2 * Metrics.row-inset;
-                    border-radius: Metrics.row-radius;
-                    background: row-box.selected ? Midnight.s3 : transparent;
-                }
-
-                if row.has-icon: Image {
-                    x: Metrics.row-inset + Metrics.row-pad;
-                    y: (parent.height - Metrics.icon) / 2;
-                    width: Metrics.icon;
-                    height: Metrics.icon;
-                    source: row.icon;
-                    image-fit: contain;
-                }
-                if !row.has-icon: Text {
-                    x: Metrics.row-inset + Metrics.row-pad;
-                    y: (parent.height - Metrics.icon) / 2;
-                    width: Metrics.icon;
-                    height: Metrics.icon;
-                    text: row.glyph;
-                    font-family: "Segoe Fluent Icons";
-                    font-size: Midnight.title-lg;
-                    color: Midnight.ink2;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-
-                // The Enter chip marks the row Enter runs.
-                if row-box.selected: KeyChip {
-                    x: Metrics.width - Metrics.row-inset - Metrics.row-pad - self.width;
-                    y: (parent.height - self.height) / 2;
-                    key: "Enter";
-                }
-
-                source-text := Text {
-                    property <length> right: Metrics.width - Metrics.row-inset - Metrics.row-pad - (row-box.selected ? Metrics.enter-w + Metrics.enter-gap : 0px);
-                    x: self.right - self.preferred-width;
-                    y: (parent.height - self.height) / 2;
-                    text: row.source;
-                    font-size: Midnight.body;
-                    font-weight: Midnight.regular;
-                    color: Midnight.ink2;
-                }
-
-                Text {
-                    x: Metrics.row-inset + Metrics.row-pad + Metrics.icon + Metrics.icon-gap;
-                    y: (parent.height - self.height) / 2;
-                    width: max(0px, source-text.x - Metrics.source-gap - self.x);
-                    text: row.title;
-                    font-size: Midnight.body;
-                    font-weight: Midnight.regular;
-                    color: Midnight.ink;
-                    overflow: elide;
-                }
-
+                // Wheel anywhere on the panel; the rows and the field sit above it.
                 TouchArea {
-                    x: Metrics.row-inset;
-                    width: Metrics.width - 2 * Metrics.row-inset;
-                    pointer-event(e) => {
-                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-                            SpotlightBridge.press(i);
-                        }
-                    }
-                    changed has-hover => {
-                        if (self.has-hover) {
-                            SpotlightBridge.hover(i);
-                        }
-                    }
                     scroll-event(e) => {
                         SpotlightBridge.wheel(e.delta-y / 60px);
                         return accept;
                     }
                 }
-            }
 
-            // The list's message when it has no rows.
-            Text {
-                visible: root.rows.length == 0 && root.empty-message != "";
-                x: Metrics.row-inset + Metrics.row-pad;
-                y: Metrics.search-h + Metrics.list-pad;
-                width: Metrics.width - 2 * (Metrics.row-inset + Metrics.row-pad);
-                height: Metrics.row-h;
-                text: root.empty-message;
-                font-size: Midnight.title;
-                font-weight: Midnight.regular;
-                color: Midnight.ink2;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+                // Search row: text field, shortcut chip, magnifier.
+                Text {
+                    x: Metrics.width - Metrics.pad-right - Metrics.search-icon;
+                    y: 0px;
+                    width: Metrics.search-icon;
+                    height: Metrics.search-h;
+                    text: "\u{E721}";
+                    font-family: "Segoe Fluent Icons";
+                    font-size: Metrics.search-icon;
+                    color: Midnight.white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
 
-            // The confirmation or message under the list; the keyboard hints when there is none.
-            Text {
-                visible: root.strip-text != "";
-                x: Metrics.pad-x;
-                y: Metrics.search-h + Metrics.list-pad + root.list-height + Metrics.list-pad;
-                width: Metrics.width - 2 * Metrics.pad-x;
-                height: Metrics.strip-h;
-                text: root.strip-text;
-                font-size: Midnight.body;
-                font-weight: Midnight.regular;
-                color: root.strip-danger ? Midnight.danger : Midnight.ink2;
-                vertical-alignment: center;
-                overflow: elide;
-            }
+                chip-box := KeyChip {
+                    visible: root.chip != "";
+                    key: root.chip;
+                    ink: Midnight.ink;
+                    x: Metrics.width - Metrics.pad-right - Metrics.search-icon - Metrics.chip-gap - self.width;
+                    y: (Metrics.search-h - self.height) / 2;
+                }
 
-            hint-nav := Hint {
-                visible: root.strip-text == "";
-                x: Metrics.pad-x;
-                y: Metrics.search-h + Metrics.list-pad + root.list-height + Metrics.list-pad;
-                key: "\u{2191}\u{2193}";
-                label: root.hint-navigate;
-            }
+                field := Rectangle {
+                    x: Metrics.field-x;
+                    y: 0px;
+                    width: (chip-box.visible ? chip-box.x : Metrics.width - Metrics.pad-right - Metrics.search-icon - Metrics.chip-gap) - Metrics.field-gap - Metrics.field-x;
+                    height: Metrics.search-h;
+                    clip: true;
 
-            hint-open := Hint {
-                visible: root.strip-text == "";
-                x: hint-nav.x + hint-nav.width + 18px;
-                y: hint-nav.y;
-                key: "Enter";
-                label: root.hint-open;
-            }
+                    input := TextInput {
+                        property <length> scroll-x: 0px;
+                        // The caret's x inside the text and when its blink cycle started.
+                        property <length> caret-x: 0px;
+                        property <duration> blink-t0: 0ms;
+                        // The custom caret shows for a focused field with nothing selected.
+                        property <bool> caret-visible: self.has-focus && self.cursor-position-byte-offset == self.anchor-position-byte-offset;
+                        x: self.scroll-x;
+                        y: 0px;
+                        width: max(parent.width, self.preferred-width);
+                        height: parent.height;
+                        single-line: true;
+                        vertical-alignment: center;
+                        font-size: Metrics.search-font;
+                        font-weight: Midnight.bold;
+                        color: Midnight.ink;
+                        selection-background-color: Midnight.white-30;
+                        selection-foreground-color: Midnight.ink;
+                        // Hidden: the glowing caret below is drawn in its place.
+                        text-cursor-width: 0px;
+                        accessible-role: text-input;
+                        accessible-placeholder-text: root.placeholder;
 
-            Hint {
-                visible: root.strip-text == "";
-                x: hint-open.x + hint-open.width + 18px;
-                y: hint-nav.y;
-                key: "Esc";
-                label: root.hint-close;
+                        cursor-position-changed(cursor-position) => {
+                            self.caret-x = cursor-position.x;
+                            self.blink-t0 = animation-tick();
+                            if (cursor-position.x + self.scroll-x < 0px) {
+                                self.scroll-x = -cursor-position.x;
+                            } else if (cursor-position.x + self.scroll-x > parent.width - Metrics.caret-w) {
+                                self.scroll-x = parent.width - cursor-position.x - Metrics.caret-w;
+                            }
+                        }
+
+                        edited => {
+                            SpotlightBridge.edited(self.text);
+                        }
+
+                        changed has-focus => {
+                            SpotlightBridge.focus-changed(self.has-focus);
+                        }
+
+                        changed text => {
+                            if (self.text == "") {
+                                self.scroll-x = 0px;
+                            }
+                        }
+                    }
+
+                    // The query's width, to anchor the completion behind the typed text.
+                    measure := Text {
+                        visible: false;
+                        text: input.text;
+                        font-size: Metrics.search-font;
+                        font-weight: Midnight.bold;
+                    }
+
+                    // Inline completion: the rest of the top result's title, dim, right after the typed text.
+                    ghost-text := Text {
+                        visible: root.ghost != "" && input.text != "" && input.preedit-text == "" && input.scroll-x > -0.5px && measure.preferred-width < parent.width - 4px;
+                        x: measure.preferred-width;
+                        y: 0px;
+                        height: parent.height;
+                        width: max(0px, parent.width - self.x);
+                        text: root.ghost;
+                        font-size: Metrics.search-font;
+                        font-weight: Midnight.bold;
+                        color: Midnight.white-60;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    // The glowing caret: white 2 x 22, a soft glow, blinking between full and 15 % over 1040 ms.
+                    Rectangle {
+                        visible: input.caret-visible;
+                        x: input.scroll-x + input.caret-x - Metrics.caret-w / 2;
+                        y: (parent.height - Metrics.caret-h) / 2;
+                        width: Metrics.caret-w;
+                        height: Metrics.caret-h;
+                        border-radius: Metrics.caret-w / 2;
+                        background: Midnight.white;
+                        drop-shadow-color: Midnight.white.transparentize(0.05);
+                        drop-shadow-blur: 10px;
+                        opacity: root.animated ? 0.575 + 0.425 * Math.cos((animation-tick() - input.blink-t0) / 1040ms * 360deg) : 1;
+                    }
+
+                    Text {
+                        visible: input.text == "" && input.preedit-text == "";
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.placeholder;
+                        font-size: Metrics.search-font;
+                        font-weight: Midnight.bold;
+                        color: Midnight.white-60;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                // Results region under the search row: opens with the first result and follows the list's height.
+                content := Rectangle {
+                    y: Metrics.search-h;
+                    width: Metrics.width;
+                    height: root.content-h;
+                    clip: true;
+                    opacity: root.show-content ? 1 : 0;
+                    animate opacity {
+                        duration: root.t-fade;
+                        easing: cubic-bezier(0.22, 0.88, 0.28, 1);
+                    }
+
+                    // The body slides down 8 DIPs into place as the region opens.
+                    body := Rectangle {
+                        y: root.show-content ? 0px : -Metrics.slide;
+                        width: Metrics.width;
+                        height: parent.height;
+                        animate y {
+                            duration: root.t-slide;
+                            easing: cubic-bezier(0.22, 0.88, 0.28, 1);
+                        }
+
+                        Rectangle {
+                            y: 0px;
+                            width: Metrics.width;
+                            height: Midnight.bw;
+                            background: Midnight.hair;
+                        }
+
+                        list := Rectangle {
+                            visible: root.actions-t < 0.999;
+                            opacity: 1 - root.actions-t;
+                            y: Midnight.bw + Metrics.list-pad;
+                            width: Metrics.width;
+                            height: root.list-height;
+
+                            // The accent glide: one surface under the selected row that slides to the next.
+                            glide := Rectangle {
+                                property <bool> on: root.selected-slot >= 0 && root.selected-slot < root.rows.length;
+                                x: Metrics.row-inset;
+                                y: root.selected-slot * Metrics.row-h + Metrics.row-margin-y;
+                                width: Metrics.width - 2 * Metrics.row-inset;
+                                height: Metrics.row-h - 2 * Metrics.row-margin-y;
+                                border-radius: Midnight.r-ctl;
+                                background: Midnight.accent-soft;
+                                opacity: self.on ? 1 : 0;
+                                animate y {
+                                    duration: root.t-glide;
+                                    easing: cubic-bezier(0.22, 0.88, 0.28, 1);
+                                }
+                                animate opacity {
+                                    duration: root.t-hover;
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: Metrics.row-pad / 3;
+                                    width: Metrics.accent-bar;
+                                    height: parent.height - 2 * self.y;
+                                    border-radius: self.width / 2;
+                                    background: Midnight.accent;
+                                }
+                            }
+
+                            for row[i] in root.rows: row-box := Rectangle {
+                                x: 0px;
+                                y: i * Metrics.row-h;
+                                width: Metrics.width;
+                                height: Metrics.row-h;
+
+                                property <length> text-x: Metrics.row-inset + Metrics.row-pad + Metrics.icon-col + Metrics.text-gap;
+                                property <length> text-right: Metrics.width - Metrics.row-inset - Metrics.row-pad - (row.hotkey != "" ? badge.width + Metrics.badge-gap : 0px);
+
+                                // The pointer's own surface: fades in over 100 ms and out over 160 ms. Hover does not select.
+                                Rectangle {
+                                    x: Metrics.row-inset;
+                                    y: Metrics.row-margin-y;
+                                    width: Metrics.width - 2 * Metrics.row-inset;
+                                    height: Metrics.row-h - 2 * Metrics.row-margin-y;
+                                    border-radius: Midnight.r-ctl;
+                                    background: Midnight.white.transparentize(0.94);
+                                    opacity: row-touch.has-hover ? 1 : 0;
+                                    animate opacity {
+                                        duration: row-touch.has-hover ? root.t-hover-in : root.t-hover-out;
+                                    }
+                                }
+
+                                if row.has-icon: Image {
+                                    x: Metrics.row-inset + Metrics.row-pad;
+                                    y: (parent.height - Metrics.icon) / 2;
+                                    width: Metrics.icon;
+                                    height: Metrics.icon;
+                                    source: row.icon;
+                                    image-fit: contain;
+                                }
+                                if !row.has-icon: Text {
+                                    x: Metrics.row-inset + Metrics.row-pad;
+                                    y: (parent.height - Metrics.icon) / 2;
+                                    width: Metrics.icon;
+                                    height: Metrics.icon;
+                                    text: row.glyph;
+                                    font-family: "Segoe Fluent Icons";
+                                    font-size: Midnight.heading - Midnight.sp-4;
+                                    color: Midnight.ink2;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                // The pin badge on the icon's lower right corner.
+                                if row.pinned: Rectangle {
+                                    x: Metrics.row-inset + Metrics.row-pad + Metrics.icon - Metrics.pin-badge + Midnight.sp-4;
+                                    y: (parent.height + Metrics.icon) / 2 - Metrics.pin-badge + Midnight.sp-2;
+                                    width: Metrics.pin-badge;
+                                    height: Metrics.pin-badge;
+                                    border-radius: self.height / 2;
+                                    background: Midnight.accent;
+
+                                    Text {
+                                        text: "\u{E718}";
+                                        font-family: "Segoe Fluent Icons";
+                                        font-size: Midnight.caption;
+                                        color: Midnight.on-accent;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                badge := KeyChip {
+                                    visible: row.hotkey != "";
+                                    key: row.hotkey;
+                                    x: Metrics.width - Metrics.row-inset - Metrics.row-pad - self.width;
+                                    y: (parent.height - self.height) / 2;
+                                }
+
+                                VerticalLayout {
+                                    x: row-box.text-x;
+                                    y: 0px;
+                                    width: max(0px, row-box.text-right - row-box.text-x);
+                                    height: parent.height;
+                                    alignment: center;
+                                    spacing: Midnight.sp-2;
+
+                                    // The title: split at the query's matches, which draw in the accent, when that fits;
+                                    // otherwise whole and elided.
+                                    Rectangle {
+                                        property <bool> split: row.parts.length > 0 && parts-box.preferred-width <= self.width;
+                                        height: title-plain.preferred-height;
+                                        clip: true;
+
+                                        title-plain := Text {
+                                            visible: !parent.split;
+                                            width: parent.width;
+                                            text: row.title;
+                                            font-size: Midnight.title;
+                                            font-weight: Midnight.bold;
+                                            color: Midnight.ink;
+                                            overflow: elide;
+                                        }
+
+                                        parts-box := HorizontalLayout {
+                                            visible: parent.split;
+                                            alignment: start;
+                                            spacing: 0px;
+
+                                            for part in row.parts: Text {
+                                                text: part.text;
+                                                font-size: Midnight.title;
+                                                font-weight: Midnight.bold;
+                                                color: part.hit ? Midnight.accent : Midnight.ink;
+                                            }
+                                        }
+                                    }
+
+                                    if row.source != "": Text {
+                                        text: row.source;
+                                        font-size: Midnight.label;
+                                        font-weight: Midnight.bold;
+                                        color: Midnight.ink2;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                row-touch := TouchArea {
+                                    x: Metrics.row-inset;
+                                    width: Metrics.width - 2 * Metrics.row-inset;
+                                    pointer-event(e) => {
+                                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                            SpotlightBridge.press(i);
+                                        }
+                                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                            SpotlightBridge.context(i);
+                                        }
+                                    }
+                                    scroll-event(e) => {
+                                        SpotlightBridge.wheel(e.delta-y / 60px);
+                                        return accept;
+                                    }
+                                }
+                            }
+
+                            // The empty state: no results, or a search that outlasted its grace period.
+                            if root.rows.length == 0 && root.empty-message != "": VerticalLayout {
+                                width: Metrics.width;
+                                height: root.list-height;
+                                alignment: center;
+                                spacing: Midnight.sp-4;
+
+                                Rectangle {
+                                    height: Midnight.heading;
+
+                                    if !root.searching: Text {
+                                        text: "\u{E721}";
+                                        font-family: "Segoe Fluent Icons";
+                                        font-size: Midnight.heading;
+                                        color: Midnight.ink2;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    if root.searching: Rectangle {
+                                        width: Midnight.heading - Midnight.sp-4;
+                                        height: self.width;
+                                        border-radius: self.width / 2;
+                                        border-width: Midnight.bw-strong;
+                                        border-color: Midnight.hair;
+                                        // One turn per second at constant velocity: a three-quarter arc.
+                                        transform-rotation: Math.mod(animation-tick() / 1s, 1) * 360deg;
+
+                                        Path {
+                                            x: -Midnight.bw-strong;
+                                            y: -Midnight.bw-strong;
+                                            width: parent.width;
+                                            height: parent.height;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: "M12 2 A10 10 0 1 1 2 12";
+                                            stroke: Midnight.ink;
+                                            stroke-width: Midnight.bw-strong;
+                                            stroke-line-cap: round;
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.empty-message;
+                                    font-size: Midnight.title-sm;
+                                    font-weight: Midnight.bold;
+                                    color: Midnight.ink;
+                                    horizontal-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: root.empty-hint;
+                                    font-size: Midnight.small;
+                                    font-weight: Midnight.bold;
+                                    color: Midnight.ink2;
+                                    horizontal-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+
+                        // The quick actions of the selected row: a header with its icon, name and way back, then one row per action.
+                        actions-box := Rectangle {
+                            visible: root.actions-t > 0.001;
+                            x: (1 - root.actions-t) * Metrics.actions-slide;
+                            y: Midnight.bw + Metrics.list-pad;
+                            width: Metrics.width;
+                            height: root.list-height;
+                            opacity: root.actions-t;
+
+                            // Header: the target's icon, name and where it lives; a press goes back, as does Esc.
+                            Rectangle {
+                                width: Metrics.width;
+                                height: Metrics.actions-header-h;
+
+                                TouchArea {
+                                    clicked => {
+                                        SpotlightBridge.back();
+                                    }
+                                }
+
+                                if root.actions-target.has-icon: Image {
+                                    x: Metrics.actions-pad;
+                                    y: (parent.height - Metrics.actions-icon) / 2;
+                                    width: Metrics.actions-icon;
+                                    height: Metrics.actions-icon;
+                                    source: root.actions-target.icon;
+                                    image-fit: contain;
+                                }
+                                if !root.actions-target.has-icon: Text {
+                                    x: Metrics.actions-pad;
+                                    y: 0px;
+                                    width: Metrics.actions-icon;
+                                    height: parent.height;
+                                    text: root.actions-target.glyph;
+                                    font-family: "Segoe Fluent Icons";
+                                    font-size: Midnight.title-lg;
+                                    color: Midnight.ink2;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                VerticalLayout {
+                                    x: Metrics.actions-pad + Metrics.actions-icon + Midnight.sp-10;
+                                    width: Metrics.width - self.x - Metrics.actions-pad - back-hint.preferred-width - Midnight.sp-12;
+                                    height: parent.height;
+                                    alignment: center;
+                                    spacing: Midnight.sp-2;
+
+                                    Text {
+                                        text: root.actions-target.title;
+                                        font-size: Midnight.title-sm;
+                                        font-weight: Midnight.bold;
+                                        color: Midnight.ink;
+                                        overflow: elide;
+                                    }
+
+                                    if root.actions-target.source != "": Text {
+                                        text: root.actions-target.source;
+                                        font-size: Midnight.small;
+                                        font-weight: Midnight.bold;
+                                        color: Midnight.ink2;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                back-hint := Text {
+                                    x: Metrics.width - Metrics.actions-pad - self.width;
+                                    y: 0px;
+                                    height: parent.height;
+                                    text: "\u{2190} Esc";
+                                    font-size: Midnight.small;
+                                    font-weight: Midnight.bold;
+                                    color: Midnight.white-60;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                x: Midnight.sp-14;
+                                y: Metrics.actions-header-h + Midnight.sp-2;
+                                width: Metrics.width - 2 * Midnight.sp-14;
+                                height: Midnight.bw;
+                                background: Midnight.hair;
+                            }
+
+                            // The highlight glides between the rows.
+                            Rectangle {
+                                x: Metrics.action-inset;
+                                y: Metrics.actions-header-h + Metrics.actions-sep-h + root.action-selected * Metrics.action-row-h + 1px;
+                                width: Metrics.width - 2 * Metrics.action-inset;
+                                height: Metrics.action-row-h - 2px;
+                                border-radius: Midnight.r-ctl;
+                                background: Midnight.accent-soft;
+                                animate y {
+                                    duration: root.t-glide;
+                                    easing: cubic-bezier(0.22, 0.88, 0.28, 1);
+                                }
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: Midnight.sp-4;
+                                    width: Metrics.accent-bar;
+                                    height: parent.height - 2 * self.y;
+                                    border-radius: self.width / 2;
+                                    background: Midnight.accent;
+                                }
+                            }
+
+                            for action[i] in root.actions: Rectangle {
+                                y: Metrics.actions-header-h + Metrics.actions-sep-h + i * Metrics.action-row-h;
+                                width: Metrics.width;
+                                height: Metrics.action-row-h;
+
+                                Text {
+                                    x: Metrics.action-inset + Metrics.action-pad;
+                                    width: Metrics.width - 2 * (Metrics.action-inset + Metrics.action-pad) - Metrics.action-icon - Midnight.sp-14;
+                                    height: parent.height;
+                                    text: action.label;
+                                    font-size: Midnight.body-lg;
+                                    font-weight: Midnight.bold;
+                                    color: Midnight.ink;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    x: Metrics.width - Metrics.action-inset - Metrics.action-pad - Metrics.action-icon;
+                                    width: Metrics.action-icon;
+                                    height: parent.height;
+                                    text: action.glyph;
+                                    font-family: "Segoe Fluent Icons";
+                                    font-size: Metrics.action-icon;
+                                    color: i == root.action-selected ? Midnight.ink : Midnight.white-60;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                action-touch := TouchArea {
+                                    x: Metrics.action-inset;
+                                    width: Metrics.width - 2 * Metrics.action-inset;
+                                    changed has-hover => {
+                                        if (self.has-hover) {
+                                            SpotlightBridge.action-hover(i);
+                                        }
+                                    }
+                                    clicked => {
+                                        SpotlightBridge.action-press(i);
+                                    }
+                                }
+                            }
+                        }
+
+                        // The confirmation or message under the list.
+                        Text {
+                            visible: root.strip-text != "";
+                            x: Metrics.strip-pad-x;
+                            y: Midnight.bw + Metrics.list-pad + root.list-height + Metrics.list-pad;
+                            width: Metrics.width - 2 * Metrics.strip-pad-x;
+                            height: Metrics.strip-h;
+                            text: root.strip-text;
+                            font-size: Midnight.small;
+                            font-weight: Midnight.bold;
+                            color: root.strip-danger ? Midnight.danger : Midnight.ink2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
             }
         }
     }

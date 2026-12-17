@@ -98,6 +98,17 @@ pub fn pill_sample() -> Option<crate::widgets::pill_width::PillContent> {
         .and_then(|i| crate::widgets::pill_width::PillContent::ALL.get(i).copied())
 }
 
+/// The folded music pill's forced extra state for a snapshot: `hover` or `peek`; `None` in the running app.
+#[must_use]
+pub fn pill_fx() -> Option<&'static str> {
+    pill_sample()?;
+    match std::env::var("VNOTCH_PILL_FX").as_deref() {
+        Ok("hover") => Some("hover"),
+        Ok("peek") => Some("peek"),
+        _ => None,
+    }
+}
+
 /// The weather the pill samples show: `0°` with rain, as in the reference sheet.
 #[must_use]
 pub fn pill_forecast() -> vnotch_core::power::weather::WeatherForecast {

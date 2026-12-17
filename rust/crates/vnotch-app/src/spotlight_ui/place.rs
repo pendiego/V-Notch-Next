@@ -6,29 +6,32 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO,
     MonitorFromPoint, SetWindowRgn,
 };
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    BringWindowToTop, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowThreadProcessId, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_APPWINDOW,
+    SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_EX_APPWINDOW,
     WS_EX_TOOLWINDOW,
 };
 
 /// The Windows default DPI, which a scale of 1.0 means.
 const DEFAULT_DPI: u32 = 96;
 /// The window opens at least this far below the top of the work area, in DIPs.
-const MIN_TOP: f32 = 96.0;
+const MIN_TOP: f32 = 72.0;
 /// The window opens this fraction of the work area's height below its top.
-const TOP_FRACTION: f32 = 0.28;
+const TOP_FRACTION: f32 = 0.18;
 
 /// Where the bar opens: the work area and device scale of the monitor under the pointer.
 pub struct Target {
     pub(crate) work: RECT,
+    /// The whole monitor, taskbar included: where a notch belongs to this target.
+    pub(crate) monitor: RECT,
     /// The pointer in device pixels, when the target was taken.
     pub(crate) cursor: POINT,
     /// Device pixels per DIP on that monitor.
@@ -53,18 +56,20 @@ impl Target {
             }
             Self {
                 work: info.rcWork,
+                monitor: info.rcMonitor,
                 cursor: point,
                 scale: dpi_x.max(1) as f32 / DEFAULT_DPI as f32,
             }
         }
     }
 
-    /// Top-left corner in device pixels of a window `width_dip` wide: centred on the work area, about 28 % down.
+    /// Top-left corner in device pixels of a window `width_dip` wide whose panel sits `margin_dip` in from its edges:
+    /// the panel is centred on the work area, about 18 % down.
     #[must_use]
-    pub fn corner(&self, width_dip: f32) -> (i32, i32) {
+    pub fn corner(&self, width_dip: f32, margin_dip: f32) -> (i32, i32) {
         let width = (width_dip * self.scale).round() as i32;
         let work_height = (self.work.bottom - self.work.top) as f32;
-        let top_dip = MIN_TOP.max(work_height / self.scale * TOP_FRACTION);
+        let top_dip = MIN_TOP.max(work_height / self.scale * TOP_FRACTION) - margin_dip;
         (
             self.work.left + (self.work.right - self.work.left - width) / 2,
             self.work.top + (top_dip * self.scale).round() as i32,
@@ -72,13 +77,19 @@ impl Target {
     }
 }
 
-/// Makes the window a tool window (no taskbar button, no Alt+Tab entry) and keeps it topmost.
+/// Makes the window a tool window (no taskbar button, no Alt+Tab entry) without a caption, and keeps it topmost.
+/// winit keeps `WS_CAPTION` on frameless windows; once the window has a region (`SetWindowRgn`) DWM stops drawing its
+/// frame and `DefWindowProc` paints the caption over the client top on `WM_NCACTIVATE`, the transparent margin then
+/// shows a title strip. winit restores the style on show, so every show calls this again.
 pub fn apply_styles(hwnd: HWND) {
     // SAFETY: `hwnd` is the live window of the bar, changed on its own thread.
     unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let new_style = style & !(WS_CAPTION as isize);
         let new = (ex | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
-        if new != ex {
+        if new != ex || new_style != style {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
             SetWindowPos(
                 hwnd,
@@ -116,8 +127,20 @@ pub fn bring_to_front(hwnd: HWND) {
     }
 }
 
+/// Clips the window to the rectangle of `width` by `height` device pixels from its top-left, minus the first `top`
+/// rows: they stay transparent and let clicks through.
+pub fn clip_rect(hwnd: HWND, (width, height): (i32, i32), top: i32) {
+    // SAFETY: the window is live; a region the window accepts is owned by it afterwards, else it is deleted here.
+    unsafe {
+        let region = CreateRectRgn(0, top, width, height);
+        if SetWindowRgn(hwnd, region, 1) == 0 {
+            DeleteObject(region);
+        }
+    }
+}
+
 /// Clips the window to a rounded rectangle of `width` by `height` device pixels from its top-left; `diameter` is the
-/// corner's diameter.
+/// corner's diameter. The tray menu uses it too.
 pub fn clip_rounded(hwnd: HWND, (width, height): (i32, i32), diameter: i32) {
     // SAFETY: the window is live; a region the window accepts is owned by it afterwards, else it is deleted here.
     unsafe {

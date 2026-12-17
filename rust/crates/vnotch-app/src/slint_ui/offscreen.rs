@@ -1,7 +1,8 @@
 //! Offscreen rendering for the `--snapshot-window` modes: Slint draws into memory, never a screen.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use std::rc::Rc;
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -17,12 +18,19 @@ pub(crate) fn active() -> bool {
 }
 
 /// Hands Slint a window that renders into memory instead of a screen.
-struct Offscreen(Rc<MinimalSoftwareWindow>);
+struct Offscreen(Rc<MinimalSoftwareWindow>, Instant);
+
+/// Animation time skipped so far: a snapshot jumps past every running animation so it shows the settled frame.
+static SKIPPED_MS: AtomicU64 = AtomicU64::new(0);
 
 impl Platform for Offscreen {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         let adapter: Rc<dyn WindowAdapter> = self.0.clone();
         Ok(adapter)
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.1.elapsed() + Duration::from_millis(SKIPPED_MS.load(Ordering::Relaxed))
     }
 }
 
@@ -33,7 +41,7 @@ impl Platform for Offscreen {
 /// Returns a message when another Slint platform is already set.
 pub(crate) fn install() -> Result<Rc<MinimalSoftwareWindow>, String> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Offscreen(window.clone())))
+    slint::platform::set_platform(Box::new(Offscreen(window.clone(), Instant::now())))
         .map_err(|_| "slint platform already set".to_owned())?;
     ACTIVE.store(true, Ordering::Relaxed);
     Ok(window)
@@ -82,6 +90,9 @@ pub(crate) fn render_png_with(
     window.set_size(PhysicalSize::new(width, height));
     view.show().map_err(|e| format!("show: {e}"))?;
     before_draw();
+    // Row reveals and digit reels start when their items are created; let them all finish before the frame is drawn.
+    SKIPPED_MS.fetch_add(10_000, Ordering::Relaxed);
+    slint::platform::update_timers_and_animations();
     window.request_redraw();
     let mut pixels = vec![Rgb8Pixel::default(); width as usize * height as usize];
     let drawn = window.draw_if_needed(|renderer| {

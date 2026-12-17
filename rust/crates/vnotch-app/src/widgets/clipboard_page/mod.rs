@@ -207,7 +207,7 @@ impl Scroll {
             current_offset: f64::from(self.pos),
             current_elastic_x: f64::from(self.elastic),
             seconds: now.duration_since(last).as_secs_f64().min(0.05),
-            reduce_motion: false,
+            reduce_motion: crate::easing::reduce_motion(),
         };
         let step = if chips {
             step_category_frame(input)
@@ -237,6 +237,9 @@ struct State {
     ticket: u64,
     awaiting: Option<(u64, bool)>,
     chips: Vec<Chip>,
+    /// Chip order writes not yet saved, and the order the page shows until they are.
+    order_pending: u32,
+    order_override: Option<Vec<String>>,
     labels: Vec<ClipboardLabel>,
     cards: Vec<ClipboardSearchCard>,
     has_more: bool,
@@ -245,6 +248,8 @@ struct State {
     sel: Selection<EntryId>,
     hover: Option<layout::Hit>,
     copied: Option<(EntryId, Instant)>,
+    /// When the last drop was stored, in frame time (`PlayClipboardDropFeedback`).
+    drop_flash: Option<f64>,
     revealed: HashMap<EntryId, String>,
     dialog: Option<Dialog>,
     panel: Option<Panel>,
@@ -273,6 +278,8 @@ impl State {
             ticket: 0,
             awaiting: None,
             chips: Vec::new(),
+            order_pending: 0,
+            order_override: None,
             labels: Vec::new(),
             cards: Vec::new(),
             has_more: false,
@@ -281,6 +288,7 @@ impl State {
             sel: Selection::default(),
             hover: None,
             copied: None,
+            drop_flash: None,
             revealed: HashMap::new(),
             dialog: None,
             panel: None,
@@ -454,6 +462,7 @@ impl ClipboardPage {
             return;
         }
         st.visible = visible;
+        st.drop_flash = None;
         if visible {
             st.hidden_at = None;
             st.synced = None;
@@ -544,10 +553,28 @@ impl ClipboardPage {
             }
             Reply::EmptyTray(ids) => self.confirm_delete(ids, true),
             Reply::Label(result) => self.apply_label(result),
+            Reply::OrderSaved => {
+                let mut st = self.state.borrow_mut();
+                st.order_pending = st.order_pending.saturating_sub(1);
+                if st.order_pending == 0 {
+                    st.order_override = None;
+                }
+            }
             Reply::Unlock(result) => self.apply_unlock(result),
             Reply::Approval(capture, size) => self.request_approval(capture, size),
             Reply::PendingPersonalDrop(payload) => self.queue_personal_drop(*payload),
             Reply::Status(key) => self.state.borrow_mut().show_status(i18n::tr(key)),
+            Reply::DropImported(category) => {
+                let at = self.now_ms.get();
+                {
+                    let mut st = self.state.borrow_mut();
+                    if st.visible {
+                        st.drop_flash = Some(at);
+                    }
+                }
+                // `SelectCategory(category)` after a drop on a chip
+                self.select_category(category.as_deref().unwrap_or("All"));
+            }
             Reply::PrepareSend(prepared) => self.start_send(prepared),
             Reply::Partial(saved, total, failed) => {
                 let message = i18n::tr("clipboard.partialImport")
@@ -585,7 +612,8 @@ impl ClipboardPage {
         }
         st.has_more = page.has_more;
         st.next_offset = page.next_offset;
-        st.chips = build_chips(&labels, order, &page.category_counts);
+        let order = st.order_override.clone().unwrap_or_else(|| order.to_vec());
+        st.chips = build_chips(&labels, &order, &page.category_counts);
         st.labels = labels;
         let ids = st.card_ids();
         st.sel.retain(&ids);

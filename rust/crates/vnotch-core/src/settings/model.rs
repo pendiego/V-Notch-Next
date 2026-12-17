@@ -736,6 +736,11 @@ pub struct NotchSettings {
     pub speech_to_text_language: String,
     /// Whisper model id (one of `speech::MODELS`).
     pub speech_to_text_model: String,
+    /// Capture endpoint id of the microphone voice typing records from. Empty = the Windows default microphone.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub speech_to_text_microphone: String,
+    /// Software gain applied to the recorded samples, 0.5–4.0.
+    pub speech_to_text_input_gain: f64,
     /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
@@ -962,6 +967,8 @@ impl Default for NotchSettings {
             speech_to_text_ptt_hotkey: String::new(),
             speech_to_text_language: "auto".to_owned(),
             speech_to_text_model: crate::speech::DEFAULT_MODEL.to_owned(),
+            speech_to_text_microphone: String::new(),
+            speech_to_text_input_gain: 1.0,
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -988,6 +995,8 @@ impl NotchSettings {
         self.corner_radius = self.corner_radius.clamp(0, 4096);
         self.pill_wave_speed = clamp_double_fallback(self.pill_wave_speed, 0.25, 3.0, 1.0);
         self.pill_wave_depth = clamp_double_fallback(self.pill_wave_depth, 0.0, 2.0, 1.0);
+        self.speech_to_text_input_gain =
+            clamp_double_fallback(self.speech_to_text_input_gain, 0.5, 4.0, 1.0);
         self.pill_radius_percent = self.pill_radius_percent.clamp(20, 50);
         self.clipboard_capture_delay = self.clipboard_capture_delay.clamp(100, 2000);
         self.clamp_clipboard_quota();
@@ -1283,6 +1292,8 @@ impl NotchSettings {
             && self.speech_to_text_ptt_hotkey == o.speech_to_text_ptt_hotkey
             && self.speech_to_text_language == o.speech_to_text_language
             && self.speech_to_text_model == o.speech_to_text_model
+            && self.speech_to_text_microphone == o.speech_to_text_microphone
+            && self.speech_to_text_input_gain.to_bits() == o.speech_to_text_input_gain.to_bits()
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {

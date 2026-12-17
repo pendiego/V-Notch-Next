@@ -22,11 +22,9 @@ use super::pill_width::PillContent;
 use crate::debug_samples;
 use crate::draw::Color;
 use crate::easing::{Ease, Motion, now_ms};
-use crate::i18n;
 use crate::icons::PathPaint;
 use crate::media_art::Artwork;
 use crate::media_feed::{EngineSnapshot, MediaConfig, MediaFeed, MediaState};
-use crate::media_lyrics::line_at;
 use crate::media_progress_model::{Frame, Media, Phase};
 use crate::media_text_model::Row;
 use crate::ticks::TICKS_PER_SECOND;
@@ -193,6 +191,18 @@ impl MediaPage {
         self.feed.send(TransportAction::TogglePlayPause);
     }
 
+    /// Skips to the next or previous track (the pill's swipe, C# `ExecuteGestureSwipe*Async`).
+    pub fn skip(&self, next: bool) {
+        if next {
+            self.progress.prepare_next();
+            self.feed.send(TransportAction::Next);
+        } else {
+            let frame = self.feed.progress(crate::ticks::now_ticks()).as_ref().map(engine_frame);
+            self.progress.prepare_previous(frame);
+            self.feed.send(TransportAction::Previous);
+        }
+    }
+
     /// The accent of the artwork in use, which tints the compact bars and the pill's edge; `None` without artwork.
     pub fn wave_tint(&self) -> Option<Color> {
         if debug_samples::pill_sample() == Some(PillContent::Music) {
@@ -229,21 +239,6 @@ pub(crate) fn draw_pin_badge(
         stroke: None,
     };
     cx.path(PIN_PATH, matrix, &paint)
-}
-
-/// The title row: the lyric line sung now, the searching notice, or the track title; the flag is set
-/// for the dimmed notice.
-pub(crate) fn title_row(st: &MediaState, frame: Option<&UiProgressFrame>) -> (String, bool) {
-    let lyrics = &st.lyrics;
-    if let Some(parsed) = lyrics.lines.as_deref() {
-        let position = frame.map_or(0, |f| f.position_ticks);
-        if let Some(line) = line_at(parsed, position) {
-            return (line.to_owned(), false);
-        }
-    } else if lyrics.searching {
-        return (i18n::tr("lyrics.searching"), true);
-    }
-    (st.display.title.clone(), false)
 }
 
 /// The bar model's media update for the state on screen.

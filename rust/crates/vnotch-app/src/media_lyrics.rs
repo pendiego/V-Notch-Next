@@ -216,7 +216,7 @@ impl LyricsCoordinator {
             "album": s.album,
             "durationSeconds": s.duration_ticks / TICKS_PER_SECOND,
             "providerOrder": self.config.provider_order,
-            "findWordTiming": false,
+            "findWordTiming": true,
         });
         let bytes = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
         self.host
@@ -286,12 +286,34 @@ impl LyricsCoordinator {
                 self.lyrics_done(*job_id, provider, lyrics.as_ref());
                 true
             }
+            MediaEvent::LyricsPreview {
+                job_id,
+                provider,
+                lyrics,
+            } => {
+                self.lyrics_preview(*job_id, provider, lyrics.as_ref());
+                true
+            }
             MediaEvent::SubtitlesCompleted { job_id, lyrics, .. } => {
                 self.subtitles_done(*job_id, lyrics.as_ref());
                 true
             }
             _ => false,
         }
+    }
+
+    /// A line-synced result shown while the word-timed lookup goes on (C# `lyricsPreview`).
+    fn lyrics_preview(&mut self, job_id: u64, provider: &str, lyrics: Option<&ParsedLyrics>) {
+        if self.job != Some(job_id) {
+            return;
+        }
+        let Some(parsed) = non_empty(lyrics) else {
+            return;
+        };
+        log::info("LYRICS", &format!("preview from '{provider}'"));
+        self.state.searching = false;
+        self.spotify_lines = Some(parsed);
+        self.publish();
     }
 
     fn lyrics_done(&mut self, job_id: u64, provider: &str, lyrics: Option<&ParsedLyrics>) {
@@ -344,15 +366,39 @@ fn non_empty(lyrics: Option<&ParsedLyrics>) -> Option<Arc<ParsedLyrics>> {
         .map(|parsed| Arc::new(parsed.clone()))
 }
 
-/// The lyric line sung at `position_ticks`: the last line that has started. `None` before the first line
-/// and on a blank line.
+/// Index of the lyric line sung at `position_ticks`: the last line that has started.
 #[must_use]
-pub fn line_at(lyrics: &ParsedLyrics, position_ticks: i64) -> Option<&str> {
-    let started = lyrics
+pub fn line_index_at(lyrics: &ParsedLyrics, position_ticks: i64) -> Option<usize> {
+    lyrics
         .lines
-        .partition_point(|line| line.start_ticks <= position_ticks);
-    let line = lyrics.lines.get(started.checked_sub(1)?)?;
+        .partition_point(|line| line.start_ticks <= position_ticks)
+        .checked_sub(1)
+}
+
+/// Text of line `index`; `None` on a blank line.
+#[must_use]
+pub fn line_text(lyrics: &ParsedLyrics, index: usize) -> Option<&str> {
+    let line = lyrics.lines.get(index)?;
     let start = usize::try_from(line.utf8_offset).ok()?;
     let end = start.checked_add(usize::try_from(line.utf8_len).ok()?)?;
     lyrics.text.get(start..end).filter(|t| !t.trim().is_empty())
+}
+
+/// Word timings of line `index`: `(start_ticks, end_ticks, byte_start, byte_end)` within the line text.
+#[must_use]
+pub fn line_words(lyrics: &ParsedLyrics, index: usize) -> Vec<(i64, i64, usize, usize)> {
+    let Some(line) = lyrics.lines.get(index) else {
+        return Vec::new();
+    };
+    let first = line.word_offset as usize;
+    lyrics
+        .words
+        .get(first..first + line.word_count as usize)
+        .unwrap_or_default()
+        .iter()
+        .map(|w| {
+            let a = w.utf8_offset as usize;
+            (w.start_ticks, w.end_ticks, a, a + w.utf8_len as usize)
+        })
+        .collect()
 }

@@ -1,4 +1,5 @@
-//! Microphone capture: a WASAPI shared-mode capture of the default capture endpoint, mixed down to mono floats.
+//! Microphone capture: a WASAPI shared-mode capture of a capture endpoint (the default one unless chosen), mixed
+//! down to mono floats.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -6,10 +7,11 @@ use std::time::Duration;
 
 use vnotch_core::speech::MAX_RECORDING_SECS;
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, IAudioCaptureClient, IAudioClient,
-    IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
+    IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+use windows::core::HSTRING;
 
 use crate::recorder::audio::{MixFormat, SampleKind, join_com, parse_format, to_stereo};
 
@@ -17,26 +19,31 @@ use crate::recorder::audio::{MixFormat, SampleKind, join_com, parse_format, to_s
 const BUFFER_DURATION_100NS: i64 = 2_000_000;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-/// A started capture of the default microphone.
+/// A started capture of a microphone.
 pub(super) struct Capture {
     client: IAudioClient,
     service: IAudioCaptureClient,
     rate: u32,
     channels: usize,
     kind: SampleKind,
+    gain: f32,
 }
 
 impl Capture {
-    /// Opens the default microphone and starts it.
-    pub(super) fn open() -> Result<Self, String> {
+    /// Opens the microphone `device_id` (an endpoint id; empty or unavailable = the default one) and starts it.
+    /// Every sample is multiplied by `gain` and clamped to [-1, 1].
+    pub(super) fn open(device_id: &str, gain: f32) -> Result<Self, String> {
         join_com()?;
         // SAFETY: standard COM class activation of the device enumerator.
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
                 .map_err(|e| format!("audio devices: {e}"))?;
-        // SAFETY: the default capture endpoint for the console role.
-        let device = unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) }
-            .map_err(|e| format!("microphone: {e}"))?;
+        let device = match chosen(&enumerator, device_id) {
+            Some(device) => device,
+            // SAFETY: the default capture endpoint for the console role.
+            None => unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) }
+                .map_err(|e| format!("microphone: {e}"))?,
+        };
         // SAFETY: activates the audio client of the endpoint.
         let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
             .map_err(|e| format!("audio client: {e}"))?;
@@ -67,6 +74,7 @@ impl Capture {
             rate,
             channels,
             kind,
+            gain,
         })
     }
 
@@ -136,14 +144,31 @@ impl Capture {
             unsafe { std::slice::from_raw_parts(data, count * self.channels * self.kind.bytes()) };
         let mut stereo = Vec::with_capacity(count * 2);
         to_stereo(bytes, self.channels, self.kind, &mut stereo);
-        out.extend(
-            stereo
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|[l, r]| (f32::from(*l) + f32::from(*r)) / 65_536.0),
+        out.extend(stereo.as_chunks::<2>().0.iter().map(|[l, r]| {
+            ((f32::from(*l) + f32::from(*r)) / 65_536.0 * self.gain).clamp(-1.0, 1.0)
+        }));
+    }
+}
+
+/// The active endpoint `id`, or `None` for an empty id; an unplugged one is logged and also gives `None`, so
+/// dictation falls back to the default microphone.
+fn chosen(enumerator: &IMMDeviceEnumerator, id: &str) -> Option<IMMDevice> {
+    if id.is_empty() {
+        return None;
+    }
+    // SAFETY: looks up an endpoint by its id string.
+    let device = unsafe { enumerator.GetDevice(&HSTRING::from(id)) }.ok();
+    // SAFETY: reads the state of a live endpoint.
+    let active = device
+        .as_ref()
+        .is_some_and(|d| unsafe { d.GetState() }.is_ok_and(|s| s == DEVICE_STATE_ACTIVE));
+    if !active {
+        crate::log::info(
+            "SPEECH",
+            "chosen microphone unavailable, using the default one",
         );
     }
+    device.filter(|_| active)
 }
 
 impl Drop for Capture {

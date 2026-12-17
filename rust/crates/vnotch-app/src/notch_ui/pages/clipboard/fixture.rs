@@ -217,7 +217,7 @@ fn apply(s: &Shared, b: &ClipboardBridge<'_>, step: &str) {
 }
 
 /// Steps that go through the bridge's callbacks, as Slint's input would: `type=<text>`, `more=<card>`, `pin=<card>`,
-/// `pick=<menu row>`, `wheel=<detents>`, `chipdrag=<dx>`, `chip=#<index>`, `key=<code>`, `button=<code>`.
+/// `pick=<menu row>`, `wheel=<detents>`, `chipdrag=<dx>`, `chipgrab=<chip>:<x>`, `chip=#<index>`, `key=<code>`, `button=<code>`.
 fn through_bridge(b: &ClipboardBridge<'_>, step: &str) {
     let Some((name, value)) = step.split_once('=') else {
         return;
@@ -234,12 +234,32 @@ fn through_bridge(b: &ClipboardBridge<'_>, step: &str) {
         "pick" => b.invoke_menu_pick(number),
         "wheel" => b.invoke_wheel(1, number as f32),
         "chipdrag" => {
-            b.invoke_chip_press(400.0);
-            b.invoke_chip_move(400.0 - number as f32);
+            b.invoke_chip_press(400.0, 400.0, -1);
+            b.invoke_chip_move(400.0 - number as f32, 400.0 - number as f32, 12.0);
             b.invoke_chip_release(-1);
         }
+        // `chipgrab=<chip>:<x>`: lifts a chip and holds it at row x, as a drag in progress (the chip is pressed near the
+        // start of an 80 DIP slot, which is only roughly where it sits).
+        "chipgrab" => {
+            if let Some((chip, x)) = value.split_once(':') {
+                let chip: i32 = chip.parse().unwrap_or(0);
+                let x: f32 = x.parse().unwrap_or(0.0);
+                // Offscreen frames report no chip widths; stand in estimates from the label length.
+                let chips = b.get_chips();
+                for k in 0..slint::Model::row_count(&chips) {
+                    if let Some(c) = slint::Model::row_data(&chips, k) {
+                        let chars = c.label.chars().count() + 1 + c.count.chars().count();
+                        b.invoke_chip_width(k as i32, chars as f32 * 7.0 + 22.0);
+                    }
+                }
+                let from = 32.0 + 80.0 * chip as f32;
+                b.invoke_chip_press(from, from, chip);
+                b.invoke_chip_move(from + 8.0, from + 8.0, 12.0);
+                b.invoke_chip_move(x, x, 12.0);
+            }
+        }
         "chipclick" => {
-            b.invoke_chip_press(100.0);
+            b.invoke_chip_press(100.0, 100.0, number);
             b.invoke_chip_release(number);
         }
         "key" => b.invoke_card_key(number),

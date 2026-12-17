@@ -196,6 +196,8 @@ component Field inherits Rectangle {
 }
 
 export component NotesPage inherits FocusScope {
+    // The page being left during a tab switch never takes the keyboard.
+    in property <bool> outgoing;
     focus-on-click: false;
     // Escape ends the typing; the unhandled key bubbles up from the focused `TextInput`.
     key-pressed(event) => {
@@ -210,6 +212,9 @@ export component NotesPage inherits FocusScope {
     // focus back, so a click in a field and a call from Rust agree.
     property <int> focus-kind: NotesBridge.focus;
     function apply-focus() {
+        if outgoing {
+            return;
+        }
         if focus-kind == 1 {
             search.focus-input();
         } else if focus-kind == 3 {
@@ -310,7 +315,9 @@ export component NotesPage inherits FocusScope {
         anchor <=> NotesBridge.folder-anchor;
         rev: NotesBridge.folder-rev;
         init => {
-            self.focus-input();
+            if !root.outgoing {
+                self.focus-input();
+            }
         }
         edited => {
             NotesBridge.folder-edited();
@@ -354,8 +361,9 @@ export component NotesPage inherits FocusScope {
             width: parent.width;
             height: 40px;
             border-radius: Midnight.r-sm;
-            background: n.selected ? Midnight.s3 : transparent;
-            TouchArea {
+            background: n.selected ? Midnight.s3 : row-ta.pressed ? Midnight.s1 : row-ta.has-hover ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+            row-ta := TouchArea {
                 clicked => {
                     NotesBridge.note-clicked(i);
                 }
@@ -589,7 +597,7 @@ export component NotesPage inherits FocusScope {
                     }
                 }
                 init => {
-                    if NotesBridge.focus == 4 {
+                    if NotesBridge.focus == 4 && !root.outgoing {
                         self.focus();
                     }
                 }
