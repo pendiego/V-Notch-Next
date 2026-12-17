@@ -556,6 +556,15 @@ impl Host {
         } else {
             0.0
         };
+        super::screen_rect::publish(self.shown.get().then(|| super::screen_rect::ScreenRect {
+            left: place.left + px(rect.x),
+            top: place.top + px(rect.y),
+            width: px(rect.w),
+            height: px(rect.h),
+            top_radius: top as f32,
+            bottom_radius: rect.radius as f32,
+            scale: scale as f32,
+        }));
         self.glass.update(crate::glass_backdrop::Target::new(
             cfg,
             self.shown.get(),

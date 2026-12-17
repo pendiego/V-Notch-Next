@@ -5,12 +5,14 @@
 //! window on the shared Slint thread, laid out in `ui/spotlight/spotlight.slint`. [`layout`], [`list`], [`rows`],
 //! [`command`] and the helpers in [`engine`] are pure and unit-tested.
 
+mod actions;
 mod command;
 mod engine;
 mod icons;
 mod layout;
 mod list;
 mod model;
+mod morph;
 #[cfg(windows)]
 pub(crate) mod place;
 mod rows;
@@ -72,7 +74,6 @@ pub fn write_snapshot(path: &Path, scale: f32, query: Option<&str>) -> Result<()
     if let Some(title) = samples.first().map(|row| row.title.as_str()) {
         if let Some(tail) = rows::completion(query, title) {
             view.set_ghost(tail.into());
-            view.set_completion(title.into());
         }
     }
     session::set_texts(&view);
