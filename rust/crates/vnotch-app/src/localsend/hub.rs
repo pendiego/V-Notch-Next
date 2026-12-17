@@ -35,7 +35,7 @@ pub fn hub() -> &'static Hub {
 }
 
 /// Keeps discovery running for the whole session while the applied setting is on, so a phone can find this PC with no
-/// surface open: starts it, restarts it on another network, stops it when the setting goes off.
+/// surface open: starts it, renews it on another network, announces it every minute, stops it when the setting goes off.
 pub fn keep_alive() {
     let spawned = thread::Builder::new()
         .name("vnotch-localsend-keep".to_owned())
@@ -253,17 +253,10 @@ impl Hub {
         }
     }
 
-    /// Starts discovery when the setting is on and it is not running or this PC moved to another network. Unlike
-    /// [`Self::wake`] it does not announce or scan again while discovery runs.
+    /// [`Self::wake`] with no surface open: starts or renews discovery and announces again once per [`RETRY`], so a
+    /// phone hears this PC without the tab being opened.
     fn keep(&self) {
-        let stale = {
-            let mut i = lock(&self.shared.inner);
-            self.shared.refresh(&mut i)
-                && i.discovery.as_ref().is_none_or(Discovery::moved)
-        };
-        if stale {
-            self.wake(true);
-        }
+        self.wake(false);
     }
 
     /// Bumped whenever [`Self::snapshot`] would return something different.
