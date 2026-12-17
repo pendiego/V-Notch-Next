@@ -24,7 +24,6 @@ static INSTALL_PENDING: AtomicBool = AtomicBool::new(false);
 /// Clock ticks seen while a download is pending.
 static TICKS: AtomicU32 = AtomicU32::new(0);
 
-/// Whether a click-started download is still waiting to be installed.
 pub(crate) fn install_pending() -> bool {
     INSTALL_PENDING.load(Ordering::Acquire)
 }

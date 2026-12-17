@@ -1067,7 +1067,7 @@ impl Shell {
             pages::set_rows(&self.status_model, rows.clone());
             self.status_rows = rows;
         }
-        // The charging battery pulses, and a running update download is polled; keep ticking while they show.
+        // The charging battery pulses, and a running update download shows its progress; keep ticking while they show.
         if update && update_progress_label().is_some() {
             Wake::After(Duration::from_millis(33))
         } else if battery && !self.pill.sensors().battery_snapshot().is_charging {
