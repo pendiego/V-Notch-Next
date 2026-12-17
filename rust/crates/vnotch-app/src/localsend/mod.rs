@@ -160,7 +160,7 @@ impl Discovery {
             return Err(NO_NETWORK);
         }
         let socket = bind_group(&lans)?;
-        // The well-known port lets a phone's own subnet scan or a typed address find this PC; random when taken.
+        // The well-known port lets a phone's own subnet scan or a typed address find this PC.
         let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
             .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
             .map_err(|_| NO_NETWORK)?;
@@ -245,7 +245,7 @@ impl Discovery {
         lock(&self.store).recent()
     }
 
-    /// The address to type on a phone to add this PC by hand: every LAN address, with the port when it is not 53317.
+    /// The address to type on a phone to add this PC by hand: every LAN address, with the port when it is not [`PORT`].
     #[must_use]
     pub fn address(&self) -> String {
         let port = if self.me.port == PORT {

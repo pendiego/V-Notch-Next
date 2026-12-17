@@ -6110,6 +6110,7 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "jiff",
+ "native-tls",
  "postcard",
  "qrcode",
  "reqwest",
