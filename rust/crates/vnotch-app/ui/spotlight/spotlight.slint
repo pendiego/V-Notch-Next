@@ -383,7 +383,7 @@ export component SpotlightWindow inherits Window {
 
                     // Inline completion: the rest of the top result's title, dim, right after the typed text.
                     ghost-text := Text {
-                        visible: root.ghost != "" && input.text != "" && input.scroll-x > -0.5px && measure.preferred-width < parent.width - 4px;
+                        visible: root.ghost != "" && input.text != "" && input.preedit-text == "" && input.scroll-x > -0.5px && measure.preferred-width < parent.width - 4px;
                         x: measure.preferred-width;
                         y: 0px;
                         height: parent.height;
