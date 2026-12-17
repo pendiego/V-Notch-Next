@@ -49,7 +49,7 @@ pub(super) fn layout(
         .char_indices()
         .filter(|&(_, c)| c == ' ')
         .map(|(i, _)| i + 1)
-        .chain(words.iter().map(|w| w.2))
+        .chain(words.iter().map(|w| w.2).filter(|&i| span_break_ok(text, i)))
         .filter(|&i| i > 0 && i < text.len())
         .collect();
     cuts.sort_unstable();
@@ -99,6 +99,17 @@ pub(super) fn layout(
             }
         })
         .collect()
+}
+
+/// Whether a break at byte `i` may follow a word-span start: not inside a Latin word (syllable-timed spans such as
+/// `beau|tiful` must stay on one row), but anywhere beside a space, punctuation or wide (CJK) character.
+fn span_break_ok(text: &str, i: usize) -> bool {
+    let wide = |c: char| u32::from(c) >= 0x2E80;
+    let joined = |c: char| c.is_alphanumeric() && !wide(c);
+    match (text[..i].chars().next_back(), text[i..].chars().next()) {
+        (Some(a), Some(b)) => !(joined(a) && joined(b)),
+        _ => true,
+    }
 }
 
 /// Alpha of pending ink (`KaraokeLyricsPresenter`: 100 of 255).
@@ -184,6 +195,37 @@ mod tests {
         assert!(rows.len() >= 2, "one row would overflow");
         assert_eq!(rows.iter().map(|r| r.text.as_str()).collect::<String>(), text);
         assert!(rows.iter().all(|r| measure.width(&r.text, SIZE, true) <= 130.85));
+    }
+
+    #[test]
+    fn syllable_spans_never_split_a_latin_word() {
+        let text = "I feel beautiful tonight under the stars";
+        let syllables = ["I ", "feel ", "beau", "ti", "ful ", "tonight ", "under ", "the ", "stars"];
+        let mut at = 0;
+        let words: Vec<_> = syllables
+            .iter()
+            .enumerate()
+            .map(|(n, s)| {
+                let w = (n as i64 * 1_000_000, n as i64 * 1_000_000 + 900_000, at, at + s.len());
+                at += s.len();
+                w
+            })
+            .collect();
+        let rows = layout(text, &words, &Measure::new(), 100.0);
+        assert!(rows.len() >= 2);
+        assert_eq!(rows.iter().map(|r| r.text.as_str()).collect::<String>().replace(' ', ""), text.replace(' ', ""));
+        for r in &rows {
+            assert!(!r.text.starts_with("ti") && !r.text.starts_with("ful"), "split mid-word: {}", r.text);
+            assert!(!r.text.ends_with("beau") && !r.text.ends_with("ti"), "split mid-word: {}", r.text);
+        }
+    }
+
+    #[test]
+    fn span_breaks_are_refused_only_inside_latin_words() {
+        assert!(!span_break_ok("beautiful", 4));
+        assert!(span_break_ok("a b", 2));
+        assert!(span_break_ok("夜空を", 3));
+        assert!(span_break_ok("abc夜空", 3));
     }
 
     #[test]
