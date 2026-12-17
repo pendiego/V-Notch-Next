@@ -134,8 +134,10 @@ pub struct RimCache(Option<RimSpec>);
 
 impl RimCache {
     /// Renders and shows the rim of `spec` when it differs from the one shown; `None` switches it off.
-    pub fn sync(&mut self, bridge: &NotchBridge<'_>, spec: Option<RimSpec>) {
-        if self.0 == spec {
+    /// While the shell `resting` is false a rim already shown stays (the view stretches it to the animated body);
+    /// the next resting tick renders it at the final size.
+    pub fn sync(&mut self, bridge: &NotchBridge<'_>, spec: Option<RimSpec>, resting: bool) {
+        if self.0 == spec || (!resting && self.0.is_some() && spec.is_some()) {
             return;
         }
         self.0 = spec;
