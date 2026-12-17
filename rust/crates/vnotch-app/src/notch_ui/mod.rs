@@ -496,6 +496,7 @@ mod pill_cx;
 mod pill_gesture;
 mod pill_hover;
 mod shell;
+mod thumb_morph;
 
 use std::path::Path;
 use std::sync::mpsc;

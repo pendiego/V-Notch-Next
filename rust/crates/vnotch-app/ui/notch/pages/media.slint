@@ -20,10 +20,18 @@ export struct MediaLayer {
     offset: length,
 }
 
-// One wrapped row of a lyric line with word timings: its text and how much of it is sung (clip width).
+// One wrapped row of a lyric line with word timings: its text and the highlight gradient, as x positions (DIPs from
+// the row's left) and ink alphas: opaque before `x0`, the active word's soft head over `x0..x1`, pending after.
 export struct KaraokeRow {
     text: string,
-    sung: length,
+    x0: length,
+    xa: length,
+    xb: length,
+    x1: length,
+    a0: float,
+    aa: float,
+    ab: float,
+    a1: float,
 }
 
 // A play or pause glyph.
@@ -84,6 +92,8 @@ export global MediaBridge {
     // The notch's bottom corner radius: the video is clipped to the page with it (the border's `CornerRadius="0,0,20,20"`).
     in property <length> canvas-radius: 20px;
     // Cover.
+    // The artwork is flying between the pill and the cover (`AnimateThumbnailExpandOverlay`): the cover waits.
+    in property <bool> cover-hold;
     in property <bool> has-art;
     in property <image> art;
     in property <image> glow;
@@ -713,41 +723,30 @@ component Lyrics {
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
-                // Word timings: dim row with the sung part drawn bright on top (`KaraokeLyricsPresenter`:
-                // pending alpha 100/255, sung opaque).
+                // Word timings: one brush per row (`KaraokeLyricsPresenter`): sung opaque, pending 100/255 alpha, the
+                // active word's 28 % soft head between.
                 for row[k] in rows: Rectangle {
                     y: (parent.height - rows.length * 18.5px) / 2 + k * 18.5px;
                     height: 18.5px;
-                    width: dim.preferred-width;
+                    width: line.preferred-width;
                     x: parent.width - self.width;
-                    dim := Text {
+                    line := Text {
+                        property <length> w: max(self.preferred-width, 1px);
                         x: 0px;
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
                         text: row.text;
-                        color: Midnight.ink.with-alpha(0.39);
+                        color: @linear-gradient(90deg,
+                            Midnight.ink.with-alpha(1.0) clamp((row.x0 - 0.5px) / self.w, 0, 1),
+                            Midnight.ink.with-alpha(row.a0) clamp(row.x0 / self.w, 0, 1),
+                            Midnight.ink.with-alpha(row.aa) clamp(row.xa / self.w, 0, 1),
+                            Midnight.ink.with-alpha(row.ab) clamp(row.xb / self.w, 0, 1),
+                            Midnight.ink.with-alpha(row.a1) clamp(row.x1 / self.w, 0, 1),
+                            Midnight.ink.with-alpha(0.39) clamp((row.x1 + 0.5px) / self.w, 0, 1));
                         font-size: Midnight.body;
                         font-weight: Midnight.bold;
                         vertical-alignment: center;
-                    }
-                    Rectangle {
-                        x: 0px;
-                        y: 0px;
-                        width: min(row.sung, parent.width);
-                        height: parent.height;
-                        clip: true;
-                        Text {
-                            x: 0px;
-                            y: 0px;
-                            width: dim.preferred-width;
-                            height: 18.5px;
-                            text: row.text;
-                            color: Midnight.ink;
-                            font-size: Midnight.body;
-                            font-weight: Midnight.bold;
-                            vertical-alignment: center;
-                        }
                     }
                 }
             }
@@ -879,6 +878,7 @@ export component MediaPage {
 
     // Cover (92 DIP at 20, 44), its halo and its pin badge; the fallback glyph without artwork.
     Rectangle {
+        visible: !MediaBridge.cover-hold;
         x: 20px;
         y: 44px;
         width: 92px;
@@ -893,8 +893,10 @@ export component MediaPage {
         height: 117.2px;
         source: MediaBridge.glow;
         image-fit: fill;
+        opacity: MediaBridge.cover-hold ? 0 : 1;
+        animate opacity { duration: Midnight.dur-tone; }
     }
-    if MediaBridge.has-art: Rectangle {
+    if MediaBridge.has-art && !MediaBridge.cover-hold: Rectangle {
         x: 20px;
         y: 44px;
         width: 92px;
@@ -908,7 +910,7 @@ export component MediaPage {
             image-fit: fill;
         }
     }
-    if !MediaBridge.has-art: Path {
+    if !MediaBridge.has-art && !MediaBridge.cover-hold: Path {
         x: 66px - 12px;
         y: 90px - 12px;
         width: 24px;

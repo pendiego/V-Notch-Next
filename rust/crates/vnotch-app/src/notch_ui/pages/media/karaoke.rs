@@ -1,6 +1,8 @@
-//! Word-by-word highlight of a synced lyric line (`KaraokeLyricsPresenter`). Slint paints one brush per `Text`, so the
-//! page wraps the line itself with the measured advances, and each row is drawn twice: dim, and bright inside a clip
-//! as wide as the part sung so far. WPF's soft 28 % head on each word is a hard edge here.
+//! Word-by-word highlight of a synced lyric line (`KaraokeLyricsPresenter`). The page wraps the line itself with
+//! the measured advances; each row is one `Text` whose gradient brush carries the sung part, the active word's soft
+//! 28 % head and the pending ink.
+
+use vnotch_core::foundation::math::{KARAOKE_SOFT_HEAD, karaoke_soft_alpha};
 
 use super::measure::Measure;
 
@@ -19,7 +21,6 @@ struct Span {
 /// One wrapped row of the line.
 pub(super) struct Row {
     pub text: String,
-    width: f64,
     spans: Vec<Span>,
 }
 
@@ -79,36 +80,64 @@ pub(super) fn layout(
                 .collect();
             Row {
                 text: text[a..b].to_owned(),
-                width: measure.width(&text[a..b], SIZE, true),
                 spans,
             }
         })
         .collect()
 }
 
-/// Sung width of every row at `position` ticks: words before it are full, the active one is partly revealed (linear, as
-/// the core's `karaoke_progress`), later ones are dim.
-pub(super) fn sung(rows: &[Row], position: i64) -> Vec<f32> {
+/// Alpha of pending ink (`KaraokeLyricsPresenter`: 100 of 255).
+const PENDING: f64 = 100.0 / 255.0;
+
+/// The gradient of one row, as the stops Slint draws: x positions in DIPs and the ink alpha at each. Opaque before
+/// `x[0]`, pending after `x[3]`; between them the active word's soft head (`karaoke_soft_alpha`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Head {
+    pub x: [f32; 4],
+    pub a: [f32; 4],
+}
+
+impl Head {
+    /// A row nobody sang yet.
+    const PENDING: Self = Self { x: [0.0; 4], a: [PENDING as f32; 4] };
+
+    /// A row sung through (its stops sit beyond the text, which Slint clamps to its end).
+    const SUNG: Self = Self { x: [f32::MAX; 4], a: [1.0; 4] };
+
+    /// The head of the word `[x0, x1]` that is `progress` sung.
+    fn word(x0: f64, x1: f64, progress: f64) -> Self {
+        let head = (1.0 + KARAOKE_SOFT_HEAD) * progress - KARAOKE_SOFT_HEAD;
+        let tail = (1.0 + KARAOKE_SOFT_HEAD) * progress;
+        let at = [0.0, head.clamp(0.0, 1.0), tail.clamp(0.0, 1.0), 1.0];
+        Self {
+            x: at.map(|f| (x0 + (x1 - x0) * f) as f32),
+            a: at.map(|f| karaoke_soft_alpha(progress, f, PENDING) as f32),
+        }
+    }
+}
+
+/// The highlight of every row at `position` ticks: words before it are sung, the active one has its soft head at
+/// the core's linear progress, later ones are dim.
+pub(super) fn heads(rows: &[Row], position: i64) -> Vec<Head> {
     let mut reached = true;
     rows.iter()
         .map(|row| {
             if !reached {
-                return 0.0;
+                return Head::PENDING;
             }
-            let mut x = 0.0;
             for span in &row.spans {
                 if position >= span.end {
-                    x = span.x1;
-                } else {
-                    if position > span.start {
-                        let p = (position - span.start) as f64 / (span.end - span.start) as f64;
-                        x = span.x0 + (span.x1 - span.x0) * p;
-                    }
-                    reached = false;
-                    return x as f32;
+                    continue;
                 }
+                reached = false;
+                let p = if position > span.start {
+                    (position - span.start) as f64 / (span.end - span.start) as f64
+                } else {
+                    0.0
+                };
+                return Head::word(span.x0, span.x1, p);
             }
-            row.width as f32
+            Head::SUNG
         })
         .collect()
 }

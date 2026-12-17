@@ -288,6 +288,11 @@ impl PillModel {
         self.compact_shown.get()
     }
 
+    /// The artwork the pill's thumbnail shows, decoded; `None` without artwork.
+    pub(crate) fn thumb_image(&self) -> Option<Image> {
+        self.media.pill_art().map(|art| self.image(&art))
+    }
+
     /// The visualizer's check mark while the clipboard peek shows.
     pub(crate) fn set_copied(&self, copied: bool) {
         self.visualizer.borrow_mut().set_copied_feedback(copied);

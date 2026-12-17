@@ -19,6 +19,7 @@ use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
 use super::pill_gesture::{GestureFx, Outcome, Pulse};
 use super::pill_hover::Fx;
+use super::thumb_morph::ThumbMorph;
 use crate::visualizer_math::{THUMB_RADIUS, THUMB_SIZE};
 use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
@@ -26,7 +27,7 @@ use crate::notch::pin;
 use crate::pill_motion::PillMotion;
 use crate::easing::{APPLE_OUT, Ease};
 use crate::runtime::{Metrics, Reveal, Runtime};
-use crate::slint_ui::generated::{NotchBridge, NotchTab, NotchWindow, PillBridge, PillItem};
+use crate::slint_ui::generated::{MediaBridge, NotchBridge, NotchTab, NotchWindow, PillBridge, PillItem};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::notch_chrome::{
     GEAR_RIGHT, PIN_RIGHT, icon_for, initial_tabs, persist_tab_order, status_target_hit,
@@ -154,6 +155,8 @@ pub(crate) struct Shell {
     status_model: Rc<VecModel<PillItem>>,
     pin_right: f32,
     thumb_shown: bool,
+    /// The artwork's flight between the pill and the Media cover, while it runs.
+    thumb_morph: Option<ThumbMorph>,
     saver_seen: bool,
     look: PillLook,
     /// The folded pill's swipe, double-tap and bounce feedback.
@@ -209,6 +212,7 @@ impl Shell {
             status_model: Rc::new(VecModel::default()),
             pin_right: PIN_RIGHT,
             thumb_shown: false,
+            thumb_morph: None,
             saver_seen: false,
             look: PillLook::Notch,
             gesture: GestureFx::default(),
@@ -353,11 +357,28 @@ impl Shell {
             if self.overlays.on_expand() {
                 self.rt.cancel_banner();
             }
+            self.start_thumb_morph(true);
             self.pill.on_expanded();
+        } else {
+            self.start_thumb_morph(false);
         }
         self.rt.set_expanded(expanded, &self.metrics);
         log::info("NOTCH", &format!("expanded={expanded} (slint)"));
         true
+    }
+
+    /// Starts the artwork's flight between the folded music pill and the Media cover when the notch opens onto or
+    /// closes from the Media page with a decoded thumbnail and motion on (`morphMediaArtwork`).
+    #[allow(clippy::cast_possible_truncation, reason = "the pill height fits in f32")]
+    fn start_thumb_morph(&mut self, expanding: bool) {
+        self.thumb_morph = None;
+        if self.view != NotchView::Media || self.saver_seen || !self.pill.compact_shown() {
+            return;
+        }
+        if let Some(image) = self.pill.thumb_image() {
+            let now = crate::easing::now_ms();
+            self.thumb_morph = Some(ThumbMorph::new(now, expanding, image, self.metrics.height as f32));
+        }
     }
 
     /// Switches to the page of `view` and tweens the panel to its size.
@@ -750,6 +771,20 @@ impl Shell {
         bridge.set_notch_alpha(o.notch_alpha);
         bridge.set_content_alpha(o.content_alpha);
         bridge.set_glow_alpha(self.fx.glow(fx_now));
+        let morph_look = self.thumb_morph.as_ref().and_then(|m| m.look(crate::easing::now_ms()));
+        if morph_look.is_none() {
+            self.thumb_morph = None;
+        }
+        let pill_bridge = cx.ui.global::<PillBridge<'_>>();
+        pill_bridge.set_morph_on(morph_look.is_some());
+        if let (Some(look), Some(morph)) = (morph_look, &self.thumb_morph) {
+            pill_bridge.set_morph_image(morph.image.clone());
+            pill_bridge.set_morph_x(look.x);
+            pill_bridge.set_morph_y(look.y);
+            pill_bridge.set_morph_size(look.size);
+            pill_bridge.set_morph_radius(look.radius);
+        }
+        cx.ui.global::<MediaBridge<'_>>().set_cover_hold(morph_look.is_some());
         let (pill_alpha, pill_scale) = self.pill_enter(fx_now, self.rt.is_expanded());
         bridge.set_pill_alpha(pill_alpha);
         bridge.set_pill_scale(pill_scale);
@@ -766,7 +801,7 @@ impl Shell {
             self.copied_shown = fx_look.copied;
             self.pill.set_copied(fx_look.copied);
         }
-        let mut wake = if self.rt.animating() || self.rt.ambient_animating() || gesture_live || fx_live || self.collapsed_at.is_some() {
+        let mut wake = if self.rt.animating() || self.rt.ambient_animating() || gesture_live || fx_live || self.collapsed_at.is_some() || morph_look.is_some() {
             Wake::Frame
         } else {
             Wake::Idle
@@ -815,7 +850,6 @@ impl Shell {
                 wake = wake.min(Wake::After(period));
             }
         }
-        let pill_bridge = cx.ui.global::<PillBridge<'_>>();
         if let (true, false, Some(motion)) = (folded, hidden, motion) {
             let pill_in = self.pill_in(&rect, input.cursor, motion, fx_look);
             wake = wake.min(self.push_pill(&pill_bridge, &pill_in, now_ms));
@@ -934,8 +968,10 @@ impl Shell {
             pages::set_rows(&self.pill_model, frame.rows.clone());
             self.pill_rows = frame.rows;
         }
+        // The collapse flight carries the artwork until it lands on the pill's slot.
+        let landing = self.thumb_morph.as_ref().is_some_and(|m| !m.expanding());
         match &frame.thumb {
-            Some(thumb) => {
+            Some(thumb) if !landing => {
                 bridge.set_thumb(thumb.image.clone());
                 bridge.set_thumb_x(thumb.at.0);
                 bridge.set_thumb_y(thumb.at.1);
@@ -943,10 +979,10 @@ impl Shell {
                 bridge.set_thumb_radius(THUMB_RADIUS * thumb.scale);
                 bridge.set_thumb_visible(true);
             }
-            None => bridge.set_thumb_visible(false),
+            _ => bridge.set_thumb_visible(false),
         }
         self.thumb_shown = frame.thumb.is_some();
-        if let Some(thumb) = &frame.thumb {
+        if let Some(thumb) = frame.thumb.as_ref().filter(|_| !landing) {
             bridge.set_thumb_prev_visible(thumb.prev.is_some());
             if let Some(prev) = &thumb.prev {
                 bridge.set_thumb_prev(prev.clone());
