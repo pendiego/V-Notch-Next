@@ -1245,7 +1245,7 @@
   "settings.trayDeleteSensitive.hint": "Segredos detectados são sempre ocultados. Exclui itens salvos, incluindo fixados e arquivados; não limpa a área de transferência do Windows. Senhas sem rótulo podem não ser detectadas.",
   "settings.trayLocalSend": "Enviar para o celular com o LocalSend",
   "settings.trayLocalSend.hint": "Mostra no menu do card os aparelhos próximos com o app LocalSend aberto. Na primeira vez, o Windows pode pedir para liberar o acesso à rede.",
-  "settings.trayLocalSend.applied": "Os aparelhos próximos aparecem no menu do card enquanto a bandeja está aberta.",
+  "settings.trayLocalSend.applied": "O LocalSend fica ativo em segundo plano, assim o celular encontra este PC a qualquer momento.",
   "settings.trayCaptureFiles": "Salvar automaticamente arquivos e pastas copiados",
   "settings.trayCaptureDelay": "Atraso de captura",
   "settings.trayCaptureDelay.hint": "Aguarda de 100 a 2000 ms após copiar antes de salvar. Um atraso maior ignora os itens copiados rapidamente em sequência.",

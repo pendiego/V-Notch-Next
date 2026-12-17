@@ -371,7 +371,7 @@ pub struct NotchSettings {
     pub clipboard_capture_images: bool,
     /// Capture file-drop clipboard changes.
     pub clipboard_capture_files: bool,
-    /// Find LocalSend devices on the network and offer "Send to" in the tray card menu.
+    /// Keep LocalSend discovery running so phones can be sent to from the tray card menu and the LocalSend tab.
     pub clipboard_localsend: bool,
     /// Clipboard capture debounce delay in ms `[100, 2000]`.
     pub clipboard_capture_delay: i32,
@@ -808,7 +808,7 @@ impl Default for NotchSettings {
             clipboard_capture_text: true,
             clipboard_capture_images: true,
             clipboard_capture_files: true,
-            clipboard_localsend: false,
+            clipboard_localsend: true,
             clipboard_capture_delay: 250,
             clipboard_hotkey: String::new(),
             capture_screenshot_dir: String::new(),

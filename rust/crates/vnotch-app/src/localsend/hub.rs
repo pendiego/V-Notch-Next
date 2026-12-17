@@ -15,6 +15,8 @@ use crate::log;
 
 /// Discovery is started, or announced again, at most this often unless forced.
 const RETRY: Duration = Duration::from_secs(60);
+/// How often the background keeper checks the setting and the network.
+const KEEP_EVERY: Duration = Duration::from_secs(15);
 /// How long a finished transfer stays in the snapshot.
 const DONE_HOLD: Duration = Duration::from_secs(4);
 const FAILED: &str = "clipboard.sendFailed";
@@ -30,6 +32,22 @@ static HUB: LazyLock<Hub> =
 
 pub fn hub() -> &'static Hub {
     &HUB
+}
+
+/// Keeps discovery running for the whole session while the applied setting is on, so a phone can find this PC with no
+/// surface open: starts it, restarts it on another network, stops it when the setting goes off.
+pub fn keep_alive() {
+    let spawned = thread::Builder::new()
+        .name("vnotch-localsend-keep".to_owned())
+        .spawn(|| {
+            loop {
+                hub().keep();
+                thread::sleep(KEEP_EVERY);
+            }
+        });
+    if let Err(e) = spawned {
+        log::error("LOCALSEND", &format!("keep-alive thread failed: {e}"));
+    }
 }
 
 /// The applied value: an unsaved draft toggle must not start or stop network discovery.
@@ -220,6 +238,19 @@ impl Hub {
                 discovery.announce();
             }
             shared.refresh(&mut i);
+        }
+    }
+
+    /// Starts discovery when the setting is on and it is not running or this PC moved to another network. Unlike
+    /// [`Self::wake`] it does not announce or scan again while discovery runs.
+    fn keep(&self) {
+        let stale = {
+            let mut i = lock(&self.shared.inner);
+            self.shared.refresh(&mut i)
+                && i.discovery.as_ref().is_none_or(Discovery::moved)
+        };
+        if stale {
+            self.wake(true);
         }
     }
 
@@ -563,6 +594,21 @@ mod tests {
         hub.wake(true);
         assert_eq!(hub.snapshot().status, Status::Off);
         assert_eq!(hub.snapshot().me, "");
+    }
+
+    #[test]
+    fn keep_starts_discovery_only_while_the_setting_is_on() {
+        static STARTS: AtomicUsize = AtomicUsize::new(0);
+        fn counted() -> Result<Discovery, &'static str> {
+            STARTS.fetch_add(1, Ordering::SeqCst);
+            Err(NO_NETWORK)
+        }
+        Hub::with(off, counted, idle).keep();
+        assert_eq!(STARTS.load(Ordering::SeqCst), 0);
+        let hub = Hub::with(on, counted, idle);
+        hub.keep();
+        assert_eq!(STARTS.load(Ordering::SeqCst), 1);
+        assert_eq!(hub.snapshot().status, Status::NoNetwork);
     }
 
     #[test]

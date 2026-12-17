@@ -1245,7 +1245,7 @@
   "settings.trayDeleteSensitive.hint": "Detected secrets are always masked. Deletes saved items, including pinned and archived items; does not clear the Windows clipboard. Detection may miss unlabelled passwords.",
   "settings.trayLocalSend": "Send to phone with LocalSend",
   "settings.trayLocalSend.hint": "Lists nearby devices running the LocalSend app in the card menu. Windows may ask to allow network access the first time.",
-  "settings.trayLocalSend.applied": "Nearby devices appear in the card menu while the tray is open.",
+  "settings.trayLocalSend.applied": "LocalSend stays on in the background, so your phone can find this PC at any time.",
   "settings.trayCaptureFiles": "Automatically save copied files and folders",
   "settings.trayCaptureDelay": "Capture delay",
   "settings.trayCaptureDelay.hint": "Wait 100 to 2000 ms after copying before saving. A longer delay skips items copied in quick succession.",
