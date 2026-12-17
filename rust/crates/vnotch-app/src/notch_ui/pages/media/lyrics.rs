@@ -166,7 +166,8 @@ impl Lyrics {
         if reduce_motion {
             self.settle();
         }
-        self.busy(now) || (playing && self.karaoke_live(position_ticks))
+        // Reduced motion shows the line without the word sweep, so it needs no frames of its own.
+        self.busy(now) || (playing && !reduce_motion && self.karaoke_live(position_ticks))
     }
 
     /// Whether the line showing still has words to sing.

@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::media_feed::TransportAction;
-use slint::{ComponentHandle, Image, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
 use vnotch_core::platform::shell_state::NotchView;
 
 use self::face::{Analog, MonthRoll, Slot};
@@ -177,6 +177,8 @@ struct State {
     measure: Measure,
     rows: Option<Rows>,
     lyrics: lyrics::Lyrics,
+    /// The karaoke rows of the two lyric layers, updated in place.
+    lyric_rows: [Rc<VecModel<KaraokeRow>>; 2],
     /// The Spotify Canvas video behind the lyrics column.
     canvas: canvas::Canvas,
     /// A Canvas bitmap is on the bridge.
@@ -241,6 +243,7 @@ impl State {
             measure: Measure::new(),
             rows: None,
             lyrics: lyrics::Lyrics::new(),
+            lyric_rows: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
             canvas: canvas::Canvas::default(),
             canvas_set: false,
             seen_snapshot: None,
@@ -658,7 +661,7 @@ impl State {
             &st.lyrics,
             position,
             (&st.display.title, &st.display.artist),
-            ui.get_snapshot(),
+            ui.get_snapshot() || crate::easing::reduce_motion(),
             st.is_playing(),
             &self.measure,
             now,
@@ -679,25 +682,9 @@ impl State {
         bridge.set_lyric_search(layer(&view.layers[2]));
         bridge.set_lyric_title(layer(&view.layers[3]));
         bridge.set_lyric_artist(layer(&view.layers[4]));
-        let rows = |rows: &[(String, karaoke::Head)]| {
-            ModelRc::new(VecModel::from(
-                rows.iter()
-                    .map(|(text, head)| KaraokeRow {
-                        text: text.as_str().into(),
-                        x0: head.x[0],
-                        xa: head.x[1],
-                        xb: head.x[2],
-                        x1: head.x[3],
-                        a0: head.a[0],
-                        aa: head.a[1],
-                        ab: head.a[2],
-                        a1: head.a[3],
-                    })
-                    .collect::<Vec<_>>(),
-            ))
-        };
-        bridge.set_lyric_rows_a(rows(&view.rows[0]));
-        bridge.set_lyric_rows_b(rows(&view.rows[1]));
+        for (model, rows) in self.lyric_rows.iter().zip(&view.rows) {
+            sync_karaoke_rows(model, rows);
+        }
         busy
     }
 
@@ -1160,6 +1147,31 @@ fn pin_path(reveal: f32) -> String {
 }
 
 /// Runs `f` on the page's state, then hands the notch what the callback asked for once the state is released.
+/// Brings `model` to `rows`: row by row while the line count holds, so a sweep only touches the rows that moved.
+fn sync_karaoke_rows(model: &VecModel<KaraokeRow>, rows: &[(String, karaoke::Head)]) {
+    let row = |(text, head): &(String, karaoke::Head)| KaraokeRow {
+        text: text.as_str().into(),
+        x0: head.x[0],
+        xa: head.x[1],
+        xb: head.x[2],
+        x1: head.x[3],
+        a0: head.a[0],
+        aa: head.a[1],
+        ab: head.a[2],
+        a1: head.a[3],
+    };
+    if model.row_count() != rows.len() {
+        model.set_vec(rows.iter().map(row).collect::<Vec<_>>());
+        return;
+    }
+    for (i, r) in rows.iter().enumerate() {
+        let new = row(r);
+        if model.row_data(i).as_ref() != Some(&new) {
+            model.set_row_data(i, new);
+        }
+    }
+}
+
 fn with(state: &Rc<RefCell<State>>, frames: &FrameRequest, f: impl FnOnce(&mut State)) {
     let forward = {
         let Ok(mut st) = state.try_borrow_mut() else {
@@ -1204,6 +1216,11 @@ impl NotchPage for Media {
         bridge.set_play_icon(icon_data::PLAY.into());
         bridge.set_volume_icon(icon_data::AUDIO_OUTPUT.into());
         bridge.set_cal_days(ModelRc::from(Rc::clone(&self.state.borrow().days)));
+        {
+            let st = self.state.borrow();
+            bridge.set_lyric_rows_a(ModelRc::from(Rc::clone(&st.lyric_rows[0])));
+            bridge.set_lyric_rows_b(ModelRc::from(Rc::clone(&st.lyric_rows[1])));
+        }
         {
             let mut st = self.state.borrow_mut();
             st.ui = Some(cx.ui.as_weak());
