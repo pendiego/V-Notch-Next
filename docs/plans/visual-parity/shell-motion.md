@@ -22,7 +22,7 @@ Ours: `src/runtime.rs` (tweens), `src/notch_ui/shell.rs`, `host.rs`, `ui/notch/s
 | Liquid glass | refraction shader, blur, chromatic split, fresnel (`LiquidGlass.cs`, `Shaders/`) | tinted body, edge, sheen | added lit top rim + bottom shade | partial: Slint cannot sample the backdrop, so no refraction/blur/chromatic split |
 | Compact content cross-fade | collapsed content fades 200 ms out / 400 ms PowerOut3 + scale 0.8 -> 1 in | pill rows vanish/appear at once | `Shell::pill_enter`: opacity + scale on the pill layer from the collapse start; music layout fades after 180 ms over 220 ms with no zoom, other content 400 ms PowerOut3 and a spring zoom from 0.8 (`CollapseNotch`, Animation.cs:2115) | done (rows still appear once the shell is folded, the fade clock starts at the collapse) |
 | HoverGlow (opacity 0.35 on hover) | `AnimateNotchHover`: 200 ms QuadOut to 0.35; radial `#28/#08/#00` white from the top centre | none | `glow-alpha` + clipped radial-gradient layer, `Fx::set_glow` | done (a circle gradient scaled to the ellipse; Slint has no elliptical radius) |
-| Thumbnail morph (artwork flies compact <-> expanded) | `AnimateThumbnailExpandOverlay` | none | owned by the media page + pill, not the shell | open (media area) |
+| Thumbnail morph (artwork flies compact <-> expanded) | `AnimateThumbnailExpandOverlay` | none | owned by the media page + pill, not the shell | done (`thumb_morph.rs`, see media.md) |
 | Nav look | icons 22 px slots at opacity 1 / 0.45, no pill | Midnight accent pill + label | deliberate redesign kept | kept |
 
 ## Limits
