@@ -4,7 +4,7 @@
 //! title/artist placeholder (instrumental gaps) fade in their place.
 
 use crate::easing::{Anim, Ease, Motion};
-use super::karaoke::{self, Row};
+use super::karaoke::{self, Head, Row};
 use super::measure::Measure;
 use crate::media_lyrics::{LyricsState, line_index_at, line_text, line_words};
 
@@ -88,8 +88,8 @@ pub(super) struct View {
     pub slot_alpha: f32,
     /// `(text, opacity, y)` of the two line layers, the searching notice, the placeholder title and artist.
     pub layers: [(String, f32, f32); 5],
-    /// Rows `(text, sung width)` of each line layer that has word timings; empty for a plain line.
-    pub rows: [Vec<(String, f32)>; 2],
+    /// Rows `(text, highlight)` of each line layer that has word timings; empty for a plain line.
+    pub rows: [Vec<(String, Head)>; 2],
 }
 
 pub(super) struct Lyrics {
@@ -254,22 +254,32 @@ impl Lyrics {
                 self.gap.enter(now, start, delay, (320.0, Ease::ExpOut(5.0)));
             }
             Mode::Line(_, text) => {
+                // Word timings shorten the slide and start the line at y 6 (`AnimateLyricLine`).
+                let timed = !words.is_empty();
                 let (start, delay) = if from_gap {
                     (10.0, 110.0)
                 } else if from_search {
                     (10.0, 75.0)
+                } else if timed {
+                    (14.0, 0.0)
                 } else {
                     (14.0, 25.0)
+                };
+                let start = if timed { 6.0 } else { start };
+                let (out_ms, in_ms, out_y) = if timed {
+                    (180.0, 220.0, -6.0)
+                } else {
+                    (300.0, 450.0, -14.0)
                 };
                 self.search.leave(now, 0.0, out);
                 self.gap.leave(now, 0.0, out);
                 let (outgoing, incoming) = (self.front, 1 - self.front);
-                self.lines[outgoing].leave(now, -14.0, (300.0, Ease::CubicIn));
+                self.lines[outgoing].leave(now, out_y, (out_ms, Ease::CubicIn));
                 self.lines[outgoing].frozen = Some(position);
                 self.lines[incoming].text.clone_from(text);
                 self.lines[incoming].rows = karaoke::layout(text, words, measure, LINE_WIDTH);
                 self.lines[incoming].frozen = None;
-                self.lines[incoming].enter(now, start, delay, (450.0, Ease::ExpOut(5.0)));
+                self.lines[incoming].enter(now, start, delay, (in_ms, Ease::ExpOut(5.0)));
                 self.front = incoming;
             }
             Mode::Off => {}
@@ -298,8 +308,8 @@ impl Lyrics {
         ];
         layers[4].0.clone_from(&self.artist);
         let rows = |p: &Panel| {
-            let sung = karaoke::sung(&p.rows, p.frozen.unwrap_or(position));
-            p.rows.iter().zip(sung).map(|(r, w)| (r.text.clone(), w)).collect()
+            let heads = karaoke::heads(&p.rows, p.frozen.unwrap_or(position));
+            p.rows.iter().zip(heads).map(|(r, h)| (r.text.clone(), h)).collect()
         };
         View {
             on: self.active || alpha > 0.001,

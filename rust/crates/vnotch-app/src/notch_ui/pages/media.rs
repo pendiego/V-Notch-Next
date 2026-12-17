@@ -679,12 +679,19 @@ impl State {
         bridge.set_lyric_search(layer(&view.layers[2]));
         bridge.set_lyric_title(layer(&view.layers[3]));
         bridge.set_lyric_artist(layer(&view.layers[4]));
-        let rows = |rows: &[(String, f32)]| {
+        let rows = |rows: &[(String, karaoke::Head)]| {
             ModelRc::new(VecModel::from(
                 rows.iter()
-                    .map(|(text, sung)| KaraokeRow {
+                    .map(|(text, head)| KaraokeRow {
                         text: text.as_str().into(),
-                        sung: *sung,
+                        x0: head.x[0],
+                        xa: head.x[1],
+                        xb: head.x[2],
+                        x1: head.x[3],
+                        a0: head.a[0],
+                        aa: head.a[1],
+                        ab: head.a[2],
+                        a1: head.a[3],
                     })
                     .collect::<Vec<_>>(),
             ))
@@ -1180,7 +1187,11 @@ impl NotchPage for Media {
 
     fn size(&self, island: bool) -> (f64, f64) {
         let (_, h) = crate::widgets::notch_chrome::page_size(self.view(), island);
-        (expanded_width(self.slot, self.lyrics.active()), h + EXTRA_HEIGHT)
+        // Re-entrant calls (a callback mid-sync) keep the wide page.
+        let w = self.state.try_borrow().map_or(vnotch_core::platform::DEFAULT_EXPANDED_WIDTH, |st| {
+            expanded_width(st.slot, st.lyrics.active())
+        });
+        (w, h + EXTRA_HEIGHT)
     }
 
     #[allow(clippy::too_many_lines, reason = "one hook per bridge callback")]
