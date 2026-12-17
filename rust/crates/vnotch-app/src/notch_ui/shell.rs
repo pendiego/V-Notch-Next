@@ -19,7 +19,7 @@ use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
 use super::pill_gesture::{GestureFx, Outcome, Pulse};
 use super::pill_hover::Fx;
-use super::thumb_morph::ThumbMorph;
+use super::thumb_morph::{self, ThumbMorph};
 use crate::visualizer_math::{THUMB_RADIUS, THUMB_SIZE};
 use crate::nav::{self, Reorder};
 use crate::notch::pill_flow::{PillFlow, Placement};
@@ -113,6 +113,8 @@ pub(crate) struct FrameIn {
 pub(crate) struct FrameOut {
     /// The notch drawn, in window DIPs.
     pub rect: NotchRect,
+    /// What the window must keep visible: `rect` and the swipe feedback's shifted and scaled copy of it.
+    pub bounds: NotchRect,
     /// When the next tick is due.
     pub wake: Wake,
 }
@@ -371,14 +373,17 @@ impl Shell {
     /// closes from the Media page with a decoded thumbnail and motion on (`morphMediaArtwork`).
     #[allow(clippy::cast_possible_truncation, reason = "the pill height fits in f32")]
     fn start_thumb_morph(&mut self, expanding: bool) {
-        self.thumb_morph = None;
-        if self.view != NotchView::Media || self.saver_seen || !self.pill.compact_shown() {
+        let running = self.thumb_morph.take();
+        if self.view != NotchView::Media || self.saver_seen || !self.pill.music_shown() {
             return;
         }
-        if let Some(image) = self.pill.thumb_image() {
-            let now = crate::easing::now_ms();
-            self.thumb_morph = Some(ThumbMorph::new(now, expanding, image, self.metrics.height as f32));
-        }
+        let now = crate::easing::now_ms();
+        let ms = crate::runtime::speed_ms(thumb_morph::MS, self.metrics.speed);
+        // A flight still running turns round from where it is instead of jumping to the cover.
+        self.thumb_morph = running.and_then(|m| m.reversed(now, ms, expanding)).or_else(|| {
+            let image = self.pill.thumb_image()?;
+            Some(ThumbMorph::new(now, ms, expanding, image, self.metrics.height as f32))
+        });
     }
 
     /// Switches to the page of `view` and tweens the panel to its size.
@@ -387,6 +392,10 @@ impl Shell {
             return;
         }
         self.view = view;
+        // The artwork flies to the Media cover only: another page opening ends the flight.
+        if view != NotchView::Media {
+            self.thumb_morph = None;
+        }
         self.rt.set_page_size(self.page_size(), &self.metrics);
         log::info("NOTCH", &format!("view={view:?} (slint)"));
     }
@@ -510,11 +519,6 @@ impl Shell {
         gestures && self.pill.thumb_at(x, y, size) && self.pill.media_playing()
     }
 
-    /// Plays or pauses the media session (the middle click).
-    pub(crate) fn toggle_media_play_pause(&self) {
-        self.pill.toggle_play_pause();
-    }
-
     /// A press on the folded pill that may become a swipe or a double tap: gesture controls on and media playing.
     /// Returns whether the press is tracked.
     pub(crate) fn gesture_begin(&mut self, at: (f64, f64), gestures: bool) -> bool {
@@ -561,9 +565,18 @@ impl Shell {
         self.gesture.cancel(crate::easing::now_ms());
     }
 
-    /// The middle click's squash (`PlayGestureMiddleClickFeedback`).
-    pub(crate) fn middle_feedback(&mut self) {
-        self.gesture.pulse(Pulse::Middle, crate::easing::now_ms());
+    /// The middle click: plays or pauses, at most once per media-action debounce shared with swipes and double taps
+    /// (C# `_lastMediaActionTime`). The squash (`PlayGestureMiddleClickFeedback`) shows only on the folded music pill
+    /// at rest.
+    pub(crate) fn middle_click(&mut self) {
+        let now = crate::easing::now_ms();
+        if !self.gesture.media_ready(now) {
+            return;
+        }
+        self.pill.toggle_play_pause();
+        if self.is_resting() && self.pill.music_shown() {
+            self.gesture.pulse(Pulse::Middle, now);
+        }
     }
 
     /// The wheel over the folded pill, `raw` in `WM_MOUSEWHEEL` units. Returns whether a frame is needed.
@@ -573,7 +586,7 @@ impl Shell {
             return false;
         }
         self.overlays
-            .compact_wheel(raw, &self.pill.media_source(), self.pill.compact_shown())
+            .compact_wheel(raw, &self.pill.media_source(), self.pill.music_shown())
     }
 
     /// A press on the folded pill makes the volume wheel ignore the next moments.
@@ -698,14 +711,14 @@ impl Shell {
             && !self.rt.is_expanded()
             && !self.rt.animating()
             && self.rt.wants_shown()
-            && self.pill.compact_shown();
+            && self.pill.music_shown();
         let copied = self
             .clip_events
             .try_iter()
             .any(|e| matches!(e, crate::clipboard_feed::FeedEvent::Captured(_)));
         if copied && !self.rt.is_expanded() && !self.rt.animating() && !covered {
             self.gesture.pulse(Pulse::ClipboardPeek, fx_now);
-            if self.pill.compact_shown() {
+            if self.pill.music_shown() {
                 self.fx.peek(fx_now);
             }
         }
@@ -785,7 +798,7 @@ impl Shell {
             pill_bridge.set_morph_radius(look.radius);
         }
         cx.ui.global::<MediaBridge<'_>>().set_cover_hold(morph_look.is_some());
-        let (pill_alpha, pill_scale) = self.pill_enter(fx_now, self.rt.is_expanded());
+        let (pill_alpha, pill_scale) = self.pill_enter(fx_now, self.rt.is_expanded(), o.content_alpha <= 0.01);
         bridge.set_pill_alpha(pill_alpha);
         bridge.set_pill_scale(pill_scale);
         let gesture_now = crate::easing::now_ms();
@@ -794,6 +807,11 @@ impl Shell {
         }
         let gesture_live = self.gesture.animating(gesture_now);
         let gesture = self.gesture.look(gesture_now);
+        let bounds = super::geometry::gesture_bounds(
+            &rect,
+            f64::from(gesture.dx),
+            (f64::from(gesture.sx), f64::from(gesture.sy)),
+        );
         bridge.set_gesture_dx(gesture.dx);
         bridge.set_gesture_sx(gesture.sx);
         bridge.set_gesture_sy(gesture.sy);
@@ -894,24 +912,26 @@ impl Shell {
             self.set_view(NotchView::Timer);
             wake = Wake::Frame;
         }
-        FrameOut { rect, wake }
+        FrameOut { rect, bounds, wake }
     }
 
     /// The folded content's entrance after a collapse (`CollapseNotch`): the music layout fades in after 180 ms over
     /// 220 ms (power-out 3), any other content over 400 ms with a spring zoom from 0.8. Returns opacity and scale.
     #[allow(clippy::cast_possible_truncation, reason = "opacity and scale fit in f32")]
-    fn pill_enter(&mut self, now: f64, expanded: bool) -> (f32, f32) {
+    fn pill_enter(&mut self, now: f64, expanded: bool, folded: bool) -> (f32, f32) {
         if expanded {
             self.collapsed_at = None;
-        } else if self.was_expanded {
+            self.was_expanded = true;
+        } else if self.was_expanded && folded {
+            // The entrance starts when the folded pill first shows, not when the collapse starts.
             self.collapsed_at = Some(now);
+            self.was_expanded = false;
         }
-        self.was_expanded = expanded;
         let Some(at) = self.collapsed_at else {
             return (1.0, 1.0);
         };
         let e = now - at;
-        let music = self.pill.compact_shown();
+        let music = self.pill.music_shown();
         let (delay, fade_ms) = if music { (180.0, 220.0) } else { (0.0, 400.0) };
         let alpha = Ease::PowerOut(3.0).apply((e - delay) / fade_ms);
         let scale = if music { 1.0 } else { 0.8 + 0.2 * Ease::Spring.apply(e / 400.0) };
