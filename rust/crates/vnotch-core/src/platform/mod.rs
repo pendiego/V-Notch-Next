@@ -42,14 +42,14 @@ pub use nav_tabs::{
 };
 pub use rules::{
     CoalescingPostDecision, CoalescingPostInput, FileIconExtensionFlags, FullscreenHidePolicy,
-    FullscreenType, MscIconParseResult, ScreenRect, WindowStyleFlags,
+    FullscreenType, MscIconParseResult, ScreenRect, StackWindowFacts, WindowStyleFlags,
     can_probe_local_filesystem_path, can_probe_local_filesystem_path_u16,
     classify_file_icon_extension, classify_file_icon_extension_u16, classify_fullscreen_rect,
-    compute_file_icon_evict_count, evaluate_coalescing_post, greeting_uses_english_handwriting,
-    greeting_uses_vietnamese, greeting_uses_vietnamese_u16, is_blocked_window_class,
-    is_blocked_window_class_u16, is_high_process_priority, is_high_process_priority_u16,
-    normalize_process_priority, parse_msc_icon_xml, parse_msc_icon_xml_u16,
-    should_hide_for_fullscreen_type,
+    classify_fullscreen_stack, compute_file_icon_evict_count, evaluate_coalescing_post,
+    greeting_uses_english_handwriting, greeting_uses_vietnamese, greeting_uses_vietnamese_u16,
+    is_blocked_window_class, is_blocked_window_class_u16, is_high_process_priority,
+    is_high_process_priority_u16, normalize_process_priority, parse_msc_icon_xml,
+    parse_msc_icon_xml_u16, should_hide_for_fullscreen_type,
 };
 pub use shell_state::{
     DisplayOwnership, FullscreenAutoHideState, FullscreenEvalOutput, FullscreenEvalParams,

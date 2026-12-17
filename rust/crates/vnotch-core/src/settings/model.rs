@@ -40,6 +40,8 @@ pub const DEFAULT_WINDOW_THEME: &str = "dark";
 pub const CURRENT_SETTINGS_VERSION: i32 = 15;
 /// The tab set of `NotchSettings::default()`: 1 added Controls, Notes, Battery and LocalSend to the C# tabs.
 pub const NAV_TABS_REVISION: i32 = 1;
+/// Bumped when fullscreen hiding became on by default: a file saved at an older revision gets both flags on once.
+pub const FULLSCREEN_HIDE_REVISION: i32 = 1;
 /// Default system battery identifier (`NotchSettings.SystemBatteryDeviceId`).
 pub const SYSTEM_BATTERY_DEVICE_ID: &str = "";
 /// Auto Bluetooth battery identifier (`NotchSettings.AutoBluetoothBatteryDeviceId`).
@@ -634,6 +636,10 @@ pub struct NotchSettings {
     /// gets the upgrade once. Kept apart from `SettingsVersion`, which matches the C# app.
     #[serde(default)]
     pub nav_tabs_revision: i32,
+    /// The newest fullscreen-hide default the file was upgraded to (`FULLSCREEN_HIDE_REVISION`); a file without it
+    /// gets both hide flags switched on once.
+    #[serde(default)]
+    pub fullscreen_hide_revision: i32,
     /// Clock widget face style.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub clock_page_style: String,
@@ -874,8 +880,8 @@ impl Default for NotchSettings {
             liquid_glass_custom: None,
             liquid_glass_preset: "custom".to_owned(),
             enable_dynamic_island_mode: false,
-            hide_on_exclusive_fullscreen: false,
-            hide_on_windowed_fullscreen: false,
+            hide_on_exclusive_fullscreen: true,
+            hide_on_windowed_fullscreen: true,
             enable_idle_auto_hide: false,
             idle_auto_hide_delay: 5000,
             show_music_notifications: true,
@@ -919,6 +925,7 @@ impl Default for NotchSettings {
                 "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend"
                     .to_owned(),
             nav_tabs_revision: NAV_TABS_REVISION,
+            fullscreen_hide_revision: FULLSCREEN_HIDE_REVISION,
             clock_page_style: "analog".to_owned(),
             process_priority: "Normal".to_owned(),
             gpu_preference: 0,
@@ -1016,6 +1023,7 @@ impl NotchSettings {
         self.calendar_refresh_minutes = self.calendar_refresh_minutes.clamp(5, 240);
         self.calendar_sources.get_or_insert_with(String::new);
         self.adopt_new_nav_tabs();
+        self.adopt_fullscreen_hide_default();
         self.ai_usage_codex_color =
             normalize_ai_usage_color(&self.ai_usage_codex_color, DEFAULT_CODEX_COLOR);
         self.ai_usage_claude_color =
@@ -1043,6 +1051,17 @@ impl NotchSettings {
             if EARLIER_DEFAULTS.contains(&tabs.as_str()) {
                 NEW.clone_into(tabs);
             }
+        }
+    }
+
+    fn adopt_fullscreen_hide_default(&mut self) {
+        if self.fullscreen_hide_revision >= FULLSCREEN_HIDE_REVISION {
+            return;
+        }
+        self.fullscreen_hide_revision = FULLSCREEN_HIDE_REVISION;
+        if !self.hide_on_exclusive_fullscreen && !self.hide_on_windowed_fullscreen {
+            self.hide_on_exclusive_fullscreen = true;
+            self.hide_on_windowed_fullscreen = true;
         }
     }
 
@@ -1408,6 +1427,7 @@ impl NotchSettings {
             && str_bytes_eq(&self.nav_tab_order, &o.nav_tab_order)
             && str_bytes_eq(&self.visible_nav_tabs, &o.visible_nav_tabs)
             && self.nav_tabs_revision == o.nav_tabs_revision
+            && self.fullscreen_hide_revision == o.fullscreen_hide_revision
             && str_bytes_eq(&self.clock_page_style, &o.clock_page_style)
             && str_bytes_eq(&self.process_priority, &o.process_priority)
             && str_bytes_eq(&self.ai_usage_codex_color, &o.ai_usage_codex_color)
@@ -1865,6 +1885,37 @@ mod tests {
                 .unwrap()
                 .theme,
             "nord"
+        );
+    }
+
+    #[test]
+    fn fullscreen_hide_defaults_on_and_upgrades_old_files_once() {
+        let flags = |json: &str| {
+            let s = NotchSettings::from_plain_json_str(json).unwrap();
+            (
+                s.hide_on_exclusive_fullscreen,
+                s.hide_on_windowed_fullscreen,
+            )
+        };
+        let fresh = NotchSettings::default();
+        assert!(fresh.hide_on_exclusive_fullscreen && fresh.hide_on_windowed_fullscreen);
+        assert_eq!(
+            flags(r#"{"HideOnExclusiveFullscreen":false,"HideOnWindowedFullscreen":false}"#),
+            (true, true)
+        );
+        assert_eq!(
+            flags(
+                r#"{"FullscreenHideRevision":1,"HideOnExclusiveFullscreen":false,"HideOnWindowedFullscreen":false}"#
+            ),
+            (false, false)
+        );
+        assert_eq!(
+            flags(r#"{"HideOnExclusiveFullscreen":true,"HideOnWindowedFullscreen":false}"#),
+            (true, false)
+        );
+        assert_eq!(
+            flags(r#"{"HideOnExclusiveFullscreen":false,"HideOnWindowedFullscreen":true}"#),
+            (false, true)
         );
     }
 

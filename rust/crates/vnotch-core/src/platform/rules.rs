@@ -564,6 +564,41 @@ pub fn classify_fullscreen_rect(
     }
 }
 
+/// Facts about one candidate top-level window on the notch's monitor, gathered top-down in Z-order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StackWindowFacts {
+    /// Visible bounds of the window.
+    pub bounds: ScreenRect,
+    /// Full rect of the window's monitor.
+    pub monitor_rect: ScreenRect,
+    /// Work area of the window's monitor.
+    pub work_rect: ScreenRect,
+    /// Style flags used by [`classify_fullscreen_rect`].
+    pub style: WindowStyleFlags,
+    /// Whether the window has `WS_EX_TOPMOST`.
+    pub topmost: bool,
+}
+
+/// Decides what covers the notch's monitor from eligible windows ordered top of Z-order first.
+///
+/// The first fullscreen window wins. A non-fullscreen window hides everything below it, so the walk stops
+/// with `None`, unless it is a topmost window smaller than the work area (a widget or overlay).
+#[must_use]
+pub fn classify_fullscreen_stack(
+    windows: impl IntoIterator<Item = StackWindowFacts>,
+) -> FullscreenType {
+    for w in windows {
+        let kind = classify_fullscreen_rect(w.bounds, w.monitor_rect, w.work_rect, w.style);
+        if kind != FullscreenType::None {
+            return kind;
+        }
+        if !w.topmost || rect_covers_area(w.bounds, w.work_rect, WORK_AREA_TOLERANCE_PX) {
+            return FullscreenType::None;
+        }
+    }
+    FullscreenType::None
+}
+
 /// Returns whether `kind` should hide the notch under `policy`.
 #[must_use]
 pub const fn should_hide_for_fullscreen_type(
@@ -663,6 +698,66 @@ mod tests {
             classify_fullscreen_rect(work, mon, work, WindowStyleFlags::default()),
             FullscreenType::Windowed
         );
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
+        ScreenRect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn stack_window(
+        bounds: ScreenRect,
+        style: WindowStyleFlags,
+        topmost: bool,
+    ) -> StackWindowFacts {
+        StackWindowFacts {
+            bounds,
+            monitor_rect: rect(0, 0, 2560, 1440),
+            work_rect: rect(0, 0, 2560, 1400),
+            style,
+            topmost,
+        }
+    }
+
+    #[test]
+    fn fullscreen_stack_decision() {
+        let game = stack_window(rect(0, 0, 2560, 1440), WindowStyleFlags::default(), false);
+        let widget = stack_window(rect(100, 100, 700, 500), WindowStyleFlags::default(), true);
+        let normal = stack_window(
+            rect(100, 100, 1200, 900),
+            WindowStyleFlags::default(),
+            false,
+        );
+        let captioned = WindowStyleFlags {
+            has_caption: true,
+            has_resize_frame: true,
+            is_maximized: true,
+        };
+        let maximized = stack_window(rect(0, 0, 2560, 1400), captioned, false);
+        let maximized_on_top = stack_window(rect(0, 0, 2560, 1400), captioned, true);
+
+        assert_eq!(classify_fullscreen_stack([game]), FullscreenType::Exclusive);
+        assert_eq!(
+            classify_fullscreen_stack([widget, game]),
+            FullscreenType::Exclusive
+        );
+        assert_eq!(
+            classify_fullscreen_stack([normal, game]),
+            FullscreenType::None
+        );
+        assert_eq!(
+            classify_fullscreen_stack([maximized, game]),
+            FullscreenType::None
+        );
+        assert_eq!(
+            classify_fullscreen_stack([maximized_on_top, game]),
+            FullscreenType::None
+        );
+        assert_eq!(classify_fullscreen_stack([]), FullscreenType::None);
     }
 
     proptest! {

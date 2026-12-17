@@ -14,7 +14,7 @@ use vnotch_core::privacy::indicator::{is_capture_overlay, is_capture_process_nam
 use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::{
-    fullscreen_classify_for_hwnd, fullscreen_detect_type, fullscreen_get_window_monitor,
+    fullscreen_classify_monitor_stack, fullscreen_detect_type, fullscreen_get_window_monitor,
 };
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT};
@@ -36,13 +36,10 @@ const CLASS_CAP: usize = 128;
 #[cfg(windows)]
 const PATH_CAP: usize = 512;
 
-/// The fullscreen class of the foreground window on the notch's monitor (C# `FullscreenDetector`).
 #[cfg(windows)]
-pub(crate) fn foreground_kind(notch: HWND) -> FullscreenType {
-    // SAFETY: a plain query for the foreground window handle.
-    let fg = unsafe { GetForegroundWindow() };
+pub(crate) fn covering_kind(notch: HWND) -> FullscreenType {
     let monitor = fullscreen_get_window_monitor(notch as isize);
-    fullscreen_classify_for_hwnd(fg as isize, notch as isize, monitor)
+    fullscreen_classify_monitor_stack(notch as isize, monitor)
 }
 
 /// Whether a screen-capture tool holds the foreground, the pointer or the capture keys right now, before the
@@ -131,9 +128,8 @@ pub fn fullscreen_wanted(cfg: &NotchSettings) -> bool {
     cfg.hide_on_exclusive_fullscreen || cfg.hide_on_windowed_fullscreen
 }
 
-/// The foreground window's fullscreen class relative to `notch`; this platform has no probe yet.
 #[cfg(not(windows))]
-pub(crate) fn foreground_kind(_notch: HWND) -> FullscreenType {
+pub(crate) fn covering_kind(_notch: HWND) -> FullscreenType {
     FullscreenType::None
 }
 

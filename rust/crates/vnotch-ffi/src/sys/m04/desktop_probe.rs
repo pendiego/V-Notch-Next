@@ -6,8 +6,9 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use vnotch_core::platform::{
-    FullscreenHidePolicy, FullscreenType, ScreenRect, WindowStyleFlags, classify_fullscreen_rect,
-    is_blocked_window_class_u16, should_hide_for_fullscreen_type,
+    FullscreenHidePolicy, FullscreenType, ScreenRect, StackWindowFacts, WindowStyleFlags,
+    classify_fullscreen_rect, classify_fullscreen_stack, is_blocked_window_class_u16,
+    should_hide_for_fullscreen_type,
 };
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -20,9 +21,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, GW_HWNDNEXT, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
-    GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowVisible, SW_SHOWMAXIMIZED, WINDOWPLACEMENT, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_THICKFRAME,
+    GetTopWindow, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_SHOWMAXIMIZED,
+    WINDOWPLACEMENT, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_THICKFRAME,
 };
 use windows_sys::core::BOOL;
 
@@ -175,6 +177,15 @@ pub fn fullscreen_detect_type(
     let Some(mon) = try_get_target_monitor_info(hwnd_raw, notch_monitor as HMONITOR) else {
         return FullscreenType::None;
     };
+    classify_fullscreen_rect(
+        to_screen_rect(bounds),
+        to_screen_rect(mon.rcMonitor),
+        to_screen_rect(mon.rcWork),
+        read_style_flags(hwnd_raw),
+    )
+}
+
+fn read_style_flags(hwnd: HWND) -> WindowStyleFlags {
     let mut placement = WINDOWPLACEMENT {
         length: u32::try_from(size_of::<WINDOWPLACEMENT>()).unwrap_or(44),
         flags: 0,
@@ -184,21 +195,80 @@ pub fn fullscreen_detect_type(
         rcNormalPosition: empty_rect(),
     };
     // SAFETY: `placement.length` is set to `sizeof(WINDOWPLACEMENT)`.
-    let is_maximized = unsafe { GetWindowPlacement(hwnd_raw, &raw mut placement) } != 0
+    let is_maximized = unsafe { GetWindowPlacement(hwnd, &raw mut placement) } != 0
         && placement.showCmd == SW_SHOWMAXIMIZED.cast_unsigned();
-    // SAFETY: `GetWindowLongW` safely reads window style bits for `hwnd_raw`.
-    let style = unsafe { GetWindowLongW(hwnd_raw, GWL_STYLE) }.cast_unsigned();
-    let style_flags = WindowStyleFlags {
+    // SAFETY: `GetWindowLongW` safely reads window style bits for `hwnd`.
+    let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) }.cast_unsigned();
+    WindowStyleFlags {
         has_caption: (style & WS_CAPTION) == WS_CAPTION,
         has_resize_frame: (style & WS_THICKFRAME) != 0,
         is_maximized,
-    };
-    classify_fullscreen_rect(
-        to_screen_rect(bounds),
-        to_screen_rect(mon.rcMonitor),
-        to_screen_rect(mon.rcWork),
-        style_flags,
+    }
+}
+
+fn stack_window_facts(
+    hwnd: HWND,
+    notch_hwnd: HWND,
+    notch_monitor: HMONITOR,
+    my_pid: u32,
+) -> Option<StackWindowFacts> {
+    let mut pid = 0u32;
+    // SAFETY: `pid` is a valid stack `u32` out-parameter.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &raw mut pid);
+    }
+    if pid == my_pid {
+        return None;
+    }
+    // SAFETY: `GetWindowLongW` safely reads extended style bits for any HWND.
+    let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) }.cast_unsigned();
+    if ((ex_style & WS_EX_TOOLWINDOW) != 0 && (ex_style & WS_EX_APPWINDOW) == 0)
+        || (ex_style & WS_EX_TRANSPARENT) != 0
+    {
+        return None;
+    }
+    let mon = try_get_target_monitor_info(hwnd, notch_monitor)?;
+    let bounds = is_candidate_fullscreen_window(hwnd, notch_hwnd)?;
+    Some(StackWindowFacts {
+        bounds: to_screen_rect(bounds),
+        monitor_rect: to_screen_rect(mon.rcMonitor),
+        work_rect: to_screen_rect(mon.rcWork),
+        style: read_style_flags(hwnd),
+        topmost: (ex_style & WS_EX_TOPMOST) != 0,
+    })
+}
+
+/// Classifies what covers `notch_monitor` right now by walking top-level windows from the top of the
+/// Z-order, independent of which window has focus.
+#[must_use]
+pub fn fullscreen_classify_monitor_stack(
+    notch_hwnd: isize,
+    notch_monitor: isize,
+) -> FullscreenType {
+    let notch_raw = notch_hwnd as HWND;
+    let monitor_raw = notch_monitor as HMONITOR;
+    let mut my_pid = 0u32;
+    // SAFETY: `my_pid` is a valid stack `u32` out-parameter.
+    unsafe {
+        GetWindowThreadProcessId(notch_raw, &raw mut my_pid);
+    }
+    let mut hwnds: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only pushes into `hwnds`, which outlives the call.
+    unsafe {
+        EnumWindows(Some(collect_top_level_proc), (&raw mut hwnds) as LPARAM);
+    }
+    classify_fullscreen_stack(
+        hwnds
+            .into_iter()
+            .filter_map(|hwnd| stack_window_facts(hwnd, notch_raw, monitor_raw, my_pid)),
     )
+}
+
+unsafe extern "system" fn collect_top_level_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: `lparam` points to the caller's `Vec<HWND>` for the duration of `EnumWindows`.
+    let list = unsafe { &mut *(lparam as *mut Vec<HWND>) };
+    list.push(hwnd);
+    1
 }
 
 const fn to_screen_rect(r: RECT) -> ScreenRect {

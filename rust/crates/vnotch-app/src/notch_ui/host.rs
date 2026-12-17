@@ -1361,7 +1361,7 @@ impl Host {
         };
         let now = Self::ticks();
         let kind = if policy.hide_on_exclusive || policy.hide_on_windowed {
-            autohide::foreground_kind(self.hwnd.get())
+            autohide::covering_kind(self.hwnd.get())
         } else {
             FullscreenType::None
         };
