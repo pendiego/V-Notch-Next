@@ -257,6 +257,14 @@ impl Shared {
     /// One tick: edge auto-scroll while a chip is held, and the landing's push and end. True when a frame is needed.
     pub(super) fn tick_chips(&self, b: &ClipboardBridge<'_>, now: Instant) -> bool {
         let mut local = self.local.borrow_mut();
+        if local.chips.drag.as_ref().is_some_and(|d| d.src >= self.page.slint_chip_count()) {
+            // The chip under the pointer is gone (the row shrank): end the drag instead of ticking on.
+            local.chips.drag = None;
+            local.chips.press = None;
+            drop(local);
+            clear_bridge(b);
+            return false;
+        }
         if let Some(drag) = local.chips.drag.as_mut() {
             let dt = now.duration_since(drag.frame).as_secs_f32().min(0.05);
             drag.frame = now;

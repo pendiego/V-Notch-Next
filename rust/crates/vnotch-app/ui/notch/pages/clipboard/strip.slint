@@ -723,6 +723,7 @@ component Card inherits Rectangle {
             }
             if e.kind == PointerEventKind.down {
                 dragged = false;
+                ClipboardBridge.card-press(root.index);
                 px = self.mouse-x;
                 py = self.mouse-y;
                 if root.actions && self.mouse-y >= 10px && self.mouse-y < 30px {

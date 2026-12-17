@@ -374,17 +374,20 @@ pub(super) fn push_view(
         b.set_focus(focus_index(view.focus));
     }
     if last.is_none_or(|l| l.chips != view.chips) {
-        b.set_chips(model(
-            view.chips
-                .iter()
-                .map(|c| ClipChip {
-                    label: c.label.as_str().into(),
-                    icon: path(c.icon),
-                    count: c.count.to_string().into(),
-                    selected: c.selected,
-                })
-                .collect(),
-        ));
+        // In place: a new model would destroy the chip under a held pointer and stall its drag.
+        let chips = view
+            .chips
+            .iter()
+            .map(|c| ClipChip {
+                label: c.label.as_str().into(),
+                icon: path(c.icon),
+                count: c.count.to_string().into(),
+                selected: c.selected,
+            })
+            .collect();
+        if let Some(fresh) = super::super::put_rows(&b.get_chips(), chips) {
+            b.set_chips(fresh);
+        }
     }
     if last.is_none_or(|l| l.items_text != view.items_text) {
         b.set_items_text(view.items_text.as_str().into());

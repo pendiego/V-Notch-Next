@@ -254,6 +254,8 @@ export global ClipboardBridge {
     // A press on the strip outside any card, in window DIPs (kind, button, x, y): handed to the shell like a press on
     // the notch body, so it collapses (or drags) the notch as on other pages.
     callback body-pointer(string, string, float, float);
+    // The button went down on card `index`: the callbacks of this press act on that card, not on a later occupant.
+    callback card-press(int);
     callback card-click(int);
     callback card-pin(int);
     callback card-more(int);

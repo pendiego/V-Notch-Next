@@ -86,6 +86,8 @@ struct Local {
     /// Index of the first card pushed and the entries of the cards pushed, to find a callback's card.
     first: usize,
     row_ids: Vec<EntryId>,
+    /// The card the button last went down on and the slot it was in: its release acts on that entry.
+    pressed_card: Option<(i32, EntryId)>,
     images: HashMap<ThumbKey, Option<Image>>,
     requested: HashSet<ThumbKey>,
     thumbs_rev: u32,
@@ -180,6 +182,15 @@ impl Shared {
         local.row_ids.get(k).copied()
     }
 
+    /// The card a press-bound callback acts on: the entry recorded when the button went down on slot `index`.
+    fn press_target(&self, index: i32) -> Option<EntryId> {
+        let pressed = self.local.borrow().pressed_card;
+        match pressed {
+            Some((slot, id)) if slot == index => Some(id),
+            _ => self.id_at(index),
+        }
+    }
+
     /// The page is shown or hidden. Hiding locks Private and drops everything that could show it, here and in the model.
     fn show(&self, shown: bool) {
         self.page.set_visible(shown);
@@ -195,6 +206,7 @@ impl Shared {
             local.details = None;
             local.last = None;
             local.row_ids.clear();
+            local.pressed_card = None;
             local.busy_until = None;
             local.chips = chip_reorder::Chips::default();
             local.mirrors = Default::default();
@@ -614,9 +626,16 @@ impl NotchPage for Clipboard {
             });
         });
         let l = link.clone();
+        b.on_card_press(move |i| {
+            l.run(|s, _| {
+                let id = s.id_at(i);
+                s.local.borrow_mut().pressed_card = id.map(|id| (i, id));
+            });
+        });
+        let l = link.clone();
         b.on_card_click(move |i| {
             l.run(|s, _| {
-                if let Some(id) = s.id_at(i) {
+                if let Some(id) = s.press_target(i) {
                     s.press(Hit::Card(id));
                 }
             });
@@ -624,7 +643,7 @@ impl NotchPage for Clipboard {
         let l = link.clone();
         b.on_card_pin(move |i| {
             l.run(|s, _| {
-                if let Some(id) = s.id_at(i) {
+                if let Some(id) = s.press_target(i) {
                     s.press(Hit::Pin(id));
                 }
             });
@@ -632,7 +651,7 @@ impl NotchPage for Clipboard {
         let l = link.clone();
         b.on_card_more(move |i| {
             l.run(|s, b| {
-                if let Some(id) = s.id_at(i) {
+                if let Some(id) = s.press_target(i) {
                     s.more(b, id);
                 }
             });
@@ -640,7 +659,7 @@ impl NotchPage for Clipboard {
         let l = link.clone();
         b.on_card_drag(move |i| {
             l.run(|s, _| {
-                if let Some(id) = s.id_at(i) {
+                if let Some(id) = s.press_target(i) {
                     s.page.slint_begin_drag_out(id);
                 }
             });
