@@ -103,10 +103,24 @@ impl MediaConfig {
             smart_crop: cfg.enable_smart_crop,
             subject_blur: cfg.enable_subject_blur,
             online_artwork: cfg.enable_online_artwork_lookup && !cfg.enable_local_only_mode,
-            canvas: crate::media_lyrics::network_allows(cfg, crate::media_canvas::FEATURE_CANVAS)
-                && cfg.enable_spotify_lyrics
-                && cfg.enable_online_lyrics,
+            canvas: Self::canvas_allowed(cfg),
             lyrics: LyricsConfig::from_settings(cfg),
+        }
+    }
+
+    fn canvas_allowed(cfg: &NotchSettings) -> bool {
+        crate::media_lyrics::network_allows(cfg, crate::media_canvas::FEATURE_CANVAS)
+            && cfg.enable_spotify_lyrics
+            && cfg.enable_online_lyrics
+    }
+
+    /// The config the feed may act on while the settings window previews unsaved changes: the network lookups
+    /// (Canvas) need both the preview and the saved settings to allow them, so cancelling cannot undo one already made.
+    #[must_use]
+    pub fn gated(preview: &NotchSettings, committed: &NotchSettings) -> Self {
+        Self {
+            canvas: Self::canvas_allowed(preview) && Self::canvas_allowed(committed),
+            ..Self::from_settings(preview)
         }
     }
 }
@@ -660,6 +674,8 @@ impl Worker {
                 host.set_browser_url_inspection(config.browser_url_inspection);
                 self.lyrics.configure(config.lyrics.clone());
                 self.canvas.configure(config.canvas);
+                let canvas = self.canvas.canvas();
+                update(&self.shared, |st| st.canvas = canvas);
                 self.config = config;
             }
             Command::LyricsVisible(visible) => {
@@ -992,5 +1008,29 @@ impl MediaFeed {
         if let Some(backend) = &self.backend {
             backend.post(command);
         }
+    }
+}
+
+#[cfg(test)]
+mod gated_tests {
+    use super::*;
+
+    fn canvas_on() -> NotchSettings {
+        NotchSettings {
+            enable_spotify_canvas: true,
+            allow_online_canvas: true,
+            spotify_canvas_consent_version: vnotch_core::settings::normalize::SPOTIFY_CANVAS_CONSENT_VERSION,
+            enable_spotify_lyrics: true,
+            enable_online_lyrics: true,
+            ..NotchSettings::default()
+        }
+    }
+
+    #[test]
+    fn canvas_lookups_need_the_preview_and_the_saved_settings() {
+        let (on, off) = (canvas_on(), NotchSettings::default());
+        assert!(MediaConfig::gated(&on, &on).canvas);
+        assert!(!MediaConfig::gated(&on, &off).canvas);
+        assert!(!MediaConfig::gated(&off, &on).canvas);
     }
 }
