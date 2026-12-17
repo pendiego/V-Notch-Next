@@ -552,6 +552,8 @@ pub(super) fn clear(b: &ClipboardBridge<'_>) {
     b.set_groups(model(Vec::<ClipGroup>::new()));
     b.set_chips(model(Vec::<ClipChip>::new()));
     b.set_panel(0);
+    // A hidden page copy must not keep a field focus: its Fields would call `focus()` in `init` and steal it.
+    b.set_focus(0);
     b.set_drop_hover(false);
     b.set_chip_dim(-1);
     b.set_drop_glow(0.0);
