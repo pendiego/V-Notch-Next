@@ -7,12 +7,13 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 #[cfg(windows)]
 use slint::{PhysicalPosition, WindowPosition};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
 
+use super::actions::ActionItem;
 use super::layout;
 use super::model::{Key, Mods, Spotlight, Tone};
 #[cfg(windows)]
@@ -45,6 +46,10 @@ struct Bar {
     rows: Rc<VecModel<SpotlightRow>>,
     /// `(rows revision, first row, end row)` the rows model was last filled for.
     shown: Cell<(u64, usize, usize)>,
+    /// The quick actions' rows, changed in place: a model replaced under the pointer drops the press on an action.
+    actions: Rc<VecModel<ActionRow>>,
+    /// `(rows revision, selected slot)` the quick actions' target row was last set for; `None` while the panel is shut.
+    actions_for: Cell<Option<(u64, Option<usize>)>>,
     /// `(width, height, top)` in device pixels of the window's clip: the window from `top` down.
     #[cfg(windows)]
     clip: Cell<(i32, i32, i32)>,
@@ -104,11 +109,15 @@ fn create() -> Result<Rc<Bar>, String> {
     model.attach()?;
     let rows = Rc::new(VecModel::default());
     view.set_rows(slint::ModelRc::from(Rc::clone(&rows)));
+    let actions = Rc::new(VecModel::default());
+    view.set_actions(ModelRc::from(Rc::clone(&actions)));
     let bar = Rc::new(Bar {
         view,
         model: RefCell::new(model),
         rows,
         shown: Cell::new((u64::MAX, 0, 0)),
+        actions,
+        actions_for: Cell::new(None),
         #[cfg(windows)]
         clip: Cell::new((0, 0, 0)),
         #[cfg(windows)]
@@ -265,9 +274,9 @@ fn place_window(bar: &Bar) {
     let (x, y) = target.corner(view.get_win_width(), margin);
     let scale = target.scale;
     let rest = ((x as f32 / scale) + margin, (y as f32 / scale) + margin);
-    let work = (target.work.left, target.work.top, target.work.right, target.work.bottom);
+    let monitor = (target.monitor.left, target.monitor.top, target.monitor.right, target.monitor.bottom);
     let notch = crate::notch_ui::screen_rect::current()
-        .filter(|n| morph::on_monitor((n.left + n.width / 2, n.top + n.height / 2), work))
+        .filter(|n| morph::on_monitor((n.left + n.width / 2, n.top + n.height / 2), monitor))
         .map(|n| NotchBody {
             left: n.left as f32 / scale,
             top: n.top as f32 / scale,
@@ -275,7 +284,7 @@ fn place_window(bar: &Bar) {
             height: n.height as f32 / scale,
             bottom_radius: n.bottom_radius,
         });
-    let plan = morph::plan(notch, rest, view.get_panel_width(), layout::SEARCH_H);
+    let plan = morph::plan(notch, rest, view.get_panel_width(), layout::SEARCH_H, margin);
     if let Ok(mut model) = bar.model.try_borrow_mut() {
         model.set_morph(plan);
     }
@@ -351,19 +360,19 @@ fn refresh(bar: &Bar) {
         Some((items, selected)) => {
             view.set_actions_open(true);
             view.set_action_selected(i32::try_from(selected).unwrap_or(0));
-            let rows: Vec<ActionRow> = items
-                .iter()
-                .map(|item| ActionRow {
-                    label: item.label.as_str().into(),
-                    glyph: item.glyph.to_string().into(),
-                })
-                .collect();
-            view.set_actions(ModelRc::new(VecModel::from(rows)));
-            if let Some(row) = model.target_row() {
-                view.set_actions_target(row_data(row, model.icon_image(&row.icon), usize::MAX, ""));
+            fill_actions(&bar.actions, items);
+            let target = (model.rows_rev(), model.selected_slot());
+            if bar.actions_for.get() != Some(target) {
+                bar.actions_for.set(Some(target));
+                if let Some(row) = model.target_row() {
+                    view.set_actions_target(row_data(row, model.icon_image(&row.icon), usize::MAX, ""));
+                }
             }
         }
-        None => view.set_actions_open(false),
+        None => {
+            bar.actions_for.set(None);
+            view.set_actions_open(false);
+        }
     }
     drop(model);
     #[cfg(windows)]
@@ -396,6 +405,25 @@ pub(super) fn set_texts(view: &SpotlightWindow) {
     view.set_placeholder(tr("spotlight.placeholder").into());
 }
 
+/// Makes `model` show `items`, touching only the rows that differ so the repeater keeps its row instances.
+fn fill_actions(model: &VecModel<ActionRow>, items: &[ActionItem]) {
+    let want = |item: &ActionItem| ActionRow {
+        label: item.label.as_str().into(),
+        glyph: item.glyph.to_string().into(),
+    };
+    while model.row_count() > items.len() {
+        model.remove(model.row_count() - 1);
+    }
+    for (i, item) in items.iter().enumerate() {
+        let row = want(item);
+        if i >= model.row_count() {
+            model.push(row);
+        } else if model.row_data(i).as_ref() != Some(&row) {
+            model.set_row_data(i, row);
+        }
+    }
+}
+
 /// Makes `model` show `rows`, the first of which is row `first` of the list, changing the rows in place so a row under
 /// the pointer keeps its hover state.
 pub(super) fn fill_rows(
@@ -405,8 +433,6 @@ pub(super) fn fill_rows(
     query: &str,
     icon_image: impl Fn(&Icon) -> Option<Image>,
 ) {
-    use slint::Model;
-
     for (i, row) in rows.iter().enumerate() {
         let data = row_data(row, icon_image(&row.icon), first + i, query);
         if i < model.row_count() {
