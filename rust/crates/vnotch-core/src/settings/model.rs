@@ -1059,8 +1059,10 @@ impl NotchSettings {
             return;
         }
         self.fullscreen_hide_revision = FULLSCREEN_HIDE_REVISION;
-        self.hide_on_exclusive_fullscreen = true;
-        self.hide_on_windowed_fullscreen = true;
+        if !self.hide_on_exclusive_fullscreen && !self.hide_on_windowed_fullscreen {
+            self.hide_on_exclusive_fullscreen = true;
+            self.hide_on_windowed_fullscreen = true;
+        }
     }
 
     fn clamp_translation_bounds(&mut self) {
@@ -1906,6 +1908,14 @@ mod tests {
                 r#"{"FullscreenHideRevision":1,"HideOnExclusiveFullscreen":false,"HideOnWindowedFullscreen":false}"#
             ),
             (false, false)
+        );
+        assert_eq!(
+            flags(r#"{"HideOnExclusiveFullscreen":true,"HideOnWindowedFullscreen":false}"#),
+            (true, false)
+        );
+        assert_eq!(
+            flags(r#"{"HideOnExclusiveFullscreen":false,"HideOnWindowedFullscreen":true}"#),
+            (false, true)
         );
     }
 
