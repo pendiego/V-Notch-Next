@@ -20,8 +20,6 @@ pub fn is_glass_style(style: &str) -> bool {
 /// An `RGBA` colour, 8 bits per channel, not premultiplied.
 pub type Rgba = (u8, u8, u8, u8);
 
-/// The body never gets more transparent than this, so the pages' text stays readable over bright windows.
-pub const MIN_BODY_ALPHA: f64 = 0.25;
 /// Tint of a desaturated glass body (a mid grey with the notch's slight blue).
 const GREY_TINT: (u8, u8, u8) = (60, 60, 66);
 /// How far `saturation` of `1` pulls the body toward its tint.
@@ -83,7 +81,7 @@ pub fn look(cfg: &NotchSettings, accent: (u8, u8, u8)) -> Option<GlassLook> {
     let fill_alpha = if crate::glass_backdrop::is_live() {
         0
     } else {
-        byte(g.opacity.clamp(MIN_BODY_ALPHA, 1.0) * 255.0)
+        byte(g.opacity.clamp(0.0, 1.0) * 255.0)
     };
     let fill = (
         byte(mix(level, tint.0, strength)),
@@ -182,14 +180,14 @@ mod tests {
     }
 
     #[test]
-    fn opacity_sets_the_body_alpha_but_never_below_the_legibility_floor() {
+    fn opacity_sets_the_body_alpha_over_the_whole_slider_range() {
         let mut s = glass();
         s.liquid_glass.opacity = 1.0;
         assert_eq!(look(&s, ACCENT).unwrap().fill.3, 255);
         s.liquid_glass.opacity = 0.5;
         assert_eq!(look(&s, ACCENT).unwrap().fill.3, 128);
         s.liquid_glass.opacity = 0.0;
-        assert_eq!(look(&s, ACCENT).unwrap().fill.3, 64);
+        assert_eq!(look(&s, ACCENT).unwrap().fill.3, 0);
     }
 
     #[test]
