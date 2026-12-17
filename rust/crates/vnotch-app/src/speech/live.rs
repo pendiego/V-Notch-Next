@@ -82,6 +82,26 @@ pub(super) fn end() {
     *state() = None;
 }
 
+/// Each update a level keeps at least this fraction of the previous one, so the bars sink smoothly.
+#[cfg(windows)]
+pub(super) const DECAY: f32 = 0.92;
+
+/// Root mean square of `chunk`, `0` when it is empty.
+#[cfg(windows)]
+pub(super) fn rms(chunk: &[f32]) -> f32 {
+    if chunk.is_empty() {
+        0.0
+    } else {
+        (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt()
+    }
+}
+
+/// Bar height `0..=1` for an RMS. Speech sits around 0.02-0.1 RMS; the square root lifts quiet voices into view.
+#[cfg(windows)]
+pub(super) fn bar_level(rms: f32) -> f32 {
+    (rms * 12.0).sqrt().min(1.0)
+}
+
 #[cfg(windows)]
 pub(super) struct Meter {
     level: f32,
@@ -104,13 +124,7 @@ impl Meter {
 
     /// Takes the samples captured since the last call (possibly none) and returns the bars' levels.
     pub(super) fn feed(&mut self, chunk: &[f32]) -> [f32; 3] {
-        let rms = if chunk.is_empty() {
-            0.0
-        } else {
-            (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt()
-        };
-        // Speech sits around 0.02-0.1 RMS; the square root lifts quiet voices into view.
-        self.level = (rms * 12.0).sqrt().min(1.0).max(self.level * 0.92);
+        self.level = bar_level(rms(chunk)).max(self.level * DECAY);
         if self.pushed.elapsed() >= Self::STEP {
             self.history = [self.level, self.history[0]];
             self.pushed = Instant::now();

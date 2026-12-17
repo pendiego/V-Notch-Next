@@ -100,6 +100,7 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static MONITORS: Slot<MonitorInfo> = Slot::new();
 static CAMERAS: Slot<WebcamDeviceInfo> = Slot::new();
 static AUDIO: Slot<AudioDeviceInfo> = Slot::new();
+static MICS: Slot<AudioDeviceInfo> = Slot::new();
 static BATTERY: Slot<BluetoothBatteryDevice> = Slot::new();
 
 /// The newest enumeration of one device kind; `None` until the first one completes.
@@ -146,6 +147,7 @@ fn enumerate_all() {
         scope.spawn(publish_monitors);
         scope.spawn(publish_cameras);
         scope.spawn(publish_audio);
+        scope.spawn(publish_mics);
         scope.spawn(publish_battery);
     });
 }
@@ -156,6 +158,7 @@ fn enumerate_all() {
     MONITORS.publish(Vec::new());
     CAMERAS.publish(Vec::new());
     AUDIO.publish(Vec::new());
+    MICS.publish(Vec::new());
     BATTERY.publish(Vec::new());
     request_repaint();
 }
@@ -188,6 +191,18 @@ fn publish_audio() {
                 &format!("enumeration failed: 0x{hr:08X}"),
             );
             AUDIO.publish(Vec::new());
+        }
+    }
+    request_repaint();
+}
+
+#[cfg(windows)]
+fn publish_mics() {
+    match enumerate_devices(1) {
+        Ok(devices) => MICS.publish(devices),
+        Err(hr) => {
+            log::error("SETTINGS-MIC", &format!("enumeration failed: 0x{hr:08X}"));
+            MICS.publish(Vec::new());
         }
     }
     request_repaint();
@@ -394,6 +409,25 @@ fn audio_choices(settings: &NotchSettings) -> Vec<Choice> {
         keep_saved(
             &mut out,
             &settings.visualizer_audio_device_id,
+            false,
+            "settings.visualizerAudio.unavailable",
+        );
+    }
+    out
+}
+
+/// The empty id is the default microphone, which is the first option, so the saved value shows as is.
+pub(super) fn mic_choices(settings: &NotchSettings) -> Vec<Choice> {
+    let mut out = vec![Choice::new("", tr("settings.speech.mic.default"))];
+    if let Some(devices) = MICS.read() {
+        out.extend(
+            devices
+                .iter()
+                .map(|d| Choice::new(d.id.clone(), d.friendly_name.clone())),
+        );
+        keep_saved(
+            &mut out,
+            &settings.speech_to_text_microphone,
             false,
             "settings.visualizerAudio.unavailable",
         );

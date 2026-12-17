@@ -241,7 +241,7 @@ fn sample_recording() -> Option<Vec<f32>> {
 #[test]
 #[ignore = "opens the default microphone"]
 fn microphone_records() {
-    let capture = mic::Capture::open();
+    let capture = mic::Capture::open("", 1.0);
     let Ok(capture) = capture else {
         panic!("microphone: {:?}", capture.err());
     };
