@@ -243,6 +243,13 @@ swap-icon := Timer {
         width: 246px;
         height: 62px;
         clip: true;
+        // ds-allow: CountdownDisplayPanel gradient of the original
+        background: @linear-gradient(180deg, #0b0b0bf2 0%, #050505f7 100%);
+        // ds-allow: CountdownDisplayPanel radius of the original
+        border-radius: 13px;
+        border-width: Midnight.bw;
+        // ds-allow: CountdownDisplayPanel border of the original
+        border-color: #ffffff22;
         if look.digits-visible: Rectangle {
             x: 4px;
             y: 6px + look.digits-dy;

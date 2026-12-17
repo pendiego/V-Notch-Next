@@ -12,7 +12,7 @@ Where the port made a deliberate token choice (accent follows the theme, not fix
 | Timer progress | 3px, fill gradient `#FF9F0A`→`#FF6B00`, 5px glowing head dot (`#FFC24A`, glow blur 8) | flat accent, no head | gradient + glowing head dot while progress>0 | done |
 | Timer/calendar card edge | bar border 1px `#18FFFFFF` | none | 1px `hair` on both cards | done |
 | Timer layout | single 58px bar: reset 40, start 46, display 46 (28 bold tabular), stepper 34x46 | two 270x218 cards (countdown + month), chips, volume row | different composition by design (Midnight board); hit-test coordinates of `widgets/timer_page.rs` are tied to it | not changed, design divergence |
-| Timer display panel | gradient `#F20B0B0B`→`#F7050505`, radius 13, border `#22FFFFFF` | digits on card | would need a layout rewrite of the model's hit coordinates | missing / risky |
+| Timer display panel | gradient `#F20B0B0B`→`#F7050505`, radius 13, border `#22FFFFFF` | digits on card | the clipped 246x62 digits box now carries the gradient, radius 13 and border; no coordinates changed | done |
 | Timer digit roll | `NumberFlowText` | `FlowRow` roll (`flow.rs`) | already ported | ok |
 | Timer completion pill | restart/dismiss discs | `TimerCompletionPill` | ported | ok |
 | White noise chips | `WhiteNoiseStrip.xaml.cs`: hover fade 180, label scale 1.03/0.93, sliding accent pill with morph | `timer_page.rs` chip motion + selection pill | already ported (`CHIP_FADE`, `CHIP_SLIDE`) | ok |
