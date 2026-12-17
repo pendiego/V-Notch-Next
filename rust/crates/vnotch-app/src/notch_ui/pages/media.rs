@@ -1064,6 +1064,15 @@ impl State {
     }
 }
 
+/// The page width: C# `SyncExpandedMediaWidth` (480, or 328 with no widget while no lyrics show).
+fn expanded_width(slot: Slot, lyrics_active: bool) -> f64 {
+    vnotch_core::platform::compute_expanded_width(vnotch_core::platform::ExpandedWidthFlags {
+        is_no_widget_mode: slot == Slot::Hidden,
+        is_lyrics_active: lyrics_active,
+        is_music_expanded: false,
+    })
+}
+
 /// The page box `(width, height)` the shell gave the page, in DIPs.
 fn page_size(ui: &NotchWindow) -> (f32, f32) {
     let bridge = ui.global::<NotchBridge<'_>>();
@@ -1170,8 +1179,8 @@ impl NotchPage for Media {
     }
 
     fn size(&self, island: bool) -> (f64, f64) {
-        let (w, h) = crate::widgets::notch_chrome::page_size(self.view(), island);
-        (w, h + EXTRA_HEIGHT)
+        let (_, h) = crate::widgets::notch_chrome::page_size(self.view(), island);
+        (expanded_width(self.slot, self.lyrics.active()), h + EXTRA_HEIGHT)
     }
 
     #[allow(clippy::too_many_lines, reason = "one hook per bridge callback")]
