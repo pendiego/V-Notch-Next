@@ -227,6 +227,7 @@ pub fn apply() -> Result<(), String> {
     }
     log::info("SETTINGS", "saved");
     // The committed settings changed, which gates what the monitors may query: tell the windows.
+    republish(live);
     notify(live);
     Ok(())
 }
@@ -263,6 +264,7 @@ pub fn apply_change(change: impl Fn(&mut NotchSettings)) -> Result<(), String> {
     if let Some(session) = lock(&live.session).as_mut() {
         session.commit(&committed);
     }
+    republish(live);
     notify(live);
     Ok(())
 }
@@ -326,6 +328,13 @@ pub fn stage_preset(previewed: &NotchSettings, rollback: bool) {
 #[must_use]
 pub fn preset_status(snapshot: &NotchSettings) -> Option<PresetSessionState> {
     with_store(|file| file.preset_status(snapshot))
+}
+
+/// Swaps in a fresh `Arc` of the same values: consumers that cache by `Arc::ptr_eq` re-read the committed
+/// baseline (what gates the monitors) after a save, which changes no live value.
+fn republish(live: &Live) {
+    let mut current = live.current.write().unwrap_or_else(PoisonError::into_inner);
+    *current = Arc::new((**current).clone());
 }
 
 #[cfg(windows)]
