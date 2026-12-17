@@ -15,8 +15,10 @@ const DRAG_DAMPING: f64 = 0.3;
 const DRAG_MAX: f64 = 20.0;
 /// The release spring (`AnimateGestureSnapBack`).
 const SNAP_MS: f64 = 350.0;
-/// Two swipes closer than this are ignored (`_lastMediaActionTime`).
+/// Two swipes or double taps closer than this are ignored (`_lastMediaActionTime`).
 pub(crate) const ACTION_DEBOUNCE_MS: f64 = 500.0;
+/// The middle click checks the same timestamp against this shorter gap (`TogglePlayPauseInstantAsync`).
+pub(crate) const MIDDLE_DEBOUNCE_MS: f64 = 250.0;
 /// The first swipe is allowed at once: the core's cooldown reads "time since the last swipe".
 const NEVER_MS: f64 = 1e9;
 
@@ -292,12 +294,23 @@ mod tests {
         let _ = fx.moved((30.0, 0.0), 0.0);
         assert!((f64::from(fx.look(0.0).dx) - 9.0).abs() < 1e-3);
     }
+
+    #[test]
+    fn middle_click_uses_the_shorter_gap_on_the_shared_timestamp() {
+        let mut fx = GestureFx::default();
+        assert!(fx.media_ready(0.0, ACTION_DEBOUNCE_MS));
+        assert!(!fx.media_ready(300.0, ACTION_DEBOUNCE_MS));
+        assert!(fx.media_ready(300.0, MIDDLE_DEBOUNCE_MS));
+        assert!(!fx.media_ready(400.0, MIDDLE_DEBOUNCE_MS));
+        assert!(!fx.media_ready(700.0, ACTION_DEBOUNCE_MS));
+    }
 }
 
 impl GestureFx {
-    /// Whether a media action may run now: at most one per 500 ms across swipes and double taps.
-    pub(crate) fn media_ready(&mut self, now: f64) -> bool {
-        if self.last_media_ms.is_some_and(|t| now - t < ACTION_DEBOUNCE_MS) {
+    /// Whether a media action may run now: at most one per `debounce_ms` since the last one, a timestamp shared by
+    /// swipes, double taps ([`ACTION_DEBOUNCE_MS`]) and the middle click ([`MIDDLE_DEBOUNCE_MS`]).
+    pub(crate) fn media_ready(&mut self, now: f64, debounce_ms: f64) -> bool {
+        if self.last_media_ms.is_some_and(|t| now - t < debounce_ms) {
             return false;
         }
         self.last_media_ms = Some(now);

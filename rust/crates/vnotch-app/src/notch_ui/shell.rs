@@ -17,7 +17,7 @@ use super::overlay::{Overlays, PushIn, StepIn};
 use super::pages::{self, NotchPage, PageCx};
 use super::pill::{PillIn, PillModel};
 use super::pill_cx::PillCx;
-use super::pill_gesture::{GestureFx, Outcome, Pulse};
+use super::pill_gesture::{ACTION_DEBOUNCE_MS, GestureFx, MIDDLE_DEBOUNCE_MS, Outcome, Pulse};
 use super::pill_hover::Fx;
 use super::thumb_morph::{self, ThumbMorph};
 use crate::visualizer_math::{THUMB_RADIUS, THUMB_SIZE};
@@ -536,7 +536,7 @@ impl Shell {
         match outcome {
             Outcome::Next | Outcome::Previous => {
                 self.gesture.swipe_feedback(outcome == Outcome::Next, now);
-                if self.gesture.media_ready(now) {
+                if self.gesture.media_ready(now, ACTION_DEBOUNCE_MS) {
                     self.pill.skip(outcome == Outcome::Next);
                 }
             }
@@ -553,7 +553,7 @@ impl Shell {
         let outcome = self.gesture.end(at, now);
         if outcome == Outcome::DoubleTap {
             self.gesture.pulse(Pulse::DoubleTap, now);
-            if self.gesture.media_ready(now) {
+            if self.gesture.media_ready(now, ACTION_DEBOUNCE_MS) {
                 self.pill.toggle_play_pause();
             }
         }
@@ -570,7 +570,7 @@ impl Shell {
     /// at rest.
     pub(crate) fn middle_click(&mut self) {
         let now = crate::easing::now_ms();
-        if !self.gesture.media_ready(now) {
+        if !self.gesture.media_ready(now, MIDDLE_DEBOUNCE_MS) {
             return;
         }
         self.pill.toggle_play_pause();
