@@ -208,9 +208,14 @@ export component TranslationWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    // Rust resizes the window to `total-h` (see `resized`); these are the size of an empty result.
-    width: 612px;
-    height: 424px;
+    // The panel plus its margin; the height follows `total-h` as the result card morphs (a fixed `height` would pin
+    // the native window at 424 and clip the grown card). Rust also resizes the window to it (see `resized`).
+    preferred-width: 612px;
+    min-width: 612px;
+    max-width: 612px;
+    preferred-height: root.total-h;
+    min-height: root.total-h;
+    max-height: root.total-h;
     default-font-family: Midnight.font;
 
     // The transparent margin that holds the drop shadow (C# `PopupSurface` Margin 26).
