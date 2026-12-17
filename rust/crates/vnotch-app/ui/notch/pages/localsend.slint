@@ -24,7 +24,7 @@ export global LocalSendBridge {
     in property <string> message;
     in property <string> hint;
     in property <string> address-hint;
-    // The pairing QR (state 1 only); `qr-on` is false when there is no URL to show.
+    // The pairing QR (searching and ready); `qr-on` is false when there is no URL to show.
     in property <bool> qr-on;
     in property <image> qr;
     in property <string> button-label;
@@ -51,7 +51,9 @@ export global LocalSendBridge {
     in property <string> drop-label;
     in property <string> refresh-icon;
     // The device tile row; `localsend.rs` reads it to hit-test a drop's release point.
-    out property <length> tile-top: 72px;
+    // The room the QR takes above the tiles and the rows under them.
+    out property <length> qr-block: root.state == 3 && root.qr-on ? 120px : 0px;
+    out property <length> tile-top: 72px + root.qr-block;
     out property <length> tile-height: 82px;
     out property <length> tile-gap: 8px;
     // The wheel moved: positive is up (previous page).
@@ -522,7 +524,7 @@ export component LocalSendPage {
             fill: Ls.teal;
         }
     }
-    if LocalSendBridge.state == 1 && LocalSendBridge.qr-on: Rectangle {
+    if (LocalSendBridge.state == 1 || LocalSendBridge.state == 3) && LocalSendBridge.qr-on: Rectangle {
         x: Midnight.pad;
         y: 68px;
         width: 112px;
@@ -580,6 +582,20 @@ export component LocalSendPage {
         vertical-alignment: top;
     }
 
+    if LocalSendBridge.state == 3 && LocalSendBridge.qr-on: Text {
+        x: Midnight.pad + 128px;
+        y: 70px;
+        width: root.width - Midnight.pad * 2 - 128px;
+        height: 100px;
+        text: LocalSendBridge.address-hint;
+        wrap: word-wrap;
+        overflow: elide;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        vertical-alignment: top;
+    }
+
     // Ready: the device tiles, four to a page.
     for d[i] in LocalSendBridge.devices: Tile {
         x: Midnight.pad + i * (root.inner + LocalSendBridge.tile-gap) / 4;
@@ -595,7 +611,7 @@ export component LocalSendPage {
     }
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: LsButton {
         x: Midnight.pad;
-        y: 162px;
+        y: 162px + LocalSendBridge.qr-block;
         width: 148px;
         height: 32px;
         kind: 0;
@@ -607,7 +623,7 @@ export component LocalSendPage {
     }
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: LsButton {
         x: Midnight.pad + 156px;
-        y: 162px;
+        y: 162px + LocalSendBridge.qr-block;
         width: 140px;
         height: 32px;
         kind: 1;
@@ -619,7 +635,7 @@ export component LocalSendPage {
     }
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: Text {
         x: Midnight.pad + 308px;
-        y: 162px;
+        y: 162px + LocalSendBridge.qr-block;
         width: root.inner - 308px;
         height: 32px;
         text: LocalSendBridge.action-hint;
@@ -633,7 +649,7 @@ export component LocalSendPage {
 
     if root.ready: zone := Rectangle {
         x: Midnight.pad;
-        y: LocalSendBridge.drag-active ? 160px : 164px;
+        y: (LocalSendBridge.drag-active ? 160px : 164px) + LocalSendBridge.qr-block;
         width: root.inner;
         height: 38px;
         border-radius: Midnight.r-sm;
@@ -672,7 +688,7 @@ export component LocalSendPage {
         property <bool> sending: LocalSendBridge.transfer-progress >= 0;
         property <length> side: LocalSendBridge.transfer-cancelable ? 92px : 44px;
         x: Midnight.pad;
-        y: 160px;
+        y: 160px + LocalSendBridge.qr-block;
         width: root.inner;
         height: 38px;
         border-radius: Midnight.r-sm;

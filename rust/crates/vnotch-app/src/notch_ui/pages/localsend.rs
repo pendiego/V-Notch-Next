@@ -457,14 +457,14 @@ impl LocalSend {
         bridge.set_state(state);
         bridge.set_message(text(message));
         bridge.set_hint(text(hint));
-        bridge.set_address_hint(if snap.status == Status::Searching && !snap.address.is_empty() {
+        bridge.set_address_hint(if matches!(snap.status, Status::Searching | Status::Ready) && !snap.address.is_empty() {
             i18n::tr("localsend.addressHint")
                 .replace("{0}", &snap.address)
                 .into()
         } else {
             SharedString::new()
         });
-        let qr = if snap.status == Status::Searching { self.qr_image(&snap.pair_url) } else { None };
+        let qr = if matches!(snap.status, Status::Searching | Status::Ready) { self.qr_image(&snap.pair_url) } else { None };
         bridge.set_qr_on(qr.is_some());
         if let Some(img) = qr {
             bridge.set_qr(img);
