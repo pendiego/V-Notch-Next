@@ -201,7 +201,9 @@ pub struct Spotlight {
     engine: Option<Engine>,
     #[cfg(windows)]
     queue: Option<Arc<EventQueue<SpotlightEvent>>>,
-    outcomes: Option<Mailbox<Outcome>>,
+    outcomes: Option<Mailbox<(u64, Outcome)>>,
+    /// Counts opens; an outcome of an earlier session (a launch that outlived its bar) is dropped.
+    session: u64,
     icons: Option<Icons>,
 }
 
@@ -233,12 +235,13 @@ impl Spotlight {
             hide_requested: false,
             closing: false,
             actions: None,
-            morph: morph::plan(None, (0.0, 0.0), layout::PANEL_W, layout::SEARCH_H),
+            morph: morph::plan(None, (0.0, 0.0), layout::PANEL_W, layout::SEARCH_H, 0.0),
             rows_rev: 0,
             engine: None,
             #[cfg(windows)]
             queue: None,
             outcomes: None,
+            session: 0,
             icons: None,
         };
         bar.apply_settings(settings);
@@ -283,7 +286,8 @@ impl Spotlight {
         self.status = None;
         self.pending = false;
         self.debounce.cancel();
-        self.activated = false;
+        // Reopening during the close keeps the focus the window already had: no new focus event comes.
+        self.activated &= self.closing;
         self.rows_current = false;
         self.pending_launch = None;
         self.shake_at = f64::NEG_INFINITY;
@@ -295,6 +299,10 @@ impl Spotlight {
         }
         self.closing = false;
         self.open_anim.retarget(now_ms(), 1.0, MORPH_MS);
+        self.session += 1;
+        if let Some(engine) = &self.engine {
+            engine.begin_session(self.session);
+        }
         self.send_query("");
     }
 
@@ -439,6 +447,8 @@ impl Spotlight {
 
     /// Moves the list's selection with `change`, then disarms a confirmation the selection left.
     fn move_list(&mut self, change: impl FnOnce(&mut List)) {
+        // Quick actions were built for the row that was selected.
+        self.actions = None;
         change(&mut self.list);
         self.sync_gate();
     }
@@ -486,9 +496,15 @@ impl Spotlight {
         &self.published_query
     }
 
+    /// Whether the rows answer an older query than the typed one, so acting on the selected row would act on the wrong
+    /// result.
+    fn rows_stale(&self) -> bool {
+        !self.rows_current && self.pending && !self.query.trim().is_empty()
+    }
+
     /// Runs the selected row, or arms its confirmation when the action is destructive.
     fn activate(&mut self, reveal: bool) {
-        if !self.rows_current && self.pending && !self.query.trim().is_empty() {
+        if self.rows_stale() {
             // The rows answer an older query: wait for the current one instead of running a stale row.
             self.pending_launch = Some(self.query.clone());
             return;
@@ -517,6 +533,9 @@ impl Spotlight {
 
     /// Opens the quick actions of the selected row. Returns whether the key was used: there is a row to act on.
     fn open_actions(&mut self) -> bool {
+        if self.rows_stale() {
+            return false;
+        }
         let Some(row) = self.selected_row() else {
             return false;
         };
@@ -587,6 +606,12 @@ impl Spotlight {
     /// Does `kind` on the selected row. Shortcuts and the panel share this; an action the row does not offer is
     /// ignored, except that Elevated falls back to a plain launch (a Store app cannot take `runas`).
     fn run_action(&mut self, kind: ActionKind) {
+        if kind == ActionKind::Open || !self.rows_stale() {
+            self.run_action_now(kind);
+        }
+    }
+
+    fn run_action_now(&mut self, kind: ActionKind) {
         let Some(row) = self.selected_row().cloned() else {
             self.no_target();
             return;
@@ -608,7 +633,7 @@ impl Spotlight {
             }
             (ActionKind::CopyPath, _, Some(path)) if self.offers(kind) => self.copy_value(&path),
             (ActionKind::Copy, _, Some(value)) => self.copy_value(&value),
-            (ActionKind::Pin | ActionKind::Unpin, Some(item), _) => {
+            (ActionKind::Pin | ActionKind::Unpin, Some(item), _) if self.offers(kind) => {
                 if let Some(engine) = &self.engine {
                     engine.pin(item, kind == ActionKind::Pin);
                 }
@@ -683,8 +708,10 @@ impl Spotlight {
             }
         }
         let outcomes = self.outcomes.as_ref().map_or_else(Vec::new, Mailbox::take);
-        for outcome in outcomes {
-            self.on_outcome(outcome);
+        for (session, outcome) in outcomes {
+            if session == self.session {
+                self.on_outcome(outcome);
+            }
         }
         if self.icons.as_ref().is_some_and(Icons::drain) {
             self.rows_rev += 1;
@@ -1159,5 +1186,44 @@ mod tests {
         b.open_actions();
         let kinds: Vec<_> = b.actions().expect("open").0.iter().map(|a| a.kind).collect();
         assert_eq!(kinds, [ActionKind::Open, ActionKind::Unpin]);
+    }
+
+    fn app_row(b: &mut Spotlight) {
+        use vnotch_core::spotlight::SpotlightResultKind::Application;
+        b.edited("x");
+        b.set_results(vec![SpotlightSearchItem::new("a", Application, "App", "shell:AppsFolder\\A")], true, "x");
+    }
+
+    #[test]
+    fn moving_the_selection_closes_the_quick_actions() {
+        let mut b = bar();
+        app_row(&mut b);
+        assert!(b.open_actions());
+        assert!(b.key(Key::Home, CTRL));
+        assert!(b.actions().is_none());
+    }
+
+    #[test]
+    fn row_actions_wait_for_the_rows_of_the_current_query() {
+        let mut b = bar();
+        app_row(&mut b);
+        b.edited("xy");
+        assert!(!b.open_actions());
+        b.run_action(ActionKind::CopyPath);
+        assert!(!b.take_hide());
+    }
+
+    #[test]
+    fn an_outcome_of_an_earlier_session_is_dropped() {
+        let mut b = bar();
+        b.open(&NotchSettings::default());
+        let outcomes = Mailbox::new(null_mut());
+        b.outcomes = Some(outcomes.clone());
+        outcomes.post((b.session - 1, Outcome::Done));
+        b.tick();
+        assert!(!b.take_hide());
+        outcomes.post((b.session, Outcome::Done));
+        b.tick();
+        assert!(b.take_hide());
     }
 }

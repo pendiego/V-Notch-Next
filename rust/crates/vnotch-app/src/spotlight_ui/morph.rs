@@ -39,10 +39,19 @@ const FALLBACK_H: f32 = 0.82;
 const FALLBACK_RADIUS: f32 = 10.0;
 
 /// The morph of a panel resting at `(left, top)` and `panel_width` wide whose first height is `first_height`, from
-/// `notch` when there is one.
+/// `notch` when there is one. The window reaches `margin` past the panel's sides and, as far as the plan asks, above
+/// it; a notch that is not above the bar or sticks out sideways is out of reach, and the panel grows in place.
 #[must_use]
-pub fn plan(notch: Option<NotchBody>, (left, top): (f32, f32), panel_width: f32, first_height: f32) -> Plan {
-    let Some(n) = notch else {
+pub fn plan(
+    notch: Option<NotchBody>,
+    (left, top): (f32, f32),
+    panel_width: f32,
+    first_height: f32,
+    margin: f32,
+) -> Plan {
+    let reachable =
+        |n: &NotchBody| n.top <= top && n.left >= left - margin && n.left + n.width <= left + panel_width + margin;
+    let Some(n) = notch.filter(reachable) else {
         return Plan {
             from_notch: false,
             dx: 0.0,
@@ -65,12 +74,12 @@ pub fn plan(notch: Option<NotchBody>, (left, top): (f32, f32), panel_width: f32,
     }
 }
 
-/// Whether the notch is on the monitor whose work area is `work` (`left, top, right, bottom` in pixels): its centre
-/// is inside the work area's columns and not below it. The bar only morphs from a notch on its own monitor.
+/// Whether the notch is on the monitor whose rectangle is `monitor` (`left, top, right, bottom` in pixels): its centre
+/// is inside it. The bar only morphs from a notch on its own monitor.
 #[must_use]
-pub fn on_monitor(notch_center: (i32, i32), work: (i32, i32, i32, i32)) -> bool {
+pub fn on_monitor(notch_center: (i32, i32), monitor: (i32, i32, i32, i32)) -> bool {
     let (x, y) = notch_center;
-    x >= work.0 && x < work.2 && y < work.3
+    x >= monitor.0 && x < monitor.2 && y >= monitor.1 && y < monitor.3
 }
 
 #[cfg(test)]
@@ -87,7 +96,7 @@ mod tests {
 
     #[test]
     fn a_notch_above_the_bar_starts_the_panel_on_the_notch_and_asks_for_room_above() {
-        let p = plan(Some(NOTCH), (640.0, 172.0), 720.0, 64.0);
+        let p = plan(Some(NOTCH), (640.0, 172.0), 720.0, 64.0, 40.0);
         assert!(p.from_notch);
         assert!((p.dx).abs() < f32::EPSILON, "both are centred on x = 1000");
         assert!((p.dy + 172.0).abs() < f32::EPSILON);
@@ -98,30 +107,35 @@ mod tests {
 
     #[test]
     fn an_off_centre_notch_shifts_the_start_centre() {
-        let left = NotchBody { left: 100.0, ..NOTCH };
-        let p = plan(Some(left), (640.0, 172.0), 720.0, 64.0);
-        assert!((p.dx - (200.0 - 1000.0)).abs() < f32::EPSILON);
+        let left = NotchBody { left: 700.0, ..NOTCH };
+        let p = plan(Some(left), (640.0, 172.0), 720.0, 64.0, 40.0);
+        assert!((p.dx - (800.0 - 1000.0)).abs() < f32::EPSILON);
     }
 
     #[test]
     fn without_a_notch_the_panel_grows_from_97_by_82_percent_in_place() {
-        let p = plan(None, (640.0, 172.0), 720.0, 64.0);
+        let p = plan(None, (640.0, 172.0), 720.0, 64.0, 40.0);
         assert!(!p.from_notch);
         assert!((p.width - 698.4).abs() < 1e-3 && (p.height - 52.48).abs() < 1e-3);
         assert!(p.dx.abs() < f32::EPSILON && p.dy.abs() < f32::EPSILON && p.extra_top.abs() < f32::EPSILON);
     }
 
     #[test]
-    fn a_notch_below_the_bar_needs_no_extra_room() {
+    fn a_notch_below_the_bar_or_out_to_the_side_grows_the_panel_in_place() {
         let low = NotchBody { top: 400.0, ..NOTCH };
-        assert!(plan(Some(low), (640.0, 172.0), 720.0, 64.0).extra_top.abs() < f32::EPSILON);
+        assert!(!plan(Some(low), (640.0, 172.0), 720.0, 64.0, 40.0).from_notch);
+        let side = NotchBody { left: 100.0, ..NOTCH };
+        let p = plan(Some(side), (640.0, 172.0), 720.0, 64.0, 40.0);
+        assert!(!p.from_notch && p.extra_top.abs() < f32::EPSILON);
     }
 
     #[test]
-    fn only_a_notch_inside_the_work_area_columns_counts() {
-        let work = (0, 0, 1920, 1040);
-        assert!(on_monitor((960, 16), work));
-        assert!(!on_monitor((2500, 16), work));
-        assert!(!on_monitor((-300, 16), work));
+    fn only_a_notch_inside_the_monitor_counts() {
+        let monitor = (0, 0, 1920, 1080);
+        assert!(on_monitor((960, 16), monitor));
+        assert!(!on_monitor((2500, 16), monitor));
+        assert!(!on_monitor((-300, 16), monitor));
+        assert!(!on_monitor((960, 1090), monitor), "a notch on the monitor stacked below");
+        assert!(!on_monitor((960, -20), monitor), "a notch on the monitor stacked above");
     }
 }
