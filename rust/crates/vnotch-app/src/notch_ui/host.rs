@@ -38,7 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_COMMAND,
-    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_MOUSEACTIVATE, WM_QUIT,
+    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_MOUSEACTIVATE, WM_NCACTIVATE, WM_QUIT,
     WM_RBUTTONUP, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
@@ -1890,6 +1890,10 @@ unsafe extern "system" fn subclass_proc(
 ) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
+        // With a window region DWM no longer draws the frame, so the default handler paints a classic caption over
+        // the notch's top when a keyboard page activates it; lParam -1 skips that repaint.
+        // SAFETY: forwarded to the default handling with its documented "do not repaint" value.
+        WM_NCACTIVATE => return unsafe { DefSubclassProc(hwnd, msg, wp, -1) },
         TRAY_MSG => {
             let event = u32::try_from(lp & 0xffff).unwrap_or(0);
             if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
