@@ -235,6 +235,7 @@
   "localsend.turnOn": "Ativar",
   "localsend.searching": "Procurando dispositivos…",
   "localsend.searchHint": "Abra o LocalSend no celular, na mesma rede Wi-Fi",
+  "localsend.addressHint": "Não aparece? No celular: Enviar → endereço manual → {0}",
   "localsend.tryAgain": "Tentar de novo",
   "localsend.sendClipboard": "Enviar área de transferência",
   "localsend.chooseFiles": "Escolher arquivos…",

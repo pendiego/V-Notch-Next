@@ -168,6 +168,7 @@ fn sample(name: &str) -> Option<Snapshot> {
     let snap = |status, phones, transfer| Snapshot {
         status,
         me: me.clone(),
+        address: "172.16.192.175".to_owned(),
         phones,
         transfer,
     };
@@ -434,6 +435,13 @@ impl LocalSend {
         bridge.set_state(state);
         bridge.set_message(text(message));
         bridge.set_hint(text(hint));
+        bridge.set_address_hint(if snap.status == Status::Searching && !snap.address.is_empty() {
+            i18n::tr("localsend.addressHint")
+                .replace("{0}", &snap.address)
+                .into()
+        } else {
+            SharedString::new()
+        });
         bridge.set_button_label(text(button));
         bridge.set_me_text(
             i18n::tr("localsend.visibleAs")

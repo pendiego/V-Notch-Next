@@ -43,6 +43,8 @@ pub struct Snapshot {
     pub status: Status,
     /// Our alias as phones see it ("" while Off).
     pub me: String,
+    /// What to type on a phone to add this PC by hand ("" while Off).
+    pub address: String,
     /// Most recent first.
     pub phones: Vec<Phone>,
     pub transfer: Option<Transfer>,
@@ -115,6 +117,7 @@ struct Inner {
     /// Why discovery could not start.
     error: Option<Status>,
     me: Option<DeviceInfo>,
+    address: String,
     phones: Vec<Phone>,
     status: Status,
     transfer: Option<Transfer>,
@@ -169,6 +172,7 @@ impl Hub {
                     tried: None,
                     error: None,
                     me: None,
+                    address: String::new(),
                     phones: Vec::new(),
                     status: Status::Off,
                     transfer: None,
@@ -199,6 +203,7 @@ impl Hub {
                 match (shared.start)() {
                     Ok(discovery) => {
                         i.me = Some(discovery.me());
+                        i.address = discovery.address();
                         i.error = None;
                         i.discovery = Some(discovery);
                     }
@@ -237,6 +242,11 @@ impl Hub {
             } else {
                 i.me.as_ref()
                     .map_or_else(String::new, |me| me.alias.clone())
+            },
+            address: if i.status == Status::Off {
+                String::new()
+            } else {
+                i.address.clone()
             },
             phones: i.phones.clone(),
             transfer: i.transfer.clone(),

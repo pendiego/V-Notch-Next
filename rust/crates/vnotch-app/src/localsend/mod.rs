@@ -160,7 +160,10 @@ impl Discovery {
             return Err(NO_NETWORK);
         }
         let socket = bind_group(&lans)?;
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|_| NO_NETWORK)?;
+        // The well-known port lets a phone's own subnet scan or a typed address find this PC; random when taken.
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+            .map_err(|_| NO_NETWORK)?;
         listener.set_nonblocking(true).map_err(|_| NO_NETWORK)?;
         let port = listener.local_addr().map_err(|_| NO_NETWORK)?.port();
         let discovery = Self {
@@ -240,6 +243,18 @@ impl Discovery {
     #[must_use]
     pub fn phones(&self) -> Vec<Phone> {
         lock(&self.store).recent()
+    }
+
+    /// The address to type on a phone to add this PC by hand: every LAN address, with the port when it is not 53317.
+    #[must_use]
+    pub fn address(&self) -> String {
+        let port = if self.me.port == PORT {
+            String::new()
+        } else {
+            format!(":{}", self.me.port)
+        };
+        let ips: Vec<String> = self.lans.iter().map(|ip| format!("{ip}{port}")).collect();
+        ips.join(", ")
     }
 
     /// This PC as LocalSend sees it.

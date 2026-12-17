@@ -235,6 +235,7 @@
   "localsend.turnOn": "Turn on",
   "localsend.searching": "Looking for devices…",
   "localsend.searchHint": "Open LocalSend on your phone, same Wi-Fi network",
+  "localsend.addressHint": "Not listed? On the phone: Send → manual address → {0}",
   "localsend.tryAgain": "Try again",
   "localsend.sendClipboard": "Send clipboard",
   "localsend.chooseFiles": "Choose files…",
