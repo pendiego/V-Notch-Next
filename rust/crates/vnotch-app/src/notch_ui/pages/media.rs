@@ -231,7 +231,7 @@ impl State {
         let state = Rc::new(RefCell::new(Self {
             ui: None,
             me: Weak::new(),
-            feed: MediaFeed::start(MediaConfig::from_settings(&cfg)),
+            feed: MediaFeed::start(MediaConfig::gated(&cfg, &live::baseline())),
             background: crate::widgets::media_background::MediaBackground::default(),
             progress: ProgressView::new(cfg.enable_blur_effects),
             transport: Transport::new(),
@@ -289,7 +289,7 @@ impl State {
         }
         self.progress.set_blur_effects(cfg.enable_blur_effects);
         self.show_art_bg = cfg.show_media_art_background;
-        self.feed.configure(MediaConfig::from_settings(&cfg));
+        self.feed.configure(MediaConfig::gated(&cfg, &live::baseline()));
         self.slot = Slot::of(
             self.slot_override
                 .as_deref()

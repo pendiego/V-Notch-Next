@@ -569,6 +569,7 @@ impl Host {
                 rect.radius,
                 scale,
             ),
+            !self.shell.borrow().runtime().animating(),
         );
         super::screen_rect::publish(self.shown.get().then(|| super::screen_rect::ScreenRect {
             left: place.left + px(rect.x),
@@ -581,7 +582,7 @@ impl Host {
         }));
         self.glass.update(crate::glass_backdrop::Target::new(
             cfg,
-            self.shown.get(),
+            self.shown.get() || self.hiding.get(),
             (
                 place.left + px(rect.x),
                 place.top + px(rect.y),

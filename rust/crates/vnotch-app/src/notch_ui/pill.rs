@@ -221,7 +221,7 @@ impl PillModel {
             status: PillStatus::start(cfg),
             bluetooth: RefCell::new(BluetoothPill::new()),
             visualizer: RefCell::new(visualizer_for(cfg)),
-            media: MediaPage::new(MediaConfig::from_settings(cfg), cfg.enable_blur_effects),
+            media: MediaPage::new(MediaConfig::gated(cfg, &crate::settings_ui::live::baseline()), cfg.enable_blur_effects),
             ai: super::pages::ai_usage::shared_feed(),
             exit: RefCell::new(ExitDebounce::default()),
             compact_shown: Cell::new(false),
@@ -248,7 +248,7 @@ impl PillModel {
         self.visualizer
             .borrow_mut()
             .set_target_fps(crate::widgets::notch_chrome::animation_rate(cfg));
-        self.media.configure(MediaConfig::from_settings(cfg));
+        self.media.configure(MediaConfig::gated(cfg, &crate::settings_ui::live::baseline()));
     }
 
     /// The notch opens: the privacy dot hides, glances end.

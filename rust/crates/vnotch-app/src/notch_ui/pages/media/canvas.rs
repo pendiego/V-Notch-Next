@@ -576,6 +576,8 @@ impl Canvas {
                 // `MediaFailed`: the lookup counts as done without a Canvas and the blurred cover returns.
                 self.failed = want.as_ref().map(|w| Arc::clone(&w.0));
                 self.player = None;
+                // The next tick wants nothing: a stale key would run `fade_out` again and cut this fade.
+                self.key = None;
                 self.fade_out(now);
             }
         }

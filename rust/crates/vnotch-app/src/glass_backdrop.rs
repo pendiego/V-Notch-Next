@@ -394,6 +394,8 @@ impl Worker {
         let stats = std::env::var_os("VNOTCH_GLASS_STATS").is_some();
         let (mut counts, mut busy, mut window) = ([0_u32; 3], Duration::ZERO, Instant::now());
         let (mut seen_rev, mut moved_at) = (0_u64, Instant::now());
+        // A frame was posted since the last `post_live(false)`: its closure may still set `LIVE` after this pause.
+        let mut posted = false;
         loop {
             let (t, rev) = self.next_target(sleep);
             if rev != seen_rev {
@@ -421,9 +423,10 @@ impl Worker {
                 if let Some(mag) = &self.mag {
                     mag.set_capture_enabled(false);
                 }
-                if is_live() {
+                if posted || is_live() {
                     // A stale frame must not show when the notch comes back.
                     self.post_live(false);
+                    posted = false;
                 }
                 self.sample_rev = None;
                 sleep = Duration::MAX;
@@ -449,7 +452,9 @@ impl Worker {
                 Some(true) => {
                     still = 0;
                     self.fails = 0;
-                    if !self.post() {
+                    if self.post() {
+                        posted = true;
+                    } else {
                         // Dropped while the previous frame is in flight: the next pass sends it again.
                         self.sample_rev = None;
                     }
@@ -463,6 +468,7 @@ impl Worker {
                             "backdrop capture keeps failing; smoked glass shown",
                         );
                         self.post_live(false);
+                        posted = false;
                     }
                 }
             }
