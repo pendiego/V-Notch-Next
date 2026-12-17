@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::security::integrity::compute_file_sha256_hex;
-use vnotch_core::speech::{Asset, Engine, Layout, SpeechModel};
+use vnotch_core::speech::{Asset, Backend, Engine, Layout, SpeechModel};
 
 use super::backend::detect;
 use super::{InstallState, layout, lock, notify, transcribe};
@@ -164,27 +164,31 @@ fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static 
         fs::write(layout.marker_path(backend), "installed")
             .map_err(|e| fail("write marker", &e))?;
     }
+    let options = transcribe::Options {
+        model,
+        language: "auto".to_owned(),
+    };
     if backend.uses_ggml() {
-        fetch(&model.asset, &layout.model_path(model))
+        fetch(&model.asset, &layout.model_path(model))?;
+        // The GPU driver compiles and caches the worker's shaders on its first request: without this the first
+        // dictation waited about 10 s for them on an RTX 5060.
+        if backend == Backend::WhisperVulkan {
+            warm_up(transcribe::spawn_gpu_warm_up(layout, &options));
+        }
     } else {
         let dir = layout.ov_model_dir(model);
         fs::create_dir_all(&dir).map_err(|e| fail("create model folder", &e))?;
         for file in model.ov.files {
             fetch(file, &dir.join(file.file_name))?;
         }
-        warm_up(layout, model);
-        Ok(())
+        // Compiles the model for the NPU once, into the cache, so a dictation loads it in seconds.
+        warm_up(transcribe::spawn_worker(layout, &options, false));
     }
+    cancelled()
 }
 
-/// Compiles the model for the NPU once, into the cache, so a dictation loads it in seconds. A failure is only
-/// logged: the worker compiles on first use instead.
-fn warm_up(layout: &Layout, model: &'static SpeechModel) {
-    let options = transcribe::Options {
-        model,
-        language: "auto".to_owned(),
-    };
-    let Ok(mut worker) = transcribe::spawn_worker(layout, &options, false) else {
+fn warm_up(spawned: Result<transcribe::Worker, &'static str>) {
+    let Ok(mut worker) = spawned else {
         return;
     };
     let started = Instant::now();

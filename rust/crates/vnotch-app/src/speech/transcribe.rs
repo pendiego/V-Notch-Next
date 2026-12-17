@@ -133,6 +133,18 @@ fn spawn_whisper_worker(
     )
 }
 
+pub(super) fn spawn_gpu_warm_up(
+    layout: &Layout,
+    options: &Options,
+) -> Result<Worker, &'static str> {
+    let worker = spawn_whisper_worker(layout, options, Backend::WhisperVulkan, true)?;
+    let silence = vec![0_i16; usize::try_from(SAMPLE_RATE).unwrap_or(16_000)];
+    worker
+        .try_send(KIND_FINAL, &silence)
+        .map_err(|_| "speech.error.engine")?;
+    Ok(worker)
+}
+
 fn worker_exe() -> Result<std::path::PathBuf, &'static str> {
     if let Some(exe) = std::env::var_os("VNOTCH_SPEECH_WORKER_EXE") {
         return Ok(exe.into());
