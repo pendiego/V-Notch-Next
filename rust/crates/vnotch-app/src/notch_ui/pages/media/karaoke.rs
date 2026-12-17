@@ -25,7 +25,7 @@ pub(super) struct Row {
 }
 
 /// Wraps `text` into rows at most `max_w` DIPs wide and maps `words` (`start`, `end`, byte range) onto them.
-/// Empty when no word is usable or the line needs more than [`MAX_ROWS`].
+/// Empty when no word is usable, the line needs more than [`MAX_ROWS`] or a row cannot be made narrow enough.
 pub(super) fn layout(
     text: &str,
     words: &[(i64, i64, usize, usize)],
@@ -43,12 +43,23 @@ pub(super) fn layout(
     if words.is_empty() || !valid {
         return Vec::new();
     }
-    // Greedy wrap at spaces: `bounds` holds the byte range of each row.
+    // Greedy wrap at spaces and at word-span starts (so text without spaces, like CJK, still breaks):
+    // `bounds` holds the byte range of each row.
+    let mut cuts: Vec<usize> = text
+        .char_indices()
+        .filter(|&(_, c)| c == ' ')
+        .map(|(i, _)| i + 1)
+        .chain(words.iter().map(|w| w.2))
+        .filter(|&i| i > 0 && i < text.len())
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.push(text.len());
     let mut bounds: Vec<(usize, usize)> = Vec::new();
     let (mut row_start, mut row_end) = (0, 0);
     let mut token_start = 0;
-    for token in text.split_inclusive(' ') {
-        let token_end = token_start + token.len();
+    for token_end in cuts {
+        let token = &text[token_start..token_end];
         let visible_end = token_start + token.trim_end().len();
         if row_end > row_start
             && measure.width(&text[row_start..visible_end], SIZE, true) > max_w
@@ -60,6 +71,10 @@ pub(super) fn layout(
         token_start = token_end;
     }
     bounds.push((row_start, row_end));
+    // A row still wider than the column (one unbreakable word) would overflow and lose its start: plain text.
+    if bounds.iter().any(|&(a, b)| measure.width(&text[a..b], SIZE, true) > max_w) {
+        return Vec::new();
+    }
     if bounds.len() > MAX_ROWS {
         return Vec::new();
     }
@@ -148,4 +163,33 @@ pub(super) fn ends_at(rows: &[Row]) -> i64 {
         .flat_map(|r| r.spans.iter().map(|s| s.end))
         .max()
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn per_char_words(text: &str) -> Vec<(i64, i64, usize, usize)> {
+        text.char_indices()
+            .enumerate()
+            .map(|(n, (i, c))| (n as i64 * 1_000_000, n as i64 * 1_000_000 + 900_000, i, i + c.len_utf8()))
+            .collect()
+    }
+
+    #[test]
+    fn a_line_without_spaces_wraps_at_word_boundaries() {
+        let text = "夜空を見上げて星の数を数えているあなたのことを思い出す";
+        let measure = Measure::new();
+        let rows = layout(text, &per_char_words(text), &measure, 130.85);
+        assert!(rows.len() >= 2, "one row would overflow");
+        assert_eq!(rows.iter().map(|r| r.text.as_str()).collect::<String>(), text);
+        assert!(rows.iter().all(|r| measure.width(&r.text, SIZE, true) <= 130.85));
+    }
+
+    #[test]
+    fn one_unbreakable_word_wider_than_the_column_stays_plain_text() {
+        let text = "a".repeat(80);
+        let words = [(0, 1_000_000, 0, text.len())];
+        assert!(layout(&text, &words, &Measure::new(), 130.85).is_empty());
+    }
 }

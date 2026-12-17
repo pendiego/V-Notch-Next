@@ -258,6 +258,9 @@ impl PillModel {
         self.sensors.cancel_glance();
         self.bluetooth.borrow_mut().cancel_immediate();
         self.media.hidden();
+        // The artwork is not drawn while open: a crossfade or bounce left over would play stale after the collapse.
+        self.switch.borrow_mut().reset();
+        self.bounce.set(false);
     }
 
     /// The notch rests folded (`compact`) and nothing covers it: the dot may show, the shelf takes drops, a plug may
@@ -283,9 +286,9 @@ impl PillModel {
         self.media.session_source()
     }
 
-    /// Whether the folded pill shows the music layout.
-    pub(crate) fn compact_shown(&self) -> bool {
-        self.compact_shown.get()
+    /// Whether the folded pill draws the music layout now, not AI rings or another takeover over a live track.
+    pub(crate) fn music_shown(&self) -> bool {
+        self.compact_shown.get() && self.content() == PillContent::Music
     }
 
     /// The artwork the pill's thumbnail shows, decoded; `None` without artwork.

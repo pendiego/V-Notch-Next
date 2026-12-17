@@ -194,9 +194,36 @@ pub(crate) fn sag_path(
     path
 }
 
+/// The box the window must keep visible while the pill's swipe feedback shifts it by `dx` DIPs and scales it by
+/// `(sx, sy)` about the window's top edge at the notch's centre (`NotchBridge.gesture-*`): the union of the rest box
+/// and the transformed box, so neither clips the other.
+#[must_use]
+pub(crate) fn gesture_bounds(rect: &NotchRect, dx: f64, (sx, sy): (f64, f64)) -> NotchRect {
+    let centre = rect.x + rect.w / 2.0;
+    let left = (centre + (rect.x - centre) * sx + dx).min(rect.x);
+    let right = (centre + (rect.x + rect.w - centre) * sx + dx).max(rect.x + rect.w);
+    let top = (rect.y * sy).min(rect.y);
+    let bottom = ((rect.y + rect.h) * sy).max(rect.y + rect.h);
+    NotchRect { x: left, y: top, w: right - left, h: bottom - top, radius: rect.radius }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gesture_bounds_cover_the_shifted_and_scaled_pill() {
+        let rect = NotchRect { x: 100.0, y: 0.0, w: 200.0, h: 32.0, radius: 10.0 };
+        let rest = gesture_bounds(&rect, 0.0, (1.0, 1.0));
+        assert_eq!(rest, rect);
+        let shifted = gesture_bounds(&rect, 20.0, (1.0, 1.0));
+        assert_eq!((shifted.x, shifted.w), (100.0, 220.0));
+        let grown = gesture_bounds(&rect, 0.0, (1.12, 1.12));
+        assert!((grown.x - 88.0).abs() < 1e-9 && (grown.w - 224.0).abs() < 1e-9);
+        assert!((grown.h - 32.0 * 1.12).abs() < 1e-9);
+        let squashed = gesture_bounds(&rect, 0.0, (0.9, 0.9));
+        assert_eq!(squashed, rect);
+    }
 
     fn outline(width: f64, height: f64, radius: f64) -> Outline {
         Outline {

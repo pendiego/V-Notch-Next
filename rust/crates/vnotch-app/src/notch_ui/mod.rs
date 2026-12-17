@@ -280,7 +280,7 @@ mod host {
                 }
                 ("down", "middle") => {
                     if live::current().enable_gesture_controls {
-                        self.shell.borrow().toggle_media_play_pause();
+                        self.shell.borrow_mut().middle_click();
                     }
                 }
                 _ => {}

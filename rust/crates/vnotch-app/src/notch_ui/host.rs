@@ -206,8 +206,6 @@ struct Host {
     stats: Option<RefCell<Stats>>,
     stats_timer: Timer,
     bench_timer: Timer,
-    /// When the middle click last toggled the music (250 ms debounce).
-    middle_at: Cell<Option<Instant>>,
     /// A press on the folded pill is tracked as a swipe or double tap.
     gesturing: Cell<bool>,
     /// The settings' global shortcuts as registered on the window.
@@ -378,7 +376,6 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         stats_timer: Timer::default(),
         hotkeys: Hotkeys::default(),
         bench_timer: Timer::default(),
-        middle_at: Cell::new(None),
         gesturing: Cell::new(false),
         glass: crate::glass_backdrop::Backdrop::new(view.as_weak()),
         rim: RefCell::default(),
@@ -539,7 +536,7 @@ impl Host {
         self.after_slide();
         self.sync_glass(&cfg, &out.rect, scale);
         let width_px = i32::try_from(size.width).unwrap_or(i32::MAX);
-        let region = geometry::region((width_px, scale), &out.rect, flares);
+        let region = geometry::region((width_px, scale), &out.bounds, flares);
         self.apply_region(region);
         self.sync_keyboard();
         self.pacer.schedule(out.wake);
@@ -837,24 +834,12 @@ impl Host {
         }
     }
 
-    /// The middle button toggles play/pause with gesture controls on, at most every 250 ms (C#
-    /// `NotchWrapper_PreviewMouseDown` and the `TogglePlayPauseInstantAsync` debounce).
+    /// The middle button toggles play/pause with gesture controls on (C# `NotchWrapper_PreviewMouseDown`).
     fn middle_click(&self) {
-        const DEBOUNCE: Duration = Duration::from_millis(250);
         if !live::current().enable_gesture_controls {
             return;
         }
-        let now = Instant::now();
-        if self
-            .middle_at
-            .get()
-            .is_some_and(|at| now.duration_since(at) < DEBOUNCE)
-        {
-            return;
-        }
-        self.middle_at.set(Some(now));
-        self.shell.borrow().toggle_media_play_pause();
-        self.shell.borrow_mut().middle_feedback();
+        self.shell.borrow_mut().middle_click();
         self.pacer.request();
     }
 

@@ -60,6 +60,12 @@ pub struct Metrics {
     pub glass: bool,
 }
 
+/// `base_ms` at the settings' animation speed (`2.0` is stock), clamped to 0.3x..2.5x of the base.
+#[must_use]
+pub fn speed_ms(base_ms: f64, speed: f64) -> f64 {
+    (base_ms / (speed / 2.0).max(0.25)).clamp(base_ms * 0.3, base_ms * 2.5)
+}
+
 impl Metrics {
     /// Distance from the screen top to the notch, in DIPs.
     #[must_use]
@@ -262,7 +268,7 @@ impl Runtime {
         if self.reduce_motion {
             0.0
         } else {
-            (base_ms / (metrics.speed / 2.0).max(0.25)).clamp(base_ms * 0.3, base_ms * 2.5)
+            speed_ms(base_ms, metrics.speed)
         }
     }
 
