@@ -181,8 +181,8 @@ fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static 
     }
 }
 
-/// Runs one second of silence through the GPU worker, so the driver compiles and caches its shaders now: the
-/// first dictation otherwise waits about 10 s for them. A failure is only logged.
+/// Runs one second of silence through the GPU worker, so the driver compiles and caches its shaders now: without
+/// it the first dictation waited about 10 s for them on an RTX 5060.
 fn warm_up_gpu(layout: &Layout, model: &'static SpeechModel) {
     let options = transcribe::Options {
         model,

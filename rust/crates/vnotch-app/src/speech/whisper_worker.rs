@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::ptr::null_mut;
 
-use vnotch_core::speech::{WHISPER_DLL, normalize_language};
+use vnotch_core::speech::{SAMPLE_RATE, WHISPER_DLL, normalize_language};
 use windows_sys::Win32::Foundation::HMODULE;
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
@@ -25,8 +25,8 @@ use super::openvino::read_request;
 /// Command-line flag that starts the Whisper worker instead of the shell.
 pub(crate) const WORKER_FLAG: &str = "--speech-worker-whisper";
 const WHISPER_SAMPLING_GREEDY: c_int = 0;
-/// Shortest request, in 16 kHz samples (3 s), whose detected language counts towards pinning it.
-const LANG_PIN_MIN_SAMPLES: usize = 48_000;
+/// Shortest request whose detected language counts towards pinning it.
+const LANG_PIN_MIN_SAMPLES: usize = 3 * SAMPLE_RATE as usize;
 
 type ContextHandle = *mut c_void;
 
@@ -325,8 +325,6 @@ impl Api {
 }
 
 /// With `auto` language, whisper detects the language on every request, which runs the encoder a second time.
-/// Once two requests in a row with speech and at least [`LANG_PIN_MIN_SAMPLES`] agree, the rest of the dictation
-/// uses that language.
 #[derive(Default)]
 struct LangPin {
     last: Option<c_int>,
