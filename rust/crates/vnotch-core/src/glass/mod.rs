@@ -8,6 +8,7 @@ pub mod interaction;
 pub mod optics;
 pub mod policy;
 pub mod refraction;
+pub mod rim;
 
 pub use blur::{
     ExactByteAverage, HorizontalBlurRegion, VerticalBlurRegion, box_blur_horizontal,
