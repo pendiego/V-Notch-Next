@@ -63,6 +63,8 @@ pub struct Snapshot {
     pub me: String,
     /// What to type on a phone to add this PC by hand ("" while Off).
     pub address: String,
+    /// What a phone opens to pair with this PC, shown as a QR code ("" while Off).
+    pub pair_url: String,
     /// Most recent first.
     pub phones: Vec<Phone>,
     pub transfer: Option<Transfer>,
@@ -136,6 +138,7 @@ struct Inner {
     error: Option<Status>,
     me: Option<DeviceInfo>,
     address: String,
+    pair_url: String,
     phones: Vec<Phone>,
     status: Status,
     transfer: Option<Transfer>,
@@ -191,6 +194,7 @@ impl Hub {
                     error: None,
                     me: None,
                     address: String::new(),
+                    pair_url: String::new(),
                     phones: Vec::new(),
                     status: Status::Off,
                     transfer: None,
@@ -217,6 +221,7 @@ impl Hub {
                 match i.discovery.as_mut().map(Discovery::renew) {
                     Some(Ok(())) => {
                         i.address = i.discovery.as_ref().map(Discovery::address).unwrap_or_default();
+                        i.pair_url = i.discovery.as_ref().map(Discovery::pair_url).unwrap_or_default();
                     }
                     _ => i.discovery = None,
                 }
@@ -228,6 +233,7 @@ impl Hub {
                     Ok(discovery) => {
                         i.me = Some(discovery.me());
                         i.address = discovery.address();
+                        i.pair_url = discovery.pair_url();
                         i.error = None;
                         i.discovery = Some(discovery);
                     }
@@ -284,6 +290,11 @@ impl Hub {
                 String::new()
             } else {
                 i.address.clone()
+            },
+            pair_url: if i.status == Status::Off {
+                String::new()
+            } else {
+                i.pair_url.clone()
             },
             phones: i.phones.clone(),
             transfer: i.transfer.clone(),

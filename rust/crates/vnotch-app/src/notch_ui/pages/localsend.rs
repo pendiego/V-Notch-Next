@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use slint::winit_030::WinitWindowAccessor;
 use vnotch_core::platform::shell_state::NotchView;
 
@@ -118,6 +118,8 @@ pub(crate) struct LocalSend {
     dragging: bool,
     drag_pushed: bool,
     busy: Cell<bool>,
+    /// The pairing URL last drawn and its QR, so it is encoded once per URL.
+    qr: RefCell<(String, Option<Image>)>,
 }
 
 impl Default for LocalSend {
@@ -139,6 +141,7 @@ impl Default for LocalSend {
             dragging: false,
             drag_pushed: false,
             busy: Cell::new(false),
+            qr: RefCell::new((String::new(), None)),
         }
     }
 }
@@ -169,6 +172,7 @@ fn sample(name: &str) -> Option<Snapshot> {
         status,
         me: me.clone(),
         address: "172.16.192.175".to_owned(),
+        pair_url: "http://172.16.192.175:53317/".to_owned(),
         phones,
         transfer,
     };
@@ -390,6 +394,24 @@ impl LocalSend {
         clipboard_drop::set_localsend_recipients(target, self.tile_rects(cx));
     }
 
+    /// The QR of `url`, encoded again only when the URL changed; `None` for an empty or oversized URL.
+    fn qr_image(&self, url: &str) -> Option<Image> {
+        let mut cache = self.qr.borrow_mut();
+        if cache.0 != url {
+            let bgra = crate::qr_encode::encode(url).map(|m| crate::qr_encode::to_bgra(&m));
+            cache.1 = bgra.map(|b| {
+                // Black on white only, so the BGRA bytes are the RGBA bytes.
+                let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(b.width.max(1), b.height.max(1));
+                let out = buf.make_mut_bytes();
+                let n = out.len().min(b.pixels.len());
+                out[..n].copy_from_slice(&b.pixels[..n]);
+                Image::from_rgba8(buf)
+            });
+            cache.0 = url.to_owned();
+        }
+        cache.1.clone()
+    }
+
     fn snapshot(&self) -> Snapshot {
         self.sample.clone().unwrap_or_else(|| hub().snapshot())
     }
@@ -442,6 +464,11 @@ impl LocalSend {
         } else {
             SharedString::new()
         });
+        let qr = if snap.status == Status::Searching { self.qr_image(&snap.pair_url) } else { None };
+        bridge.set_qr_on(qr.is_some());
+        if let Some(img) = qr {
+            bridge.set_qr(img);
+        }
         bridge.set_button_label(text(button));
         bridge.set_me_text(
             i18n::tr("localsend.visibleAs")

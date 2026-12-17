@@ -24,6 +24,9 @@ export global LocalSendBridge {
     in property <string> message;
     in property <string> hint;
     in property <string> address-hint;
+    // The pairing QR (state 1 only); `qr-on` is false when there is no URL to show.
+    in property <bool> qr-on;
+    in property <image> qr;
     in property <string> button-label;
     in property <string> send-label;
     in property <string> files-label;
@@ -491,7 +494,7 @@ export component LocalSendPage {
     }
 
     // Searching: the mark in a teal well with a ring spreading from it, the headline and the hint.
-    if LocalSendBridge.state == 1: Rectangle {
+    if LocalSendBridge.state == 1 && !LocalSendBridge.qr-on: Rectangle {
         property <length> grow: LocalSendBridge.phase * 14px;
         x: root.width / 2 - 24px - self.grow;
         y: 72px - self.grow;
@@ -501,7 +504,7 @@ export component LocalSendPage {
         border-width: Midnight.bw;
         border-color: Ls.teal.transparentize(0.3 + 0.7 * LocalSendBridge.phase);
     }
-    if LocalSendBridge.state == 1: Rectangle {
+    if LocalSendBridge.state == 1 && !LocalSendBridge.qr-on: Rectangle {
         x: root.width / 2 - 24px;
         y: 72px;
         width: 48px;
@@ -519,41 +522,61 @@ export component LocalSendPage {
             fill: Ls.teal;
         }
     }
+    if LocalSendBridge.state == 1 && LocalSendBridge.qr-on: Rectangle {
+        x: Midnight.pad;
+        y: 68px;
+        width: 112px;
+        height: 112px;
+        border-radius: 6px;
+        background: Midnight.white;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: LocalSendBridge.qr;
+            image-rendering: pixelated;
+        }
+    }
     if LocalSendBridge.state == 1: Text {
-        y: 132px;
-        width: root.width;
+        x: LocalSendBridge.qr-on ? Midnight.pad + 128px : 0px;
+        y: LocalSendBridge.qr-on ? 70px : 132px;
+        width: LocalSendBridge.qr-on ? root.width - Midnight.pad * 2 - 128px : root.width;
         height: 18px;
         text: LocalSendBridge.message;
         font-size: Midnight.body-lg;
         font-weight: Ls.semibold;
         letter-spacing: -0.15px;
         color: Midnight.ink;
-        horizontal-alignment: center;
+        horizontal-alignment: LocalSendBridge.qr-on ? left : center;
         vertical-alignment: top;
+        overflow: elide;
     }
     if LocalSendBridge.state == 1: Text {
-        y: 151px;
-        width: root.width;
-        height: 16px;
+        x: LocalSendBridge.qr-on ? Midnight.pad + 128px : 0px;
+        y: LocalSendBridge.qr-on ? 92px : 151px;
+        width: LocalSendBridge.qr-on ? root.width - Midnight.pad * 2 - 128px : root.width;
+        height: LocalSendBridge.qr-on ? 32px : 16px;
         text: LocalSendBridge.hint;
+        wrap: word-wrap;
+        overflow: elide;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
         color: Ls.ink3;
-        horizontal-alignment: center;
+        horizontal-alignment: LocalSendBridge.qr-on ? left : center;
         vertical-alignment: top;
     }
     if LocalSendBridge.state == 1: Text {
-        x: Midnight.pad;
-        y: 172px;
-        width: root.width - 2 * Midnight.pad;
-        height: 32px;
+        x: LocalSendBridge.qr-on ? Midnight.pad + 128px : Midnight.pad;
+        y: LocalSendBridge.qr-on ? 130px : 172px;
+        width: LocalSendBridge.qr-on ? root.width - Midnight.pad * 2 - 128px : root.width - 2 * Midnight.pad;
+        height: LocalSendBridge.qr-on ? 50px : 32px;
         text: LocalSendBridge.address-hint;
         wrap: word-wrap;
         overflow: elide;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
         color: Ls.ink3.transparentize(0.25);
-        horizontal-alignment: center;
+        horizontal-alignment: LocalSendBridge.qr-on ? left : center;
         vertical-alignment: top;
     }
 

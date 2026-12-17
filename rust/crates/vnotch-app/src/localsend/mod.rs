@@ -286,6 +286,14 @@ impl Discovery {
         ips.join(", ")
     }
 
+    /// The address a phone opens (the QR code) to make this PC and the phone list each other; "" without a LAN.
+    #[must_use]
+    pub fn pair_url(&self) -> String {
+        self.lans
+            .first()
+            .map_or_else(String::new, |ip| format!("http://{ip}:{}/", self.me.port))
+    }
+
     /// This PC as LocalSend sees it.
     #[must_use]
     pub fn me(&self) -> DeviceInfo {

@@ -12,7 +12,8 @@ use std::time::Duration;
 use native_tls::{Identity, TlsAcceptor};
 use vnotch_core::agents::http::{HeadError, parse_head, read_body, read_head, response};
 
-use super::{DeviceInfo, Store, cert, lock};
+use super::{DeviceInfo, Store, cert, lock, scan};
+use crate::i18n::tr;
 use crate::log;
 
 /// How long an idle accept loop sleeps before it checks whether to stop.
@@ -28,7 +29,8 @@ pub(super) fn run(
     store: &Mutex<Store>,
     stop: &AtomicBool,
 ) {
-    let me = serde_json::to_string(me).unwrap_or_else(|_| "{}".to_owned());
+    let json = serde_json::to_string(me).unwrap_or_else(|_| "{}".to_owned());
+    let me = Me { info: me, json: &json };
     let mut tls = None;
     while !stop.load(Ordering::Acquire) {
         match listener.accept() {
@@ -46,7 +48,7 @@ pub(super) fn run(
 fn serve(
     mut stream: TcpStream,
     peer: SocketAddr,
-    me: &str,
+    me: &Me<'_>,
     store: &Mutex<Store>,
     tls: &mut Option<TlsAcceptor>,
 ) {
@@ -79,7 +81,7 @@ fn acceptor(tls: &mut Option<TlsAcceptor>) -> Option<&TlsAcceptor> {
     tls.as_ref()
 }
 
-fn answer<S: Read + Write>(stream: &mut S, peer: SocketAddr, me: &str, store: &Mutex<Store>) {
+fn answer<S: Read + Write>(stream: &mut S, peer: SocketAddr, me: &Me<'_>, store: &Mutex<Store>) {
     let reply = handle(stream, peer, me, store).unwrap_or_else(|code| response(code, "{}"));
     let _ = stream.write_all(&reply);
     let _ = stream.flush();
@@ -89,7 +91,7 @@ fn answer<S: Read + Write>(stream: &mut S, peer: SocketAddr, me: &str, store: &M
 fn handle<S: Read>(
     stream: &mut S,
     peer: SocketAddr,
-    me: &str,
+    me: &Me<'_>,
     store: &Mutex<Store>,
 ) -> Result<Vec<u8>, u16> {
     let (head_bytes, mut body) = read_head(stream)?;
@@ -106,13 +108,47 @@ fn handle<S: Read>(
             if !info.fingerprint.is_empty() {
                 lock(store).upsert(&info, *peer.ip());
             }
-            Ok(response(200, me))
+            Ok(response(200, me.json))
         }
-        ("GET", "/api/localsend/v2/info") => Ok(response(200, me)),
+        ("GET", "/") => Ok(pair(peer, me, store)),
+        ("GET", "/api/localsend/v2/info") => Ok(response(200, me.json)),
         // This PC does not receive yet: the phone shows the send as declined.
         ("POST", "/api/localsend/v2/prepare-upload") => Err(403),
         _ => Err(404),
     }
+}
+
+/// This PC as the server knows it: the struct to register with a phone and its JSON for answers.
+struct Me<'a> {
+    info: &'a DeviceInfo,
+    json: &'a str,
+}
+
+/// The page a phone opens from the QR code. Its request teaches this PC the phone's hardware address, which a campus
+/// access point that drops broadcasts keeps it from learning, so registering back now works where a scan does not.
+fn pair(peer: SocketAddr, me: &Me<'_>, store: &Mutex<Store>) -> Vec<u8> {
+    let ok = match peer {
+        SocketAddr::V4(peer) => scan::register_with(*peer.ip(), me.info, store),
+        SocketAddr::V6(_) => false,
+    };
+    log::info(
+        "LOCALSEND",
+        &format!("pair from {}: {}", peer.ip(), if ok { "ok" } else { "failed" }),
+    );
+    let alias = me.info.alias.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let (title, hint) = if ok {
+        (tr("localsend.pairOk").replace("{0}", &alias), tr("localsend.pairOkHint"))
+    } else {
+        (alias, tr("localsend.pairFailed"))
+    };
+    let body = format!(
+        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{title}</title><body style=\"font:18px system-ui,sans-serif;text-align:center;margin:20vh 1.5em 0\"><h1>{title}</h1><p>{hint}</p>"
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
 }
 
 fn status_of(error: HeadError) -> u16 {
@@ -188,6 +224,9 @@ mod tests {
             "POST /api/localsend/v2/prepare-upload HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}",
         );
         assert!(declined.starts_with("HTTP/1.1 403"), "{declined}");
+        let page = request(port, "GET /?x=1 HTTP/1.1\r\n\r\n");
+        assert!(page.starts_with("HTTP/1.1 200"), "{page}");
+        assert!(page.contains("text/html"), "{page}");
         let missing = request(port, "GET /x HTTP/1.1\r\n\r\n");
         assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
 

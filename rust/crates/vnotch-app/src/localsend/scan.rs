@@ -68,7 +68,7 @@ fn run(hosts: Arc<[Ipv4Addr]>, me: DeviceInfo, store: &Arc<Mutex<Store>>, stop: 
                         let Some(&ip) = hosts.get(next.fetch_add(1, Ordering::AcqRel)) else {
                             return;
                         };
-                        probe(&client, ip, &me, &store);
+                        let _ = probe(&client, ip, &me, &store);
                     }
                 })
                 .ok()
@@ -95,11 +95,24 @@ fn hosts(lans: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
     hosts
 }
 
+/// Registers `me` with the one device at `ip` and returns whether it answered and was recorded.
+pub(super) fn register_with(ip: Ipv4Addr, me: &DeviceInfo, store: &Mutex<Store>) -> bool {
+    let cert = cert::load_or_create();
+    let Ok(client) = send::client(cert.as_ref(), Some(REGISTER_TIMEOUT)) else {
+        return false;
+    };
+    let me = DeviceInfo {
+        fingerprint: cert.map_or_else(|| me.fingerprint.clone(), |c| c.fingerprint),
+        ..me.clone()
+    };
+    probe(&client, ip, &me, store)
+}
+
 /// Registers with `ip` if it listens on the LocalSend port, over HTTPS (the default) then HTTP, and records the
-/// device that answers.
-fn probe(client: &Client, ip: Ipv4Addr, me: &DeviceInfo, store: &Mutex<Store>) {
+/// device that answers. Returns whether one was recorded.
+fn probe(client: &Client, ip: Ipv4Addr, me: &DeviceInfo, store: &Mutex<Store>) -> bool {
     if TcpStream::connect_timeout(&SocketAddr::from((ip, PORT)), PROBE_TIMEOUT).is_err() {
-        return;
+        return false;
     }
     for scheme in ["https", "http"] {
         let answer = client
@@ -111,7 +124,7 @@ fn probe(client: &Client, ip: Ipv4Addr, me: &DeviceInfo, store: &Mutex<Store>) {
             .and_then(|r| r.json::<DeviceInfo>().ok());
         if let Some(mut info) = answer {
             if info.fingerprint.is_empty() || info.fingerprint == me.fingerprint {
-                return;
+                return false;
             }
             // The answer carries no port or protocol: the device is where it was reached.
             info.port = PORT;
@@ -121,9 +134,10 @@ fn probe(client: &Client, ip: Ipv4Addr, me: &DeviceInfo, store: &Mutex<Store>) {
                 &format!("found {} at {ip} by scan", info.alias),
             );
             lock(store).upsert(&info, ip);
-            return;
+            return true;
         }
     }
+    false
 }
 
 #[cfg(test)]
