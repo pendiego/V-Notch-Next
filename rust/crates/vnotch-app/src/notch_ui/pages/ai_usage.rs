@@ -65,6 +65,8 @@ pub(crate) struct AiUsage {
     panes_model: Rc<VecModel<AiPaneData>>,
     rows_model: Rc<VecModel<AiRowData>>,
     rolls: Vec<PaneRolls>,
+    /// The last apply left a number rolling: the next one must write the settled values even once nothing is busy.
+    was_rolling: bool,
     origin: Instant,
     /// Per pane, whether its buttons open the settings (true) or refresh (false); read by the Slint callback.
     actions: Rc<RefCell<Vec<bool>>>,
@@ -91,6 +93,7 @@ impl Default for AiUsage {
             panes_model: Rc::default(),
             rows_model: Rc::default(),
             rolls: Vec::new(),
+            was_rolling: false,
             origin: Instant::now(),
             actions: Rc::default(),
             settings: None,
@@ -193,8 +196,9 @@ impl NotchPage for AiUsage {
         let mut rolling = false;
         if let Some(l) = laid.as_ref() {
             let changed = self.pushed.as_ref() != Some(&l.panes);
-            if changed || self.busy(now_ms) {
+            if changed || self.was_rolling || self.busy(now_ms) {
                 rolling = self.apply(cx, &l.panes, now_ms);
+                self.was_rolling = rolling;
             }
             if changed {
                 *self.actions.borrow_mut() = l.panes.iter().map(|p| p.opens_settings).collect();
@@ -226,6 +230,7 @@ impl NotchPage for AiUsage {
             shared_feed().refresh();
             self.pushed = None;
         }
+        self.was_rolling = false;
     }
 }
 
@@ -279,13 +284,13 @@ impl AiUsage {
             };
             let mut flat = 0;
             for (i, (new, data)) in panes.iter().zip(pane_data_all).enumerate() {
-                let pane_busy = busy(i, now_ms, &self.rolls);
+                let pane_busy = self.was_rolling || busy(i, now_ms, &self.rolls);
                 if pane_busy || old[i] != *new {
                     self.panes_model.set_row_data(i, data);
                 }
                 for (k, row) in new.rows.iter().enumerate() {
                     let data = row_data_all[flat + k].clone();
-                    if self.rolls[i].rows[k].busy(now_ms) || old[i].rows[k] != *row {
+                    if self.was_rolling || self.rolls[i].rows[k].busy(now_ms) || old[i].rows[k] != *row {
                         self.rows_model.set_row_data(flat + k, data);
                     }
                 }
