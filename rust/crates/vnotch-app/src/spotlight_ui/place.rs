@@ -124,11 +124,12 @@ pub fn bring_to_front(hwnd: HWND) {
     }
 }
 
-/// Clips the window to a rectangle of `width` by `height` device pixels from its top-left.
-pub fn clip_rect(hwnd: HWND, (width, height): (i32, i32)) {
+/// Clips the window to the rectangle of `width` by `height` device pixels from its top-left, minus the first `top`
+/// rows: they stay transparent and let clicks through.
+pub fn clip_rect(hwnd: HWND, (width, height): (i32, i32), top: i32) {
     // SAFETY: the window is live; a region the window accepts is owned by it afterwards, else it is deleted here.
     unsafe {
-        let region = CreateRectRgn(0, 0, width, height);
+        let region = CreateRectRgn(0, top, width, height);
         if SetWindowRgn(hwnd, region, 1) == 0 {
             DeleteObject(region);
         }

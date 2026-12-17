@@ -495,6 +495,7 @@ pub(crate) mod pill;
 mod pill_cx;
 mod pill_gesture;
 mod pill_hover;
+pub(crate) mod screen_rect;
 mod shell;
 mod thumb_morph;
 

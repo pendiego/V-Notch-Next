@@ -13,14 +13,19 @@ use slint::{PhysicalPosition, WindowPosition};
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::HWND;
 
+use super::layout;
 use super::model::{Key, Mods, Spotlight, Tone};
+#[cfg(windows)]
+use super::morph::{self, NotchBody};
 #[cfg(windows)]
 use super::place::{self, Target};
 use super::rows::{Icon, Row, title_parts};
 use crate::i18n::tr;
 use crate::log;
 use crate::settings_ui::live;
-use crate::slint_ui::generated::{SpotlightBridge, SpotlightRow, SpotlightWindow, TitlePart};
+use crate::slint_ui::generated::{
+    ActionRow, SpotlightBridge, SpotlightRow, SpotlightWindow, TitlePart,
+};
 #[cfg(windows)]
 use crate::slint_ui::native;
 
@@ -40,9 +45,9 @@ struct Bar {
     rows: Rc<VecModel<SpotlightRow>>,
     /// `(rows revision, first row, end row)` the rows model was last filled for.
     shown: Cell<(u64, usize, usize)>,
-    /// `(width, height)` in device pixels of the window's clip.
+    /// `(width, height, top)` in device pixels of the window's clip: the window from `top` down.
     #[cfg(windows)]
-    clip: Cell<(i32, i32)>,
+    clip: Cell<(i32, i32, i32)>,
     #[cfg(windows)]
     hwnd: Cell<HWND>,
     /// Drives the shown bar. Held here: dropping it stops the timer.
@@ -105,7 +110,7 @@ fn create() -> Result<Rc<Bar>, String> {
         rows,
         shown: Cell::new((u64::MAX, 0, 0)),
         #[cfg(windows)]
-        clip: Cell::new((0, 0)),
+        clip: Cell::new((0, 0, 0)),
         #[cfg(windows)]
         hwnd: Cell::new(null_mut()),
         tick: Timer::default(),
@@ -125,6 +130,22 @@ fn wire(bar: &Rc<Bar>) {
     bridge.on_press({
         let weak = weak.clone();
         move |slot| act(&weak, |m| m.press(index(slot)))
+    });
+    bridge.on_context({
+        let weak = weak.clone();
+        move |slot| act(&weak, |m| m.context(index(slot)))
+    });
+    bridge.on_action_hover({
+        let weak = weak.clone();
+        move |i| act(&weak, |m| m.action_hover(index(i)))
+    });
+    bridge.on_action_press({
+        let weak = weak.clone();
+        move |i| act(&weak, |m| m.action_press(index(i)))
+    });
+    bridge.on_back({
+        let weak = weak.clone();
+        move || act(&weak, Spotlight::close_actions)
     });
     bridge.on_dismiss({
         let weak = weak.clone();
@@ -202,14 +223,9 @@ fn show(bar: &Rc<Bar>) {
     crate::slint_ui::sync_theme(view);
     view.set_query(SharedString::new());
     set_texts(view);
+    #[cfg(windows)]
+    place_window(bar);
     refresh(bar);
-    #[cfg(windows)]
-    let margin = (view.get_win_width() - view.get_panel_width()) / 2.0;
-    #[cfg(windows)]
-    let (x, y) = Target::under_pointer().corner(view.get_win_width(), margin);
-    #[cfg(windows)]
-    view.window()
-        .set_position(WindowPosition::Physical(PhysicalPosition::new(x, y)));
     if let Err(e) = view.show() {
         log::error(TAG, &format!("show: {e}"));
         return;
@@ -234,12 +250,47 @@ fn show(bar: &Rc<Bar>) {
     });
 }
 
+/// Places the window on the monitor under the pointer and plans the morph from the notch: the window reaches up to the
+/// notch so the panel can start inside it.
+#[cfg(windows)]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "screen pixels and DIP offsets are far inside f32 and i32 range"
+)]
+fn place_window(bar: &Bar) {
+    let view = &bar.view;
+    let margin = (view.get_win_width() - view.get_panel_width()) / 2.0;
+    let target = Target::under_pointer();
+    let (x, y) = target.corner(view.get_win_width(), margin);
+    let scale = target.scale;
+    let rest = ((x as f32 / scale) + margin, (y as f32 / scale) + margin);
+    let work = (target.work.left, target.work.top, target.work.right, target.work.bottom);
+    let notch = crate::notch_ui::screen_rect::current()
+        .filter(|n| morph::on_monitor((n.left + n.width / 2, n.top + n.height / 2), work))
+        .map(|n| NotchBody {
+            left: n.left as f32 / scale,
+            top: n.top as f32 / scale,
+            width: n.width as f32 / scale,
+            height: n.height as f32 / scale,
+            bottom_radius: n.bottom_radius,
+        });
+    let plan = morph::plan(notch, rest, view.get_panel_width(), layout::SEARCH_H);
+    if let Ok(mut model) = bar.model.try_borrow_mut() {
+        model.set_morph(plan);
+    }
+    view.set_top_extra(plan.extra_top);
+    let y = y - (plan.extra_top * scale).round() as i32;
+    view.window()
+        .set_position(WindowPosition::Physical(PhysicalPosition::new(x, y)));
+}
+
 /// Dresses the native window, clips it to the panel and its shadow margin, takes the foreground and focuses the query.
 #[cfg(windows)]
 fn front(bar: &Bar, hwnd: HWND) {
     bar.hwnd.set(hwnd);
     place::apply_styles(hwnd);
-    bar.clip.set((0, 0));
+    bar.clip.set((0, 0, 0));
     clip(bar);
     place::bring_to_front(hwnd);
     bar.view.invoke_focus_query();
@@ -287,10 +338,33 @@ fn refresh(bar: &Bar) {
     view.set_empty_hint(model.empty_hint().unwrap_or_default().into());
     view.set_searching(model.searching());
     view.set_open_progress(model.open_progress());
-    let (ghost, completion) = model.completion().unwrap_or_default();
-    view.set_ghost(ghost.into());
-    view.set_completion(completion.into());
+    view.set_ghost(model.completion().unwrap_or_default().into());
     view.set_shake_x(model.shake_x());
+    let plan = model.morph();
+    view.set_morph_notch(plan.from_notch);
+    view.set_morph_w(plan.width);
+    view.set_morph_h(plan.height);
+    view.set_morph_r(plan.radius);
+    view.set_morph_dx(plan.dx);
+    view.set_morph_dy(plan.dy);
+    match model.actions() {
+        Some((items, selected)) => {
+            view.set_actions_open(true);
+            view.set_action_selected(i32::try_from(selected).unwrap_or(0));
+            let rows: Vec<ActionRow> = items
+                .iter()
+                .map(|item| ActionRow {
+                    label: item.label.as_str().into(),
+                    glyph: item.glyph.to_string().into(),
+                })
+                .collect();
+            view.set_actions(ModelRc::new(VecModel::from(rows)));
+            if let Some(row) = model.target_row() {
+                view.set_actions_target(row_data(row, model.icon_image(&row.icon), usize::MAX, ""));
+            }
+        }
+        None => view.set_actions_open(false),
+    }
     drop(model);
     #[cfg(windows)]
     clip(bar);
@@ -307,10 +381,13 @@ fn clip(bar: &Bar) {
     let view = &bar.view;
     let scale = view.window().scale_factor();
     let px = |dip: f32| (dip * scale).round() as i32;
-    let key = (px(view.get_win_width()), px(view.get_win_height()));
+    // While the panel morphs the window's whole height is live; once it rests, the room above it passes clicks through.
+    let settled = bar.model.try_borrow().is_ok_and(|model| model.settled());
+    let top = if settled { px(view.get_top_extra()) } else { 0 };
+    let key = (px(view.get_win_width()), px(view.get_win_height()), top);
     if bar.clip.get() != key {
         bar.clip.set(key);
-        place::clip_rect(hwnd, key);
+        place::clip_rect(hwnd, (key.0, key.1), key.2);
     }
 }
 
@@ -366,6 +443,7 @@ fn row_data(row: &Row, image: Option<Image>, index: usize, query: &str) -> Spotl
         glyph: glyph.to_string().into(),
         has_icon: image.is_some(),
         icon: image.unwrap_or_default(),
+        pinned: row.pinned,
         hotkey: if index < 9 {
             format!("Ctrl+{}", index + 1).into()
         } else {

@@ -23,18 +23,20 @@ use crate::mailbox::Mailbox;
 #[cfg(windows)]
 use crate::tray::{CMD_HIDE_FULLSCREEN, CMD_QUIT, CMD_SETTINGS};
 
+use super::actions::{self, ActionItem, ActionKind};
 use super::command::{AppAction, Command, command_for};
 use super::engine::{Debounce, Engine, Outcome, Stale};
 use super::icons::Icons;
 use super::layout;
 use super::list::List;
+use super::morph;
 use super::rows::{Icon, Row, chip_label, completion, confirm_key};
 
 /// Quiet time after the last keystroke before a query is sent.
 const DEBOUNCE_MS: f64 = 60.0;
-/// Duration of the open animation.
-const OPEN_MS: f64 = 360.0;
-/// Duration of the close animation: shorter than the open one.
+/// Duration of the open morph, and of the close morph back into the notch (`MorphDuration` of the original).
+const MORPH_MS: f64 = 560.0;
+/// Duration of the close fade when there is no notch to shrink into.
 const CLOSE_MS: f64 = 160.0;
 /// How long a search runs before the empty list says "Searching" instead of staying collapsed.
 const SEARCHING_GRACE_MS: f64 = 250.0;
@@ -88,6 +90,14 @@ pub enum Key {
     End,
     /// A digit 1 to 9, with Ctrl: runs that row.
     Digit(u8),
+    /// Right at the end of the text, the Apps key or Shift+F10: opens the quick actions of the selected row.
+    Menu,
+    /// Left arrow; only the open quick actions take it.
+    Left,
+    /// Space; only the open quick actions take it.
+    Space,
+    /// Ctrl+Shift+C: copy the selected row's path.
+    CopyPath,
 }
 
 impl Key {
@@ -114,6 +124,10 @@ impl Key {
             17 => Self::Digit(7),
             18 => Self::Digit(8),
             19 => Self::Digit(9),
+            20 => Self::Menu,
+            21 => Self::Left,
+            22 => Self::Space,
+            23 => Self::CopyPath,
             _ => return None,
         })
     }
@@ -135,6 +149,12 @@ pub enum Tone {
     Normal,
     /// A failed launch.
     Danger,
+}
+
+/// The quick actions of the selected row, with the highlighted one.
+struct Actions {
+    items: Vec<ActionItem>,
+    selected: usize,
 }
 
 /// The command bar's state. Lives on the Slint thread with its window.
@@ -172,6 +192,10 @@ pub struct Spotlight {
     hide_requested: bool,
     /// Whether the close animation has started; the bar hides when it ends.
     closing: bool,
+    /// The open quick actions panel, which takes the list's place.
+    actions: Option<Actions>,
+    /// Where the panel starts when the bar opens and ends when it closes.
+    morph: morph::Plan,
     /// Counts changes of what the rows show besides the selection: new results and arrived icons.
     rows_rev: u64,
     engine: Option<Engine>,
@@ -208,6 +232,8 @@ impl Spotlight {
             activated: false,
             hide_requested: false,
             closing: false,
+            actions: None,
+            morph: morph::plan(None, (0.0, 0.0), layout::PANEL_W, layout::SEARCH_H),
             rows_rev: 0,
             engine: None,
             #[cfg(windows)]
@@ -262,12 +288,13 @@ impl Spotlight {
         self.pending_launch = None;
         self.shake_at = f64::NEG_INFINITY;
         self.hide_requested = false;
+        self.actions = None;
         self.rows_rev += 1;
         if !self.closing {
             self.open_anim = Tween::at(0.0);
         }
         self.closing = false;
-        self.open_anim.retarget(now_ms(), 1.0, OPEN_MS);
+        self.open_anim.retarget(now_ms(), 1.0, MORPH_MS);
         self.send_query("");
     }
 
@@ -290,6 +317,7 @@ impl Spotlight {
             return;
         }
         text.clone_into(&mut self.query);
+        self.actions = None;
         self.rows_current = false;
         self.pending_launch = None;
         self.disarm();
@@ -306,8 +334,11 @@ impl Spotlight {
         if self.closing {
             return true;
         }
+        if self.actions.is_some() && !ctrl {
+            return self.on_actions_key(key, shift);
+        }
         if ctrl {
-            return self.on_ctrl(key);
+            return self.on_ctrl(key, shift);
         }
         match key {
             Key::Escape => self.escape(),
@@ -318,14 +349,24 @@ impl Spotlight {
             Key::PageDown => self.move_list(|list| list.page(1)),
             Key::Tab => self.move_list(|list| list.step(if shift { -1 } else { 1 })),
             Key::Backtab => self.move_list(|list| list.step(-1)),
-            Key::Home | Key::End | Key::Digit(_) => return false,
+            Key::Menu => return self.open_actions(),
+            Key::Home | Key::End | Key::Digit(_) | Key::Left | Key::Space | Key::CopyPath => {
+                return false;
+            }
         }
         true
     }
 
-    fn on_ctrl(&mut self, key: Key) -> bool {
+    /// Ctrl+Enter shows the row in its folder, Ctrl+Shift+Enter starts it as administrator and Ctrl+Shift+C copies its
+    /// path, as in the original.
+    fn on_ctrl(&mut self, key: Key, shift: bool) -> bool {
         match key {
-            Key::Enter => self.activate(false),
+            Key::Enter => self.run_action(if shift {
+                ActionKind::Elevated
+            } else {
+                ActionKind::Reveal
+            }),
+            Key::CopyPath => self.run_action(ActionKind::CopyPath),
             Key::Home => self.move_list(List::select_first),
             Key::End => self.move_list(List::select_last),
             Key::Digit(n) => {
@@ -352,9 +393,17 @@ impl Spotlight {
 
     /// The pointer pressed the row in on-screen `slot`: select it and run it.
     pub fn press(&mut self, slot: usize) {
-        if !self.closing && slot < self.slots() {
+        if !self.closing && self.actions.is_none() && slot < self.slots() {
             self.select_slot(slot);
             self.activate(false);
+        }
+    }
+
+    /// The pointer opened the context menu on the row in on-screen `slot`: select it and show its quick actions.
+    pub fn context(&mut self, slot: usize) {
+        if !self.closing && self.actions.is_none() && slot < self.slots() {
+            self.select_slot(slot);
+            self.open_actions();
         }
     }
 
@@ -365,6 +414,9 @@ impl Spotlight {
 
     /// The wheel moved `lines` notches (positive is away from the user).
     pub fn wheel(&mut self, lines: f32) {
+        if self.actions.is_some() {
+            return;
+        }
         let steps = (lines * WHEEL_ROWS).round() as isize;
         if steps != 0 {
             self.list.scroll(-steps);
@@ -418,15 +470,14 @@ impl Spotlight {
         shake_offset(now_ms() - self.shake_at)
     }
 
-    /// The dim tail after the typed text, and the whole title it completes: the top result's title when it starts
-    /// with the query.
+    /// The dim tail after the typed text: the rest of the top result's title when it starts with the query. Only
+    /// displayed, as in the original; Tab moves the selection.
     #[must_use]
-    pub fn completion(&self) -> Option<(&str, &str)> {
+    pub fn completion(&self) -> Option<&str> {
         if !self.rows_current {
             return None;
         }
-        let title = self.rows.first()?.title.as_str();
-        completion(&self.query, title).map(|tail| (tail, title))
+        completion(&self.query, self.rows.first()?.title.as_str())
     }
 
     /// The query the shown rows answer.
@@ -462,6 +513,108 @@ impl Spotlight {
         self.status = None;
         let command = command_for(&row, reveal);
         self.run(command, &row.title);
+    }
+
+    /// Opens the quick actions of the selected row. Returns whether the key was used: there is a row to act on.
+    fn open_actions(&mut self) -> bool {
+        let Some(row) = self.selected_row() else {
+            return false;
+        };
+        let items = actions::for_row(row, tr, |path| std::path::Path::new(path).exists());
+        self.actions = Some(Actions { items, selected: 0 });
+        self.status = None;
+        true
+    }
+
+    /// Keys while the quick actions are open: up and down (or Tab) move with wrap-around, Enter or Space runs, Left or
+    /// Esc goes back. Anything else belongs to the field, which closes the panel when the text changes.
+    fn on_actions_key(&mut self, key: Key, shift: bool) -> bool {
+        let Some(open) = &mut self.actions else {
+            return false;
+        };
+        let count = open.items.len().max(1);
+        match key {
+            Key::Down => open.selected = (open.selected + 1) % count,
+            Key::Tab if !shift => open.selected = (open.selected + 1) % count,
+            Key::Up | Key::Backtab | Key::Tab => open.selected = (open.selected + count - 1) % count,
+            Key::Enter | Key::Space => return self.run_selected_action(),
+            Key::Left | Key::Escape => self.actions = None,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The pointer moved over the quick action in `index`: highlight it.
+    pub fn action_hover(&mut self, index: usize) {
+        if let Some(open) = &mut self.actions {
+            if index < open.items.len() {
+                open.selected = index;
+            }
+        }
+    }
+
+    /// The pointer pressed the quick action in `index`.
+    pub fn action_press(&mut self, index: usize) {
+        self.action_hover(index);
+        self.run_selected_action();
+    }
+
+    /// Goes back from the quick actions to the list.
+    pub fn close_actions(&mut self) {
+        self.actions = None;
+    }
+
+    fn run_selected_action(&mut self) -> bool {
+        let kind = self
+            .actions
+            .take()
+            .and_then(|open| open.items.get(open.selected).map(|item| item.kind));
+        if let Some(kind) = kind {
+            self.run_action(kind);
+        }
+        true
+    }
+
+    /// Whether the selected row offers `kind` (a path action needs the file to exist).
+    fn offers(&self, kind: ActionKind) -> bool {
+        self.selected_row().is_some_and(|row| {
+            actions::for_row(row, tr, |path| std::path::Path::new(path).exists())
+                .iter()
+                .any(|item| item.kind == kind)
+        })
+    }
+
+    /// Does `kind` on the selected row. Shortcuts and the panel share this; an action the row does not offer is
+    /// ignored, except that Elevated falls back to a plain launch (a Store app cannot take `runas`).
+    fn run_action(&mut self, kind: ActionKind) {
+        let Some(row) = self.selected_row().cloned() else {
+            self.no_target();
+            return;
+        };
+        let target = row.item().map(|item| item.target.clone());
+        if kind == ActionKind::Elevated && !self.offers(kind) {
+            self.activate(false);
+            return;
+        }
+        match (kind, row.item().cloned(), target) {
+            (ActionKind::Open, ..) => self.activate(false),
+            (ActionKind::Reveal, Some(item), _) if self.offers(kind) => {
+                self.run_item(item, true, &row.title);
+            }
+            (ActionKind::Elevated, Some(item), _) => {
+                if let Some(engine) = &self.engine {
+                    engine.elevate(item, (&self.query, &row.title));
+                }
+            }
+            (ActionKind::CopyPath, _, Some(path)) if self.offers(kind) => self.copy_value(&path),
+            (ActionKind::Copy, _, Some(value)) => self.copy_value(&value),
+            (ActionKind::Pin | ActionKind::Unpin, Some(item), _) => {
+                if let Some(engine) = &self.engine {
+                    engine.pin(item, kind == ActionKind::Pin);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn run(&mut self, command: Command, label: &str) {
@@ -551,6 +704,7 @@ impl Spotlight {
             rows.push(Row::web(&query, &self.search_url, tr));
         }
         self.rows = rows;
+        self.actions = None;
         self.list.set_len(self.rows.len());
         self.rows_rev += 1;
         self.published_query.clone_from(&query);
@@ -585,6 +739,16 @@ impl Spotlight {
                 let message = fill(&tr("spotlight.launchFailed"), &[label.as_str()]);
                 self.status = Some((message, Tone::Danger));
                 self.shake();
+            }
+            Outcome::Cancelled => {}
+            Outcome::PinLimit => self.status = Some((tr("spotlight.pinLimit"), Tone::Danger)),
+            Outcome::Pinned { target, pinned } => {
+                for row in &mut self.rows {
+                    if row.item().is_some_and(|item| item.target.eq_ignore_ascii_case(&target)) {
+                        row.pinned = pinned;
+                    }
+                }
+                self.rows_rev += 1;
             }
         }
     }
@@ -626,7 +790,33 @@ impl Spotlight {
     /// Height of the list on screen: its rows, or the empty-state panel when the query has no rows.
     #[must_use]
     pub fn list_height(&self) -> f32 {
-        layout::list_height(self.list.range().len(), self.empty_message().is_some())
+        match &self.actions {
+            Some(open) => layout::actions_height(open.items.len()),
+            None => layout::list_height(self.list.range().len(), self.empty_message().is_some()),
+        }
+    }
+
+    /// The quick actions panel: its rows and the highlighted one; `None` while the list shows.
+    #[must_use]
+    pub fn actions(&self) -> Option<(&[ActionItem], usize)> {
+        self.actions.as_ref().map(|open| (open.items.as_slice(), open.selected))
+    }
+
+    /// The selected row, the one the quick actions are about.
+    #[must_use]
+    pub fn target_row(&self) -> Option<&Row> {
+        self.selected_row()
+    }
+
+    /// Sets where the panel starts opening and ends closing. Called before the window is shown.
+    pub fn set_morph(&mut self, plan: morph::Plan) {
+        self.morph = plan;
+    }
+
+    /// Where the panel starts opening and ends closing.
+    #[must_use]
+    pub const fn morph(&self) -> morph::Plan {
+        self.morph
     }
 
     /// The rows on screen and their position in the list.
@@ -719,7 +909,8 @@ impl Spotlight {
     pub fn begin_close(&mut self) {
         if !self.closing {
             self.closing = true;
-            self.open_anim.retarget(now_ms(), 0.0, CLOSE_MS);
+            let ms = if self.morph.from_notch { MORPH_MS } else { CLOSE_MS };
+            self.open_anim.retarget(now_ms(), 0.0, ms);
         }
     }
 
@@ -727,6 +918,12 @@ impl Spotlight {
     #[must_use]
     pub const fn closing(&self) -> bool {
         self.closing
+    }
+
+    /// Whether the panel rests: opened, and not closing.
+    #[must_use]
+    pub fn settled(&self) -> bool {
+        !self.closing && self.open_anim.done(now_ms())
     }
 
     /// Whether the close animation has reached its end.
@@ -875,7 +1072,7 @@ mod tests {
             true,
             "vis",
         );
-        assert_eq!(b.completion(), Some(("ual Studio", "Visual Studio")));
+        assert_eq!(b.completion(), Some("ual Studio"));
         b.edited("visu");
         assert_eq!(b.completion(), None, "stale rows do not complete a newer query");
     }
@@ -923,5 +1120,44 @@ mod tests {
         b.set_results(vec![app("Calculator")], true, "calc");
         assert!(b.rows_current && !b.pending);
         assert!(b.pending_launch.is_none(), "the current answer ran the launch");
+    }
+
+    #[test]
+    fn the_menu_key_opens_the_quick_actions_and_escape_goes_back_before_it_closes_the_bar() {
+        use vnotch_core::spotlight::SpotlightResultKind::Application;
+        let mut b = bar();
+        assert!(!b.key(Key::Menu, Mods::default()), "no row, no actions");
+        b.edited("x");
+        let app = SpotlightSearchItem::new("a", Application, "App", "C:\\nowhere\\app.exe");
+        b.set_results(vec![app], true, "x");
+        assert!(b.key(Key::Menu, Mods::default()));
+        let (items, selected) = b.actions().expect("open");
+        assert_eq!((items.len(), selected), (2, 0), "open and pin: the file does not exist");
+        assert!((b.list_height() - layout::actions_height(2)).abs() < f32::EPSILON);
+        assert!(b.key(Key::Down, Mods::default()));
+        assert_eq!(b.actions().map(|(_, s)| s), Some(1));
+        assert!(b.key(Key::Down, Mods::default()));
+        assert_eq!(b.actions().map(|(_, s)| s), Some(0), "wraps");
+        assert!(!b.key(Key::Home, Mods::default()), "other keys stay with the field");
+        assert!(b.key(Key::Escape, Mods::default()));
+        assert!(b.actions().is_none() && !b.take_hide());
+        assert!(b.key(Key::Escape, Mods::default()));
+        assert!(b.take_hide());
+    }
+
+    #[test]
+    fn typing_closes_the_quick_actions_and_a_pin_outcome_flips_the_row_and_its_action() {
+        use vnotch_core::spotlight::SpotlightResultKind::Application;
+        let mut b = bar();
+        b.edited("x");
+        b.set_results(vec![SpotlightSearchItem::new("a", Application, "App", "shell:AppsFolder\\A")], true, "x");
+        b.open_actions();
+        b.edited("xy");
+        assert!(b.actions().is_none());
+        b.on_outcome(Outcome::Pinned { target: "SHELL:appsfolder\\a".to_owned(), pinned: true });
+        assert!(b.selected_row().is_some_and(|row| row.pinned));
+        b.open_actions();
+        let kinds: Vec<_> = b.actions().expect("open").0.iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, [ActionKind::Open, ActionKind::Unpin]);
     }
 }

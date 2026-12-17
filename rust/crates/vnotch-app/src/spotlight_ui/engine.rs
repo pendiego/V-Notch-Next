@@ -40,6 +40,17 @@ pub enum Outcome {
     Done,
     /// It did not open; carries the label of what was attempted.
     Failed(String),
+    /// The user declined the administrator prompt: nothing to show, the bar stays.
+    Cancelled,
+    /// The application of this target is now pinned or unpinned.
+    Pinned {
+        /// Target of the application.
+        target: String,
+        /// Its pin state after the change.
+        pinned: bool,
+    },
+    /// Pinning was refused: the pin limit is reached.
+    PinLimit,
 }
 
 /// A request for the engine thread.
@@ -53,6 +64,17 @@ enum Job {
         reveal: bool,
         query: String,
         label: String,
+    },
+    /// Start an engine item as administrator; `query` is recorded as the launch's query.
+    Elevate {
+        item: SpotlightSearchItem,
+        query: String,
+        label: String,
+    },
+    /// Pin or unpin an application.
+    Pin {
+        item: SpotlightSearchItem,
+        pinned: bool,
     },
     /// Open this web address.
     Open { url: String, label: String },
@@ -95,6 +117,20 @@ impl Engine {
             query: query.to_owned(),
             label: label.to_owned(),
         });
+    }
+
+    /// Starts `item` as administrator.
+    pub fn elevate(&self, item: SpotlightSearchItem, (query, label): (&str, &str)) {
+        self.send(Job::Elevate {
+            item,
+            query: query.to_owned(),
+            label: label.to_owned(),
+        });
+    }
+
+    /// Pins or unpins the application `item` and saves the preferences.
+    pub fn pin(&self, item: SpotlightSearchItem, pinned: bool) {
+        self.send(Job::Pin { item, pinned });
     }
 
     /// Opens the web address `url`.
@@ -166,6 +202,23 @@ fn handle(
             query,
             label,
         } => outcomes.post(launch(engine, &item, reveal, (&query, label))),
+        Job::Elevate { item, query, label } => {
+            let (engine, outcomes) = (Arc::clone(engine), outcomes.clone());
+            // The administrator prompt waits on the user: keep the queries answering meanwhile.
+            let spawned = thread::Builder::new()
+                .name("spotlight-elevate".to_owned())
+                .spawn(move || {
+                    let outcome = elevate(&item.target, &label);
+                    if outcome == Outcome::Done {
+                        record(&engine, &item, &query);
+                    }
+                    outcomes.post(outcome);
+                });
+            if let Err(e) = spawned {
+                log::error("SPOTLIGHT", &format!("elevate thread: {e}"));
+            }
+        }
+        Job::Pin { item, pinned } => outcomes.post(set_pinned(engine, &item, pinned)),
         Job::Open { url, label } => outcomes.post(match open_web_url(&url) {
             Ok(()) => Outcome::Done,
             Err(e) => {
@@ -194,6 +247,71 @@ fn launch(
             log::error("SPOTLIGHT", &format!("launch failed: {e}"));
             Outcome::Failed(label)
         }
+    }
+}
+
+/// `ERROR_CANCELLED`: the user declined the administrator prompt.
+#[cfg(windows)]
+const ERROR_CANCELLED: u32 = 1223;
+
+/// Starts `target` with the `runas` verb.
+#[cfg(windows)]
+fn elevate(target: &str, label: &str) -> Outcome {
+    use std::mem::{size_of, zeroed};
+
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::UI::Shell::{SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows_sys::w;
+
+    let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: the structure is plain data filled below; the verb and `wide` are NUL-terminated and outlive the call.
+    let (ok, error) = unsafe {
+        let mut info: SHELLEXECUTEINFOW = zeroed();
+        info.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.lpVerb = w!("runas");
+        info.lpFile = wide.as_ptr();
+        info.nShow = SW_SHOWNORMAL;
+        (ShellExecuteExW(&raw mut info) != 0, GetLastError())
+    };
+    if ok {
+        Outcome::Done
+    } else if error == ERROR_CANCELLED {
+        Outcome::Cancelled
+    } else {
+        log::error("SPOTLIGHT", &format!("elevated launch failed: error {error}"));
+        Outcome::Failed(label.to_owned())
+    }
+}
+
+/// Pins or unpins the application, keeping its alias, and saves the preferences. Refused by the engine at the pin
+/// limit: the saved state then shows no pin for it.
+#[cfg(windows)]
+fn set_pinned(engine: &SpotlightSearchEngine, item: &SpotlightSearchItem, pinned: bool) -> Outcome {
+    let state = |json: Result<String, _>| {
+        json.ok()
+            .and_then(|text| serde_json::from_str::<SpotlightPreferencesState>(&text).ok())
+    };
+    let same = |target: &str| target.eq_ignore_ascii_case(&item.target);
+    let alias = state(engine.prefs_command(0, "{}"))
+        .and_then(|s| s.apps.into_iter().find(|app| same(&app.target)))
+        .map(|app| app.alias)
+        .unwrap_or_default();
+    let payload = json!({ "item": item, "pinned": pinned, "alias": alias }).to_string();
+    let Some(saved) = state(engine.prefs_command(1, &payload)) else {
+        log::error("SPOTLIGHT", "pin change failed");
+        return Outcome::Failed(item.title.clone());
+    };
+    let now = saved.apps.iter().any(|app| same(&app.target) && app.pinned);
+    if pinned && !now {
+        return Outcome::PinLimit;
+    }
+    if let Err(e) = engine.prefs_command(5, "{}") {
+        log::error("SPOTLIGHT", &format!("preferences not saved: {e}"));
+    }
+    Outcome::Pinned {
+        target: item.target.clone(),
+        pinned: now,
     }
 }
 
@@ -313,6 +431,12 @@ impl Engine {
         _query: (&str, &str),
     ) {
     }
+
+    /// Starts `item` as administrator; nothing starts on this platform.
+    pub fn elevate(&self, _item: vnotch_core::spotlight::SpotlightSearchItem, _query: (&str, &str)) {}
+
+    /// Pins or unpins `item`; nothing changes on this platform.
+    pub fn pin(&self, _item: vnotch_core::spotlight::SpotlightSearchItem, _pinned: bool) {}
 
     /// Opens the web address `url`; nothing is opened on this platform.
     pub fn open(&self, _url: String, _label: &str) {}

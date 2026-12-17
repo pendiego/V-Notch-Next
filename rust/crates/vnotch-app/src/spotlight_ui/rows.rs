@@ -63,6 +63,8 @@ pub struct Row {
     pub icon: Icon,
     /// What activating the row does.
     pub kind: Kind,
+    /// Whether the application is pinned: the row draws the pin badge.
+    pub pinned: bool,
 }
 
 impl Row {
@@ -73,6 +75,7 @@ impl Row {
             title: title_of(&item.title, &tr),
             source: source_of(&item, &tr),
             icon: icon_of(&item),
+            pinned: item.is_pinned,
             kind: Kind::Item(item),
         }
     }
@@ -85,6 +88,7 @@ impl Row {
             source: host_label(search_url),
             icon: Icon::Glyph(GLYPH_WEB),
             kind: Kind::Web(query.to_owned()),
+            pinned: false,
         }
     }
 
