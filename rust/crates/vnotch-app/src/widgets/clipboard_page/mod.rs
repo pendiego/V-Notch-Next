@@ -564,12 +564,16 @@ impl ClipboardPage {
             Reply::Approval(capture, size) => self.request_approval(capture, size),
             Reply::PendingPersonalDrop(payload) => self.queue_personal_drop(*payload),
             Reply::Status(key) => self.state.borrow_mut().show_status(i18n::tr(key)),
-            Reply::DropImported => {
+            Reply::DropImported(category) => {
                 let at = self.now_ms.get();
-                let mut st = self.state.borrow_mut();
-                if st.visible {
-                    st.drop_flash = Some(at);
+                {
+                    let mut st = self.state.borrow_mut();
+                    if st.visible {
+                        st.drop_flash = Some(at);
+                    }
                 }
+                // `SelectCategory(category)` after a drop on a chip
+                self.select_category(category.as_deref().unwrap_or("All"));
             }
             Reply::PrepareSend(prepared) => self.start_send(prepared),
             Reply::Partial(saved, total, failed) => {

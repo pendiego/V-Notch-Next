@@ -211,7 +211,7 @@ pub enum Reply {
     /// An import finished with `{0}` of `{1}` saved and `{2}` unavailable (`clipboard.partialImport`).
     Partial(i32, i32, i32),
     /// A drop was stored: the page confirms it with a check mark (`DropImported`).
-    DropImported,
+    DropImported(Option<String>),
 }
 
 /// What the worker handlers need.
@@ -694,8 +694,11 @@ pub(super) fn import(ctx: &Ctx<'_>, mut capture: ClipboardCapture, mode: ImportM
             } else {
                 result.entries
             };
-            if let Some(category) = category.filter(|c| !c.eq_ignore_ascii_case("Personal")) {
-                assign(ctx, &entries, &category);
+            if let Some(category) = category
+                .as_ref()
+                .filter(|c| !c.eq_ignore_ascii_case("Personal"))
+            {
+                assign(ctx, &entries, category);
             }
             if result.failed_count > 0 {
                 let total = result.imported_count + result.failed_count;
@@ -710,7 +713,7 @@ pub(super) fn import(ctx: &Ctx<'_>, mut capture: ClipboardCapture, mode: ImportM
                 publish(super::FeedEvent::Captured(first.kind));
             }
             if drop && !entries.is_empty() {
-                ctx.reply(Reply::DropImported);
+                ctx.reply(Reply::DropImported(category));
             }
         }
         Err(VnCoreError::LimitExceeded(_)) => ctx.reply(Reply::Status("clipboard.tooManyFiles")),
