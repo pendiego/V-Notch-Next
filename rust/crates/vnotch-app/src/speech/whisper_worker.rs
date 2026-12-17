@@ -25,6 +25,8 @@ use super::openvino::read_request;
 /// Command-line flag that starts the Whisper worker instead of the shell.
 pub(crate) const WORKER_FLAG: &str = "--speech-worker-whisper";
 const WHISPER_SAMPLING_GREEDY: c_int = 0;
+/// Shortest request, in 16 kHz samples (3 s), whose detected language counts towards pinning it.
+const LANG_PIN_MIN_SAMPLES: usize = 48_000;
 
 type ContextHandle = *mut c_void;
 
@@ -150,6 +152,8 @@ type FullFn =
     unsafe extern "C" fn(ContextHandle, WhisperFullParams, *const f32, c_int) -> c_int;
 type FullNSegmentsFn = unsafe extern "C" fn(ContextHandle) -> c_int;
 type FullGetSegmentTextFn = unsafe extern "C" fn(ContextHandle, c_int) -> *const c_char;
+type FullLangIdFn = unsafe extern "C" fn(ContextHandle) -> c_int;
+type LangStrFn = unsafe extern "C" fn(c_int) -> *const c_char;
 type DevCountFn = unsafe extern "C" fn() -> usize;
 type DevGetFn = unsafe extern "C" fn(usize) -> *mut c_void;
 type DevTypeFn = unsafe extern "C" fn(*mut c_void) -> c_int;
@@ -166,6 +170,8 @@ struct Api {
     full: FullFn,
     n_segments: FullNSegmentsFn,
     segment_text: FullGetSegmentTextFn,
+    full_lang_id: FullLangIdFn,
+    lang_str: LangStrFn,
 }
 
 fn wide(path: &Path) -> Vec<u16> {
@@ -232,6 +238,8 @@ impl Api {
             full: bind!("whisper_full"),
             n_segments: bind!("whisper_full_n_segments"),
             segment_text: bind!("whisper_full_get_segment_text"),
+            full_lang_id: bind!("whisper_full_lang_id"),
+            lang_str: bind!("whisper_lang_str"),
         })
     }
 
@@ -305,6 +313,36 @@ impl Api {
             out.push_str(&seg);
         }
         out
+    }
+
+    /// The language code of `id`, a static string inside `whisper.dll`.
+    fn language(&self, id: c_int) -> Option<&'static CStr> {
+        // SAFETY: `whisper_lang_str` takes any id and returns a static NUL-terminated string or null.
+        let ptr = unsafe { (self.lang_str)(id) };
+        // SAFETY: non-null pointers from `whisper_lang_str` point to static NUL-terminated strings.
+        (!ptr.is_null()).then(|| unsafe { CStr::from_ptr(ptr) })
+    }
+}
+
+/// With `auto` language, whisper detects the language on every request, which runs the encoder a second time.
+/// Once two requests in a row with speech and at least [`LANG_PIN_MIN_SAMPLES`] agree, the rest of the dictation
+/// uses that language.
+#[derive(Default)]
+struct LangPin {
+    last: Option<c_int>,
+    pinned: Option<c_int>,
+}
+
+impl LangPin {
+    fn observe(&mut self, id: c_int, samples: usize, text: &str) {
+        if samples < LANG_PIN_MIN_SAMPLES || text.trim().is_empty() || id < 0 {
+            self.last = None;
+            return;
+        }
+        if self.last == Some(id) {
+            self.pinned = Some(id);
+        }
+        self.last = Some(id);
     }
 }
 
@@ -461,6 +499,29 @@ struct ServeCfg<'a> {
     threads: c_int,
 }
 
+/// Transcribes one request, with the pinned language once [`LangPin`] has one.
+fn answer(
+    api: &Api,
+    cfg: &ServeCfg<'_>,
+    pin: &mut LangPin,
+    samples: &[f32],
+) -> Result<String, String> {
+    let job = TranscribeJob {
+        samples,
+        language: pin
+            .pinned
+            .and_then(|id| api.language(id))
+            .unwrap_or(cfg.language),
+        threads: cfg.threads,
+    };
+    let text = api.transcribe(cfg.ctx, &job)?;
+    if pin.pinned.is_none() && cfg.language.to_bytes() == b"auto" {
+        // SAFETY: `ctx` is live after a successful `whisper_full`.
+        pin.observe(unsafe { (api.full_lang_id)(cfg.ctx) }, samples.len(), &text);
+    }
+    Ok(text)
+}
+
 fn serve(api: &Api, cfg: &ServeCfg<'_>, out: &mut impl Write) -> ExitCode {
     if writeln!(out, "ready {}", cfg.device)
         .and_then(|()| out.flush())
@@ -468,6 +529,7 @@ fn serve(api: &Api, cfg: &ServeCfg<'_>, out: &mut impl Write) -> ExitCode {
     {
         return ExitCode::SUCCESS;
     }
+    let mut pin = LangPin::default();
     loop {
         let (last, samples) = match read_request() {
             Ok(Some(request)) => request,
@@ -477,12 +539,7 @@ fn serve(api: &Api, cfg: &ServeCfg<'_>, out: &mut impl Write) -> ExitCode {
                 return ExitCode::from(4);
             }
         };
-        let job = TranscribeJob {
-            samples: &samples,
-            language: cfg.language,
-            threads: cfg.threads,
-        };
-        let line = match api.transcribe(cfg.ctx, &job) {
+        let line = match answer(api, cfg, &mut pin, &samples) {
             Ok(text) => text.replace(['\r', '\n'], " "),
             // A failed partial is answered with an empty line: the final request still gets its chance.
             Err(e) if !last => {
@@ -500,5 +557,25 @@ fn serve(api: &Api, cfg: &ServeCfg<'_>, out: &mut impl Write) -> ExitCode {
         if last {
             return ExitCode::SUCCESS;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_pins_after_two_agreeing_requests_with_speech() {
+        let mut pin = LangPin::default();
+        pin.observe(1, LANG_PIN_MIN_SAMPLES - 1, "oi");
+        pin.observe(1, LANG_PIN_MIN_SAMPLES, "oi");
+        assert_eq!(pin.pinned, None, "a short request does not count");
+        pin.observe(1, LANG_PIN_MIN_SAMPLES, " ");
+        pin.observe(1, LANG_PIN_MIN_SAMPLES, "oi");
+        assert_eq!(pin.pinned, None, "silence breaks the streak");
+        pin.observe(0, LANG_PIN_MIN_SAMPLES, "hi");
+        assert_eq!(pin.pinned, None, "a different language restarts the streak");
+        pin.observe(0, LANG_PIN_MIN_SAMPLES, "hi there");
+        assert_eq!(pin.pinned, Some(0));
     }
 }

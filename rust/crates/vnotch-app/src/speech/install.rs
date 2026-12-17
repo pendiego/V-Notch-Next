@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::security::integrity::compute_file_sha256_hex;
-use vnotch_core::speech::{Asset, Engine, Layout, SpeechModel};
+use vnotch_core::speech::{Asset, Backend, Engine, Layout, SAMPLE_RATE, SpeechModel};
 
 use super::backend::detect;
 use super::{InstallState, layout, lock, notify, transcribe};
@@ -165,7 +165,11 @@ fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static 
             .map_err(|e| fail("write marker", &e))?;
     }
     if backend.uses_ggml() {
-        fetch(&model.asset, &layout.model_path(model))
+        fetch(&model.asset, &layout.model_path(model))?;
+        if backend == Backend::WhisperVulkan {
+            warm_up_gpu(layout, model);
+        }
+        Ok(())
     } else {
         let dir = layout.ov_model_dir(model);
         fs::create_dir_all(&dir).map_err(|e| fail("create model folder", &e))?;
@@ -174,6 +178,20 @@ fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static 
         }
         warm_up(layout, model);
         Ok(())
+    }
+}
+
+/// Runs one second of silence through the GPU worker, so the driver compiles and caches its shaders now: the
+/// first dictation otherwise waits about 10 s for them. A failure is only logged.
+fn warm_up_gpu(layout: &Layout, model: &'static SpeechModel) {
+    let options = transcribe::Options {
+        model,
+        language: "auto".to_owned(),
+    };
+    let silence = vec![0.0; SAMPLE_RATE as usize];
+    let pending = transcribe::prepare(layout, &options);
+    if let Err(e) = transcribe::finish(layout, pending, &silence, SAMPLE_RATE, &options) {
+        log::error("SPEECH", &format!("GPU warm-up failed: {e}"));
     }
 }
 
