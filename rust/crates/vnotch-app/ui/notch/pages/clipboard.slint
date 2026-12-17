@@ -12,6 +12,8 @@ import { LockScreen, DetailsPanel, GroupsPanel, ResetPanel, ApprovalPanel, Statu
 export { ClipboardBridge, ClipChip, ClipCard, ClipDot, ClipMenuRow, ClipGroup, ClipIcons, ClipText } from "clipboard/bridge.slint";
 
 export component ClipboardPage inherits FocusScope {
+    // The page being left during a tab switch never takes the keyboard.
+    in property <bool> outgoing;
     focus-on-click: false;
     // Escape closes the topmost thing or ends the typing; the unhandled key bubbles up from a focused `TextInput`. The
     // card shortcuts apply while no field holds the keyboard.
@@ -62,12 +64,12 @@ export component ClipboardPage inherits FocusScope {
     // With no field focused the page itself holds the keys for the card shortcuts.
     property <int> focus-kind: ClipboardBridge.focus;
     init => {
-        if self.focus-kind == 0 {
+        if self.focus-kind == 0 && !self.outgoing {
             self.focus();
         }
     }
     changed focus-kind => {
-        if self.focus-kind == 0 {
+        if self.focus-kind == 0 && !self.outgoing {
             self.focus();
         }
     }
