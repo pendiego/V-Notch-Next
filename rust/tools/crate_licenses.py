@@ -53,7 +53,7 @@ def shipped(offline):
 
 
 def run(cmd):
-    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(cmd, check=True, capture_output=True, encoding="utf-8").stdout
 
 
 def main():
