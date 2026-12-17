@@ -4,6 +4,8 @@
 //! [`Stale`] keeps only the newest result batch and [`Debounce`] waits for typing to pause; both are pure and tested.
 
 #[cfg(windows)]
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
 use std::sync::Arc;
 #[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -64,26 +66,35 @@ enum Job {
         reveal: bool,
         query: String,
         label: String,
+        session: u64,
     },
     /// Start an engine item as administrator; `query` is recorded as the launch's query.
     Elevate {
         item: SpotlightSearchItem,
         query: String,
         label: String,
+        session: u64,
     },
     /// Pin or unpin an application.
     Pin {
         item: SpotlightSearchItem,
         pinned: bool,
+        session: u64,
     },
     /// Open this web address.
-    Open { url: String, label: String },
+    Open {
+        url: String,
+        label: String,
+        session: u64,
+    },
 }
 
 /// The handle the window uses to talk to the engine thread.
 #[cfg(windows)]
 pub struct Engine {
     jobs: Sender<Job>,
+    /// The bar session new jobs belong to: their outcomes carry it, so a late one is not read by a later session.
+    session: AtomicU64,
 }
 
 #[cfg(windows)]
@@ -94,14 +105,22 @@ impl Engine {
     /// Returns a message when the thread cannot be started.
     pub fn start(
         queue: Arc<EventQueue<SpotlightEvent>>,
-        outcomes: Mailbox<Outcome>,
+        outcomes: Mailbox<(u64, Outcome)>,
     ) -> Result<Self, String> {
         let (jobs, inbox) = mpsc::channel();
         thread::Builder::new()
             .name("spotlight-engine".to_owned())
             .spawn(move || serve(&inbox, queue, &outcomes))
             .map_err(|e| format!("spotlight engine thread: {e}"))?;
-        Ok(Self { jobs })
+        Ok(Self {
+            jobs,
+            session: AtomicU64::new(0),
+        })
+    }
+
+    /// Makes `session` the one the jobs sent from now on belong to.
+    pub fn begin_session(&self, session: u64) {
+        self.session.store(session, Ordering::Relaxed);
     }
 
     /// Searches for `text`; the newest query wins.
@@ -116,6 +135,7 @@ impl Engine {
             reveal,
             query: query.to_owned(),
             label: label.to_owned(),
+            session: self.session.load(Ordering::Relaxed),
         });
     }
 
@@ -125,12 +145,17 @@ impl Engine {
             item,
             query: query.to_owned(),
             label: label.to_owned(),
+            session: self.session.load(Ordering::Relaxed),
         });
     }
 
     /// Pins or unpins the application `item` and saves the preferences.
     pub fn pin(&self, item: SpotlightSearchItem, pinned: bool) {
-        self.send(Job::Pin { item, pinned });
+        self.send(Job::Pin {
+            item,
+            pinned,
+            session: self.session.load(Ordering::Relaxed),
+        });
     }
 
     /// Opens the web address `url`.
@@ -138,6 +163,7 @@ impl Engine {
         self.send(Job::Open {
             url,
             label: label.to_owned(),
+            session: self.session.load(Ordering::Relaxed),
         });
     }
 
@@ -152,7 +178,7 @@ impl Engine {
 fn serve(
     inbox: &Receiver<Job>,
     queue: Arc<EventQueue<SpotlightEvent>>,
-    outcomes: &Mailbox<Outcome>,
+    outcomes: &Mailbox<(u64, Outcome)>,
 ) {
     // A saved file the engine cannot parse must not take the bar down: start without saved state then.
     let started = SpotlightSearchEngine::new(Arc::clone(&queue), &config_json(true)).or_else(|e| {
@@ -180,7 +206,7 @@ fn handle(
     engine: &Arc<SpotlightSearchEngine>,
     queue: &EventQueue<SpotlightEvent>,
     job: Job,
-    outcomes: &Mailbox<Outcome>,
+    outcomes: &Mailbox<(u64, Outcome)>,
 ) {
     match job {
         Job::Query(text) => match engine.submit_query(&text, RESULT_LIMIT) {
@@ -201,8 +227,14 @@ fn handle(
             reveal,
             query,
             label,
-        } => outcomes.post(launch(engine, &item, reveal, (&query, label))),
-        Job::Elevate { item, query, label } => {
+            session,
+        } => outcomes.post((session, launch(engine, &item, reveal, (&query, label)))),
+        Job::Elevate {
+            item,
+            query,
+            label,
+            session,
+        } => {
             let (engine, outcomes) = (Arc::clone(engine), outcomes.clone());
             // The administrator prompt waits on the user: keep the queries answering meanwhile.
             let spawned = thread::Builder::new()
@@ -212,20 +244,27 @@ fn handle(
                     if outcome == Outcome::Done {
                         record(&engine, &item, &query);
                     }
-                    outcomes.post(outcome);
+                    outcomes.post((session, outcome));
                 });
             if let Err(e) = spawned {
                 log::error("SPOTLIGHT", &format!("elevate thread: {e}"));
             }
         }
-        Job::Pin { item, pinned } => outcomes.post(set_pinned(engine, &item, pinned)),
-        Job::Open { url, label } => outcomes.post(match open_web_url(&url) {
-            Ok(()) => Outcome::Done,
-            Err(e) => {
-                log::error("SPOTLIGHT", &format!("web search failed: {e}"));
-                Outcome::Failed(label)
-            }
-        }),
+        Job::Pin {
+            item,
+            pinned,
+            session,
+        } => outcomes.post((session, set_pinned(engine, &item, pinned))),
+        Job::Open { url, label, session } => outcomes.post((
+            session,
+            match open_web_url(&url) {
+                Ok(()) => Outcome::Done,
+                Err(e) => {
+                    log::error("SPOTLIGHT", &format!("web search failed: {e}"));
+                    Outcome::Failed(label)
+                }
+            },
+        )),
     }
 }
 
@@ -416,9 +455,12 @@ impl Engine {
     ///
     /// # Errors
     /// Always: the search engine is unavailable on this platform.
-    pub fn start(_outcomes: crate::mailbox::Mailbox<Outcome>) -> Result<Self, String> {
+    pub fn start(_outcomes: crate::mailbox::Mailbox<(u64, Outcome)>) -> Result<Self, String> {
         Err("the spotlight engine is unavailable on this platform".to_owned())
     }
+
+    /// Sets the session of later jobs; no job runs on this platform.
+    pub fn begin_session(&self, _session: u64) {}
 
     /// Searches for `text`; nothing is searched on this platform.
     pub fn query(&self, _text: &str) {}
