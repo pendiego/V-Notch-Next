@@ -280,7 +280,7 @@ mod host {
                 }
                 ("down", "middle") => {
                     if live::current().enable_gesture_controls {
-                        self.shell.borrow().toggle_media_play_pause();
+                        self.shell.borrow_mut().middle_click();
                     }
                 }
                 _ => {}
@@ -493,7 +493,11 @@ pub(crate) mod overlay;
 pub(crate) mod pages;
 pub(crate) mod pill;
 mod pill_cx;
+mod pill_gesture;
+mod pill_hover;
+pub(crate) mod screen_rect;
 mod shell;
+mod thumb_morph;
 
 use std::path::Path;
 use std::sync::mpsc;
@@ -615,6 +619,19 @@ pub(crate) fn write_snapshot(
         reason = "the window size in DIPs fits in f32"
     )]
     let size = (w as f32, h as f32);
+    // Liquid Glass: the real desktop under a notch centred at the top of the primary monitor.
+    if crate::glass::is_glass_style(&cfg.notch_style)
+        && let Err(e) = crate::glass_backdrop::snapshot(
+            &ui,
+            &cfg,
+            (out.rect.x, out.rect.y, out.rect.w, out.rect.h, out.rect.radius),
+            shell.round_top(),
+            w,
+            f64::from(scale),
+        )
+    {
+        log::error("GLASS", &format!("snapshot backdrop: {e}"));
+    }
     offscreen::render_png(&window, &ui, size, scale, path)?;
     Ok(())
 }

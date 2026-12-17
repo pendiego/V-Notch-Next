@@ -8,10 +8,11 @@ pub mod interaction;
 pub mod optics;
 pub mod policy;
 pub mod refraction;
+pub mod rim;
 
 pub use blur::{
     ExactByteAverage, HorizontalBlurRegion, VerticalBlurRegion, box_blur_horizontal,
-    box_blur_horizontal_parallel, box_blur_vertical,
+    box_blur_horizontal_parallel, box_blur_vertical, downsample_2x,
 };
 pub use capture_math::{
     BlendRectRequest, CaptureRect, HitPixelSummary, MagnifierCheckInput, ReceivedFrameMetrics,

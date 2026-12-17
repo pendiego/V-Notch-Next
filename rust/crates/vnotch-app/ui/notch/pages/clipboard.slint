@@ -5,11 +5,15 @@
 
 import { ClipboardBridge } from "clipboard/bridge.slint";
 import { Header, ChipRow, Strip } from "clipboard/strip.slint";
+import { DropFeedback } from "clipboard/drop_feedback.slint";
+import { Enter } from "clipboard/parts.slint";
 import { LockScreen, DetailsPanel, GroupsPanel, ResetPanel, ApprovalPanel, StatusToast, DeleteDialog, LabelDialog, CardMenu } from "clipboard/overlays.slint";
 
 export { ClipboardBridge, ClipChip, ClipCard, ClipDot, ClipMenuRow, ClipGroup, ClipIcons, ClipText } from "clipboard/bridge.slint";
 
 export component ClipboardPage inherits FocusScope {
+    // The page being left during a tab switch never takes the keyboard.
+    in property <bool> outgoing;
     focus-on-click: false;
     // Escape closes the topmost thing or ends the typing; the unhandled key bubbles up from a focused `TextInput`. The
     // card shortcuts apply while no field holds the keyboard.
@@ -60,12 +64,12 @@ export component ClipboardPage inherits FocusScope {
     // With no field focused the page itself holds the keys for the card shortcuts.
     property <int> focus-kind: ClipboardBridge.focus;
     init => {
-        if self.focus-kind == 0 {
+        if self.focus-kind == 0 && !self.outgoing {
             self.focus();
         }
     }
     changed focus-kind => {
-        if self.focus-kind == 0 {
+        if self.focus-kind == 0 && !self.outgoing {
             self.focus();
         }
     }
@@ -88,50 +92,88 @@ export component ClipboardPage inherits FocusScope {
         width: root.width;
         height: 24px;
     }
-    if ClipboardBridge.locked: LockScreen {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.locked: Enter {
         width: root.width;
         height: root.height;
+        drift: 0px;
+        LockScreen {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.panel == 1: DetailsPanel {
+    if ClipboardBridge.panel == 1: Enter {
+        leaving: ClipboardBridge.panel-leaving;
         x: 12px;
         y: 116px;
         width: 596px;
         height: 168px;
+        DetailsPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.panel == 2: GroupsPanel {
+    if ClipboardBridge.panel == 2: Enter {
+        leaving: ClipboardBridge.panel-leaving;
         x: 12px;
         y: 116px;
         width: 596px;
         height: 168px;
+        GroupsPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.panel == 3: ResetPanel {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.panel == 3: Enter {
+        leaving: ClipboardBridge.panel-leaving;
         width: root.width;
         height: root.height;
+        drift: 0px;
+        ResetPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.approval: ApprovalPanel {
+    if ClipboardBridge.approval: Enter {
+        leaving: ClipboardBridge.approval-leaving;
         x: 12px;
         y: 116px;
         width: 596px;
         height: 168px;
+        ApprovalPanel {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.status-text != "": StatusToast { }
-    if ClipboardBridge.dialog == 1: DeleteDialog {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.status-text != "": StatusToast {
+        leaving: ClipboardBridge.status-leaving;
+    }
+    if ClipboardBridge.dialog == 1: Enter {
+        leaving: ClipboardBridge.dialog-leaving;
         width: root.width;
         height: root.height;
+        drift: 0px;
+        DeleteDialog {
+            width: parent.width;
+            height: parent.height;
+        }
     }
-    if ClipboardBridge.dialog == 2: LabelDialog {
-        x: 0px;
-        y: 0px;
+    if ClipboardBridge.dialog == 2: Enter {
+        leaving: ClipboardBridge.dialog-leaving;
         width: root.width;
         height: root.height;
+        drift: 0px;
+        LabelDialog {
+            width: parent.width;
+            height: parent.height;
+        }
     }
     if ClipboardBridge.menu-open: CardMenu {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    DropFeedback {
         x: 0px;
         y: 0px;
         width: root.width;

@@ -272,6 +272,7 @@ impl LyricsSessionHost {
                         break;
                     }
                     if fallback.is_none() {
+                        self.preview_lyrics_waiters(&key, &entry);
                         fallback = Some(entry);
                     }
                 }
@@ -298,6 +299,18 @@ impl LyricsSessionHost {
             .ok()
             .flatten()
             .unwrap_or_default()
+    }
+
+    /// Shows the waiters a line-synced result now; they keep waiting for a word-timed one.
+    fn preview_lyrics_waiters(&self, key: &LyricsCacheKey, entry: &LyricsCacheEntry) {
+        let waiters = self.in_flight.lock().get(key).cloned().unwrap_or_default();
+        for job_id in waiters {
+            let _ = self.queue.push(MediaEvent::LyricsPreview {
+                job_id,
+                provider: entry.provider.clone(),
+                lyrics: Some(entry.lyrics.clone()),
+            });
+        }
     }
 
     fn notify_lyrics_waiters(&self, key: &LyricsCacheKey, resolved: Option<&LyricsCacheEntry>) {

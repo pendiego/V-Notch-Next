@@ -3,6 +3,7 @@
 //!
 //! Pure: translation comes in as a function, so the rules are testable without the locale service.
 
+use vnotch_core::foundation::controls::highlighted_text_fill_mask_utf8;
 use vnotch_core::spotlight::{
     SpotlightResultKind, SpotlightSearchItem, requires_system_confirmation,
 };
@@ -62,6 +63,8 @@ pub struct Row {
     pub icon: Icon,
     /// What activating the row does.
     pub kind: Kind,
+    /// Whether the application is pinned: the row draws the pin badge.
+    pub pinned: bool,
 }
 
 impl Row {
@@ -72,6 +75,7 @@ impl Row {
             title: title_of(&item.title, &tr),
             source: source_of(&item, &tr),
             icon: icon_of(&item),
+            pinned: item.is_pinned,
             kind: Kind::Item(item),
         }
     }
@@ -84,6 +88,7 @@ impl Row {
             source: host_label(search_url),
             icon: Icon::Glyph(GLYPH_WEB),
             kind: Kind::Web(query.to_owned()),
+            pinned: false,
         }
     }
 
@@ -102,71 +107,6 @@ impl Row {
         self.item()
             .is_some_and(|item| requires_system_confirmation(item.kind, &item.target))
     }
-}
-
-/// The group a row is listed under; rows of a group sit together under one header.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Group {
-    /// Applications.
-    Apps,
-    /// Files and folders.
-    Files,
-    /// Calculations.
-    Calculator,
-    /// Windows settings and system actions.
-    System,
-    /// The "Search in browser" entry.
-    Web,
-}
-
-impl Group {
-    /// The locale key of the group's header.
-    #[must_use]
-    pub const fn label_key(self) -> &'static str {
-        match self {
-            Self::Apps => "spotlight.section.apps",
-            Self::Files => "spotlight.section.files",
-            Self::Calculator => "spotlight.section.calculator",
-            Self::System => "spotlight.section.system",
-            Self::Web => "spotlight.section.web",
-        }
-    }
-}
-
-impl Row {
-    /// The group this row is listed under.
-    #[must_use]
-    pub const fn group(&self) -> Group {
-        match &self.kind {
-            Kind::Web(_) => Group::Web,
-            Kind::Item(item) => match item.kind {
-                SpotlightResultKind::Application => Group::Apps,
-                SpotlightResultKind::File | SpotlightResultKind::Folder => Group::Files,
-                SpotlightResultKind::Calculation => Group::Calculator,
-                SpotlightResultKind::Settings | SpotlightResultKind::SystemAction => Group::System,
-            },
-        }
-    }
-}
-
-/// Orders `rows` by group in the order the groups first appear, keeping the engine's order inside a group.
-#[must_use]
-pub fn group_rows(mut rows: Vec<Row>) -> Vec<Row> {
-    let mut order: Vec<Group> = Vec::new();
-    for row in &rows {
-        if !order.contains(&row.group()) {
-            order.push(row.group());
-        }
-    }
-    rows.sort_by_key(|row| order.iter().position(|group| *group == row.group()));
-    rows
-}
-
-/// The group whose header is drawn above row `index`: the row starts a group.
-#[must_use]
-pub fn header_above(rows: &[Row], index: usize) -> Option<Group> {
-    let group = rows.get(index)?.group();
-    (index == 0 || rows.get(index - 1).map(Row::group) != Some(group)).then_some(group)
 }
 
 /// The confirmation key of a destructive system action, as a `'static` string the confirm gate can hold; empty for
@@ -271,9 +211,81 @@ pub fn system_glyph(target: &str) -> char {
     }
 }
 
+/// One run of a title: `hit` when the query matches it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// The run's text.
+    pub text: String,
+    /// Whether the query matches the run.
+    pub hit: bool,
+}
+
+/// `title` cut into runs at the places every space-separated word of `query` matches, ignoring case; empty when no
+/// word matches (the title is then drawn whole).
+#[must_use]
+pub fn title_parts(title: &str, query: &str) -> Vec<Part> {
+    let mut mask = vec![0u8; title.encode_utf16().count()];
+    if !matches!(highlighted_text_fill_mask_utf8(title, query, &mut mask), Ok((true, _))) {
+        return Vec::new();
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    let mut unit = 0;
+    for ch in title.chars() {
+        let hit = mask[unit] != 0;
+        unit += ch.len_utf16();
+        match parts.last_mut() {
+            Some(last) if last.hit == hit => last.text.push(ch),
+            _ => parts.push(Part {
+                text: ch.to_string(),
+                hit,
+            }),
+        }
+    }
+    parts
+}
+
+/// The rest of `title` after `query` when the title starts with the query (ignoring case) and is longer: the dim
+/// inline completion.
+#[must_use]
+pub fn completion<'a>(query: &str, title: &'a str) -> Option<&'a str> {
+    if query.is_empty() {
+        return None;
+    }
+    let (cut, _) = title.char_indices().nth(query.chars().count())?;
+    (title[..cut].to_lowercase() == query.to_lowercase()).then(|| &title[cut..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parts_mark_every_matching_word_and_skip_unmatched_titles() {
+        let parts = title_parts("Visual Studio Code", "co vis");
+        let shown: Vec<(&str, bool)> = parts.iter().map(|p| (p.text.as_str(), p.hit)).collect();
+        assert_eq!(
+            shown,
+            [("Vis", true), ("ual Studio ", false), ("Co", true), ("de", false)]
+        );
+        assert!(title_parts("Calculator", "zzz").is_empty());
+        assert!(title_parts("Calculator", "  ").is_empty());
+    }
+
+    #[test]
+    fn parts_keep_wide_characters_whole() {
+        let parts = title_parts("𝒜 café", "caf");
+        assert_eq!(parts.iter().map(|p| p.text.as_str()).collect::<String>(), "𝒜 café");
+        assert!(parts.iter().any(|p| p.hit && p.text == "caf"));
+    }
+
+    #[test]
+    fn completion_is_the_title_tail_only_for_a_longer_title_with_the_query_as_prefix() {
+        assert_eq!(completion("vis", "Visual Studio"), Some("ual Studio"));
+        assert_eq!(completion("VISUAL STUDIO", "Visual Studio"), None);
+        assert_eq!(completion("x", "Visual"), None);
+        assert_eq!(completion("", "Visual"), None);
+        assert_eq!(completion("é", "École"), Some("cole"));
+    }
 
     fn identity(key: &str) -> String {
         key.to_owned()
@@ -415,25 +427,5 @@ mod tests {
         assert_eq!(chip_label("Ctrl + Alt + K").as_deref(), Some("Ctrl+Alt+K"));
         assert_eq!(chip_label("   "), None);
         assert_eq!(chip_label(""), None);
-    }
-
-    #[test]
-    fn rows_group_in_first_appearance_order_and_headers_start_each_group() {
-        let row = |kind, title: &str| Row::from_item(item(kind, title, title, ""), identity);
-        let rows = group_rows(vec![
-            row(SpotlightResultKind::Application, "app1"),
-            row(SpotlightResultKind::File, "file"),
-            row(SpotlightResultKind::Application, "app2"),
-            Row::web("q", "https://x.test/?q=%s", identity),
-        ]);
-        let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
-        assert_eq!(titles, ["app1", "app2", "file", "spotlight.webSearch"]);
-        let headers: Vec<Option<Group>> = (0..rows.len())
-            .map(|i| header_above(&rows, i))
-            .collect();
-        assert_eq!(
-            headers,
-            [Some(Group::Apps), None, Some(Group::Files), Some(Group::Web)]
-        );
     }
 }

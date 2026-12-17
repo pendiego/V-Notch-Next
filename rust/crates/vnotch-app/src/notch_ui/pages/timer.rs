@@ -188,6 +188,7 @@ fn push_look(look: &Look) -> TimerLook {
         running: look.running,
         reset_scale: look.reset_scale,
         start_scale: look.start_scale,
+        speaker_scale: look.speaker_scale,
         stepper_alpha: look.stepper_alpha,
         plus_hover: hover(look.plus_glow),
         minus_hover: hover(look.minus_glow),
@@ -211,6 +212,7 @@ fn push_look(look: &Look) -> TimerLook {
         fill: look.fill,
         sync_on: look.sync_on,
         knob: look.knob,
+        bar: look.bar,
     }
 }
 

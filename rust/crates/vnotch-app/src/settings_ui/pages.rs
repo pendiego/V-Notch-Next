@@ -453,6 +453,26 @@ const APPEARANCE: &[Row] = &[
         .shown(ultimate)
         .child(),
     glass_slider!(
+        "settings.glass.blur",
+        blur_amount,
+        glass_percent(0.0, 100.0, 5.0)
+    ),
+    glass_slider!(
+        "settings.glass.refraction",
+        refraction,
+        glass_percent(0.0, 150.0, 5.0)
+    ),
+    glass_slider!(
+        "settings.glass.edgeBend",
+        edge_bend,
+        glass_percent(0.0, 1000.0, 10.0)
+    ),
+    glass_slider!(
+        "settings.glass.chrom",
+        chromatic_aberration,
+        glass_percent(0.0, 100.0, 2.0)
+    ),
+    glass_slider!(
         "settings.glass.edgeHighlight",
         edge_highlight,
         glass_percent(0.0, 100.0, 2.0)
@@ -468,6 +488,11 @@ const APPEARANCE: &[Row] = &[
         glass_percent(0.0, 100.0, 2.0)
     ),
     glass_slider!(
+        "settings.glass.distortion",
+        distortion,
+        glass_percent(0.0, 100.0, 2.0)
+    ),
+    glass_slider!(
         "settings.glass.zRadius",
         z_radius,
         glass_percent(5.0, 60.0, 1.0)
@@ -475,7 +500,7 @@ const APPEARANCE: &[Row] = &[
     glass_slider!(
         "settings.glass.opacity",
         opacity,
-        glass_percent(crate::glass::MIN_BODY_ALPHA * 100.0, 100.0, 5.0)
+        glass_percent(0.0, 100.0, 5.0)
     ),
     glass_slider!(
         "settings.glass.saturation",
@@ -836,6 +861,14 @@ const PRIVACY: &[Row] = &[
     })
     .when(online)
     .why_off("settings.why.localOnly"),
+    Row::toggle_with(
+        "settings.privacy.canvas",
+        |s| &mut s.enable_spotify_canvas,
+        Some(set_canvas),
+        Some(CANVAS_CONFIRM),
+    )
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::toggle("settings.privacy.weather", |s| &mut s.allow_online_weather)
         .when(online)
         .why_off("settings.why.localOnly"),
@@ -988,6 +1021,32 @@ const SUBTITLE_ORDER: OrderList = OrderList {
     detail: no_detail,
 };
 
+/// The Spotify Canvas opt-in (C# `SpotifyCanvasConsent`): the notice is accepted before the first online lookup.
+const CANVAS_CONFIRM: Confirm = Confirm {
+    title: "settings.enableSpotifyCanvas",
+    message: "settings.enableSpotifyCanvas.hint",
+    detail: Some("https://www.spotify.com/us/legal/user-guidelines/"),
+    danger: false,
+};
+
+/// `TryEnable` / `Revoke`: the switch, the privacy permission and the accepted notice move together.
+fn set_canvas(s: &mut NotchSettings, on: bool) {
+    s.enable_spotify_canvas = on;
+    s.allow_online_canvas = on;
+    s.spotify_canvas_consent_version = if on {
+        vnotch_core::settings::normalize::SPOTIFY_CANVAS_CONSENT_VERSION
+    } else {
+        0
+    };
+}
+/// Canvas plays behind the lyrics, so it follows the lyrics switch (`UpdateSpotifyCanvasDependentControls`).
+fn canvas_available(s: &NotchSettings) -> bool {
+    lyrics(s) && lyrics_online(s)
+}
+fn canvas_on(s: &NotchSettings) -> bool {
+    canvas_available(s) && s.enable_spotify_canvas
+}
+
 const ADVANCED: &[Row] = &[
     Row::section("settings.advanced"),
     Row::toggle("settings.enableSpotifyLyrics", |s| {
@@ -998,6 +1057,22 @@ const ADVANCED: &[Row] = &[
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
         .when(lyrics)
         .child(),
+    Row::toggle_with(
+        "settings.enableSpotifyCanvas",
+        |s| &mut s.enable_spotify_canvas,
+        Some(set_canvas),
+        Some(CANVAS_CONFIRM),
+    )
+    .badge(EXPERIMENTAL)
+    .when(canvas_available)
+    .why_off("settings.why.lyrics"),
+    Row::slider(
+        "settings.spotifyCanvasBrightness",
+        Num::Float(|s| &mut s.spotify_canvas_brightness),
+        glass_percent(20.0, 100.0, 5.0),
+    )
+    .when(canvas_on)
+    .child(),
     Row::section("settings.secSubtitles"),
     Row::toggle("settings.enableYouTubeSubtitles", |s| {
         &mut s.enable_you_tube_subtitles

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::settings::model::NotchSettings;
 
@@ -18,13 +18,25 @@ use super::{NotchPage, PageCx};
 use crate::ai_feed::{AiModel, AiUsageFeed};
 use crate::notch_ui::bridge::Wake;
 use crate::settings_ui::live;
-use crate::slint_ui::generated::{AiPaneData, AiRowData, AiUsageBridge};
+use crate::slint_ui::generated::{AiPaneData, AiRowData, AiUsageBridge, FlowCell};
 use crate::widgets::ai_page::{self, PaneLayout, RowLayout};
+use crate::widgets::ai_stat_widget::view::Roll;
 use crate::{app_settings, i18n, local_time};
 
 /// How often the page re-reads the model: the reset texts and row fades change with the clock, and the feed publishes
 /// a new model without telling the page.
 const POLL: Duration = Duration::from_secs(1);
+/// The frame the cards get at the start state of the entrance before it runs.
+const ENTRANCE_ARM: Duration = Duration::from_millis(33);
+/// The page redraws at this pace while a number rolls.
+const ROLL_FRAME: Duration = Duration::from_millis(16);
+
+/// The rolling numbers of one card: the focal figure and one percentage per quota row.
+#[derive(Default)]
+struct PaneRolls {
+    focal: Roll,
+    rows: Vec<Roll>,
+}
 
 /// The one AI usage monitor of the Slint notch, started on first use and handed to the settings window as its source.
 /// Every notch part that reads AI usage (this page, the media page's stat, the pill rings, the quota banners) shares it.
@@ -49,6 +61,13 @@ struct Laid {
 pub(crate) struct AiUsage {
     laid: RefCell<Option<Laid>>,
     pushed: Option<Vec<PaneLayout>>,
+    /// The models the page binds: cards, and every card's rows in one list, updated in place.
+    panes_model: Rc<VecModel<AiPaneData>>,
+    rows_model: Rc<VecModel<AiRowData>>,
+    rolls: Vec<PaneRolls>,
+    /// The last apply left a number rolling: the next one must write the settled values even once nothing is busy.
+    was_rolling: bool,
+    origin: Instant,
     /// Per pane, whether its buttons open the settings (true) or refresh (false); read by the Slint callback.
     actions: Rc<RefCell<Vec<bool>>>,
     settings: Option<Arc<NotchSettings>>,
@@ -56,6 +75,9 @@ pub(crate) struct AiUsage {
     sample: Option<String>,
     /// The tallest height this visit has needed: content may grow the page but never shrinks it while open.
     reserved: Cell<f64>,
+    /// The entrance clock pushed to `AiUsageBridge::go`, and whether the cards have had their frame at `go == false`.
+    go: bool,
+    armed: bool,
 }
 
 impl Default for AiUsage {
@@ -68,10 +90,17 @@ impl Default for AiUsage {
         Self {
             laid: RefCell::default(),
             pushed: None,
+            panes_model: Rc::default(),
+            rows_model: Rc::default(),
+            rolls: Vec::new(),
+            was_rolling: false,
+            origin: Instant::now(),
             actions: Rc::default(),
             settings: None,
             sample,
             reserved: Cell::new(0.0),
+            go: false,
+            armed: false,
         }
     }
 }
@@ -126,6 +155,8 @@ impl NotchPage for AiUsage {
             crate::notch_ui::overlay::set_quota_source(|| shared_feed().take_alerts());
         }
         let bridge = cx.ui.global::<AiUsageBridge<'_>>();
+        bridge.set_panes(ModelRc::from(Rc::clone(&self.panes_model)));
+        bridge.set_rows(ModelRc::from(Rc::clone(&self.rows_model)));
         let (x, y, size) = glyph_view(&ai_page::refresh_glyph());
         bridge.set_refresh_glyph(ai_page::refresh_glyph().as_str().into());
         bridge.set_refresh_x(x);
@@ -146,7 +177,7 @@ impl NotchPage for AiUsage {
         });
     }
 
-    fn sync(&mut self, cx: &PageCx<'_>, _now: Instant) -> Wake {
+    fn sync(&mut self, cx: &PageCx<'_>, now: Instant) -> Wake {
         let settings = live::current();
         if self
             .settings
@@ -160,37 +191,123 @@ impl NotchPage for AiUsage {
             shared_feed().set_sample_model(sample_model(kind));
         }
         self.relayout();
-        let laid = self.laid.borrow();
-        if let Some(l) = laid.as_ref()
-            && self.pushed.as_ref() != Some(&l.panes)
-        {
-            push(cx, &l.panes);
-            *self.actions.borrow_mut() = l.panes.iter().map(|p| p.opens_settings).collect();
-            self.pushed = Some(l.panes.clone());
+        let now_ms = now.saturating_duration_since(self.origin).as_secs_f64() * 1000.0;
+        let laid = self.laid.take();
+        let mut rolling = false;
+        if let Some(l) = laid.as_ref() {
+            let changed = self.pushed.as_ref() != Some(&l.panes);
+            if changed || self.was_rolling || self.busy(now_ms) {
+                rolling = self.apply(cx, &l.panes, now_ms);
+                self.was_rolling = rolling;
+            }
+            if changed {
+                *self.actions.borrow_mut() = l.panes.iter().map(|p| p.opens_settings).collect();
+                self.pushed = Some(l.panes.clone());
+            }
         }
-        Wake::After(POLL)
+        *self.laid.borrow_mut() = laid;
+        let tick = if rolling { ROLL_FRAME } else { POLL };
+        if self.go {
+            return Wake::After(tick);
+        }
+        // The cards must draw once at `go == false`, then the entrance starts; a snapshot skips it.
+        if self.armed || cx.ui.get_snapshot() {
+            self.go = true;
+            cx.ui.global::<AiUsageBridge<'_>>().set_go(true);
+            return Wake::After(tick);
+        }
+        self.armed = true;
+        Wake::After(ENTRANCE_ARM)
     }
 
-    fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+    fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
         self.reserved.set(0.0);
+        self.go = false;
+        self.armed = false;
+        cx.ui.global::<AiUsageBridge<'_>>().set_go(false);
         if shown {
             // The first look at the page forces a Codex refresh, as the old shell did on opening it.
             shared_feed().refresh();
             self.pushed = None;
         }
+        self.was_rolling = false;
     }
 }
 
-/// Pushes `panes` and the texts around them to the page.
-fn push(cx: &PageCx<'_>, panes: &[PaneLayout]) {
+impl AiUsage {
+    /// Whether any number is still rolling.
+    fn busy(&self, now_ms: f64) -> bool {
+        self.rolls
+            .iter()
+            .any(|p| p.focal.busy(now_ms) || p.rows.iter().any(|r| r.busy(now_ms)))
+    }
+
+    /// Shows `panes`: in place (`set_row_data` of what changed) while the cards and their rows are the same set, so
+    /// bars ease and numbers roll; as new models otherwise. Returns whether a number is still rolling.
+    fn apply(&mut self, cx: &PageCx<'_>, panes: &[PaneLayout], now_ms: f64) -> bool {
+        let same_shape = self.pushed.as_ref().is_some_and(|old| {
+            old.len() == panes.len()
+                && old.iter().zip(panes).all(|(a, b)| a.rows.len() == b.rows.len())
+        });
+        if !same_shape {
+            self.rolls = panes
+                .iter()
+                .map(|p| PaneRolls {
+                    focal: Roll::default(),
+                    rows: p.rows.iter().map(|_| Roll::default()).collect(),
+                })
+                .collect();
+        }
+        let count = panes.len();
+        let mut pane_data_all = Vec::with_capacity(count);
+        let mut row_data_all = Vec::new();
+        let mut any_rolling = false;
+        for (i, pane) in panes.iter().enumerate() {
+            let rolls = &mut self.rolls[i];
+            let focal = rolls.focal.update(
+                pane.rows.first().map_or("", |r| r.number.as_str()),
+                now_ms,
+            );
+            let (_, width) = card_frame(i, count);
+            let geo = geometry(pane, width);
+            for (k, (row, &g)) in pane.rows.iter().zip(&geo.rows).enumerate() {
+                let percent = rolls.rows[k].update(&row.percent, now_ms);
+                row_data_all.push(row_data(row, g, i, k, percent));
+            }
+            pane_data_all.push(pane_data(pane, i, count, &geo, focal));
+            any_rolling |= rolls.focal.busy(now_ms) || rolls.rows.iter().any(|r| r.busy(now_ms));
+        }
+        if same_shape {
+            let old = self.pushed.as_deref().unwrap_or_default();
+            let busy = |p: usize, now_ms: f64, rolls: &[PaneRolls]| {
+                rolls[p].focal.busy(now_ms) || rolls[p].rows.iter().any(|r| r.busy(now_ms))
+            };
+            let mut flat = 0;
+            for (i, (new, data)) in panes.iter().zip(pane_data_all).enumerate() {
+                let pane_busy = self.was_rolling || busy(i, now_ms, &self.rolls);
+                if pane_busy || old[i] != *new {
+                    self.panes_model.set_row_data(i, data);
+                }
+                for (k, row) in new.rows.iter().enumerate() {
+                    let data = row_data_all[flat + k].clone();
+                    if self.was_rolling || self.rolls[i].rows[k].busy(now_ms) || old[i].rows[k] != *row {
+                        self.rows_model.set_row_data(flat + k, data);
+                    }
+                }
+                flat += new.rows.len();
+            }
+        } else {
+            self.panes_model.set_vec(pane_data_all);
+            self.rows_model.set_vec(row_data_all);
+        }
+        push_texts(cx);
+        any_rolling
+    }
+}
+
+/// Pushes the texts around the cards to the page.
+fn push_texts(cx: &PageCx<'_>) {
     let bridge = cx.ui.global::<AiUsageBridge<'_>>();
-    let count = panes.len();
-    let data: Vec<AiPaneData> = panes
-        .iter()
-        .enumerate()
-        .map(|(i, p)| pane_data(p, i, count))
-        .collect();
-    bridge.set_panes(ModelRc::new(VecModel::from(data)));
     bridge.set_empty_message(i18n::tr("aiUsage.chooseProviders").as_str().into());
     bridge.set_refresh_label(i18n::tr("aiUsage.refresh").as_str().into());
     bridge.set_settings_label(i18n::tr("aiUsage.openSettings").as_str().into());
@@ -292,11 +409,16 @@ fn page_height(panes: &[PaneLayout]) -> f64 {
     clippy::too_many_lines,
     reason = "one line per Slint property of the pane"
 )]
-fn pane_data(pane: &PaneLayout, index: usize, count: usize) -> AiPaneData {
+fn pane_data(
+    pane: &PaneLayout,
+    index: usize,
+    count: usize,
+    geo: &Geo,
+    (focal_cells, focal_progress): (ModelRc<FlowCell>, f32),
+) -> AiPaneData {
     let (commands, evenodd) = split_fill_rule(pane.logo);
     let (logo_x, logo_y, logo_size) = glyph_view(commands);
     let (x, width) = card_frame(index, count);
-    let geo = geometry(pane, width);
     let (status, has_button) = pane.button.map_or_else(
         || (String::new(), false),
         |_| (pane.status.clone().unwrap_or_default(), true),
@@ -319,13 +441,9 @@ fn pane_data(pane: &PaneLayout, index: usize, count: usize) -> AiPaneData {
         logo_size,
         opens_settings: pane.opens_settings,
         focal: pane.rows.first().map_or("", |r| r.number.as_str()).into(),
-        rows: ModelRc::new(VecModel::from(
-            pane.rows
-                .iter()
-                .zip(&geo.rows)
-                .map(|(row, &g)| row_data(row, g))
-                .collect::<Vec<_>>(),
-        )),
+        focal_cells,
+        focal_progress,
+        row_count: i32::try_from(pane.rows.len()).unwrap_or(0),
         status: status.as_str().into(),
         has_button,
         status_height: geo.status_height,
@@ -336,8 +454,18 @@ fn pane_data(pane: &PaneLayout, index: usize, count: usize) -> AiPaneData {
 }
 
 /// One quota row for Slint, placed at `(top, bar_top, reset_top)`.
-fn row_data(row: &RowLayout, (top, bar_top, reset_top): (f32, f32, f32)) -> AiRowData {
+fn row_data(
+    row: &RowLayout,
+    (top, bar_top, reset_top): (f32, f32, f32),
+    pane: usize,
+    k: usize,
+    (percent_cells, percent_progress): (ModelRc<FlowCell>, f32),
+) -> AiRowData {
     AiRowData {
+        pane: i32::try_from(pane).unwrap_or(0),
+        k: i32::try_from(k).unwrap_or(0),
+        percent_cells,
+        percent_progress,
         top,
         bar_top,
         bar_height: row.bar_height,

@@ -630,6 +630,8 @@ impl ClipboardPage {
 
     /// Keeps a drop into locked Private until it is unlocked (`TryQueueBrowserDrop`).
     pub(super) fn queue_personal_drop(&self, payload: DropPayload) {
+        // `SelectCategory("Personal")` first: the lock screen must show, or the drop is discarded on leaving
+        self.select_category("Personal");
         let mut st = self.state.borrow_mut();
         if st.has_pending_room(payload.estimated_bytes()) {
             st.personal_drops.push(payload);

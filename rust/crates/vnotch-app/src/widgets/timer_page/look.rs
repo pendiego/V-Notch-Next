@@ -24,6 +24,8 @@ pub(crate) struct Look {
     pub reset_scale: f32,
     /// Start button scale (hover and press).
     pub start_scale: f32,
+    /// Mute speaker scale (hover 1.12, press dip 0.88).
+    pub speaker_scale: f32,
     /// Step capsule opacity.
     pub stepper_alpha: f32,
     /// Glow of the capsule's upper half.
@@ -62,6 +64,8 @@ pub(crate) struct Look {
     pub sync_on: bool,
     /// The sync knob's travel in DIPs.
     pub knob: f32,
+    /// Volume bar thickness factor, `1..=1.5`.
+    pub bar: f32,
 }
 
 /// The countdown-complete overlay at one instant, in DIPs relative to the pill's top-left.
@@ -152,6 +156,9 @@ impl TimerPage {
             running: snapshot.is_running,
             reset_scale: press(c.reset_scale, c.reset_pressed),
             start_scale: press(c.start_scale, c.start_pressed),
+            speaker_scale: (c.speaker_scale.value(now)
+                * c.speaker_pressed.map_or(1.0, |t| speaker_press(now - t)))
+                as f32,
             stepper_alpha: c.stepper.value(now) as f32,
             plus_glow: c.plus_glow.at(now),
             minus_glow: c.minus_glow.at(now),
@@ -171,6 +178,7 @@ impl TimerPage {
             fill,
             sync_on: state.sync_with_timer,
             knob,
+            bar: self.strip.borrow().bar.value(now) as f32,
         }
     }
 
@@ -257,5 +265,14 @@ impl TimerPage {
         if (self.noise.state().volume - ratio).abs() > 0.001 {
             self.noise.set_volume(ratio);
         }
+    }
+}
+
+/// Speaker press: down to 0.88 in 80 ms, back in 180 ms (C# `AnimateScale(scale, 0.88, 80)` then `1 | 1.12, 180`).
+fn speaker_press(elapsed: f64) -> f64 {
+    if elapsed < 80.0 {
+        1.0 - 0.12 * (elapsed / 80.0)
+    } else {
+        (0.88 + 0.12 * ((elapsed - 80.0) / 180.0)).min(1.0)
     }
 }

@@ -30,6 +30,14 @@ export struct ClipCard {
     menu-open: bool,
     // 1 shows the body as is; less hides a sensitive card's body (the old blur).
     fade: float,
+    // The absolute place of the card in the strip, and the motion Rust drives frame by frame: a glide offset, the lift,
+    // the scale and the opacity of an arriving, leaving or revealed card. A leaving card is only drawn.
+    pos: int,
+    dx: length,
+    dy: length,
+    scale: float,
+    alpha: float,
+    leaving: bool,
 }
 
 export struct ClipDot {
@@ -99,6 +107,12 @@ export global ClipboardBridge {
     in property <ClipIcons> icons;
     // Which text holds the keyboard: 0 none (cards), 1 search, 2 label name, 3 PIN, 4 reset confirmation.
     in property <int> focus;
+    // False draws every entrance at rest (offscreen snapshots).
+    in property <bool> motion: true;
+    // The motion of a tray animation: 80 ms at most while `motion` is off (`AnimationConfig.ReduceMotion`).
+    pure public function dur(d: duration) -> duration {
+        return motion || d <= 80ms ? d : 80ms;
+    }
 
     // Header and chips.
     in property <string> items-text;
@@ -106,6 +120,21 @@ export global ClipboardBridge {
     in property <[ClipChip]> chips;
     in property <length> chip-scroll;
     in property <length> chip-elastic;
+    // The drag-reorder of the chips (`ClipboardTray.Reorder`): the chip being dragged (-1 for none), the chip drawn
+    // invisible (the dragged one, then the one landing), every chip's x shift, the ghost under the pointer in the
+    // row's coordinates and the slot marker. `chip-landing` lets the ghost glide to its new slot.
+    in property <int> chip-drag-src: -1;
+    in property <int> chip-hide: -1;
+    in property <[length]> chip-shifts;
+    in property <bool> chip-landing;
+    in property <bool> chip-ghost-on;
+    in property <int> chip-ghost-chip: -1;
+    in property <length> chip-ghost-x;
+    in property <length> chip-ghost-y;
+    in property <length> chip-ghost-w;
+    in property <float> chip-ghost-opacity: 1;
+    in property <bool> chip-gap-on;
+    in property <length> chip-gap-x;
 
     // The strip.
     in property <string> no-results;
@@ -166,11 +195,26 @@ export global ClipboardBridge {
 
     // The approval prompt and the status toast: `status-text` empty hides it; `status-tone` 0 plain, 1 waiting,
     // 2 progress, 3 done, 4 warning, 5 failed; `status-progress` is a percent for a bar, below 0 for none.
+    // A closed layer stays drawn, fading out, while its `*-leaving` flag is set (`DismissTransientLayer`).
+    in property <bool> panel-leaving;
+    in property <bool> dialog-leaving;
+    in property <bool> approval-leaving;
+    in property <bool> status-leaving;
     in property <bool> approval;
     in property <string> approval-text;
     in property <string> status-text;
     in property <int> status-tone;
     in property <int> status-progress: -1;
+
+    // The drop feedback (`MainWindow.DropFeedback.cs`): `drop-hover` lights the outline while a drag the tray would
+    // take is over the notch; `drop-glow` is the confirmation flash after a drop was stored; `drop-badge` and
+    // `drop-badge-scale` are the opacity and scale of the check.
+    in property <bool> drop-hover;
+    // The chip a drag the tray takes is over, dimmed to 0.7 (`Category_DragOver`); -1 for none.
+    in property <int> chip-dim: -1;
+    in property <float> drop-glow;
+    in property <float> drop-badge;
+    in property <float> drop-badge-scale: 1;
 
     // The card menu.
     in property <bool> menu-open;
@@ -197,15 +241,21 @@ export global ClipboardBridge {
     callback select-all();
     callback delete-or-empty();
     // The chip row: a press, the pointer moving while pressed, and the release over chip `index` (-1 for none).
-    callback chip-press(length);
-    callback chip-move(length);
+    // A press carries the window x, the chip row's own x and the pressed chip (-1 on the row); a move the window x and
+    // the row's x and y.
+    callback chip-press(length, length, int);
+    callback chip-move(length, length, length);
     callback chip-release(int);
     callback chips-width(length);
+    // The width of chip `index`.
+    callback chip-width(int, length);
     // The wheel, in detents (positive up): area 0 the chip row, 1 the strip or a panel, 2 a dialog.
     callback wheel(int, float);
     // A press on the strip outside any card, in window DIPs (kind, button, x, y): handed to the shell like a press on
     // the notch body, so it collapses (or drags) the notch as on other pages.
     callback body-pointer(string, string, float, float);
+    // The button went down on card `index`: the callbacks of this press act on that card, not on a later occupant.
+    callback card-press(int);
     callback card-click(int);
     callback card-pin(int);
     callback card-more(int);

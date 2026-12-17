@@ -1,4 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MFlowPercent } from "../../theme/components.slint";
 // Audio mixer page (`src/notch_ui/pages/audio.rs`): the System and Applications sections in one scrolling viewport,
 // the device menu, the loading badge and the scrollbar, with the positions of the board (`parts/ai_audio.py`).
 // Rust lays every element out (page coordinates in DIPs, per-element opacity, hover emphasis) and hit-tests the pointer;
@@ -13,6 +14,8 @@ export struct AudioRowData {
     label: string,
     label-max: length,
     percent: string,
+    // The same percentage as a number (-1 for none), for the rolling digits.
+    pct: int,
     muted: bool,
     fill-w: length,
     thumb-x: length,
@@ -287,17 +290,16 @@ component RowView {
             border-radius: knob;
             background: Midnight.white;
         }
-        Text {
+        MFlowPercent {
             x: 412px - 40px;
             y: -10px;
             width: 40px;
             height: 20px;
-            text: rd.percent;
-            font-size: Midnight.body;
-            color: Midnight.ink;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            overflow: elide;
+            value: rd.pct;
+            fallback: rd.percent;
+            size: Midnight.body;
+            ink: Midnight.ink;
+            align: right;
         }
     }
     Pill {

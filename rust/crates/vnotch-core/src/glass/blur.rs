@@ -348,12 +348,63 @@ pub fn box_blur_vertical(
     Ok(())
 }
 
+/// Halves a `w` x `h` BGRA8 frame with a 2x2 box filter into `dst`, resized to `ceil(w/2)` x `ceil(h/2)`; an
+/// odd last column or row repeats its edge pixel. Returns the halved size.
+///
+/// # Errors
+/// Returns `VnCoreError::InvalidArg` when a dimension is zero or `src` is shorter than `w * h * 4`.
+pub fn downsample_2x(
+    src: &[u8],
+    w: usize,
+    h: usize,
+    dst: &mut Vec<u8>,
+) -> Result<(usize, usize), VnCoreError> {
+    let row = w
+        .checked_mul(4)
+        .ok_or(VnCoreError::InvalidArg("width overflow"))?;
+    if w == 0 || h == 0 || src.len() / row < h {
+        return Err(VnCoreError::InvalidArg("invalid downsample dimensions"));
+    }
+    let (w2, h2) = (w.div_ceil(2), h.div_ceil(2));
+    dst.resize(w2 * h2 * 4, 0);
+    for (y2, out) in dst.chunks_exact_mut(w2 * 4).enumerate() {
+        let top = &src[2 * y2 * row..][..row];
+        let bot = &src[(2 * y2 + 1).min(h - 1) * row..][..row];
+        // `chunks(8)` is one pixel pair, or the lone last pixel of an odd row, which then counts twice.
+        for ((px, t), b) in out
+            .chunks_exact_mut(4)
+            .zip(top.chunks(8))
+            .zip(bot.chunks(8))
+        {
+            let (t1, b1) = (&t[t.len() - 4..], &b[b.len() - 4..]);
+            for (c, v) in px.iter_mut().enumerate() {
+                let sum = u16::from(t[c]) + u16::from(t1[c]) + u16::from(b[c]) + u16::from(b1[c]);
+                *v = u8::try_from((sum + 2) >> 2).unwrap_or(u8::MAX);
+            }
+        }
+    }
+    Ok((w2, h2))
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
 
     use super::*;
     use crate::glass::miri_safe_proptest_config;
+
+    #[test]
+    fn downsample_2x_averages_quads_and_repeats_odd_edges() {
+        // 3x3 frame, every channel of pixel (x, y) = 10 * (y * 3 + x).
+        let src: Vec<u8> = (0..9_u8).flat_map(|i| [i * 10; 4]).collect();
+        let mut dst = Vec::new();
+        assert_eq!(downsample_2x(&src, 3, 3, &mut dst).ok(), Some((2, 2)));
+        let firsts: Vec<u8> = dst.chunks_exact(4).map(|p| p[0]).collect();
+        // (0+10+30+40)/4 = 20; right column repeats x=2: (20+20+50+50)/4 = 35; bottom row repeats y=2.
+        assert_eq!(firsts, [20, 35, 65, 80]);
+        assert!(downsample_2x(&src, 3, 4, &mut dst).is_err(), "short source");
+        assert!(downsample_2x(&src, 0, 3, &mut dst).is_err());
+    }
 
     #[test]
     fn exact_byte_average_matches_integer_division_across_boundary_windows() {

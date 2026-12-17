@@ -161,7 +161,7 @@ fn quota_row(
             true,
         ),
         Align::Right,
-        &format_percent(row.remaining),
+        &format_percent(counted(row.remaining, anim.fill)),
     ));
     track(
         out,
@@ -169,6 +169,16 @@ fn quota_row(
         (layout::QUOTA_TRACK_HEIGHT as f32, anim.fill, fade),
         (quota_track(), accent),
     );
+}
+
+/// The number the readout shows while the bar fills: it counts up with the bar (C# `AnimateFrom("0%")`, a digit
+/// reel in the original; here one count), and rests on `remaining`.
+fn counted(remaining: f64, fill: f32) -> f64 {
+    let target = (remaining / 100.0).clamp(0.0, 1.0);
+    if target <= 0.0 {
+        return remaining;
+    }
+    remaining * (f64::from(fill) / target).clamp(0.0, 1.0)
 }
 
 /// A progress line: `rail` ink, then `ink` over the first `fill` of it.

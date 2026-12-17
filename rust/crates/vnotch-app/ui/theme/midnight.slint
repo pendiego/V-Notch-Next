@@ -100,5 +100,37 @@ export global Midnight {
     out property <duration> dur-fast: 120ms;   // hover, press and state changes of controls
     out property <duration> dur-base: 180ms;   // a control moving: toggle thumb, tab indicator
     out property <duration> dur-slow: 320ms;
+    // C# values: a bar following a reading, a tone change, an icon swelling under the pointer, a slider swelling, a press dip.
+    out property <duration> dur-fill: 300ms;
+    out property <duration> dur-tone: 200ms;
+    out property <duration> dur-pop-in: 240ms;
+    out property <duration> dur-pop-out: 280ms;
+    out property <duration> dur-swell-in: 350ms;
+    out property <duration> dur-swell-out: 250ms;
+    out property <duration> dur-press: 75ms;
+    // C# `NumberFlowText` (`_dur500`, `_easeUiOut`), the popup row reveal (280 ms, 20 ms step) and the popup spring.
+    out property <duration> dur-flow: 500ms;
+    out property <duration> dur-reveal: 280ms;
+    out property <duration> dur-reveal-step: 20ms;
+    out property <easing> ease-ui-out: cubic-bezier(0.23, 1, 0.32, 1);
+    // ExpOut5: `1 - 2^(-5t)` approximated by the same cubic the audio mixer reveal uses.
+    out property <easing> ease-exp-out: cubic-bezier(0.16, 1, 0.3, 1);
     out property <easing> ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+    // Tray entrances and exits (the original clipboard tray's MotionEntrance, card jump and pop).
+    out property <duration> dur-edge: 160ms;   // scroll edge fades
+    out property <duration> dur-pop: 220ms;    // a badge popping in
+    out property <duration> dur-exit: 240ms;   // a layer leaving
+    out property <duration> dur-fade: 280ms;   // a card fading in
+    out property <duration> dur-enter: 380ms;  // a panel entering
+    out property <duration> dur-jump: 400ms;   // a card rising into place
+    out property <duration> dur-none: 0ms;     // a move that must not animate
+    out property <duration> dur-slide: 170ms;  // chips sliding aside during a reorder
+    out property <duration> dur-land: 150ms;   // a dropped chip landing in its slot
+    out property <duration> dur-lift: 130ms;   // a chip lifting off the row
+    out property <easing> ease-in: cubic-bezier(0.32, 0, 0.67, 0);
+    out property <easing> ease-spring: cubic-bezier(0.34, 1.28, 0.64, 1);  // soft overshoot, BackEase 0.28
+    out property <easing> ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+    // WPF `CubicEase` in-out and `BackEase` out (amplitude 0.32): a fill following a reading; an icon swelling under the pointer.
+    out property <easing> ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+    out property <easing> ease-back: cubic-bezier(0.34, 1.32, 0.64, 1);
 }

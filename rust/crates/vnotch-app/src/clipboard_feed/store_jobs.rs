@@ -9,6 +9,7 @@ use vnotch_core::clipboard::model::{
     ClipboardCapture, ClipboardContent, ClipboardEntry, ClipboardKind, ClipboardLabel,
     ClipboardSearchPage, ClipboardUnlockResult, EntryId,
 };
+use vnotch_core::clipboard::classifier::{DropPayloadEvalInput, eval_drop_category_payload};
 use vnotch_core::clipboard::sensitive::MASK;
 use vnotch_core::clipboard::store::SearchPageRequest;
 #[cfg(windows)]
@@ -126,6 +127,8 @@ pub enum Job {
     EmptyTrayIds,
     /// Creates a custom label.
     CreateLabel(String),
+    /// Saves the chip order.
+    SetCategoryOrder(Vec<String>),
     /// Unlocks Private, creating the PIN when `create` is set. The digits are wiped after use.
     Unlock(Vec<u8>, bool),
     /// Locks Private; `true` also deletes it and its PIN.
@@ -195,6 +198,8 @@ pub enum Reply {
     EmptyTray(Vec<EntryId>),
     /// A created label, or why not.
     Label(Result<ClipboardLabel, LabelFailure>),
+    /// A chip order write finished, saved or not.
+    OrderSaved,
     /// The outcome of an unlock attempt; `None` when the store failed.
     Unlock(Option<ClipboardUnlockResult>),
     /// A capture over the size threshold waits for approval.
@@ -205,6 +210,8 @@ pub enum Reply {
     Status(&'static str),
     /// An import finished with `{0}` of `{1}` saved and `{2}` unavailable (`clipboard.partialImport`).
     Partial(i32, i32, i32),
+    /// A drop was stored: the page confirms it with a check mark (`DropImported`).
+    DropImported(Option<String>),
 }
 
 /// What the worker handlers need.
@@ -287,6 +294,7 @@ fn handle_write(ctx: &Ctx<'_>, job: Job) {
         Job::Delete(ids) => delete(ctx, &ids),
         Job::EmptyTrayIds => ctx.reply(Reply::EmptyTray(empty_tray_ids(ctx.host))),
         Job::CreateLabel(name) => create_label(ctx, &name),
+        Job::SetCategoryOrder(order) => set_category_order(ctx, order),
         Job::Unlock(pin, create) => unlock(ctx, pin, create),
         Job::Lock(reset) => match ctx.host.lock(reset) {
             Ok(()) => ctx.changed(),
@@ -609,6 +617,16 @@ fn empty_tray_ids(host: &ClipboardStoreHost) -> Vec<EntryId> {
     ids
 }
 
+fn set_category_order(ctx: &Ctx<'_>, order: Vec<String>) {
+    let mut cmd = command("setCategoryOrder", None, None);
+    cmd.category_order = Some(order);
+    match ctx.host.update(cmd) {
+        Ok(_) => ctx.changed(),
+        Err(e) => ctx.fail("category order", &e),
+    }
+    ctx.reply(Reply::OrderSaved);
+}
+
 fn create_label(ctx: &Ctx<'_>, name: &str) {
     let (labels, _) = metadata(ctx.host);
     let taken = labels
@@ -676,8 +694,11 @@ pub(super) fn import(ctx: &Ctx<'_>, mut capture: ClipboardCapture, mode: ImportM
             } else {
                 result.entries
             };
-            if let Some(category) = category.filter(|c| !c.eq_ignore_ascii_case("Personal")) {
-                assign(ctx, &entries, &category);
+            if let Some(category) = category
+                .as_ref()
+                .filter(|c| !c.eq_ignore_ascii_case("Personal"))
+            {
+                assign(ctx, &entries, category);
             }
             if result.failed_count > 0 {
                 let total = result.imported_count + result.failed_count;
@@ -690,6 +711,9 @@ pub(super) fn import(ctx: &Ctx<'_>, mut capture: ClipboardCapture, mode: ImportM
             ctx.changed();
             if let Some(first) = entries.first() {
                 publish(super::FeedEvent::Captured(first.kind));
+            }
+            if drop && !entries.is_empty() {
+                ctx.reply(Reply::DropImported(category));
             }
         }
         Err(VnCoreError::LimitExceeded(_)) => ctx.reply(Reply::Status("clipboard.tooManyFiles")),
@@ -733,6 +757,29 @@ fn import_drop(ctx: &Ctx<'_>, payload: DropPayload, category: Option<String>) {
     let personal = category
         .as_deref()
         .is_some_and(|c| c.eq_ignore_ascii_case("Personal"));
+    let name = category.as_deref().unwrap_or("All");
+    let accepted = eval_drop_category_payload(
+        name,
+        &DropPayloadEvalInput {
+            text: payload.text.as_deref(),
+            html: payload.html.as_deref(),
+            uri_list: payload.uri_list.as_deref(),
+            image_url: None,
+            download_url: payload.download_url.as_deref(),
+            file_paths: &payload.files,
+            has_raw_image: !payload.png.is_empty(),
+        },
+    );
+    if !accepted {
+        // `GetCategoryRejectReason`
+        ctx.reply(Reply::Status(match name {
+            "Images" => "clipboard.categoryOnlyImages",
+            "Links" => "clipboard.categoryOnlyLinks",
+            "Files" => "clipboard.categoryOnlyFiles",
+            _ => "clipboard.categoryMismatch",
+        }));
+        return;
+    }
     if personal && !ctx.shared.unlocked.load(Ordering::Acquire) {
         ctx.reply(Reply::PendingPersonalDrop(Box::new(payload)));
         return;

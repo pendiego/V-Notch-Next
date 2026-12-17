@@ -544,6 +544,15 @@ impl Visualizer {
         self.update_internal_state(now);
     }
 
+    /// Morphs the bars into a check mark while the clipboard peek shows, and back after it
+    /// (C# `SetCopiedFeedback`).
+    pub fn set_copied_feedback(&mut self, copied: bool) {
+        self.copied = copied;
+        self.feedback_until = 0.0;
+        self.start_rendering(seconds_now());
+        self.update_internal_state(seconds_now());
+    }
+
     /// Sets whether the track is buffering or being scrubbed (C# `IsBuffering`), which shows the seeking bars.
     pub fn set_buffering(&mut self, buffering: bool) {
         if self.buffering == buffering {

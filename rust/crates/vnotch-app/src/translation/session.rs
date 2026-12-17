@@ -17,7 +17,7 @@ use std::time::Duration;
 #[cfg(windows)]
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
-    CloseRequestResponse, ComponentHandle, ModelRc, PhysicalPosition, SharedString, Timer,
+    CloseRequestResponse, ComponentHandle, LogicalSize, ModelRc, PhysicalPosition, SharedString, Timer,
     TimerMode, VecModel,
 };
 use vnotch_core::settings::model::NotchSettings;
@@ -42,7 +42,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::models::Action;
 use super::scene::{Scene, option_names};
 use super::status::Tone;
-use super::{SIZE, TOP, Translation};
+use super::{MARGIN, SIZE, TOP, Translation};
 use crate::log;
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{TranslationBridge, TranslationWindow};
@@ -54,6 +54,8 @@ const TAG: &str = "TRANSLATION";
 const DEFAULT_DPI: u32 = 96;
 /// How often the window applies engine events, worker results and the translation timeout.
 const POLL: Duration = Duration::from_millis(100);
+/// The exit fade of the window (C# `ExitMilliseconds`) plus a frame.
+const EXIT: Duration = Duration::from_millis(150);
 
 thread_local! {
     /// The window and its model once first shown; kept for the life of the process.
@@ -70,6 +72,8 @@ struct Open {
     visible: bool,
     /// Drives [`Translation::poll`]; stops itself while the window is hidden and the model idle.
     poll: Timer,
+    /// Hides the window when its exit fade is over.
+    leave: Timer,
 }
 
 /// Shows the window with `text` in its input (an empty input is prefilled from the clipboard),
@@ -85,6 +89,9 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
     act(|o| {
         o.model.open(text);
         o.view.set_popup(0);
+        o.leave.stop();
+        o.view.set_leaving(false);
+        o.view.set_go(false);
         set_options(&o.view);
         sync(o);
         let (x, y) = place();
@@ -94,6 +101,8 @@ pub(super) fn show(settings: &NotchSettings, text: Option<String>) {
             return;
         }
         o.visible = true;
+        #[cfg(not(windows))]
+        o.view.set_go(true);
         o.poll.start(TimerMode::Repeated, POLL, || act(poll));
 #[cfg(windows)]
         native::when_native(o.view.as_weak(), TAG, ready);
@@ -133,6 +142,7 @@ fn build(settings: &NotchSettings) -> Option<Open> {
         shown,
         visible: false,
         poll: Timer::default(),
+        leave: Timer::default(),
     })
 }
 
@@ -146,6 +156,7 @@ fn ready(hwnd: HWND) {
             w.set_skip_taskbar(true);
         });
         bring_to_front(hwnd);
+        o.view.set_go(true);
         o.view.invoke_focus_input();
     });
 }
@@ -190,6 +201,24 @@ fn wire(view: &TranslationWindow) {
         });
     });
     bridge.on_hide(|| act(hide));
+    let weak = view.as_weak();
+    bridge.on_resized(move |height| {
+        if let Some(view) = weak.upgrade() {
+            view.window()
+                .set_size(LogicalSize::new(SIZE.0 + 2.0 * MARGIN, height));
+        }
+    });
+    let weak = view.as_weak();
+    bridge.on_drag(move || {
+        #[cfg(windows)]
+        if let Some(view) = weak.upgrade() {
+            view.window().with_winit_window(|w| {
+                let _ = w.drag_window();
+            });
+        }
+        #[cfg(not(windows))]
+        let _ = &weak;
+    });
     view.window().on_close_requested(|| {
         act(hide);
         CloseRequestResponse::KeepWindowShown
@@ -215,8 +244,19 @@ fn poll(o: &mut Open) {
 
 /// Hides the window; the model keeps its state.
 fn hide(o: &mut Open) {
+    if !o.visible {
+        return;
+    }
     o.view.set_popup(0);
+    o.view.set_leaving(true);
     o.visible = false;
+    o.leave.start(TimerMode::SingleShot, EXIT, || act(finish_hide));
+}
+
+/// Takes the faded-out window off the screen.
+fn finish_hide(o: &mut Open) {
+    o.view.set_go(false);
+    o.view.set_leaving(false);
     if let Err(e) = o.view.hide() {
         log::error(TAG, &format!("hide: {e}"));
     }
@@ -336,19 +376,27 @@ pub(super) fn write_snapshot(model: &Translation, path: &Path, scale: f32) -> Re
     let window = offscreen::install()?;
     let view = TranslationWindow::new().map_err(|e| format!("window: {e}"))?;
     crate::slint_ui::sync_theme(&view);
+    view.set_go(true);
     set_options(&view);
     apply(&view, &model.scene());
     view.set_input_text(model.input.as_str().into());
-    offscreen::render_png(&window, &view, SIZE, scale, path)
+    // The result card morphs to its height (220 ms); let that finish before the window is sized and drawn.
+    view.show().map_err(|e| format!("show: {e}"))?;
+    slint::platform::update_timers_and_animations();
+    std::thread::sleep(Duration::from_millis(260));
+    slint::platform::update_timers_and_animations();
+    let total = (SIZE.0 + 2.0 * MARGIN, view.get_total_h());
+    offscreen::render_png(&window, &view, total, scale, path)
 }
 
-/// Top-left corner, in physical pixels, of a window `size_dip` big at the top centre of the work
-/// area `work` (left, top, right, bottom) of a monitor at `scale` pixels per DIP.
+/// Top-left corner, in physical pixels, of a window `size_dip` big (its transparent margin included) whose
+/// panel sits at the top centre of the work area `work` (left, top, right, bottom) of a monitor at `scale`
+/// pixels per DIP.
 fn top_centre(work: (i32, i32, i32, i32), scale: f32, size_dip: (f32, f32)) -> (i32, i32) {
     let px = |dip: f32| rounded(dip * scale);
     (
         work.0 + (work.2 - work.0 - px(size_dip.0)) / 2,
-        work.1 + px(TOP),
+        work.1 + px(TOP - MARGIN),
     )
 }
 
@@ -369,7 +417,8 @@ fn place() -> (i32, i32) {
         reason = "a monitor DPI is far below f32's exact integer range"
     )]
     let scale = dpi as f32 / DEFAULT_DPI as f32;
-    top_centre((work.left, work.top, work.right, work.bottom), scale, SIZE)
+    let size = (SIZE.0 + 2.0 * MARGIN, SIZE.1 + 2.0 * MARGIN);
+    top_centre((work.left, work.top, work.right, work.bottom), scale, size)
 }
 
 /// Linux: the compositor places the window, so there is no work area to centre in.
@@ -427,15 +476,15 @@ mod tests {
 
     #[test]
     fn window_sits_centred_120_dips_below_the_work_area_top() {
-        // 1920x1040 work area at 100%: (1920 - 560) / 2 = 680.
+        // 1920x1040 work area at 100%: (1920 - 612) / 2 = 654; the margin puts the window 26 DIPs above the panel.
         assert_eq!(
-            top_centre((0, 0, 1920, 1040), 1.0, (560.0, 372.0)),
-            (680, 120)
+            top_centre((0, 0, 1920, 1040), 1.0, (612.0, 424.0)),
+            (654, 94)
         );
-        // A second monitor to the right at 150%: width 840 px, top 180 px.
+        // A second monitor to the right at 150%: width 918 px, top 141 px.
         assert_eq!(
-            top_centre((1920, 40, 3840, 1080), 1.5, (560.0, 372.0)),
-            (1920 + (1920 - 840) / 2, 40 + 180)
+            top_centre((1920, 40, 3840, 1080), 1.5, (612.0, 424.0)),
+            (1920 + (1920 - 918) / 2, 40 + 141)
         );
     }
 }
