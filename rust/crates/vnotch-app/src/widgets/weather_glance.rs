@@ -14,14 +14,14 @@ use crate::draw::{Anchor, Color};
 use crate::icons::Viewbox;
 
 /// Side of the glyph in DIPs.
-pub(crate) const GLYPH_DIP: f32 = 24.8;
+pub(crate) const GLYPH_DIP: f32 = 18.0;
 const CLOUD: &str = "M7,15 A4,4 0 0 1 7.3,7.05 A5.5,5.5 0 0 1 17.6,8.4 A3.8,3.8 0 0 1 17.5,15 Z";
 /// How far the glyph sits left of the pill's content edge, in DIPs: matches Island's glyph inset.
 pub(crate) const GLYPH_SHIFT_DIP: f32 = 1.1;
 /// How far the temperature sits right of the content edge, in DIPs: the reference sets the figure a touch further out.
 const TEMP_SHIFT_DIP: f32 = 1.0;
 /// How far the glyph sits above the centre line, in DIPs.
-const GLYPH_RISE_DIP: f32 = 1.4;
+const GLYPH_RISE_DIP: f32 = 1.0;
 const MOON: &str = "M15,4 A8,8 0 1 0 20,15 A6.5,6.5 0 0 1 15,4 Z";
 fn cloud_ink() -> Color {
     crate::theme::ink()
@@ -129,15 +129,26 @@ fn temp_label(forecast: &WeatherForecast) -> String {
     format!("{}\u{b0}", forecast.temperature)
 }
 
+/// Width of the temperature text of `forecast` in window pixels.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub(crate) fn temp_width(cx: &dyn Canvas, forecast: &WeatherForecast) -> Result<f32> {
+    let label = temp_label(forecast);
+    cx.text_width(&super::idle_pill::figure(
+        &label,
+        PRIMARY_DIP,
+        crate::theme::ink(),
+        cx,
+    ))
+}
+
 /// Left edge of the temperature text of `forecast` in window pixels, so other content can stay clear of it.
 ///
 /// # Errors
 /// Returns the failing `DirectWrite` call.
 pub(crate) fn temp_left(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast) -> Result<f32> {
-    let label = temp_label(forecast);
-    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::ink(), cx);
-    let width = cx.text_width(&block)?;
-    Ok(right_edge(area, cx.scale()) + TEMP_SHIFT_DIP * cx.scale() - width)
+    Ok(right_edge(area, cx.scale()) + TEMP_SHIFT_DIP * cx.scale() - temp_width(cx, forecast)?)
 }
 
 /// Draws the temperature of `forecast` at the right end of the folded pill `area`.
@@ -161,8 +172,8 @@ pub(crate) fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast
 fn skeleton_ink() -> Color {
     crate::theme::ink_faint()
 }
-/// Size of the temperature placeholder in DIPs; narrow enough to clear the glyph placeholder in the music pill.
-const SKELETON_TEMP_DIP: (f32, f32) = (14.0, 11.0);
+/// Size of the temperature placeholder in DIPs.
+pub(crate) const SKELETON_TEMP_DIP: (f32, f32) = (14.0, 11.0);
 /// The placeholders fade `0.55 -> 1` and back, 950 ms each way (the weather widget's skeleton).
 const SKELETON_HALF_MS: f64 = 950.0;
 
