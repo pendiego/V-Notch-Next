@@ -819,11 +819,18 @@ impl Shell {
             self.copied_shown = fx_look.copied;
             self.pill.set_copied(fx_look.copied);
         }
+        if let Some(service) = crate::updates::service() {
+            service.pump();
+        }
+        crate::notch::status::poll_install();
         let mut wake = if self.rt.animating() || self.rt.ambient_animating() || gesture_live || fx_live || self.collapsed_at.is_some() || morph_look.is_some() {
             Wake::Frame
         } else {
             Wake::Idle
         };
+        if crate::notch::status::install_pending() {
+            wake = wake.min(Wake::After(Duration::from_millis(33)));
+        }
         wake = wake.min(self.overlays.push(
             cx.ui,
             &PushIn {
@@ -1060,7 +1067,6 @@ impl Shell {
             pages::set_rows(&self.status_model, rows.clone());
             self.status_rows = rows;
         }
-        crate::notch::status::poll_install();
         // The charging battery pulses, and a running update download is polled; keep ticking while they show.
         if update && update_progress_label().is_some() {
             Wake::After(Duration::from_millis(33))
