@@ -32,12 +32,8 @@ const RIPPLE_DEPTH_DIP: f32 = 2.2;
 pub(crate) const RIPPLE_DROP_DIP: f32 = 2.0;
 /// Distance of the inner line's centre above the music pill's resting bottom, in DIPs (fitted to Island's pill).
 const RIPPLE_LINE_BASE_DIP: f32 = 2.44;
-/// Room below the folded pill the window region keeps for the edge: the reach, or the music ripple at its deepest.
-pub(crate) const EDGE_ROOM_DIP: f32 = if REACH_DIP > RIPPLE_DROP_DIP + 2.0 * RIPPLE_DEPTH_DIP {
-    REACH_DIP
-} else {
-    RIPPLE_DROP_DIP + 2.0 * RIPPLE_DEPTH_DIP
-};
+/// Room below the folded pill the window region keeps for the edge, in DIPs.
+pub(crate) const EDGE_ROOM_DIP: f32 = RIPPLE_DROP_DIP + 2.0 * RIPPLE_DEPTH_DIP + REACH_DIP;
 
 /// What moves the folded pill's edge this frame.
 #[derive(Debug, Clone, Copy)]
@@ -62,6 +58,25 @@ impl Default for PillMotion {
             reach_x: 0.0,
             reach: 0.0,
             ripple: None,
+        }
+    }
+}
+
+impl PillMotion {
+    pub(crate) fn at_rest(self) -> Self {
+        Self {
+            depth: 0.0,
+            reach: 0.0,
+            ripple: None,
+            ..self
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation, reason = "pill pixels fit in f32")]
+    pub(crate) fn with_reach_in_pill_px(self, left_dip: f64, scale: f32) -> Self {
+        Self {
+            reach_x: ((f64::from(self.reach_x) - left_dip) * f64::from(scale)) as f32,
+            ..self
         }
     }
 }
@@ -135,6 +150,12 @@ impl PillEdge {
         base * self.scale + self.lift(x) - self.reach_drop(x) - self.ripple_drop()
     }
 
+    pub(crate) fn line_corner_inset(&self, half_stroke: f32) -> f32 {
+        let r = self.radius;
+        let rise = (self.line_rise(self.left) + self.ripple_drop() - half_stroke).clamp(0.0, r);
+        r - (r * r - (r - rise) * (r - rise)).sqrt()
+    }
+
     /// The silhouette's outline from `top` (above the screen edge) down to `bottom`, its bottom edge sagging by
     /// `amount` (`0..=1`) of the full wave, as a closed polygon: top-left, top-right, the right corner arc, the
     /// bottom edge right to left, then the left corner arc. Shared by the former painter and the Slint notch.
@@ -192,6 +213,34 @@ mod tests {
             for x in (40..260).step_by(7) {
                 assert!((gap(x as f32) - first).abs() < 1e-3, "gap drifts at x={x}");
             }
+        }
+    }
+
+    #[test]
+    fn the_line_ends_on_the_corner_arc() {
+        let mut e = edge(0.0, 0.0);
+        e.motion.ripple = Some(0.0);
+        let r = e.radius;
+        let above_body = e.line_rise(e.left) + e.ripple_drop();
+        for half_stroke in [0.0, 1.0, above_body] {
+            let x = e.left + e.line_corner_inset(half_stroke);
+            let rise = above_body - half_stroke;
+            let distance = (x - (e.left + r)).hypot(r - rise);
+            assert!((distance - r).abs() < 1e-3, "half stroke {half_stroke} ends off the arc");
+        }
+    }
+
+    #[test]
+    fn the_edge_room_holds_the_ripple_and_the_reach_together() {
+        for phase in [0.0, 1.0, 2.5, 4.0] {
+            let mut e = edge(0.0, 1.0);
+            e.motion.ripple = Some(phase);
+            let lowest = e
+                .outline_points((-20.0, 0.0), 1.0)
+                .iter()
+                .map(|p| p.1)
+                .fold(f32::MIN, f32::max);
+            assert!(lowest <= EDGE_ROOM_DIP * e.scale + 1e-3, "phase {phase}: {lowest}");
         }
     }
 }

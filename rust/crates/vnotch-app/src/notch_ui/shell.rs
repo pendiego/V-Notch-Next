@@ -857,6 +857,7 @@ impl Shell {
         let motion = folded.then(|| self.pill_motion(&rect, input.cursor, (cfg, look)));
         // The sag path is refreshed only while folded; mid-tween the solid body follows the growing rectangle instead.
         let sag = sag_amount(ears, o.content_alpha).filter(|_| motion.is_some());
+        let motion = motion.map(|m| if sag.is_some() { m } else { m.at_rest() });
         bridge.set_sag(sag.is_some());
         if let (Some(amount), Some(motion)) = (sag, motion) {
             let path = sag_path(&rect, motion, amount, self.metrics.island);
@@ -981,7 +982,8 @@ impl Shell {
             size: (rect.w as f32, rect.h as f32),
             scale: self.scale,
             pointer: ((cursor.0 - rect.x) as f32, (cursor.1 - rect.y) as f32),
-            motion,
+            motion: motion.with_reach_in_pill_px(rect.x, self.scale),
+            radius_dip: rect.radius as f32,
             reduce_motion: self.saver_seen,
             privacy_alpha: self.overlays.privacy_alpha(),
             fx,

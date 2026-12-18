@@ -28,7 +28,7 @@ pub(crate) fn pill_line_path(cx: &dyn super::canvas::Canvas, line: &PillLine) ->
     let s = cx.scale();
     let edge = line.edge;
     let inset = if edge.motion.ripple.is_some() {
-        edge.width * 0.1
+        edge.line_corner_inset(theme::PILL_LINE_STROKE * s / 2.0)
     } else {
         edge.radius * 1.75
     };
