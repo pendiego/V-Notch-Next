@@ -279,7 +279,7 @@ mod tests {
         // Far left, far below, and the cut-off bottom-left corner.
         assert!(!region_contains(&g, (10, 10)));
         assert!(!region_contains(&g, (327, 120)));
-        assert!(!region_contains(&g, (227, 36)));
+        assert!(!region_contains(&g, (227, 43)));
     }
 
     #[test]

@@ -24,7 +24,7 @@ use crate::slint_ui::native;
 use crate::updates::UpdateService;
 
 const TAG: &str = "WHATSNEW";
-/// How often the open window pumps the update service and refreshes what it shows.
+/// How often the open window refreshes what it shows from the update service.
 const TICK: Duration = Duration::from_millis(100);
 
 thread_local! {
@@ -120,12 +120,12 @@ fn build(service: &'static UpdateService, local_only: bool) -> Option<Open> {
     })
 }
 
-/// The timer that pumps the update service and refreshes the open window.
+/// The timer that refreshes the open window from the update service.
 fn refresh_timer() -> Timer {
     let tick = Timer::default();
     tick.start(TimerMode::Repeated, TICK, || {
         act(|o| {
-            o.page.tick();
+            o.page.sync();
             push(o);
         });
     });

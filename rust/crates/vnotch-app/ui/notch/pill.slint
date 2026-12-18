@@ -98,15 +98,17 @@ component PillShape {
     // A path is drawn only inside its own box, so the box reaches `Margin.room` past the pill on every side (the
     // garland's lights hang outside it) and the viewbox keeps the pill's coordinates.
     // A path row carries its bounds in `x/y/w/h` (pill DIPs); the viewbox keeps the commands' own coordinates.
+    // Slint fits the viewbox into the box minus the stroke width, so the viewbox drops that stroke too: otherwise a
+    // thin stroked path (the edge line) shrinks toward its centre.
     if item.kind == 2: Path {
         x: item.w > 0 ? item.x : -Margin.room;
         y: item.w > 0 ? item.y : -Margin.room;
         width: item.w > 0 ? item.w : root.box-w + 2 * Margin.room;
         height: item.w > 0 ? item.h : root.box-h + 2 * Margin.room;
-        viewbox-x: self.x / 1px;
-        viewbox-y: self.y / 1px;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
+        viewbox-x: (self.x + self.stroke-width / 2) / 1px;
+        viewbox-y: (self.y + self.stroke-width / 2) / 1px;
+        viewbox-width: (self.width - self.stroke-width) / 1px;
+        viewbox-height: (self.height - self.stroke-width) / 1px;
         commands: item.commands;
         fill: item.has-fill ? item.color : transparent;
         fill-rule: item.even-odd ? FillRule.evenodd : FillRule.nonzero;

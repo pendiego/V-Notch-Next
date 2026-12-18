@@ -71,7 +71,7 @@ impl WhatsNew {
     }
 
     /// Refreshes the cached snapshot and the derived selection and notes. Never blocks.
-    fn sync(&self) {
+    pub(super) fn sync(&self) {
         let state = self.current_state();
         self.log_check_transition(&state);
         self.adopt_first_load(&state);
@@ -149,14 +149,6 @@ impl WhatsNew {
     /// Selects the next older release, fetching its page when it is not loaded yet.
     pub(super) fn older(&self) {
         self.navigate(true);
-    }
-
-    /// Pumps the update service and refreshes the cached snapshot.
-    pub(super) fn tick(&self) {
-        if let Some(service) = self.service {
-            service.pump();
-        }
-        self.sync();
     }
 
     /// The window's content for the current state and selection.

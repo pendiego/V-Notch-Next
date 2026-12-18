@@ -161,7 +161,9 @@ impl Wizard {
         if let Some((_, session)) = self.install.borrow().session.as_ref() {
             return Ok(Arc::clone(session));
         }
-        let handle = AppSession::create(0, 0, None).map_err(|error| system::message(&error))?;
+        let init = serde_json::json!({ "appVersion": crate::updates::CURRENT_VERSION }).to_string();
+        let handle =
+            AppSession::create(0, 0, Some(&init)).map_err(|error| system::message(&error))?;
         let session = AppSession::acquire(handle)
             .ok_or_else(|| "installer session unavailable".to_owned())?;
         self.install.borrow_mut().session = Some((handle, Arc::clone(&session)));

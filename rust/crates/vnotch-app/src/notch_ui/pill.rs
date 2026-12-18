@@ -175,8 +175,8 @@ pub(crate) struct PillIn {
     pub scale: f32,
     /// The pointer in pill DIPs (the pet's eyes follow it).
     pub pointer: (f32, f32),
-    /// The liquid edge's motion, ripple excluded.
     pub motion: PillMotion,
+    pub radius_dip: f32,
     /// Reduced motion (the battery saver).
     pub reduce_motion: bool,
     /// The privacy dot's opacity: hidden while the greeting plays, fading in after it.
@@ -820,23 +820,13 @@ impl PillModel {
         }
         let playing = self.music_playing();
         let tint = playing.then(|| self.media.wave_tint()).flatten();
-        let motion = PillMotion {
-            ripple: self.ripple(scene.now),
-            ..scene.input.motion
-        };
-        let height = area.bottom - area.top;
         let line = PillLine {
             edge: PillEdge {
                 left: area.left,
                 width: area.right - area.left,
-                // The body's own radius: half the height on the island, the setting's share otherwise (`metrics_from`).
-                radius: if cfg.enable_dynamic_island_mode {
-                    0.5
-                } else {
-                    cfg.pill_radius_percent as f32 / 100.0
-                } * height,
+                radius: scene.input.radius_dip * scene.input.scale,
                 scale: scene.input.scale,
-                motion,
+                motion: scene.input.motion,
             },
             bottom: area.bottom,
             color: tint.map_or(
