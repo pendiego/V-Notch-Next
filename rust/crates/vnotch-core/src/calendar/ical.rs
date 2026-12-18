@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use jiff::civil::{Date, DateTime, Time};
 use jiff::{SignedDuration, Span, Timestamp};
 
+use super::EntryKind;
 use super::rrule::Rule;
 use super::tz::{Ctx, Zone};
 
@@ -35,10 +36,17 @@ pub(super) struct RawZone {
     pub(super) subs: Vec<Vec<Prop>>,
 }
 
+/// One raw `VEVENT` or `VTODO` component.
+#[derive(Debug)]
+pub(super) struct RawEntry {
+    pub(super) is_task: bool,
+    pub(super) props: Vec<Prop>,
+}
+
 /// The parts of a feed this reader uses.
 #[derive(Debug, Default)]
 pub(super) struct Doc {
-    pub(super) events: Vec<Vec<Prop>>,
+    pub(super) events: Vec<RawEntry>,
     pub(super) zones: Vec<RawZone>,
 }
 
@@ -82,7 +90,7 @@ fn parse_prop(line: &str) -> Option<Prop> {
     })
 }
 
-/// Reads the `VEVENT` and `VTIMEZONE` components. Truncated feeds keep what was complete.
+/// Reads the `VEVENT`, `VTODO`, and `VTIMEZONE` components. Truncated feeds keep what was complete.
 pub(super) fn parse(ics: &str, max_events: usize) -> Doc {
     let mut lines: Vec<String> = Vec::new();
     for raw in ics.trim_start_matches('\u{feff}').lines() {
@@ -93,17 +101,20 @@ pub(super) fn parse(ics: &str, max_events: usize) -> Doc {
     }
     let mut doc = Doc::default();
     let mut stack: Vec<String> = Vec::new();
-    let mut event: Option<Vec<Prop>> = None;
+    let mut event: Option<RawEntry> = None;
     for line in &lines {
         let Some(p) = parse_prop(line) else { continue };
         match p.name.as_str() {
             "BEGIN" => {
                 let kind = p.value.trim().to_ascii_uppercase();
-                if kind == "VEVENT" {
+                if kind == "VEVENT" || kind == "VTODO" {
                     if let Some(prev) = event.take() {
                         doc.events.push(prev);
                     }
-                    event = Some(Vec::new());
+                    event = Some(RawEntry {
+                        is_task: kind == "VTODO",
+                        props: Vec::new(),
+                    });
                 } else if kind == "VTIMEZONE" {
                     doc.zones.push(RawZone::default());
                 } else if (kind == "STANDARD" || kind == "DAYLIGHT")
@@ -120,7 +131,7 @@ pub(super) fn parse(ics: &str, max_events: usize) -> Doc {
                 let kind = p.value.trim().to_ascii_uppercase();
                 if let Some(pos) = stack.iter().rposition(|k| *k == kind) {
                     stack.truncate(pos);
-                    if kind == "VEVENT"
+                    if (kind == "VEVENT" || kind == "VTODO")
                         && let Some(e) = event.take()
                     {
                         doc.events.push(e);
@@ -128,9 +139,9 @@ pub(super) fn parse(ics: &str, max_events: usize) -> Doc {
                 }
             }
             _ => match stack.last().map(String::as_str) {
-                Some("VEVENT") => {
+                Some("VEVENT" | "VTODO") => {
                     if let Some(e) = &mut event {
-                        e.push(p);
+                        e.props.push(p);
                     }
                 }
                 Some("VTIMEZONE") => {
@@ -311,6 +322,7 @@ pub(super) struct Event {
     /// `RECURRENCE-ID`: this event replaces one instance of the series with the same `UID`.
     pub(super) rid: Option<Moment>,
     pub(super) cancelled: bool,
+    pub(super) kind: EntryKind,
 }
 
 /// One occurrence: where it starts and ends, and whether it is all-day.
@@ -338,17 +350,34 @@ pub(super) fn unescape(s: &str) -> String {
 }
 
 impl Event {
-    /// `None` when the event has no readable `DTSTART`.
-    pub(super) fn build(props: &[Prop], index: usize, ctx: &Ctx) -> Option<Self> {
+    /// `None` when the entry has no readable `DTSTART` (or `DUE` for `VTODO`).
+    pub(super) fn build(raw: &RawEntry, index: usize, ctx: &Ctx) -> Option<Self> {
+        let props = &raw.props;
         let find = |n: &str| props.iter().find(|p| p.name == n);
-        let start = parse_moment(find("DTSTART")?, ctx)?;
+        let (start, end, kind) = if raw.is_task {
+            let start = parse_moment(find("DTSTART").or_else(|| find("DUE"))?, ctx)?;
+            let end = find("DUE")
+                .or_else(|| find("DTEND"))
+                .and_then(|p| parse_moment(p, ctx));
+            let completed = find("STATUS")
+                .is_some_and(|p| p.value.trim().eq_ignore_ascii_case("COMPLETED"));
+            let kind = if completed {
+                EntryKind::CompletedTask
+            } else {
+                EntryKind::Task
+            };
+            (start, end, kind)
+        } else {
+            let start = parse_moment(find("DTSTART")?, ctx)?;
+            let end = find("DTEND").and_then(|p| parse_moment(p, ctx));
+            (start, end, EntryKind::Event)
+        };
         let local = Zone::Tz(ctx.local.clone());
         let zone = if start.all_day {
             local.clone()
         } else {
             start.zone.clone().unwrap_or_else(|| local.clone())
         };
-        let end = find("DTEND").and_then(|p| parse_moment(p, ctx));
         let dur_secs = find("DURATION").and_then(|p| parse_duration(&p.value));
         let dur = if start.all_day {
             let days = match (end, dur_secs) {
@@ -397,6 +426,7 @@ impl Event {
             rid: find("RECURRENCE-ID").and_then(|p| parse_moment(p, ctx)),
             cancelled: find("STATUS")
                 .is_some_and(|p| p.value.trim().eq_ignore_ascii_case("CANCELLED")),
+            kind,
             start,
             zone,
             dur,

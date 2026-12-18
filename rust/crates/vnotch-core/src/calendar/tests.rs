@@ -5,7 +5,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use super::{Occurrence, occurrences};
+use super::{EntryKind, Occurrence, occurrences};
 
 fn ts(s: &str) -> Timestamp {
     s.parse().unwrap_or(Timestamp::UNIX_EPOCH)
@@ -343,14 +343,52 @@ fn folding_and_escapes() {
 
 #[test]
 fn non_events_cancelled_and_duration() {
-    let todo = "BEGIN:VTODO\r\nUID:t\r\nDTSTART:20261214T090000Z\r\nEND:VTODO\r\n";
-    assert!(today(todo).is_empty());
+    let journal = "BEGIN:VJOURNAL\r\nUID:t\r\nDTSTART:20261214T090000Z\r\nEND:VJOURNAL\r\n";
+    assert!(today(journal).is_empty());
     let cancelled = ev("UID:c\r\nDTSTART:20261214T090000Z\r\nSTATUS:CANCELLED\r\n");
     assert!(today(&cancelled).is_empty());
     let dur = ev("UID:d\r\nDTSTART:20261214T090000Z\r\nDURATION:PT1H30M\r\n");
     assert_eq!(today(&dur)[0].end, ts("2026-12-14T10:30:00Z"));
     let overnight = ev("UID:n\r\nDTSTART:20261213T230000Z\r\nDTEND:20261214T010000Z\r\n");
     assert_eq!(today(&overnight).len(), 1);
+}
+
+#[test]
+fn vtodo_due_all_day_completed_and_dtstart_fallback() {
+    let timed = "BEGIN:VTODO\r\nUID:t1\r\nSUMMARY:Submit report\r\nDUE:20261214T170000Z\r\nEND:VTODO\r\n";
+    let o = today(timed);
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].kind, EntryKind::Task);
+    assert!(!o[0].all_day);
+    assert_eq!(o[0].start, ts("2026-12-14T17:00:00Z"));
+    assert_eq!(o[0].end, ts("2026-12-14T17:00:00Z"));
+
+    let all_day = "BEGIN:VTODO\r\nUID:t2\r\nSUMMARY:Pay bills\r\nDUE;VALUE=DATE:20261214\r\nEND:VTODO\r\n";
+    let o = today(all_day);
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].kind, EntryKind::Task);
+    assert!(o[0].all_day);
+    assert_eq!(o[0].start, ts("2026-12-14T00:00:00Z"));
+    assert_eq!(o[0].end, ts("2026-12-15T00:00:00Z"));
+
+    let completed = "BEGIN:VTODO\r\nUID:t3\r\nSUMMARY:Done task\r\nDUE:20261214T120000Z\r\nSTATUS:COMPLETED\r\nEND:VTODO\r\n";
+    let o = today(completed);
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].kind, EntryKind::CompletedTask);
+
+    let dtstart_only = "BEGIN:VTODO\r\nUID:t4\r\nSUMMARY:Start only\r\nDTSTART:20261214T090000Z\r\nEND:VTODO\r\n";
+    let o = today(dtstart_only);
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].kind, EntryKind::Task);
+    assert_eq!(o[0].start, ts("2026-12-14T09:00:00Z"));
+    assert_eq!(o[0].end, ts("2026-12-14T09:00:00Z"));
+
+    let spanned = "BEGIN:VTODO\r\nUID:t5\r\nSUMMARY:Span\r\nDTSTART:20261214T090000Z\r\nDUE:20261214T110000Z\r\nEND:VTODO\r\n";
+    let o = today(spanned);
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].kind, EntryKind::Task);
+    assert_eq!(o[0].start, ts("2026-12-14T09:00:00Z"));
+    assert_eq!(o[0].end, ts("2026-12-14T11:00:00Z"));
 }
 
 #[test]

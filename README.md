@@ -4,10 +4,9 @@
 
 # V-Notch Next
 
-**A notch / Dynamic Island overlay for Windows, written in Rust.**
+**A native notch and Dynamic Island overlay for Windows, written in Rust.**
 
-Media, timers, audio, clipboard, calendar, LocalSend, AI usage limits and more,<br>
-folded into a pill at the top of your screen.
+Media, timers, audio mixer, clipboard history, screen capture, screen recording, voice typing, LocalSend, and AI usage limits folded into a pill at the top of your screen.
 
 [![Release](https://img.shields.io/github/v/release/pendiego/V-Notch-Next?style=flat-square)](https://github.com/pendiego/V-Notch-Next/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/pendiego/V-Notch-Next/ci.yml?style=flat-square&label=build)](https://github.com/pendiego/V-Notch-Next/actions)
@@ -15,7 +14,7 @@ folded into a pill at the top of your screen.
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2B%20x64-0078D4?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-native-orange?style=flat-square&logo=rust)
 
-**[Download](#-download)** · [Features](#-features) · [Gallery](#-gallery) · [Build](#-build-from-source) · [Docs](#-documentation) · [Licence](#-licence)
+**[Download](#download)** · [Features](#features) · [Gallery](#gallery) · [Build from source](#build-from-source) · [Documentation](#documentation) · [Licence](#licence)
 
 <br>
 
@@ -27,25 +26,25 @@ folded into a pill at the top of your screen.
 
 ---
 
-V-Notch Next is a native Windows app with no .NET runtime. It is a fork of
-[w0otdev/V-Notch](https://github.com/w0otdev/V-Notch) (Apache-2.0) with its own branding, settings window and
-release pipeline.
+V-Notch Next is a native Windows application with no .NET runtime. It is a fork of
+[w0otdev/V-Notch](https://github.com/w0otdev/V-Notch) (Apache-2.0) with its own branding, Slint UI, settings window,
+and release pipeline.
 
 > [!NOTE]
-> The application code is Rust. The only non-Rust sources are the HLSL shader of the glass effect, compiled at
+> The application code is Rust. The only non-Rust sources are the HLSL shader for the glass effect, compiled at
 > runtime for Direct3D 11, and a small PowerShell launcher string for the Claude Code status line
-> ([see below](#ai-usage-monitoring)). The rest are assets (icons, locales).
+> ([see below](#ai-usage-monitoring)). The remaining files are assets (icons and locale files).
 
-## 📦 Download
+## Download
 
 Get the latest build from the [Releases](https://github.com/pendiego/V-Notch-Next/releases) page:
 
-| | File | Notes |
+| Distribution | File | Notes |
 |---|---|---|
-| **Installer** | `V-Notch-Setup.exe` | Per-user install (no admin). Can start with Windows and updates itself from signed releases. |
+| **Installer** | `V-Notch-Setup.exe` | Per-user install (no admin required). Can start with Windows and updates itself from signed releases. |
 | **Portable** | `V-Notch-Next-vX.Y.Z-windows-x64.zip` | Unzip anywhere and run `vnotch.exe`. |
 
-Requires Windows 10 or later, x64. Settings and data are kept under your user profile.
+Requires Windows 10 or later (x64). Settings and user data are stored under your user profile.
 
 <a href="https://slint.dev">
   <picture>
@@ -54,53 +53,57 @@ Requires Windows 10 or later, x64. Settings and data are kept under your user pr
   </picture>
 </a>
 
-## ✨ Features
+## Features
 
-The notch folds into a small pill and expands on hover or click into pages. In **Settings → Appearance** you choose
-which pages appear and in what order; any page can be hidden, as long as one stays.
+The notch collapses into a small pill at the top of the display and expands on hover or click into pages. In
+**Settings -> Appearance**, you can choose which pages appear and drag to reorder them; any page can be hidden as
+long as at least one remains enabled.
 
-| Page | What it does |
+### Expanded pages
+
+| Page | Capabilities |
 |---|---|
-| 🎵 **Media** | Now-playing card with artwork, progress, transport controls and a visualizer. Synced lyrics sit in their own column with word-by-word karaoke, and Spotify tracks can play their Canvas video behind them (opt-in, see [privacy policy](docs/PRIVACY_POLICY.md)). |
-| ⏱️ **Timer** | Countdown timer and reminders, with a completion animation and notification. |
-| 🔊 **Audio mixer** | Per-app volume and output / input device switching. |
-| 📋 **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space and sensitive-content filtering. Drag files onto the notch or onto a category chip; drag chips to reorder them. |
-| 📷 **Camera** | Live camera view from the notch, with a selectable camera. |
-| 📝 **Notes** | Short notes kept next to the rest of your widgets. |
-| 🎛️ **Controls** | Wi-Fi, Bluetooth and other quick toggles. |
-| 🔋 **Battery** | Battery status, plus Bluetooth devices, 2.4 GHz receivers and cabled HID devices that report a battery level (read natively, see [wireless protocol sources](docs/wireless-protocol-sources.md)). |
-| 📅 **Calendar** | Upcoming events from your iCal feeds. |
-| 📤 **LocalSend** | Send the clipboard or files to phones and PCs on your network running [LocalSend](https://localsend.org). |
-| 🤖 **AI Subscriptions** | Remaining allowance and reset times of your Codex and Claude Code plans. |
-| 🧑‍💻 **Agents** | Which coding-agent CLIs run (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions do, on which project, and which one is in use. Off by default. |
+| **Media** | Now-playing card with artwork, progress bar, transport controls, and a visualizer. Synced lyrics sit in their own column with word-by-word karaoke, and Spotify tracks can play their Canvas video behind them (opt-in; see the [privacy policy](docs/PRIVACY_POLICY.md)). |
+| **Timer** | Countdown timer and reminders, with a completion animation and notification. |
+| **Audio mixer** | Per-application volume sliders and output / input device switching. |
+| **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space, and sensitive-content filtering. Drag files onto the notch or onto a category chip; drag chips to reorder them. |
+| **Camera** | Live camera preview inside the notch, with a selectable camera device. |
+| **Notes** | Short notes kept alongside the rest of your widgets. |
+| **Controls** | Wi-Fi, Bluetooth, and other quick system toggles. |
+| **Battery** | System battery status, plus Bluetooth devices, 2.4 GHz receivers, and cabled HID devices that report a battery level (read natively; see [wireless protocol sources](docs/wireless-protocol-sources.md)). |
+| **Calendar** | Upcoming events from configured iCal feeds. |
+| **LocalSend** | Send the clipboard or files to phones and PCs on your local network running [LocalSend](https://localsend.org). |
+| **AI Subscriptions** | Remaining allowance and reset times for your Codex and Claude Code plans (off by default). |
+| **Agents** | Shows which coding-agent CLIs are running (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions are doing, on which project, and which one is active (off by default). |
 
-Around the pages:
+### Beyond the pages
 
-- **Folded pill:** shows what matters at a glance (music, timer, charging, weather, privacy indicators) with a liquid animation. Swipe it left or right to skip tracks, double-tap to play or pause, swipe down for the clipboard; hovering the artwork shows the title.
-- **Dynamic Island mode** and a **Liquid Glass** skin that blurs and refracts the desktop behind the notch, with grain, rim lighting and a light that follows the pointer.
-- **Spotlight search** (Alt+Space) that grows out of the notch, with Ctrl+1..9, inline completion, pinned apps and quick actions (open, run as administrator, show in folder, copy path), **live translation** ([offline, CPU-only](docs/TRANSLATION_LITE.md)) and an **agent card** that answers Claude Code / Codex permission requests from the notch.
-- **Voice typing:** press a shortcut, speak, and the text is typed into the active app. Runs on this PC with Whisper (OpenVINO on an Intel NPU from `storage.openvinotoolkit.org`, whisper.cpp with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` from `api.nuget.org` on Vulkan 1.2+ GPUs, or topology-tuned whisper.cpp on CPU from GitHub, with models from Hugging Face); you pick a model (Tiny to Large v3 Turbo, 30 to 570 MB) and it is installed from Settings only after you confirm. Settings let you pick the microphone, raise its gain and test its level.
-- **Motion from the original V-Notch:** expand, collapse, tab switches, cards and menus use the original app's timings and curves; battery saver shortens them.
-- **Settings window** with content presets (Minimal, Balanced, Everything), backup and transfer, accent colour and per-feature privacy switches.
-- **17 languages:** Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish and Vietnamese.
+- **Folded pill:** displays glanceable status (music, timer, charging, weather, privacy indicators, and active recording elapsed time) with a liquid animation. Swipe left or right to skip tracks, double-tap to play or pause, swipe down to open the clipboard, or hover the artwork to show the track title.
+- **Appearance and visibility:** includes a Dynamic Island mode and a Liquid Glass skin that blurs and refracts the desktop behind the notch, with grain, rim lighting, and a highlight that follows the pointer. Automatically hides over fullscreen games and apps, and excludes the notch window from screen capture (`WDA_EXCLUDEFROMCAPTURE`; see [screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md)).
+- **Motion:** expand, collapse, tab switches, cards, and menus follow the original V-Notch timings and easing curves; battery saver shortens them.
+- **Spotlight search (`Alt+Space`):** expands out of the notch with `Ctrl+1..9` quick selection, inline completion, pinned apps, quick actions (open, run as administrator, show in folder, copy path), offline CPU-only [live translation](docs/TRANSLATION_LITE.md), and an agent card to answer Claude Code and Codex permission requests directly from the notch.
+- **Screen capture and recording:** configurable global hotkeys for area screenshots, full-monitor screenshots, OCR text recognition, a screen colour picker, and QR code scanning, plus a built-in monitor recorder that writes H.264 MP4 files (with optional AAC system audio) via `Windows.Graphics.Capture` and Media Foundation.
+- **Voice typing:** press a shortcut, speak, and the transcribed text is typed into the focused window. Runs locally using OpenVINO on an Intel NPU (from `storage.openvinotoolkit.org`), `whisper.cpp` with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` (from `api.nuget.org` on Vulkan 1.2+ GPUs), or topology-tuned `whisper.cpp` on CPU (from GitHub), with models from Hugging Face (Tiny to Large v3 Turbo, 30 to 570 MB) installed from Settings only after you confirm. Settings also let you pick the microphone, adjust input gain, and test its level.
+- **Settings window:** includes content presets (Minimal, Balanced, Everything), backup and transfer, accent colour customization, and per-feature privacy switches.
+- **17 languages:** Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish, and Vietnamese.
 
 ### AI usage monitoring
 
-Turn on **Settings → AI Subscriptions → Track my subscriptions** (off by default) to see the limits of your Codex
-and Claude Code subscriptions in the expanded notch. It only reads limits; it never sends prompts or opens
+Turn on **Settings -> AI Subscriptions -> Track my subscriptions** (off by default) to view the limits of your Codex
+and Claude Code subscriptions in the expanded notch. It only reads usage limits; it never sends prompts or opens
 sessions.
 
 - **Codex** is read from the local Codex CLI.
-- **Claude Code** is read through a status-line bridge. **Connect Claude Code** sets a `statusLine` command that
-  launches the Rust subcommand `vnotch.exe --claude-statusline` through `powershell.exe -EncodedCommand`. PowerShell
-  is only the launcher, chosen so the command line does not depend on shell quoting rules; no script file is installed.
-  If you already have a status line, it is kept and chained, and **Remove Claude bridge** restores it.
+- **Claude Code** is read through a status-line bridge. **Connect Claude Code** configures a `statusLine` command that
+  launches the Rust subcommand `vnotch.exe --claude-statusline` via `powershell.exe -EncodedCommand`. PowerShell is
+  used solely as the launcher so the command line does not depend on shell quoting rules; no script file is written.
+  Any existing status line is preserved and chained, and **Remove Claude bridge** restores the previous configuration.
 
 > [!TIP]
-> Nothing but quota percentages, reset times and the observation time is stored. Details, privacy notes and manual
-> setup: [docs/AI_ACCOUNT_USAGE.md](docs/AI_ACCOUNT_USAGE.md).
+> Only quota percentages, reset times, and observation timestamps are stored. See [docs/AI_ACCOUNT_USAGE.md](docs/AI_ACCOUNT_USAGE.md)
+> for details, privacy notes, and manual setup.
 
-## 🖼️ Gallery
+## Gallery
 
 ### The folded pill
 
@@ -132,11 +135,15 @@ sessions.
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_battery_full.png" alt="Battery page"><br><sub>Battery</sub></td>
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_aiusage.png" alt="AI Subscriptions page"><br><sub>AI Subscriptions</sub></td>
   </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_camera.png" alt="Camera page"><br><sub>Camera</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_notes.png" alt="Notes page"><br><sub>Notes</sub></td>
+  </tr>
 </table>
 
-## 🛠️ Build from source
+## Build from source
 
-Needs the stable Rust toolchain for `x86_64-pc-windows-msvc`.
+Requires the stable Rust toolchain for `x86_64-pc-windows-msvc`.
 
 ```powershell
 cd rust
@@ -144,7 +151,7 @@ cargo build --release --locked -p vnotch-app
 # -> rust/target/release/vnotch.exe
 ```
 
-Checks used by CI and during development:
+Checks used during development:
 
 ```powershell
 cd rust
@@ -153,7 +160,7 @@ cargo clippy -p vnotch-core -p vnotch-app --all-targets
 ```
 
 > [!IMPORTANT]
-> The workspace keeps the upstream layout: `Locales/`, `Services/icons/`, `Security/`, `Tests/golden/` and
+> The workspace keeps the upstream layout: `Locales/`, `Services/icons/`, `Security/`, `Tests/golden/`, and
 > `docs/` are read by the crates at compile time, so build from a full checkout.
 
 <details>
@@ -163,14 +170,14 @@ cargo clippy -p vnotch-core -p vnotch-app --all-targets
 
 | Path | Contents |
 |---|---|
-| `rust/crates/vnotch-app` | The `vnotch.exe` shell: windows, widgets, rendering, settings UI. |
-| `rust/crates/vnotch-core` | Platform-independent logic: settings, parsers, policies, AI usage, clipboard, translation. |
+| `rust/crates/vnotch-app` | The `vnotch.exe` shell: windows, Slint UI, widgets, capture, recorder, speech, and settings UI. |
+| `rust/crates/vnotch-core` | Platform-independent logic: settings, parsers, policies, AI usage, clipboard, and translation. |
 | `rust/crates/vnotch-ffi` | Win32 and system integration (audio, power, Bluetooth, camera, SIMD paths). |
-| `rust/crates/vnotch-uninstall` | The uninstaller, run in-process by `vnotch.exe --uninstall`. |
+| `rust/crates/vnotch-uninstall` | Uninstaller, run in-process by `vnotch.exe --uninstall`. |
 | `rust/crates/vnotch-bench` | Criterion benchmarks. |
-| `Locales/`, `Services/icons/` | Translations, app icon and logo. |
+| `Locales/`, `Services/icons/` | Translation files (17 locales), app icon, and logo. |
 | `Tests/golden/` | Golden fixtures shared by the differential tests. |
-| `docs/` | Feature docs, privacy policy, terms, third-party notices, performance notes. |
+| `docs/` | Feature docs, privacy policy, terms of use, third-party notices, and performance notes. |
 
 </details>
 
@@ -179,40 +186,36 @@ cargo clippy -p vnotch-core -p vnotch-app --all-targets
 
 <br>
 
-`.github/workflows/release.yml` builds and publishes a release automatically:
+`.github/workflows/release.yml` builds and publishes releases automatically:
 
-- On every push to `main` or `master` it reads `version` from `rust/Cargo.toml` (`[workspace.package]`).
-- If the release `v<version>` does not exist yet, it builds `vnotch.exe` in release mode with that version stamped
-  in and publishes `v<version>` with the portable zip, `SHA256SUMS.txt` and `V-Notch-Setup.exe`. When the
-  `UPDATE_SIGNING_KEY` secret is set, it also attaches the signed update manifest the auto-updater checks.
-- To ship a new release, bump the version in `rust/Cargo.toml` (and `rust/Cargo.lock`) and push.
-- Release notes are generated from Conventional Commits by `.github/scripts/generate_changelog.py`; optional
-  highlights or overrides can be placed in `.github/release-notes/v<version>.md`.
-- It can also be started by hand from the Actions tab (`Run workflow`).
+- On every push to `main` or `master` (or via manual `workflow_dispatch`), it reads `version` from `rust/Cargo.toml` (`[workspace.package]`).
+- If release `v<version>` does not exist yet, it checks the crate licence list, builds `vnotch.exe` in release mode with that version stamped in, and publishes `v<version>` with the portable zip, `SHA256SUMS.txt`, and `V-Notch-Setup.exe`. Because `UPDATE_SIGNING_KEY` is required, it also attaches the signed update manifest and checksums checked by the auto-updater.
+- To ship a new release, bump `version` in `rust/Cargo.toml` (and `rust/Cargo.lock`) and push.
+- Release notes are generated from Conventional Commits by `.github/scripts/generate_changelog.py`; optional highlights or overrides can be placed in `.github/release-notes/v<version>.md`.
 
-Pull requests and branch pushes run `.github/workflows/ci.yml`, which does a locked release build.
+Pull requests and pushes to other branches run `.github/workflows/ci.yml`, which performs a locked release build on `windows-latest`.
 
 </details>
 
-## 📚 Documentation
+## Documentation
 
 | Document | Topic |
 |---|---|
-| [AI account usage](docs/AI_ACCOUNT_USAGE.md) | Codex and Claude Code limits, bridge setup, privacy. |
+| [AI account usage](docs/AI_ACCOUNT_USAGE.md) | Codex and Claude Code limits, bridge setup, and privacy. |
 | [Lightweight translation](docs/TRANSLATION_LITE.md) | Offline SMaLL-100 INT8 translation model. |
-| [Wireless protocol sources](docs/wireless-protocol-sources.md) | Where the 2.4 GHz / HID battery protocols come from. |
-| [Screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md) | How capture behaviour is validated. |
-| [Performance notes](docs/performance-audit-status.md) | Hot paths, pipeline benchmarks and optimisations. |
-| [Privacy policy](docs/PRIVACY_POLICY.md) · [Terms of service](docs/TERMS_OF_SERVICE.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md) | What the app reads and sends, the terms of use, and third-party licences. |
+| [Wireless protocol sources](docs/wireless-protocol-sources.md) | Sources for the 2.4 GHz and HID battery protocols. |
+| [Screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md) | How screen capture exclusion and dismissal behaviour are validated. |
+| [Performance notes](docs/performance-audit-status.md) | Hot paths, pipeline benchmarks, and optimizations. |
+| [Privacy policy](docs/PRIVACY_POLICY.md) · [Terms of service](docs/TERMS_OF_SERVICE.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md) | What the app reads and sends, terms of use, and third-party licences. |
 
-## 🙏 Credits
+## Credits
 
 V-Notch Next builds on [V-Notch](https://github.com/w0otdev/V-Notch) by w0otdev and viper1aa.
 
-## 📄 Licence
+## Licence
 
-Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Code derived from [V-Notch](https://github.com/w0otdev/V-Notch)
-by w0otdev and contributors keeps their copyright. Third-party crates, icons and brand marks are listed in
+Apache-2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Code derived from [V-Notch](https://github.com/w0otdev/V-Notch)
+by w0otdev and contributors retains their copyright. Third-party crates, icons, and brand marks are listed in
 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md). The UI uses [Slint](https://slint.dev) under the Slint
-Royalty-free Desktop, Mobile, and Web Applications License 2.0 (attribution badge under [Download](#-download));
+Royalty-free Desktop, Mobile, and Web Applications License 2.0 (attribution badge under [Download](#download));
 `rust/vendor/i-slint-renderer-software` is a modified copy of its software renderer under the same licence.
