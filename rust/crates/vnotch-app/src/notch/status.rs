@@ -4,7 +4,7 @@
 //! `InstallAvailableUpdateAsync`).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use vnotch_core::updater::ReleaseInfo;
 
@@ -16,42 +16,30 @@ use crate::updates::{self, CheckState, DownloadState, UpdateService};
 
 /// Folder under the temp directory the installer is downloaded into; the What's New window uses it too.
 const DOWNLOAD_DIR: &str = "updates";
-/// The pending download is checked on every this many clock ticks (about a quarter second).
-const POLL_EVERY_TICKS: u32 = 8;
 
 /// Set while a download started by a click is pending, so the installer launches once it is verified.
 static INSTALL_PENDING: AtomicBool = AtomicBool::new(false);
-/// Clock ticks seen while a download is pending.
-static TICKS: AtomicU32 = AtomicU32::new(0);
-
-pub(crate) fn install_pending() -> bool {
-    INSTALL_PENDING.load(Ordering::Acquire)
-}
 
 /// Installs the update a click started, once its download is verified, and reports a failed download.
-/// Called from the clock, which checks the download only every few ticks.
-pub(crate) fn poll_install() {
+/// The updater's event thread calls it after every batch of events.
+pub(crate) fn update_changed() {
     if !INSTALL_PENDING.load(Ordering::Acquire) {
-        return;
-    }
-    if !TICKS
-        .fetch_add(1, Ordering::Relaxed)
-        .is_multiple_of(POLL_EVERY_TICKS)
-    {
         return;
     }
     let Some(service) = updates::service() else {
         return;
     };
-    match service.snapshot().download {
+    match service.status().1 {
         DownloadState::Running { .. } | DownloadState::Idle => {}
         DownloadState::Ready(installer) => {
-            INSTALL_PENDING.store(false, Ordering::Release);
-            launch(&installer);
+            if INSTALL_PENDING.swap(false, Ordering::AcqRel) {
+                launch(&installer);
+            }
         }
         DownloadState::Failed(error) => {
-            INSTALL_PENDING.store(false, Ordering::Release);
-            install_failed(&error);
+            if INSTALL_PENDING.swap(false, Ordering::AcqRel) {
+                install_failed(&error);
+            }
         }
     }
 }
@@ -73,12 +61,13 @@ pub(crate) fn update_clicked() {
     }
 }
 
-/// Starts downloading `release`; the installer launches from [`poll_install`] once it is verified.
+/// Starts downloading `release`; the installer launches from [`update_changed`] once it is verified.
 fn start_download(service: &UpdateService, release: &ReleaseInfo) {
     let directory = std::env::temp_dir().join("V-Notch").join(DOWNLOAD_DIR);
-    match service.start_download(release, &directory) {
-        Ok(()) => INSTALL_PENDING.store(true, Ordering::Release),
-        Err(error) => install_failed(&error),
+    INSTALL_PENDING.store(true, Ordering::Release);
+    if let Err(error) = service.start_download(release, &directory) {
+        INSTALL_PENDING.store(false, Ordering::Release);
+        install_failed(&error);
     }
 }
 

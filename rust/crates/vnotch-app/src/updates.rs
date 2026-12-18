@@ -1,11 +1,11 @@
 //! Update checks, changelog pages and verified installer downloads, driven through the core
-//! `UpdaterHost`. One process-wide service: windows read [`UpdateState`] snapshots and the notch
-//! timer keeps the event queue drained.
+//! `UpdaterHost`. One process-wide service: windows read [`UpdateState`] snapshots, and an event
+//! thread applies the updater's events as they arrive and wakes the windows that show them.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, Once, OnceLock, PoisonError};
 
 #[cfg(not(windows))]
 use host::{
@@ -28,6 +28,8 @@ pub const CURRENT_VERSION: &str = env!("VNOTCH_APP_VERSION");
 const PUBLIC_KEY_PEM: &str = include_str!("../../../../Security/update-public-key.pem");
 const CACHE_FILE_NAME: &str = "update-cache.json";
 const EVENT_BATCH: usize = 64;
+/// How long the event thread sleeps on an empty queue before it looks again.
+const EVENT_WAIT_MS: u32 = 60_000;
 /// Updates come from this fork's own signed releases (`pendiego/V-Notch-Next`): the feed, trusted
 /// download hosts and signing key are the fork's.
 const ENABLED: bool = true;
@@ -113,6 +115,7 @@ pub struct UpdateService {
 }
 
 static SERVICE: OnceLock<UpdateService> = OnceLock::new();
+static EVENT_THREAD: Once = Once::new();
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -151,7 +154,29 @@ pub fn init() -> Result<&'static UpdateService, String> {
         jobs: Mutex::new(HashMap::new()),
         state: Mutex::new(UpdateState::default()),
     };
-    Ok(SERVICE.get_or_init(|| service))
+    let service = SERVICE.get_or_init(|| service);
+    EVENT_THREAD.call_once(|| spawn_event_thread(service));
+    Ok(service)
+}
+
+/// Applies updater events as they arrive, then lets the click-started install proceed and wakes the
+/// notch and the settings window so they show the new state.
+fn spawn_event_thread(service: &'static UpdateService) {
+    let spawned = std::thread::Builder::new()
+        .name("vnotch-updates".to_owned())
+        .spawn(move || {
+            loop {
+                if service.host.wait_events(EVENT_WAIT_MS) {
+                    service.pump();
+                    crate::notch::status::update_changed();
+                    crate::notch::wake();
+                    crate::settings_ui::request_repaint();
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        log::error("UPDATE", &format!("event thread failed to start: {e}"));
+    }
 }
 
 /// The update service, once [`init`] has succeeded.
@@ -189,7 +214,9 @@ impl UpdateService {
         (state.check.clone(), state.download.clone())
     }
 
-    /// Starts a feed check; the result lands in [`UpdateState::check`] after [`Self::pump`].
+    /// Starts a feed check; the result lands in [`UpdateState::check`] once the event thread
+    /// applies it. Only the feed cache mode marks a release newer: it probes the newer releases'
+    /// signed manifests and offers the first one that verifies.
     pub fn check(&self, include_prereleases: bool) {
         locked(&self.state).check = CheckState::Checking;
         log::info("UPDATE", "check started");
@@ -199,7 +226,7 @@ impl UpdateService {
             cached_etag: None,
             feed_url: None,
             force_refresh: true,
-            use_feed_cache: false,
+            use_feed_cache: true,
         });
         locked(&self.jobs).insert(job, Job::Check);
     }
@@ -248,8 +275,8 @@ impl UpdateService {
         Ok(())
     }
 
-    /// Applies every queued updater event to the state. Call from a timer on the UI thread.
-    pub fn pump(&self) {
+    /// Applies every queued updater event to the state. Only the event thread calls it.
+    fn pump(&self) {
         for event in self.host.drain_events(EVENT_BATCH) {
             self.apply(event);
         }
@@ -492,6 +519,10 @@ mod host {
             match *self {}
         }
 
+        pub fn wait_events(&self, _timeout_ms: u32) -> bool {
+            match *self {}
+        }
+
         pub fn start_check_async(&self, _request: UpdateCheckRequest) -> u64 {
             match *self {}
         }
@@ -508,5 +539,52 @@ mod host {
     /// The changelog page URL; unreachable on Linux because no host exists to request it.
     pub fn build_changelog_page_url(_page: u32) -> String {
         String::new()
+    }
+}
+
+/// Live check against the real release feed: the latest release must be offered, then download and
+/// verify. Build with `VNOTCH_RELEASE_VERSION` set below the latest release, then run
+/// `<test exe> updates::smoke --ignored` on Windows. It writes the real `update-cache.json`.
+#[cfg(all(test, windows))]
+mod smoke {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    fn wait_for<T>(limit: Duration, mut f: impl FnMut() -> Option<T>) -> Option<T> {
+        let end = Instant::now() + limit;
+        while Instant::now() < end {
+            if let Some(v) = f() {
+                return Some(v);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
+    }
+
+    #[test]
+    #[ignore = "needs the live GitHub feed and an older version stamp"]
+    fn latest_release_is_offered_downloaded_and_verified() {
+        let service = init().expect("init");
+        service.check(false);
+        let release = wait_for(Duration::from_secs(60), || match service.status().0 {
+            CheckState::Available(r) => Some(r),
+            CheckState::Current => panic!("{CURRENT_VERSION} was reported up to date"),
+            CheckState::Failed(e) => panic!("check failed: {e}"),
+            CheckState::Idle | CheckState::Checking => None,
+        })
+        .expect("the check result was never applied");
+        let dir = std::env::temp_dir().join(format!("vn-update-smoke-{}", std::process::id()));
+        service
+            .start_download(&release, &dir)
+            .expect("start download");
+        let path = wait_for(Duration::from_secs(300), || match service.status().1 {
+            DownloadState::Ready(p) => Some(p),
+            DownloadState::Failed(e) => panic!("download failed: {e}"),
+            DownloadState::Running { .. } | DownloadState::Idle => None,
+        })
+        .expect("the download never finished");
+        assert!(std::fs::metadata(&path).expect("installer").len() > 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

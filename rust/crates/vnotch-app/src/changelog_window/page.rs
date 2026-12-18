@@ -151,11 +151,8 @@ impl WhatsNew {
         self.navigate(true);
     }
 
-    /// Pumps the update service and refreshes the cached snapshot.
+    /// Refreshes the cached snapshot from the update service.
     pub(super) fn tick(&self) {
-        if let Some(service) = self.service {
-            service.pump();
-        }
         self.sync();
     }
 
