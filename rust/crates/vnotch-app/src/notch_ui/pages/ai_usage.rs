@@ -480,13 +480,14 @@ fn row_data(
     }
 }
 
-/// The model the snapshot tool draws for `VNOTCH_AI_SAMPLE`: `ai` (three providers), `two`, `one`, `empty`, or
+/// The model the snapshot tool draws for `VNOTCH_AI_SAMPLE`: `ai` (four providers), `two`, `one`, `empty`, or
 /// `signedout` (a lone provider without quota rows). Debug data for `--snapshot-window notch` only.
 fn sample_model(kind: &str) -> AiModel {
     use vnotch_core::ai_usage::{AiAccountUsage, AiUsageState};
     let mut model = crate::debug_samples::ai_model();
     if matches!(kind, "two" | "one" | "empty" | "signedout") {
         model.antigravity = AiAccountUsage::with_state("Antigravity", AiUsageState::Disabled);
+        model.opencode_go = AiAccountUsage::with_state("OpenCode Go", AiUsageState::Disabled);
     }
     if matches!(kind, "one" | "empty" | "signedout") {
         model.appearance.show_claude = false;
@@ -506,7 +507,7 @@ mod tests {
 
     #[test]
     fn the_sample_models_show_the_asked_providers() {
-        assert_eq!(ai_page::layout(&sample_model("ai"), 0).len(), 3);
+        assert_eq!(ai_page::layout(&sample_model("ai"), 0).len(), 4);
         assert_eq!(ai_page::layout(&sample_model("two"), 0).len(), 2);
         assert_eq!(ai_page::layout(&sample_model("one"), 0).len(), 1);
         assert!(ai_page::layout(&sample_model("empty"), 0).is_empty());

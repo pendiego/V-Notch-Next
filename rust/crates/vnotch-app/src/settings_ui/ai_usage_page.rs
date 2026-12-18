@@ -440,7 +440,10 @@ fn monitoring(settings: &NotchSettings) -> bool {
 /// Refresh needs monitoring and a tracked provider. While one runs the button stays listed and
 /// reads "Loading"; `refresh_limits` ignores the press, so a second poll is never started.
 fn can_refresh(settings: &NotchSettings) -> bool {
-    monitoring(settings) && (settings.track_codex_usage || settings.track_claude_usage)
+    monitoring(settings)
+        && (settings.track_codex_usage
+            || settings.track_claude_usage
+            || settings.track_opencode_go_usage)
 }
 
 fn custom_palette(settings: &NotchSettings) -> bool {
@@ -696,6 +699,10 @@ pub const ROWS: &[Row] = &[
         .child(),
     Row::toggle("Antigravity", |s| &mut s.track_antigravity_usage)
         .hint(Hint::Key("aiUsage.antigravityHint"))
+        .when(monitoring)
+        .child(),
+    Row::toggle("OpenCode Go", |s| &mut s.track_opencode_go_usage)
+        .hint(Hint::Key("aiUsage.opencodeGoHint"))
         .when(monitoring)
         .child(),
     action(Button::new("aiUsage.install", connect_claude))

@@ -25,6 +25,9 @@ const PANE_WIDTH_TWO: f32 = 204.4;
 /// Three providers: panes this wide at these lefts, with a divider in each gap between their cards.
 const PANE_LEFTS_THREE: [f32; 3] = [23.6, 177.2, 330.8];
 const PANE_WIDTH_THREE: f32 = 125.6;
+/// Four providers: panes this wide at these lefts, with a divider in each gap between their cards.
+const PANE_LEFTS_FOUR: [f32; 4] = [23.6, 134.3, 245.0, 355.7];
+const PANE_WIDTH_FOUR: f32 = 100.7;
 
 const BODY_TOP: f32 = 76.0;
 const STATUS_SIZE: f32 = 13.0;
@@ -154,6 +157,12 @@ pub(crate) fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
             (PANE_LEFTS_THREE[1], PANE_WIDTH_THREE),
             (PANE_LEFTS_THREE[2], PANE_WIDTH_THREE),
         ],
+        4 => &[
+            (PANE_LEFTS_FOUR[0], PANE_WIDTH_FOUR),
+            (PANE_LEFTS_FOUR[1], PANE_WIDTH_FOUR),
+            (PANE_LEFTS_FOUR[2], PANE_WIDTH_FOUR),
+            (PANE_LEFTS_FOUR[3], PANE_WIDTH_FOUR),
+        ],
         _ => &[],
     };
     let ctx = Ctx {
@@ -202,23 +211,32 @@ fn shown_providers(model: &AiModel) -> Vec<(&AiAccountUsage, [u8; 3], &'static s
         .into_iter()
         .filter(|entry| entry.3)
         .map(|(usage, rgb, logo, _)| (usage, rgb, logo))
-        // Antigravity is not one of the two providers the settings order: it follows them whenever it is tracked.
-        .chain(antigravity_provider(model))
+        // Antigravity and OpenCode Go are not among the two providers the settings order: they follow them
+        // whenever they are tracked.
+        .chain(extra_provider(
+            &model.antigravity,
+            model.appearance.antigravity_rgb,
+            icon_data::BRAND_ANTIGRAVITY,
+        ))
+        .chain(extra_provider(
+            &model.opencode_go,
+            model.appearance.opencode_go_rgb,
+            icon_data::BRAND_OPENCODE,
+        ))
         .collect()
 }
 
-/// Antigravity's pane, when its usage is tracked (not disabled and not blocked by the privacy gates).
-fn antigravity_provider(model: &AiModel) -> Option<(&AiAccountUsage, [u8; 3], &'static str)> {
-    let usage = &model.antigravity;
+/// An extra provider's pane, when its usage is tracked (not disabled and not blocked by the privacy gates).
+fn extra_provider<'a>(
+    usage: &'a AiAccountUsage,
+    rgb: [u8; 3],
+    logo: &'static str,
+) -> Option<(&'a AiAccountUsage, [u8; 3], &'static str)> {
     (!matches!(
         usage.state,
         AiUsageState::Disabled | AiUsageState::PrivacyBlocked
     ))
-    .then_some((
-        usage,
-        model.appearance.antigravity_rgb,
-        icon_data::BRAND_ANTIGRAVITY,
-    ))
+    .then_some((usage, rgb, logo))
 }
 
 fn build_pane(slot: &Slot<'_>, ctx: &Ctx<'_>) -> PaneLayout {
