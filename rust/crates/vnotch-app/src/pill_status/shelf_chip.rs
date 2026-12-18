@@ -28,8 +28,8 @@ const COUNT_LIFT_DIP: f32 = 0.9;
 const ICON_UNIT_DIP: f32 = 0.51;
 /// Width of the icon's outline, in its canvas units.
 const ICON_STROKE: f32 = 1.4;
-/// Width of the icon on its canvas, in units (`inbox` spans x 2..22).
-const ICON_WIDTH_UNITS: f32 = 20.0;
+/// Width of the icon on its canvas, in units (`drawer` spans x 3..21).
+const ICON_WIDTH_UNITS: f32 = 18.0;
 /// Ink of the capsule: the raised surface.
 fn capsule() -> Color {
     crate::theme::surface_2()
@@ -37,10 +37,10 @@ fn capsule() -> Color {
 fn ink() -> Color {
     crate::theme::ink()
 }
-/// A tray with a dip in its rim (Lucide `inbox`), on a 24 unit canvas.
-const TRAY: &str = "M22 12h-6l-2 3h-4l-2-3H2 M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z";
+/// A drawer tray (Iconoir `drawer`), on a 24 unit canvas.
+const TRAY: &str = "M21,14 H3 M3,8 H21 M11,17 H13 M11,11 H13 M11,5 H13 M21,2.6 V19.4 C21,19.7314 20.7314,20 20.4,20 H3.6 C3.26863,20 3,19.7314 3,19.4 V2.6 C3,2.26863 3.26863,2 3.6,2 H20.4 C20.7314,2 21,2.26863 21,2.6 Z M17.5,20 V22 M6.5,20 V22";
 /// The tray's left edge and vertical centre on its canvas.
-const TRAY_LEFT: f32 = 2.0;
+const TRAY_LEFT: f32 = 3.0;
 const TRAY_CENTRE_Y: f32 = 12.0;
 
 /// Draws the shelf chip with `count` files in the folded pill `area` (window pixels). Nothing is drawn when the chip

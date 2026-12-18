@@ -4,6 +4,22 @@ import { Midnight } from "../theme/midnight.slint";
 // `notch`; the window is transparent around it (a margin for the panel's shadow), and Rust clips the window to the panel
 // plus that margin.
 
+// A filled Iconoir path (24 canvas) drawn in a square box.
+component GlyphIcon inherits Path {
+    in property <string> d;
+    in property <color> ink;
+    commands: root.d;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: root.ink;
+}
+
+// Iconoir paths the window draws itself.
+global SpotlightIcons {
+    out property <string> search: "M2.25 11Q2.25 7.38 4.81 4.81Q7.38 2.25 11 2.25Q14.62 2.25 17.19 4.81Q19.75 7.38 19.75 11Q19.75 14.24 17.7 16.64L21.53 20.47Q21.75 20.69 21.75 21Q21.75 21.31 21.53 21.53Q21.31 21.75 21 21.75Q20.69 21.75 20.47 21.53L16.64 17.7Q14.24 19.75 11 19.75Q7.38 19.75 4.81 17.19Q2.25 14.62 2.25 11ZM3.75 11Q3.75 14 5.87 16.13Q8 18.25 11 18.25Q14.01 18.25 16.13 16.12Q18.25 14 18.25 11Q18.25 8 16.13 5.87Q14 3.75 11 3.75Q8 3.75 5.87 5.87Q3.75 8 3.75 11Z";
+    out property <string> pin: "M4.47 10.02Q4.25 9.8 4.25 9.48Q4.25 9.18 4.47 8.95L6.17 7.26Q6.42 7.01 6.77 7.04L10.17 7.39L14.59 2.19Q14.6 2.16 14.63 2.14Q14.85 1.92 15.16 1.92Q15.47 1.92 15.69 2.14L21.54 7.99Q21.56 8.01 21.58 8.04Q21.78 8.27 21.75 8.58Q21.73 8.89 21.49 9.09L16.28 13.51L16.64 16.9Q16.67 17.26 16.42 17.51L14.72 19.21Q14.5 19.43 14.19 19.43Q13.88 19.43 13.66 19.21L9.76 15.3L3.53 21.53Q3.31 21.75 3 21.75Q2.69 21.75 2.47 21.53Q2.25 21.31 2.25 21Q2.25 20.69 2.47 20.47L8.7 14.24Z";
+}
+
 // One run of a result title: the parts of the title the query matches are `hit` and drawn in the accent.
 export struct TitlePart {
     text: string,
@@ -16,7 +32,7 @@ export struct SpotlightRow {
     parts: [TitlePart],
     // Second line: what the result is or where it lives.
     source: string,
-    // Segoe Fluent Icons glyph, shown until the shell icon has loaded and when there is none.
+    // Iconoir path, shown until the shell icon has loaded and when there is none.
     glyph: string,
     icon: image,
     has-icon: bool,
@@ -26,7 +42,7 @@ export struct SpotlightRow {
     pinned: bool,
 }
 
-// One row of the quick actions list: its text and the glyph at its right edge.
+// One row of the quick actions list: its text and the Iconoir path at its right edge.
 export struct ActionRow {
     label: string,
     glyph: string,
@@ -297,17 +313,13 @@ export component SpotlightWindow inherits Window {
                 }
 
                 // Search row: text field, shortcut chip, magnifier.
-                Text {
+                GlyphIcon {
                     x: Metrics.width - Metrics.pad-right - Metrics.search-icon;
-                    y: 0px;
+                    y: (Metrics.search-h - Metrics.search-icon) / 2;
                     width: Metrics.search-icon;
-                    height: Metrics.search-h;
-                    text: "\u{E721}";
-                    font-family: "Segoe Fluent Icons";
-                    font-size: Metrics.search-icon;
-                    color: Midnight.white;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                    height: Metrics.search-icon;
+                    d: SpotlightIcons.search;
+                    ink: Midnight.white;
                 }
 
                 chip-box := KeyChip {
@@ -520,17 +532,13 @@ export component SpotlightWindow inherits Window {
                                     source: row.icon;
                                     image-fit: contain;
                                 }
-                                if !row.has-icon: Text {
-                                    x: Metrics.row-inset + Metrics.row-pad;
-                                    y: (parent.height - Metrics.icon) / 2;
-                                    width: Metrics.icon;
-                                    height: Metrics.icon;
-                                    text: row.glyph;
-                                    font-family: "Segoe Fluent Icons";
-                                    font-size: Midnight.heading - Midnight.sp-4;
-                                    color: Midnight.ink2;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                if !row.has-icon: GlyphIcon {
+                                    x: Metrics.row-inset + Metrics.row-pad + (Metrics.icon - 22px) / 2;
+                                    y: (parent.height - 22px) / 2;
+                                    width: 22px;
+                                    height: 22px;
+                                    d: row.glyph;
+                                    ink: Midnight.ink2;
                                 }
 
                                 // The pin badge on the icon's lower right corner.
@@ -542,13 +550,13 @@ export component SpotlightWindow inherits Window {
                                     border-radius: self.height / 2;
                                     background: Midnight.accent;
 
-                                    Text {
-                                        text: "\u{E718}";
-                                        font-family: "Segoe Fluent Icons";
-                                        font-size: Midnight.caption;
-                                        color: Midnight.on-accent;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
+                                    GlyphIcon {
+                                        x: (parent.width - 11px) / 2;
+                                        y: (parent.height - 11px) / 2;
+                                        width: 11px;
+                                        height: 11px;
+                                        d: SpotlightIcons.pin;
+                                        ink: Midnight.on-accent;
                                     }
                                 }
 
@@ -635,13 +643,13 @@ export component SpotlightWindow inherits Window {
                                 Rectangle {
                                     height: Midnight.heading;
 
-                                    if !root.searching: Text {
-                                        text: "\u{E721}";
-                                        font-family: "Segoe Fluent Icons";
-                                        font-size: Midnight.heading;
-                                        color: Midnight.ink2;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
+                                    if !root.searching: GlyphIcon {
+                                        x: (parent.width - Midnight.heading) / 2;
+                                        y: 0px;
+                                        width: Midnight.heading;
+                                        height: Midnight.heading;
+                                        d: SpotlightIcons.search;
+                                        ink: Midnight.ink2;
                                     }
                                     if root.searching: Rectangle {
                                         width: Midnight.heading - Midnight.sp-4;
@@ -715,17 +723,13 @@ export component SpotlightWindow inherits Window {
                                     source: root.actions-target.icon;
                                     image-fit: contain;
                                 }
-                                if !root.actions-target.has-icon: Text {
-                                    x: Metrics.actions-pad;
-                                    y: 0px;
-                                    width: Metrics.actions-icon;
-                                    height: parent.height;
-                                    text: root.actions-target.glyph;
-                                    font-family: "Segoe Fluent Icons";
-                                    font-size: Midnight.title-lg;
-                                    color: Midnight.ink2;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                if !root.actions-target.has-icon: GlyphIcon {
+                                    x: Metrics.actions-pad + (Metrics.actions-icon - 18px) / 2;
+                                    y: (parent.height - 18px) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    d: root.actions-target.glyph;
+                                    ink: Midnight.ink2;
                                 }
 
                                 VerticalLayout {
@@ -812,16 +816,13 @@ export component SpotlightWindow inherits Window {
                                     overflow: elide;
                                 }
 
-                                Text {
+                                GlyphIcon {
                                     x: Metrics.width - Metrics.action-inset - Metrics.action-pad - Metrics.action-icon;
+                                    y: (parent.height - Metrics.action-icon) / 2;
                                     width: Metrics.action-icon;
-                                    height: parent.height;
-                                    text: action.glyph;
-                                    font-family: "Segoe Fluent Icons";
-                                    font-size: Metrics.action-icon;
-                                    color: i == root.action-selected ? Midnight.ink : Midnight.white-60;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                    height: Metrics.action-icon;
+                                    d: action.glyph;
+                                    ink: i == root.action-selected ? Midnight.ink : Midnight.white-60;
                                 }
 
                                 action-touch := TouchArea {

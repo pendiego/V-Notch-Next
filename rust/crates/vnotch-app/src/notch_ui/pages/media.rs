@@ -61,7 +61,7 @@ const TITLE_SIZE: f32 = 15.0;
 const ARTIST_SIZE: f32 = 11.5;
 /// `LyricsBlurBackground`'s resting opacity (`FadeInLyricsBlurBackgroundIfActive` ends at 0.55).
 const LYRICS_BLUR_OPACITY: f32 = 0.55;
-const PIN_PATH: &str = "M6,3 Q5,3 5,4 Q5,5 6,5 L7,5 L7,9 L4.5,11.5 Q4,12 4,13 L9,13 L9,17 L10,19 L11,17 L11,13 L16,13 Q16,12 15.5,11.5 L13,9 L13,5 L14,5 Q15,5 15,4 Q15,3 14,3 Z";
+const PIN_PATH: &str = "M4.47,10.02 Q4.25,9.8 4.25,9.48 Q4.25,9.18 4.47,8.95 L6.17,7.26 Q6.42,7.01 6.77,7.04 L10.17,7.39 L14.59,2.19 Q14.6,2.16 14.63,2.14 Q14.85,1.92 15.16,1.92 Q15.47,1.92 15.69,2.14 L21.54,7.99 Q21.56,8.01 21.58,8.04 Q21.78,8.27 21.75,8.58 Q21.73,8.89 21.49,9.09 L16.28,13.51 L16.64,16.9 Q16.67,17.26 16.42,17.51 L14.72,19.21 Q14.5,19.43 14.19,19.43 Q13.88,19.43 13.66,19.21 L9.76,15.3 L3.53,21.53 Q3.31,21.75 3,21.75 Q2.69,21.75 2.47,21.53 Q2.25,21.31 2.25,21 Q2.25,20.69 2.47,20.47 L8.7,14.24 Z";
 const PIN_IN_MS: f64 = 240.0;
 const PIN_OUT_MS: f64 = 160.0;
 /// The badge's size and centre in the 92 DIP cover's own coordinates (board `Badge/Pin`).
@@ -1115,7 +1115,7 @@ fn timer_tab_center(bridge: &NotchBridge<'_>) -> Option<(f32, f32)> {
     Some((cell.0 + cell.1 / 2.0, 14.3))
 }
 
-/// The pin badge as path data in the cover's own DIP coordinates: the 20-unit pin shrunk to the badge, rotated and set
+/// The pin badge as path data in the cover's own DIP coordinates: the 24-unit pin shrunk to the badge, rotated and set
 /// in the cover's bottom right corner (`draw_pin_badge` for a 102 DIP cover).
 fn pin_path(reveal: f32) -> String {
     use std::fmt::Write as _;
@@ -1123,7 +1123,7 @@ fn pin_path(reveal: f32) -> String {
     let (sin, cos) = (35.0 - 12.0 * (1.0 - reveal)).to_radians().sin_cos();
     let (right, bottom) = PIN_CENTER;
     let map = |x: f32, y: f32| {
-        let (x, y) = ((x - 10.0) * scale, (y - 10.0) * scale);
+        let (x, y) = ((x - 12.0) * scale, (y - 12.0) * scale);
         (x * cos - y * sin + right, x * sin + y * cos + bottom)
     };
     let mut out = String::new();

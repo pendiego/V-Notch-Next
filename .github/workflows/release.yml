@@ -81,7 +81,7 @@ jobs:
           Copy-Item LICENSE, NOTICE, README.md dist/$name/
           New-Item -ItemType Directory -Path dist/$name/docs/licenses | Out-Null
           Copy-Item docs/THIRD_PARTY_NOTICES.md, docs/PRIVACY_POLICY*.md, docs/TERMS_OF_SERVICE*.md, docs/wireless-protocol-sources.md dist/$name/docs/
-          Copy-Item docs/licenses/Lucide-ISC.txt, docs/licenses/PhosphorIcons-MIT.txt, docs/licenses/RUST_CRATES.txt dist/$name/docs/licenses/
+          Copy-Item docs/licenses/Iconoir-MIT.txt, docs/licenses/Lucide-ISC.txt, docs/licenses/PhosphorIcons-MIT.txt, docs/licenses/RUST_CRATES.txt dist/$name/docs/licenses/
           Compress-Archive -Path dist/$name/* -DestinationPath dist/$name.zip
           (Get-FileHash dist/$name.zip -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii dist/SHA256SUMS.txt
 
