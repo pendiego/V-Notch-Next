@@ -59,7 +59,7 @@ impl SmtcDirtyFlags {
 pub struct SmtcRawSession {
     /// Windows AUMID or process identifier.
     pub source_app_id: String,
-    /// Stable per-session key (`source_app_id|idx`).
+    /// Per-session key (`source_app_id|pointer`), valid only on the SMTC connection that read it.
     pub session_key: String,
     /// Track title.
     pub title: String,
@@ -115,11 +115,24 @@ impl TransportAction {
     }
 }
 
+#[cfg(any(test, all(windows, not(miri))))]
+fn pick_art_session(candidates: &[(String, String)], title: &str, artist: &str) -> Option<usize> {
+    let position = |artist_too: bool| {
+        candidates
+            .iter()
+            .position(|(t, a)| t == title && (!artist_too || a == artist))
+    };
+    position(true)
+        .or_else(|| position(false))
+        .or_else(|| (candidates.len() == 1).then_some(0))
+}
+
 #[cfg(all(windows, not(miri)))]
 mod winrt_impl {
     use super::{
         DIRTY_CURRENT, DIRTY_MEDIA_PROPS, DIRTY_PLAYBACK, DIRTY_SESSIONS, DIRTY_TIMELINE,
         FILETIME_TO_DOTNET_TICKS, SmtcDirtyFlags, SmtcRawSession, TransportAction,
+        pick_art_session,
     };
     use std::collections::{HashMap, HashSet};
     use std::sync::Arc;
@@ -128,6 +141,7 @@ mod winrt_impl {
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession as SmtcSession,
         GlobalSystemMediaTransportControlsSessionManager as SmtcManager,
+        GlobalSystemMediaTransportControlsSessionMediaProperties as MediaProperties,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
     };
     use windows::Storage::Streams::DataReader;
@@ -267,34 +281,51 @@ mod winrt_impl {
                 .map_err(|e| VnCoreError::Failure(format!("SMTC transport await failed: {e}")))
         }
 
-        /// Reads the album art bytes of the session whose key is `session_key` (`source|identity`).
+        /// Reads the album art bytes of the `source_app_id` session that shows `title` by `artist`.
         ///
-        /// Returns `Ok(None)` when the session is gone or advertises no thumbnail.
+        /// A session key (`source|pointer`) only identifies a session on the connection that built it, so the art
+        /// reader, on its own connection, finds the session by app, title and artist.
+        /// Sessions whose properties cannot be read are skipped. Returns `Ok(None)` when no session matches or it
+        /// advertises no thumbnail.
         ///
         /// # Errors
         /// Returns [`VnCoreError::Failure`] if the WinRT enumeration or the stream read fails.
         pub async fn thumbnail_bytes(
             &self,
-            session_key: &str,
+            source_app_id: &str,
+            title: &str,
+            artist: &str,
         ) -> Result<Option<Vec<u8>>, VnCoreError> {
             let list = self
                 .manager
                 .GetSessions()
                 .map_err(|e| VnCoreError::Failure(format!("SMTC GetSessions failed: {e}")))?;
-            let count = list.Size().unwrap_or(0);
-            for idx in 0..count {
+            let mut props = Vec::new();
+            for idx in 0..list.Size().unwrap_or(0) {
                 let Ok(session) = list.GetAt(idx) else {
                     continue;
                 };
-                let Ok(app) = session.SourceAppUserModelId() else {
-                    continue;
-                };
-                let key = format!("{}|{:#x}", app.to_string_lossy(), session.as_raw() as usize);
-                if key == session_key {
-                    return read_thumbnail(&session).await;
+                if session
+                    .SourceAppUserModelId()
+                    .is_ok_and(|id| id.to_string_lossy() == source_app_id)
+                    && let Ok(p) = media_properties(&session).await
+                {
+                    props.push(p);
                 }
             }
-            Ok(None)
+            let candidates: Vec<(String, String)> = props
+                .iter()
+                .map(|p| {
+                    (
+                        p.Title().map_or_default(|s| s.to_string_lossy()),
+                        p.Artist().map_or_default(|s| s.to_string_lossy()),
+                    )
+                })
+                .collect();
+            match pick_art_session(&candidates, title, artist) {
+                Some(i) => read_thumbnail(&props[i]).await,
+                None => Ok(None),
+            }
         }
 
         fn pick_session(&self, preferred_app_id: Option<&str>) -> Result<SmtcSession, VnCoreError> {
@@ -460,15 +491,21 @@ mod winrt_impl {
         )
     }
 
-    async fn read_thumbnail(session: &SmtcSession) -> Result<Option<Vec<u8>>, VnCoreError> {
+    async fn media_properties(session: &SmtcSession) -> Result<MediaProperties, VnCoreError> {
         let fail = |what: &str, e: windows::core::Error| {
-            VnCoreError::Failure(format!("SMTC thumbnail {what} failed: {e}"))
+            VnCoreError::Failure(format!("SMTC media properties {what} failed: {e}"))
         };
-        let props = session
+        session
             .TryGetMediaPropertiesAsync()
             .map_err(|e| fail("request", e))?
             .await
-            .map_err(|e| fail("await", e))?;
+            .map_err(|e| fail("await", e))
+    }
+
+    async fn read_thumbnail(props: &MediaProperties) -> Result<Option<Vec<u8>>, VnCoreError> {
+        let fail = |what: &str, e: windows::core::Error| {
+            VnCoreError::Failure(format!("SMTC thumbnail {what} failed: {e}"))
+        };
         let Ok(reference) = props.Thumbnail() else {
             return Ok(None);
         };
@@ -511,5 +548,26 @@ mod tests {
         flags.mark(DIRTY_TIMELINE);
         assert_eq!(flags.take_all(), DIRTY_MEDIA_PROPS | DIRTY_TIMELINE);
         assert_eq!(flags.take_all(), 0);
+    }
+
+    fn sessions(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(t, a)| ((*t).to_owned(), (*a).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn art_session_prefers_title_and_artist() {
+        let list = sessions(&[("Intro", "A"), ("Intro", "B")]);
+        assert_eq!(pick_art_session(&list, "Intro", "B"), Some(1));
+        assert_eq!(pick_art_session(&list, "Intro", "C"), Some(0));
+        assert_eq!(pick_art_session(&list, "Outro", "A"), None);
+    }
+
+    #[test]
+    fn a_lone_session_is_used_even_when_its_title_differs() {
+        let list = sessions(&[("Track - YouTube", "")]);
+        assert_eq!(pick_art_session(&list, "Track", "Channel"), Some(0));
+        assert_eq!(pick_art_session(&[], "Track", ""), None);
     }
 }

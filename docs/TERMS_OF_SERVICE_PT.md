@@ -3,7 +3,7 @@
 **Data de vigência:** 18 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
-**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.3.4 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
+**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.3.5 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
 
 > **Importante:** o V-Notch Next é um projeto independente, gratuito e de código aberto. Não é um serviço pago nem hospedado. Este documento não altera a Apache-2.0 nem qualquer licença de terceiros, não retira direitos que a lei garante e que não podem ser renunciados, não concede direito algum sobre conteúdo de terceiros e não dá autorização de nenhum serviço online. Ele não promete proteção contra nenhuma reclamação jurídica.
 

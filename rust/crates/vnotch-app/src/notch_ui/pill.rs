@@ -815,7 +815,10 @@ impl PillModel {
             ..scene.area
         };
         let cfg = crate::settings_ui::live::current();
-        if !cfg.pill_show_line || self.content() == PillContent::Pet {
+        if !crate::settings_ui::liquid_pill(&cfg)
+            || !cfg.pill_show_line
+            || self.content() == PillContent::Pet
+        {
             return Ok(());
         }
         let playing = self.music_playing();

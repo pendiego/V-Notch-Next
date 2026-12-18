@@ -101,7 +101,7 @@ impl PillContent {
             Self::Idle => 171.5,
             Self::Charging => 231.0,
             Self::Shelf => 230.0,
-            Self::Music => 306.0,
+            Self::Music => 230.0,
             Self::Sensors => 413.0,
             Self::Timer => 282.0,
             Self::Privacy => 223.0,

@@ -40,6 +40,7 @@ pub(crate) type HWND = *mut core::ffi::c_void;
 pub use actions::{open_url, restart_application};
 pub use actions::pick_gguf_path;
 pub use ai_usage_page::{AiUsageSource, set_source as set_ai_source};
+pub(crate) use pages::liquid_pill;
 pub use schema::{ActionCx, Notice};
 #[cfg(windows)]
 pub use schema::Tone;
