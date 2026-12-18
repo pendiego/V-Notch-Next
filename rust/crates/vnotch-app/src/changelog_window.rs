@@ -139,14 +139,13 @@ pub(super) fn request_page(service: &UpdateService, page: u32) {
     log::info("WHATSNEW", &format!("changelog page {page} requested"));
 }
 
-/// Pumps the update service until the first page has loaded, failed, or the wait runs out.
+/// Waits until the first page has loaded, failed, or the wait runs out.
 fn wait_for_changelog(service: &UpdateService, local_only: bool) {
     if local_only {
         return;
     }
     let deadline = Instant::now() + SNAPSHOT_WAIT;
     loop {
-        service.pump();
         let state = service.snapshot();
         if state.changelog.is_some()
             || state.changelog_error.is_some()

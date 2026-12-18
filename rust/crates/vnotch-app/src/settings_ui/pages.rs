@@ -16,7 +16,8 @@ use super::schema::{
     Row, Store, TextKind, Tone,
 };
 use super::{actions, ai_usage_page, devices, glass, has_tr, speech_page, translation_page};
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
+use crate::updates::{CheckState, DownloadState};
 
 const EXPERIMENTAL: &str = "settings.badge.experimental";
 
@@ -1144,9 +1145,60 @@ const PERFORMANCE: &[Row] = &[
 
 // ---- Updates ------------------------------------------------------------------------------------
 
+/// Starts an update check; the status line shows the progress and the result.
 fn check_updates(_: &mut ActionCx<'_>) -> Option<Notice> {
     crate::notch::check_for_updates();
-    Some(Notice::new(tr("settings.checkingUpdates"), Tone::Muted))
+    None
+}
+
+/// Live result of the update check, shown under the check button.
+fn check_status(_: &NotchSettings) -> Option<Notice> {
+    match crate::updates::service()?.status().0 {
+        CheckState::Idle => None,
+        CheckState::Checking => Some(Notice::new(tr("settings.checkingUpdates"), Tone::Muted)),
+        CheckState::Current => Some(Notice::new(tr("settings.upToDate"), Tone::Success)),
+        CheckState::Available(r) => Some(Notice::new(
+            tr_with("settings.updateAvailable", &[r.version.as_str()]),
+            Tone::Success,
+        )),
+        CheckState::Failed(_) => Some(Notice::new(tr("update.releaseUnavailable"), Tone::Error)),
+    }
+}
+
+/// Whether the last check found a release to offer.
+fn update_on_offer() -> bool {
+    crate::updates::service().is_some_and(|s| matches!(s.status().0, CheckState::Available(_)))
+}
+
+/// Downloads and installs the offered update (or launches the verified installer).
+fn install_update(_: &mut ActionCx<'_>) -> Option<Notice> {
+    crate::notch::status::update_clicked();
+    None
+}
+
+/// Caption of the install button for the current download state.
+fn install_caption(_: &NotchSettings) -> String {
+    match crate::updates::service().map(|s| s.status().1) {
+        Some(DownloadState::Ready(_)) => tr("update.readyToUpdate"),
+        Some(DownloadState::Running { .. }) => tr("update.downloading"),
+        _ => tr("settings.download"),
+    }
+}
+
+/// Download progress or failure, shown under the install button.
+fn download_status(_: &NotchSettings) -> Option<Notice> {
+    match crate::updates::service()?.status().1 {
+        DownloadState::Running { downloaded, total } => {
+            let label = crate::widgets::notch_chrome::update_progress_label()?;
+            let notice = Notice::new(label, Tone::Warning);
+            Some(match total {
+                Some(t) if t > 0 => notice.progress(downloaded.saturating_mul(100) / t),
+                _ => notice,
+            })
+        }
+        DownloadState::Failed(_) => Some(Notice::new(tr("error.updateFailed"), Tone::Error)),
+        DownloadState::Idle | DownloadState::Ready(_) => None,
+    }
 }
 
 const UPDATES: &[Row] = &[
@@ -1165,8 +1217,21 @@ const UPDATES: &[Row] = &[
     .why_off("settings.why.localOnly"),
     Row::button(
         "tooltip.checkUpdates",
-        Button::new("settings.checkUpdate", check_updates),
+        Button::new("settings.checkUpdate", check_updates).status(check_status),
     )
+    .when(online)
+    .why_off("settings.why.localOnly"),
+    Row::button(
+        "settings.downloadInstall",
+        Button {
+            primary: true,
+            ..Button::new("settings.download", install_update)
+                .caption_fn(install_caption)
+                .status(download_status)
+        },
+    )
+    .hint(Hint::None)
+    .shown(|_| update_on_offer())
     .when(online)
     .why_off("settings.why.localOnly"),
     Row::button(
