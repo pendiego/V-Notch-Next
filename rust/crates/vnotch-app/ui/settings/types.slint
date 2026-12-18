@@ -95,13 +95,14 @@ export enum Seat {
 export struct BlockData {
     seat: Seat,
     row: RowData,
+    section: int,
+    first: bool,
 }
 
 export struct NavData {
     label: string,
     tooltip: string,
     icon: string,
-    customized: bool,
     group: string,
 }
 
@@ -109,16 +110,12 @@ export enum TargetKind {
     nav,
     search-clear,
     control,
-    footer-reset,
-    footer-apply,
-    footer-save,
     banner-later,
     banner-now,
     confirm-yes,
     confirm-no,
     row,
     quit,
-    section,
 }
 
 export enum PartKind {

@@ -3,7 +3,6 @@
 
 use vnotch_core::settings::model::NotchSettings;
 
-use super::pages::PAGES;
 use super::schema::{Choice, Control, Num, Options, Range, Row, Store, TextKind};
 use super::{ai_usage_page, value};
 use crate::i18n;
@@ -241,47 +240,6 @@ pub fn moved(mut items: Vec<String>, from: usize, to: usize) -> Vec<String> {
     items
 }
 
-/// Per sidebar page: whether one of its rows holds a value other than in `saved`, which the sidebar marks with a dot.
-pub(super) fn unsaved_pages(draft: &mut NotchSettings, saved: &mut NotchSettings) -> Vec<bool> {
-    PAGES
-        .iter()
-        .map(|page| {
-            page.rows
-                .iter()
-                .any(|row| row_differs(row, draft, saved))
-        })
-        .collect()
-}
-
-/// Whether a row's stored value differs from `saved`. Buttons, presets and status rows store nothing.
-fn row_differs(row: &Row, draft: &mut NotchSettings, saved: &mut NotchSettings) -> bool {
-    match row.control {
-        Control::Toggle { field, .. } | Control::Radio(field, _, _) => {
-            *field(draft) != *field(saved)
-        }
-        Control::Slider(Num::Int(field), _) | Control::Choice(Store::Int(field), _) => {
-            *field(draft) != *field(saved)
-        }
-        Control::Slider(Num::Float(field), _) => {
-            (*field(draft) - *field(saved)).abs() > f64::EPSILON
-        }
-        Control::Choice(Store::Str(field), _) | Control::Text(field, _) => {
-            *field(draft) != *field(saved)
-        }
-        Control::Choice(Store::Custom(get, _), _) => get(draft) != get(saved),
-        Control::Secret(field) => {
-            field(draft).as_deref().unwrap_or_default() != field(saved).as_deref().unwrap_or_default()
-        }
-        Control::Accent => draft.accent_color != saved.accent_color,
-        Control::NavTabs => {
-            let tabs = |s: &NotchSettings| (nav_tab_order(s), super::live::visible_nav_tabs(s));
-            tabs(draft) != tabs(saved)
-        }
-        Control::Order(list) => (list.items)(draft) != (list.items)(saved),
-        _ => false,
-    }
-}
-
 // ---- shared list helpers (navigation tabs, presets) ---------------------------------------------
 
 /// The full navigation tab order (C# `ResolveFullNavTabOrder` over the supported tabs).
@@ -393,28 +351,6 @@ mod tests {
         let s = with_tabs("Media,Camera,Controls", true, false);
         assert!(!nav_tab_visible(&s, "Camera"));
         assert!(!nav_tab_visible(&s, "Controls"));
-    }
-
-    #[test]
-    fn the_sidebar_dot_sees_accent_tabs_order_and_keys() {
-        let customized = |mut s: NotchSettings| unsaved_pages(&mut s, &mut NotchSettings::default());
-        let s = NotchSettings::default();
-        assert!(customized(s).iter().all(|c| !c), "unchanged carries no dot");
-        let s = NotchSettings {
-            accent_color: "teal".to_owned(),
-            ..NotchSettings::default()
-        };
-        assert!(customized(s).iter().any(|c| *c), "accent");
-        let s = NotchSettings {
-            visible_nav_tabs: "Media".to_owned(),
-            ..NotchSettings::default()
-        };
-        assert!(customized(s).iter().any(|c| *c), "hidden tabs");
-        let s = NotchSettings {
-            obs_websocket_password: Some("key".to_owned()),
-            ..NotchSettings::default()
-        };
-        assert!(customized(s).iter().any(|c| *c), "OBS password");
     }
 
     #[test]

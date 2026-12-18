@@ -8,6 +8,7 @@ import { RowData, RowKind, TargetKind, PartKind, Tgt } from "types.slint";
 export global SettingsBridge {
     callback activate(Tgt);
     callback slide(int, int, float);
+    callback slide-end(int, int, float);
     callback key(int, int, int);
     callback field-focus(int, int, bool);
     callback field-edit(int, int, string);
@@ -116,6 +117,9 @@ export component SliderCtl inherits Rectangle {
                 fs.focus();
                 root.drag-fraction = root.fraction-at(self.mouse-x);
                 SettingsBridge.slide(data.page, data.row, root.drag-fraction);
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.drag-fraction = root.fraction-at(self.mouse-x);
+                SettingsBridge.slide-end(data.page, data.row, root.drag-fraction);
             }
         }
         moved => {
@@ -148,7 +152,7 @@ export component Dropdown inherits FieldSurface {
     in property <RowData> data;
     property <int> shown: min(8, data.options.length);
     property <length> pop-h: shown * 30px + 8px;
-    property <bool> flip: root.absolute-position.y + root.height + 4px + pop-h > Theme.window-h - Theme.footer-h;
+    property <bool> flip: root.absolute-position.y + root.height + 4px + pop-h > Theme.window-h;
 
     width: Theme.box-w;
     enabled: data.enabled;

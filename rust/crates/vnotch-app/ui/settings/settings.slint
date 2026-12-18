@@ -64,12 +64,8 @@ export component SettingsWindow inherits Window {
     in property <string> window-title;
     in property <string> heading;
     in property <string> subtitle;
-    in property <string> unsaved-label;
     in property <string> search-placeholder;
     in property <string> quit-label;
-    in property <string> reset-label;
-    in property <string> apply-label;
-    in property <string> save-label;
     in property <string> empty-title;
     in property <string> empty-query;
     in property <string> empty-hint;
@@ -85,17 +81,17 @@ export component SettingsWindow inherits Window {
     in property <string> dialog-confirm-label;
 
     in property <ToneKind> subtitle-tone;
-    in property <bool> dirty;
-    in property <bool> apply-enabled;
     in property <bool> empty-search;
     in property <bool> has-banner;
     in property <bool> has-dialog;
     in property <bool> dialog-danger;
     in property <int> page;
-    in property <[string]> tabs;
-    in property <int> tab;
+    in property <[string]> sections;
+    in-out property <int> active-section: 0;
+    // Section whose first block the content scrolled to; bump jump-seq to jump again.
+    in-out property <int> jump-section: 0;
+    in-out property <int> jump-seq: 0;
     in property <int> scroll-seq: 0;
-    property <length> hairline-y: root.tabs.length > 0 ? Theme.tabs-y + Theme.tabs-h + Midnight.sp-6 : Theme.header-rule-y;
     // Sidebar tooltip: the hovered page and its y (drawn above the nav list, which clips).
     property <int> tip-nav: -1;
     property <length> tip-y;
@@ -109,6 +105,10 @@ export component SettingsWindow inherits Window {
 
     changed scroll-seq => {
         scroll.viewport-y = 0px;
+    }
+
+    changed page => {
+        root.active-section = 0;
     }
 
     changed query => {
@@ -145,9 +145,9 @@ export component SettingsWindow inherits Window {
     // Content.
     scroll := ScrollView {
         x: Theme.content-x - Theme.pad-x;
-        y: root.hairline-y + Midnight.bw;
+        y: Theme.header-rule-y + Midnight.bw;
         width: root.width - self.x;
-        height: root.height - self.y - Theme.footer-h;
+        height: root.height - self.y;
         visible: !root.empty-search;
 
         VerticalLayout {
@@ -156,10 +156,17 @@ export component SettingsWindow inherits Window {
             width: scroll.width - Theme.scroll-gutter;
             alignment: start;
             padding-top: Midnight.sp-8;
-            padding-bottom: Midnight.sp-16;
+            padding-bottom: Theme.side-foot-h;
 
             for b[i] in root.blocks : VerticalLayout {
                 vertical-stretch: 0;
+
+                property <int> jump: root.jump-seq;
+                changed jump => {
+                    if (b.first && b.section == root.jump-section) {
+                        scroll.viewport-y = scroll.viewport-y - (self.absolute-position.y - scroll.absolute-position.y);
+                    }
+                }
 
                 SettingRow {
                     data: b.row;
@@ -167,7 +174,7 @@ export component SettingsWindow inherits Window {
                     rule: (b.seat == Seat.free && b.row.kind == RowKind.section && i > 0) || b.seat == Seat.middle || b.seat == Seat.last;
                 }
 
-                if b.seat == Seat.free && (b.row.kind == RowKind.note || b.row.kind == RowKind.warning) : Rectangle {
+                if b.seat == Seat.free && (b.row.kind == RowKind.note || b.row.kind == RowKind.warning || b.row.kind == RowKind.section) : Rectangle {
                     height: Theme.row-gap;
                 }
             }
@@ -266,231 +273,18 @@ export component SettingsWindow inherits Window {
         overflow: elide;
     }
 
-    if root.tabs.length > 0 : tab-bar := Rectangle {
-        property <length> avail: root.width - Theme.content-x - Theme.content-r;
-        property <length> row-w: tab-inner.preferred-width;
-        property <length> max-off: max(0px, self.row-w - self.width);
-        property <length> off: 0px;
-        // The bar outlives a page change when both pages have tabs: start each page's strip at its left end.
-        property <int> page: root.page;
-        changed page => {
-            self.off = 0px;
-        }
-
-        // Scrolls the strip until the tab at `tx` is fully visible, clear of the fades over cut edges.
-        function reveal(tx: length, tw: length) {
-            if (tx + tw > self.off + self.width - Theme.tabs-fade-w) {
-                self.off = min(self.max-off, tx + tw - self.width + Theme.tabs-fade-w);
-            } else if (tx < self.off + Theme.tabs-fade-w) {
-                self.off = max(0px, tx - Theme.tabs-fade-w);
-            }
-        }
-
-        x: Theme.content-x;
-        y: Theme.tabs-y;
-        width: min(self.avail, self.row-w);
-        height: Theme.tabs-h + Midnight.sp-6;
-
-        bar-fs := FocusScope {
-            key-pressed(event) => {
-                if (event.text == Key.LeftArrow && root.tab > 0) {
-                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: root.tab - 1 });
-                    return accept;
-                } else if (event.text == Key.RightArrow && root.tab < root.tabs.length - 1) {
-                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: root.tab + 1 });
-                    return accept;
-                } else if (event.text == Key.Home && root.tab > 0) {
-                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: 0 });
-                    return accept;
-                } else if (event.text == Key.End && root.tab < root.tabs.length - 1) {
-                    SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: root.tabs.length - 1 });
-                    return accept;
-                }
-                return reject;
-            }
-        }
-
-        tab-strip := Rectangle {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            clip: true;
-
-            // Beneath the tabs: their TouchAreas ignore the wheel, so it falls through to this one.
-            TouchArea {
-                scroll-event(e) => {
-                    tab-bar.off = max(0px, min(tab-bar.max-off, tab-bar.off - (e.delta-x != 0px ? e.delta-x : e.delta-y)));
-                    return accept;
-                }
-            }
-
-            tab-row := HorizontalLayout {
-                x: -min(tab-bar.off, tab-bar.max-off);
-                y: 0px;
-                width: max(parent.width, tab-bar.row-w);
-                height: parent.height;
-                alignment: start;
-
-                tab-inner := HorizontalLayout {
-                    alignment: start;
-                    spacing: Midnight.sp-4;
-
-                    for t[j] in root.tabs : Rectangle {
-                        property <bool> sel: root.tab == j;
-
-                        changed sel => {
-                            if (self.sel) {
-                                tab-bar.reveal(self.x, self.width);
-                            }
-                        }
-
-                        width: tab-probe.preferred-width + 2 * Midnight.sp-12;
-                        height: parent.height;
-
-                        // Widest form of the label (selected is semibold), so a selection never shifts its neighbours.
-                        tab-probe := Text {
-                            height: 0px;
-                            overflow: elide;
-                            text: t;
-                            font-size: Midnight.ui;
-                            font-weight: Midnight.semibold;
-                        }
-
-                        // Subtle hover/focus pill so the clickable target is clear without heavy box borders.
-                        Rectangle {
-                            x: 0px;
-                            y: (Theme.tabs-h - Midnight.h-seg) / 2;
-                            width: parent.width;
-                            height: Midnight.h-seg;
-                            border-radius: Midnight.r-xs;
-                            background: tab-ta.has-hover ? Midnight.s1 : Midnight.s1.with-alpha(0.0);
-                            border-width: sel && bar-fs.has-focus ? Midnight.bw : 0px;
-                            border-color: Midnight.accent;
-                            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-                        }
-
-                        Text {
-                            x: Midnight.sp-12;
-                            y: 0px;
-                            width: parent.width - 2 * Midnight.sp-12;
-                            height: Theme.tabs-h;
-                            text: t;
-                            font-size: Midnight.ui;
-                            font-weight: sel ? Midnight.semibold : Midnight.regular;
-                            color: sel ? Midnight.ink : (tab-ta.has-hover ? Midnight.ink : Midnight.ink2);
-                            vertical-alignment: center;
-                            overflow: elide;
-                            animate color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-                        }
-
-                        // Active underline resting directly on the header hairline.
-                        Rectangle {
-                            x: Midnight.sp-10;
-                            y: parent.height - Midnight.sp-2;
-                            width: parent.width - 2 * Midnight.sp-10;
-                            height: Midnight.sp-2;
-                            border-radius: Midnight.r-hair;
-                            background: Midnight.accent;
-                            opacity: sel ? 1.0 : 0.0;
-                            animate opacity { duration: Midnight.dur-base; easing: Midnight.ease-out; }
-                        }
-
-                        tab-ta := TouchArea {
-                            clicked => {
-                                tab-bar.reveal(parent.x, parent.width);
-                                bar-fs.focus();
-                                SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: j });
-                            }
-                        }
-                    }
-                }
-            }
-
-            if min(tab-bar.off, tab-bar.max-off) > 0px : Rectangle {
-                x: 0px;
-                y: 0px;
-                width: Theme.tabs-fade-w;
-                height: parent.height;
-                background: @linear-gradient(90deg, Theme.bg 55%, Theme.bg.with-alpha(0));
-            }
-
-            if tab-bar.off < tab-bar.max-off - 1px : Rectangle {
-                x: parent.width - self.width;
-                y: 0px;
-                width: Theme.tabs-fade-w;
-                height: parent.height;
-                background: @linear-gradient(90deg, Theme.bg.with-alpha(0), Theme.bg 45%);
-            }
-        }
-
-        if min(tab-bar.off, tab-bar.max-off) > 0px : Rectangle {
-            x: 0px;
-            y: (Theme.tabs-h - Midnight.h-seg) / 2;
-            width: Midnight.h-seg;
-            height: Midnight.h-seg;
-            border-radius: Midnight.r-ctl;
-            background: left-ta.has-hover ? Midnight.s2 : Midnight.s1;
-            border-width: Midnight.bw;
-            border-color: Midnight.hair-strong;
-            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                d: Icons.chevron-left;
-                stroke: left-ta.has-hover ? Midnight.ink : Midnight.ink2;
-            }
-
-            left-ta := TouchArea {
-                clicked => {
-                    tab-bar.off = max(0px, tab-bar.off - tab-bar.width * 0.6);
-                }
-            }
-        }
-
-        if tab-bar.off < tab-bar.max-off - 1px : Rectangle {
-            x: parent.width - self.width;
-            y: (Theme.tabs-h - Midnight.h-seg) / 2;
-            width: Midnight.h-seg;
-            height: Midnight.h-seg;
-            border-radius: Midnight.r-ctl;
-            background: right-ta.has-hover ? Midnight.s2 : Midnight.s1;
-            border-width: Midnight.bw;
-            border-color: Midnight.hair-strong;
-            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                d: Icons.chevron-right;
-                stroke: right-ta.has-hover ? Midnight.ink : Midnight.ink2;
-            }
-
-            right-ta := TouchArea {
-                clicked => {
-                    tab-bar.off = min(tab-bar.max-off, tab-bar.off + tab-bar.width * 0.6);
-                }
-            }
-        }
-    }
-
     Rectangle {
         x: Theme.content-x;
-        y: root.hairline-y;
+        y: Theme.header-rule-y;
         width: root.width - Theme.content-x - Theme.content-r;
         height: Midnight.bw;
         background: Midnight.hair;
     }
 
-    // Banner above the footer.
+    // Banner floating above the bottom of the window.
     if root.has-banner : Rectangle {
         x: Theme.content-x;
-        y: root.height - Theme.footer-h - Midnight.sp-8 - 72px;
+        y: root.height - Midnight.sp-16 - 72px;
         width: root.width - Theme.content-x - Theme.content-r;
         height: 72px;
         border-radius: Midnight.r-pane;
@@ -537,82 +331,6 @@ export component SettingsWindow inherits Window {
                 horizontal-stretch: 0;
                 clicked => {
                     SettingsBridge.activate({ kind: TargetKind.banner-now, page: 0, row: 0, part: PartKind.main, index: 0 });
-                }
-            }
-        }
-    }
-
-    // Footer.
-    Rectangle {
-        x: Theme.sidebar-w;
-        y: root.height - Theme.footer-h;
-        width: root.width - self.x;
-        height: Theme.footer-h;
-        background: Theme.bg;
-
-        Rectangle {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: Midnight.bw;
-            background: Midnight.hair;
-        }
-
-        FootButton {
-            x: Theme.content-x - Theme.sidebar-w;
-            y: (parent.height - self.height) / 2;
-            label: root.reset-label;
-            kind: 3;
-            clicked => {
-                SettingsBridge.activate({ kind: TargetKind.footer-reset, page: 0, row: 0, part: PartKind.main, index: 0 });
-            }
-        }
-
-        HorizontalLayout {
-            x: 0;
-            y: (parent.height - Midnight.h-ctl) / 2;
-            width: parent.width - Theme.content-r;
-            height: Midnight.h-ctl;
-            spacing: Midnight.sp-8;
-            alignment: end;
-
-            if root.dirty : HorizontalLayout {
-                spacing: Midnight.sp-6;
-                padding-right: Midnight.sp-4;
-
-                Rectangle {
-                    width: 6px;
-
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: 6px;
-                        height: 6px;
-                        border-radius: self.height / 2;
-                        background: Midnight.warn;
-                    }
-                }
-
-                Text {
-                    text: root.unsaved-label;
-                    font-size: Midnight.caption;
-                    color: Midnight.warn;
-                    vertical-alignment: center;
-                }
-            }
-
-            FootButton {
-                label: root.apply-label;
-                enabled: root.apply-enabled;
-                clicked => {
-                    SettingsBridge.activate({ kind: TargetKind.footer-apply, page: 0, row: 0, part: PartKind.main, index: 0 });
-                }
-            }
-
-            FootButton {
-                label: root.save-label;
-                kind: 0;
-                clicked => {
-                    SettingsBridge.activate({ kind: TargetKind.footer-save, page: 0, row: 0, part: PartKind.main, index: 0 });
                 }
             }
         }
@@ -738,7 +456,7 @@ export component SettingsWindow inherits Window {
         x: 12px;
         y: 116px;
         width: Theme.sidebar-w - 24px;
-        height: root.height - 116px - Theme.footer-h;
+        height: root.height - 116px - Theme.side-foot-h;
 
         VerticalLayout {
             width: parent.width;
@@ -795,15 +513,6 @@ export component SettingsWindow inherits Window {
                         vertical-alignment: center;
                     }
 
-                    if n.customized : Rectangle {
-                        x: parent.width - 14px;
-                        y: (parent.height - self.height) / 2;
-                        width: 5px;
-                        height: 5px;
-                        border-radius: self.height / 2;
-                        background: sel ? Midnight.accent-ink : Midnight.accent;
-                    }
-
                     Timer {
                         interval: 500ms;
                         running: ta.has-hover && root.tip-nav != i;
@@ -825,13 +534,55 @@ export component SettingsWindow inherits Window {
                     }
                 }
 
+                // `if`, not `visible`: a hidden child still takes its layout slot.
+                if i == root.page && root.sections.length > 1 : VerticalLayout {
+                    spacing: Midnight.sp-2;
+
+                    for s[j] in root.sections : Rectangle {
+                        property <bool> on: root.active-section == j;
+
+                        height: Theme.nav-sub-h;
+                        border-radius: Midnight.r-xs;
+                        background: on ? Midnight.s2 : (sub-ta.has-hover ? Midnight.s1 : Midnight.s1.with-alpha(0.0));
+                        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+
+                        Rectangle {
+                            x: 18px;
+                            y: (parent.height - self.height) / 2;
+                            width: 2px;
+                            height: 14px;
+                            border-radius: Midnight.r-hair;
+                            background: on ? Midnight.accent : Midnight.hair;
+                        }
+
+                        Text {
+                            x: 36px;
+                            width: parent.width - 36px - 12px;
+                            height: parent.height;
+                            text: s;
+                            font-size: Midnight.ui;
+                            font-weight: on ? Midnight.semibold : Midnight.regular;
+                            color: on ? Midnight.ink : Midnight.ink2;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+
+                        sub-ta := TouchArea {
+                            clicked => {
+                                root.active-section = j;
+                                root.jump-section = j;
+                                root.jump-seq = root.jump-seq + 1;
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
     Rectangle {
         x: 16px;
-        y: root.height - Theme.footer-h;
+        y: root.height - Theme.side-foot-h;
         width: Theme.sidebar-w - 32px;
         height: Midnight.bw;
         background: Midnight.hair;
@@ -839,7 +590,7 @@ export component SettingsWindow inherits Window {
 
     quit := Rectangle {
         x: 12px;
-        y: root.height - Theme.footer-h + 8px;
+        y: root.height - Theme.side-foot-h + 8px;
         width: Theme.sidebar-w - 24px;
         height: 36px;
         border-radius: Midnight.r-ctl;

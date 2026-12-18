@@ -5,13 +5,12 @@
 use vnotch_core::settings::model::NotchSettings;
 
 use super::super::edit::{self, NAV_TABS};
-use super::super::live;
 use super::super::pages::{self, PAGES};
 use super::super::rowtext;
 use super::super::schema::{Confirm, Control, Row, TextKind, Tone};
 use super::super::search::Entry;
-use super::super::ui::{FOOTER_ENTRY, Focus, Ui};
-use super::super::{has_tr, tr_fmt};
+use super::super::ui::{Focus, Ui, WINDOW_ENTRY};
+use super::super::tr_fmt;
 use crate::i18n::tr;
 
 const NAV_GROUPS: [(&str, &str); 3] = [
@@ -133,7 +132,6 @@ pub struct NavView {
     pub label: String,
     pub tooltip: String,
     pub icon: &'static str,
-    pub customized: bool,
     /// Heading drawn above this page; empty when it continues the group above.
     pub group: String,
 }
@@ -158,19 +156,16 @@ pub struct DialogView {
     pub confirm: String,
 }
 
-/// Window chrome: header, sidebar, search, footer, banners and dialogs.
+/// Window chrome: header, sidebar, search, banners and dialogs.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Chrome {
     pub title: String,
     pub subtitle: String,
     pub subtitle_tone: Tone,
-    pub dirty: bool,
-    pub unsaved_label: String,
     pub nav: Vec<NavView>,
-    /// The page's tabs, in order; empty for a page with one tab and while searching.
-    pub tabs: Vec<String>,
-    /// Selected tab (an index into `tabs`), or `0`.
-    pub tab: i32,
+    /// The page's sections, in order: the sidebar lists them as sub-items of the page. Empty while
+    /// searching.
+    pub sections: Vec<String>,
     /// Selected page index, or `-1` while searching.
     pub page: i32,
     pub query: String,
@@ -182,10 +177,6 @@ pub struct Chrome {
     pub clear_label: String,
     pub banner: Option<BannerView>,
     pub dialog: Option<DialogView>,
-    pub reset_label: String,
-    pub apply_label: String,
-    pub save_label: String,
-    pub apply_enabled: bool,
     pub brand: String,
     pub version: String,
     pub quit_label: String,
@@ -222,6 +213,10 @@ pub enum Seat {
 pub struct Block {
     pub row: RowView,
     pub seat: Seat,
+    /// Index into the page's sections (0 while searching: results are not grouped).
+    pub section: usize,
+    /// First block of its section: the section's scroll target.
+    pub first: bool,
 }
 
 impl RowView {
@@ -260,10 +255,23 @@ pub fn blocks(ui: &Ui) -> Vec<Block> {
         .map(|entry| row_view_in(ui, &mut scratch, entry))
         .collect();
     let seats = seats(&rows.iter().map(RowView::is_card).collect::<Vec<_>>());
-    rows.into_iter()
-        .zip(seats)
-        .map(|(row, seat)| Block { row, seat })
-        .collect()
+    let spans = ui.sections();
+    let mut out = Vec::with_capacity(rows.len());
+    let mut last: Option<usize> = None;
+    for (row, seat) in rows.into_iter().zip(seats) {
+        let section = spans
+            .iter()
+            .position(|s| s.heading == Some(row.entry.row) || s.rows.contains(&row.entry.row))
+            .unwrap_or(0);
+        out.push(Block {
+            row,
+            seat,
+            section,
+            first: last != Some(section),
+        });
+        last = Some(section);
+    }
+    out
 }
 
 /// The view of one row. Edit getters need a mutable draft, so the caller passes a scratch copy.
@@ -467,7 +475,7 @@ fn kind_of(control: Control) -> Kind {
 )]
 pub fn chrome(ui: &Ui) -> Chrome {
     let searching = ui.searching();
-    let (subtitle, subtitle_tone) = match ui.notice(FOOTER_ENTRY) {
+    let (subtitle, subtitle_tone) = match ui.notice(WINDOW_ENTRY) {
         Some(n) => (n.text.clone(), n.tone),
         None if searching && !ui.results.is_empty() => {
             let n = ui.entries().len();
@@ -479,31 +487,19 @@ pub fn chrome(ui: &Ui) -> Chrome {
             };
             (text, Tone::Muted)
         }
-        None if !searching => (tr(PAGES[ui.page].tooltip), Tone::Muted),
-        None if has_tr("settings.header.subtitle") => (tr("settings.header.subtitle"), Tone::Muted),
-        None => (String::new(), Tone::Muted),
+        None if searching => (String::new(), Tone::Muted),
+        None => (tr(PAGES[ui.page].tooltip), Tone::Muted),
     };
-    let customized = edit::unsaved_pages(&mut ui.draft.clone(), &mut live::baseline());
-    let changed = tr("settings.sidebar.changed");
     let nav = PAGES
         .iter()
-        .enumerate()
-        .map(|(i, page)| {
-            let is_customized = customized.get(i) == Some(&true);
-            let mut tooltip = tr(page.tooltip);
-            if is_customized {
-                tooltip = format!("{tooltip}\n{changed}");
-            }
-            NavView {
-                label: tr(page.label),
-                tooltip,
-                icon: pages::icon(page.id),
-                customized: is_customized,
-                group: NAV_GROUPS
-                    .iter()
-                    .find(|(id, _)| *id == page.id)
-                    .map_or_else(String::new, |(_, key)| tr(key).to_uppercase()),
-            }
+        .map(|page| NavView {
+            label: tr(page.label),
+            tooltip: tr(page.tooltip),
+            icon: pages::icon(page.id),
+            group: NAV_GROUPS
+                .iter()
+                .find(|(id, _)| *id == page.id)
+                .map_or_else(String::new, |(_, key)| tr(key).to_uppercase()),
         })
         .collect();
     let query = ui.query.text().to_owned();
@@ -517,16 +513,8 @@ pub fn chrome(ui: &Ui) -> Chrome {
         },
         subtitle,
         subtitle_tone,
-        dirty: ui.dirty(),
-        unsaved_label: tr("settings.unsaved"),
         nav,
-        tabs: tab_labels(ui),
-        tab: if searching {
-            0
-        } else {
-            let tabs = ui.tabs();
-            ui.selected_tab(&tabs) as i32
-        },
+        sections: section_labels(ui),
         page: if searching { -1 } else { ui.page as i32 },
         empty_query: format!("“{query}”"),
         query,
@@ -542,10 +530,6 @@ pub fn chrome(ui: &Ui) -> Chrome {
             restart_now: tr("settings.restartBanner.restartNow"),
         }),
         dialog: ui.confirm.as_ref().map(|p| dialog_view(p.confirm)),
-        reset_label: tr("settings.btn.reset"),
-        apply_label: tr("settings.btn.apply"),
-        save_label: tr("settings.btn.save"),
-        apply_enabled: ui.dirty(),
         brand: vnotch_core::branding::DISPLAY_NAME.to_owned(),
         version: tr_fmt("settings.buildVersion", &[env!("VNOTCH_APP_VERSION")]),
         quit_label: tr("settings.quit"),
@@ -553,16 +537,25 @@ pub fn chrome(ui: &Ui) -> Chrome {
     }
 }
 
-fn tab_labels(ui: &Ui) -> Vec<String> {
-    let tabs = ui.tabs();
-    if ui.searching() || tabs.len() < 2 {
+/// The sidebar sub-items of the current page.
+fn section_labels(ui: &Ui) -> Vec<String> {
+    if ui.searching() {
         return Vec::new();
     }
-    tabs.iter()
-        .map(|t| {
-            t.heading.map_or_else(
+    let title = tr(PAGES[ui.page].label);
+    ui.sections()
+        .iter()
+        .map(|s| {
+            s.heading.map_or_else(
                 || tr("settings.tab.general"),
-                |row| rowtext::label_text(ui, Entry { page: ui.page, row }),
+                |row| {
+                    let label = rowtext::label_text(ui, Entry { page: ui.page, row });
+                    if label == title {
+                        tr("settings.tab.general")
+                    } else {
+                        label
+                    }
+                },
             )
         })
         .collect()
@@ -661,39 +654,52 @@ mod tests {
     }
 
     #[test]
-    fn a_page_with_several_sections_lists_them_as_tabs_and_switching_changes_the_rows() {
-        let mut ui = ui_on("appearance");
+    fn a_page_lists_its_sections_and_every_block_belongs_to_one() {
+        let ui = ui_on("appearance");
         let c = chrome(&ui);
-        assert!(c.tabs.len() > 1);
-        assert_eq!(c.tab, 0);
-        let first_rows: Vec<Entry> = blocks(&ui).iter().map(|b| b.row.entry).collect();
-        assert!(blocks(&ui).iter().all(|b| b.row.kind != Kind::Section), "no heading rows");
-        ui.activate(crate::settings_ui::ui::Target::Tab(1));
-        assert_eq!(chrome(&ui).tab, 1);
-        let second_rows: Vec<Entry> = blocks(&ui).iter().map(|b| b.row.entry).collect();
-        assert!(!second_rows.is_empty());
-        assert!(second_rows.iter().all(|e| !first_rows.contains(e)), "tabs hold different rows");
+        assert_eq!(c.sections.len(), ui.sections().len());
+        assert!(c.sections.len() > 1);
+        let b = blocks(&ui);
+        assert!(b[0].first, "the first block opens section 0");
+        for w in b.windows(2) {
+            assert!(w[0].section <= w[1].section, "sections are in page order");
+            assert_eq!(w[1].first, w[0].section != w[1].section, "only a section's first block is marked");
+        }
+        assert!(b.iter().all(|x| x.section < c.sections.len()));
     }
 
     #[test]
-    fn tab_labels_are_the_section_headings() {
+    fn section_labels_are_the_headings_and_the_first_never_repeats_the_title() {
         let ui = ui_on("appearance");
         let c = chrome(&ui);
-        let spans = ui.tabs();
-        assert_eq!(c.tabs.len(), spans.len());
-        for (label, span) in c.tabs.iter().zip(&spans) {
-            let heading = span.heading.expect("appearance tabs start at a heading");
-            assert_eq!(*label, rowtext::label_text(&ui, Entry { page: ui.page, row: heading }));
+        let spans = ui.sections();
+        let title = tr(PAGES[ui.page].label);
+        for (i, (label, span)) in c.sections.iter().zip(&spans).enumerate() {
+            match span.heading {
+                Some(row) => {
+                    let heading = rowtext::label_text(&ui, Entry { page: ui.page, row });
+                    let expected = if heading == title {
+                        tr("settings.tab.general")
+                    } else {
+                        heading
+                    };
+                    assert_eq!(*label, expected, "section {i}");
+                }
+                None => assert_eq!(*label, tr("settings.tab.general")),
+            }
         }
     }
 
     #[test]
-    fn no_tabs_while_searching() {
+    fn search_results_are_not_grouped_into_sections() {
         let mut ui = ui_on("appearance");
         ui.set_query("pill");
         let c = chrome(&ui);
-        assert!(c.tabs.is_empty());
-        assert_eq!(c.tab, 0);
+        assert!(c.sections.is_empty());
+        let b = blocks(&ui);
+        assert!(b.iter().all(|x| x.section == 0));
+        assert_ne!(c.subtitle, tr(PAGES[ui.page].tooltip), "the results count replaces the page hint");
+        assert_eq!(c.title, tr("settings.searching"));
     }
 
     #[test]
