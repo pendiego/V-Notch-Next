@@ -476,7 +476,7 @@ fn update(shared: &Shared, f: impl FnOnce(&mut MediaState)) {
 #[cfg(windows)]
 struct ArtRequest {
     key: String,
-    session_key: String,
+    source_app_id: String,
     decode: DecodeOptions,
     /// Allowed to look the cover up on the network when the player has none.
     online: bool,
@@ -639,7 +639,7 @@ impl Worker {
         self.art_key.clone_from(&key);
         (!key.is_empty()).then(|| ArtRequest {
             key,
-            session_key: s.session_key.clone(),
+            source_app_id: s.source_app_id.clone(),
             online: self.config.online_artwork
                 && matches!(platform, MediaPlatform::YouTube | MediaPlatform::Browser),
             title: s.track.clone(),
@@ -861,7 +861,11 @@ fn read_art(
         if !shared.lock().is_ok_and(|st| st.art_key == request.key) {
             return None;
         }
-        match runtime.block_on(adapter.thumbnail_bytes(&request.session_key)) {
+        match runtime.block_on(adapter.thumbnail_bytes(
+            &request.source_app_id,
+            &request.title,
+            &request.artist,
+        )) {
             Ok(Some(bytes)) => return decode_logged(&bytes, request.decode),
             Ok(None) => {}
             Err(e) => log::error("MEDIA", &format!("artwork failed: {e:?}")),
