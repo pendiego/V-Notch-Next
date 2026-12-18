@@ -1,9 +1,9 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 15, 2026
+**Effective date:** December 18, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
-**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.2.3 and later changes). The open-source licenses named below always prevail over this document.
+**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.3.1 and later changes). The open-source licenses named below always prevail over this document.
 
 > **Important:** V-Notch Next is an independent, free and open-source project. It is not a paid or hosted service. This document does not change Apache-2.0 or any third-party license, does not remove rights that the law gives you and cannot be waived, does not give you any right to third-party content, and does not give you permission from any online service. It does not promise protection against any legal claim.
 
@@ -59,7 +59,7 @@ If you press the buttons to install them, the app changes the configuration file
 
 ## 6. LocalSend
 
-The optional LocalSend feature lets you send clipboard items to a phone or computer on your local network that runs LocalSend. It announces your computer on the network, scans the local network for devices, and sends the content that you choose to the device that you choose. The app accepts the self-signed certificate of the receiving device without pinning it, so the app cannot prove that the device is the one it claims to be. Use it only on networks that you trust, and check the name of the recipient before you send. You are responsible for choosing the recipient and for the content that you send. The feature is not blocked by the local-only mode. LocalSend is a separate project that the maintainer does not control.
+The optional LocalSend feature lets you send clipboard items or files to a phone or computer on your local network that runs LocalSend. It is on by default for new installs. While it is on, it runs in the background for the whole session: it announces your computer on the network, scans the local network for devices, and listens on TCP and UDP port 53317 so that a phone can find your computer. On that port it also serves a pairing page over plain HTTP: the LocalSend tab shows its address as a QR code, and when a phone opens the page, the app registers your computer with that phone. The pairing page and the announcements are not encrypted, and anyone on the same network can see them and see your computer's LocalSend name. The app sends the content that you choose to the device that you choose; it does not accept files sent to it. The app accepts the self-signed certificate of the receiving device without pinning it, so the app cannot prove that the device is the one it claims to be. Use it only on networks that you trust, and check the name of the recipient before you send. You are responsible for choosing the recipient and for the content that you send. You can turn the feature off in the settings. The feature is not blocked by the local-only mode. LocalSend is a separate project that the maintainer does not control.
 
 ## 7. Updates and release integrity
 
@@ -107,4 +107,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 15, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 18, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.

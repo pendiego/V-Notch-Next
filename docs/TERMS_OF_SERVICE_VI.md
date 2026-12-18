@@ -1,9 +1,9 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 15 tháng 12 năm 2026
+**Ngày hiệu lực:** 18 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
-**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.2.3 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
+**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.3.1 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
 
 > **Lưu ý:** V-Notch Next là dự án độc lập, miễn phí và mã nguồn mở. Đây không phải dịch vụ trả phí hay dịch vụ lưu trữ. Văn bản này không sửa đổi Apache-2.0 hay bất kỳ giấy phép bên thứ ba nào, không tước các quyền mà pháp luật bảo đảm và không thể từ bỏ, không cấp quyền nào đối với nội dung của bên thứ ba và không thay thế sự cho phép của bất kỳ dịch vụ trực tuyến nào. Văn bản này không cam kết bảo vệ khỏi bất kỳ khiếu nại pháp lý nào.
 
@@ -59,7 +59,7 @@ Nếu bạn nhấn các nút cài đặt, ứng dụng sẽ thay đổi tệp c�
 
 ## 6. LocalSend
 
-Tính năng LocalSend tùy chọn cho phép gửi các mục trong clipboard tới điện thoại hoặc máy tính trong mạng cục bộ của bạn đang chạy LocalSend. Ứng dụng thông báo máy tính của bạn trên mạng, quét mạng cục bộ để tìm thiết bị và gửi nội dung bạn chọn tới thiết bị bạn chọn. Ứng dụng chấp nhận chứng chỉ tự ký của thiết bị nhận mà không ghim (pinning) nó, nên không thể chứng minh thiết bị đó đúng là thiết bị mà nó tự nhận. Chỉ dùng trên mạng mà bạn tin cậy và kiểm tra tên người nhận trước khi gửi. Bạn chịu trách nhiệm về việc chọn người nhận và về nội dung bạn gửi. Tính năng này không bị chặn bởi chế độ chỉ cục bộ. LocalSend là một dự án riêng mà người duy trì không kiểm soát.
+Tính năng LocalSend tùy chọn cho phép gửi các mục trong clipboard hoặc tệp tới điện thoại hoặc máy tính trong mạng cục bộ của bạn đang chạy LocalSend. Tính năng này được bật mặc định trên các bản cài đặt mới. Khi được bật, nó chạy nền trong suốt phiên làm việc: ứng dụng thông báo máy tính của bạn trên mạng, quét mạng cục bộ để tìm thiết bị và lắng nghe trên cổng TCP và UDP 53317 để điện thoại có thể tìm thấy máy tính của bạn. Trên cổng đó, ứng dụng cũng phục vụ một trang ghép đôi qua HTTP không mã hóa: thẻ LocalSend hiển thị địa chỉ của trang dưới dạng mã QR, và khi điện thoại mở trang, ứng dụng đăng ký máy tính của bạn với điện thoại đó. Trang ghép đôi và các thông báo trên mạng không được mã hóa, và bất kỳ ai trong cùng mạng đều có thể thấy chúng cũng như tên LocalSend của máy tính bạn. Ứng dụng gửi nội dung bạn chọn tới thiết bị bạn chọn; ứng dụng không nhận tệp được gửi tới. Ứng dụng chấp nhận chứng chỉ tự ký của thiết bị nhận mà không ghim (pinning) nó, nên không thể chứng minh thiết bị đó đúng là thiết bị mà nó tự nhận. Chỉ dùng trên mạng mà bạn tin cậy và kiểm tra tên người nhận trước khi gửi. Bạn chịu trách nhiệm về việc chọn người nhận và về nội dung bạn gửi. Bạn có thể tắt tính năng này trong phần cài đặt. Tính năng này không bị chặn bởi chế độ chỉ cục bộ. LocalSend là một dự án riêng mà người duy trì không kiểm soát.
 
 ## 7. Cập nhật và tính toàn vẹn của bản phát hành
 
@@ -107,4 +107,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 15 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 18 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.

@@ -1,9 +1,9 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 15 de dezembro de 2026
+**Data de vigência:** 18 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
-**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.2.3 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
+**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.3.1 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
 
 > **Importante:** o V-Notch Next é um projeto independente, gratuito e de código aberto. Não é um serviço pago nem hospedado. Este documento não altera a Apache-2.0 nem qualquer licença de terceiros, não retira direitos que a lei garante e que não podem ser renunciados, não concede direito algum sobre conteúdo de terceiros e não dá autorização de nenhum serviço online. Ele não promete proteção contra nenhuma reclamação jurídica.
 
@@ -59,7 +59,7 @@ Se você pressionar os botões de instalação, o aplicativo altera arquivos de 
 
 ## 6. LocalSend
 
-O recurso opcional LocalSend permite enviar itens da área de transferência para um celular ou computador da sua rede local que execute o LocalSend. Ele anuncia o seu computador na rede, varre a rede local em busca de dispositivos e envia o conteúdo que você escolher ao dispositivo que você escolher. O aplicativo aceita o certificado autoassinado do dispositivo receptor sem fixá-lo (sem pinning); por isso, não consegue provar que o dispositivo é quem diz ser. Use-o somente em redes em que você confia e confira o nome do destinatário antes de enviar. Você é responsável por escolher o destinatário e pelo conteúdo que enviar. O recurso não é bloqueado pelo modo somente local. O LocalSend é um projeto separado, que o mantenedor não controla.
+O recurso opcional LocalSend permite enviar itens da área de transferência ou arquivos para um celular ou computador da sua rede local que execute o LocalSend. Ele vem ativado por padrão em instalações novas. Enquanto estiver ativado, funciona em segundo plano durante toda a sessão: anuncia o seu computador na rede, varre a rede local em busca de dispositivos e escuta nas portas TCP e UDP 53317 para que um celular encontre o seu computador. Nessa porta, ele também serve uma página de pareamento por HTTP sem criptografia: a aba LocalSend mostra o endereço dela como um código QR e, quando um celular abre a página, o aplicativo registra o seu computador nesse celular. A página de pareamento e os anúncios não são criptografados, e qualquer pessoa na mesma rede pode vê-los e ver o nome do seu computador no LocalSend. O aplicativo envia o conteúdo que você escolher ao dispositivo que você escolher; ele não aceita arquivos enviados para ele. O aplicativo aceita o certificado autoassinado do dispositivo receptor sem fixá-lo (sem pinning); por isso, não consegue provar que o dispositivo é quem diz ser. Use-o somente em redes em que você confia e confira o nome do destinatário antes de enviar. Você é responsável por escolher o destinatário e pelo conteúdo que enviar. Você pode desativar o recurso nas configurações. O recurso não é bloqueado pelo modo somente local. O LocalSend é um projeto separado, que o mantenedor não controla.
 
 ## 7. Atualizações e integridade das versões
 
@@ -107,4 +107,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 15 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 18 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.

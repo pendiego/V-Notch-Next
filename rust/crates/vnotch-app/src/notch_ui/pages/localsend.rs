@@ -120,6 +120,10 @@ pub(crate) struct LocalSend {
     busy: Cell<bool>,
     /// The pairing URL last drawn and its QR, so it is encoded once per URL.
     qr: RefCell<(String, Option<Image>)>,
+    /// The page height `LocalSendBridge` gave the state last pushed; `None` until the first push.
+    height: Cell<Option<f64>>,
+    /// The tallest height this visit has needed: a page under the pointer never shrinks away from it.
+    reserved: Cell<f64>,
 }
 
 impl Default for LocalSend {
@@ -142,6 +146,8 @@ impl Default for LocalSend {
             drag_pushed: false,
             busy: Cell::new(false),
             qr: RefCell::new((String::new(), None)),
+            height: Cell::new(None),
+            reserved: Cell::new(0.0),
         }
     }
 }
@@ -506,6 +512,7 @@ impl LocalSend {
             bridge.set_transfer_tone(tone);
             bridge.set_transfer_cancelable(cancelable);
         }
+        self.height.set(Some(f64::from(bridge.get_page_height())));
     }
 }
 
@@ -516,6 +523,13 @@ impl NotchPage for LocalSend {
 
     fn view(&self) -> NotchView {
         NotchView::LocalSend
+    }
+
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (width, tier) = crate::widgets::notch_chrome::page_size(NotchView::LocalSend, island);
+        let height = self.height.get().unwrap_or(tier);
+        self.reserved.set(self.reserved.get().max(height));
+        (width, self.reserved.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -587,6 +601,7 @@ impl NotchPage for LocalSend {
         let live = shown && self.sample.is_none();
         let frames = cx.frames.clone();
         clipboard_drop::set_localsend_wake(live.then(|| Box::new(move || frames.request()) as Box<dyn Fn()>));
+        self.reserved.set(0.0);
         if shown {
             self.generation = None;
             self.started = Instant::now();

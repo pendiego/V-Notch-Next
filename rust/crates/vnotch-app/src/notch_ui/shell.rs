@@ -1062,6 +1062,12 @@ impl Shell {
             PIN_RIGHT
         };
         bridge.set_pin_right(self.pin_right);
+        let battery_reserve = if battery_shown {
+            self.pill.sensors().battery_far().unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        bridge.set_battery_reserve(battery_reserve);
         let rows = cx.rows();
         if rows != self.status_rows {
             pages::set_rows(&self.status_model, rows.clone());
@@ -1208,10 +1214,19 @@ impl Shell {
         }
         self.page_box = (w, h);
         let view = self.view;
-        self.pages
+        let wake = self
+            .pages
             .iter_mut()
             .find(|p| p.view() == view)
-            .map_or(Wake::Idle, |page| page.sync(cx, Instant::now()))
+            .map_or(Wake::Idle, |page| page.sync(cx, Instant::now()));
+        // A page whose box follows its state (LocalSend) learns that state in `sync`: draw this frame at the new box.
+        let (sw, sh) = self.page_size();
+        if (sw - w).abs() > 0.5 || (sh - h).abs() > 0.5 {
+            bridge.set_page_w(sw as f32);
+            bridge.set_page_h(sh as f32);
+            self.page_box = (sw, sh);
+        }
+        wake
     }
 }
 
