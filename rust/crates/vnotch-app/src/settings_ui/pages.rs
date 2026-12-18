@@ -108,7 +108,8 @@ fn manual_fps(s: &NotchSettings) -> bool {
 fn liquid_edge(s: &NotchSettings) -> bool {
     !s.enable_dynamic_island_mode && !glass::is_glass(s)
 }
-fn pill_animated(s: &NotchSettings) -> bool {
+/// The liquid pill: the docked notch's edge with its animation on.
+pub(crate) fn liquid_pill(s: &NotchSettings) -> bool {
     liquid_edge(s) && s.pill_animate
 }
 /// The "clock" widget is the only one that follows the Clock page style.
@@ -372,7 +373,7 @@ const APPEARANCE: &[Row] = &[
         Store::Custom(layout_preset, apply_layout_preset),
         Options::Dynamic(layout_preset_options),
     ),
-    Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line),
+    Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line).when(liquid_pill),
     Row::toggle("settings.dynamicIslandMode", |s| {
         &mut s.enable_dynamic_island_mode
     }),
@@ -548,17 +549,17 @@ const APPEARANCE: &[Row] = &[
         Num::Float(|s| &mut s.pill_wave_speed),
         percent(25.0, 300.0, 25.0),
     )
-    .when(pill_animated)
+    .when(liquid_pill)
     .child(),
     Row::slider(
         "settings.pillWaveDepth",
         Num::Float(|s| &mut s.pill_wave_depth),
         percent(0.0, 200.0, 10.0),
     )
-    .when(pill_animated)
+    .when(liquid_pill)
     .child(),
     Row::toggle("settings.pillCursorReach", |s| &mut s.pill_cursor_reach)
-        .when(pill_animated)
+        .when(liquid_pill)
         .child(),
     Row::section("settings.secPillStatus"),
     Row::toggle("settings.pillStatusSteam", |s| &mut s.pill_status_steam),
@@ -1489,6 +1490,7 @@ mod tests {
             "settings.pillAnimate",
             "settings.pillWaveSpeed",
             "settings.pillCursorReach",
+            "settings.pillShowLine",
         ] {
             assert!(enabled(label, &s), "{label} docked");
         }
@@ -1497,6 +1499,7 @@ mod tests {
             "settings.pillAnimate",
             "settings.pillWaveSpeed",
             "settings.pillCursorReach",
+            "settings.pillShowLine",
         ] {
             assert!(!enabled(label, &s), "{label} island");
         }
@@ -1504,6 +1507,12 @@ mod tests {
         "liquidglass".clone_into(&mut s.notch_style);
         assert!(!enabled("settings.pillAnimate", &s));
         assert!(!enabled("settings.pillWaveDepth", &s));
+        s.notch_style = NotchSettings::default().notch_style;
+        s.pill_animate = false;
+        assert!(
+            !enabled("settings.pillShowLine", &s),
+            "no liquid pill, no line"
+        );
     }
 
     #[test]
