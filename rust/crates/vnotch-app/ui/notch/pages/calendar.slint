@@ -18,6 +18,12 @@ export struct CalendarRowData {
     source: int,
     // 0 plain, 1 happening now, 2 over.
     state: int,
+    // Right-aligned start time (e.g. `09:30` or `9:30 AM`), empty for all-day.
+    clock: string,
+    // Live status or countdown (e.g. `Now` or `15m`).
+    badge: string,
+    is-task: bool,
+    done: bool,
 }
 
 export struct CalendarCellData {
@@ -25,6 +31,7 @@ export struct CalendarCellData {
     day: int,
     today: bool,
     past: bool,
+    selected: bool,
     // The day has an event.
     dot: bool,
 }
@@ -32,6 +39,7 @@ export struct CalendarCellData {
 export global CalendarBridge {
     in property <[CalendarCellData]> cells;
     in property <string> month-title;
+    in property <bool> can-go-today;
     // Seven one-letter weekday labels, Sunday first.
     in property <[string]> weekdays;
     in property <[CalendarRowData]> rows;
@@ -41,10 +49,14 @@ export global CalendarBridge {
     in property <string> message;
     in property <string> message-icon;
     in property <string> now-text;
+    in property <string> today-label;
     // The `n/N` mark; empty when the rows fit one page.
     in property <string> mark;
     // The wheel moved: positive is up (previous page).
     callback wheel(float);
+    callback step-month(int);
+    callback select-day(int);
+    callback go-today();
 }
 
 component Glyph inherits Path {
@@ -97,12 +109,12 @@ component Header {
 
 component Event {
     in property <CalendarRowData> data;
-    in property <string> now-text;
     property <color> source-ink: data.source == 0 ? Midnight.accent : data.source == 1 ? Midnight.ok : data.source == 2 ? Midnight.warn : Midnight.ink2;
     property <bool> now: data.state == 1;
     property <length> text-left: 22px;
-    property <length> text-width: root.width - text-left - 12px - (now ? 44px : 0px);
-    opacity: data.state == 2 ? 0.45 : 1.0;
+    property <length> right-w: data.badge != "" || data.clock != "" ? 56px : 0px;
+    property <length> text-width: root.width - text-left - 12px - (right-w > 0px ? right-w + 4px : 0px);
+    opacity: data.state == 2 ? 0.45 : data.done ? 0.55 : 1.0;
 
     if now: Rectangle {
         x: 0px;
@@ -112,7 +124,17 @@ component Event {
         border-radius: Midnight.r-ctl;
         background: Midnight.accent-soft;
     }
-    Rectangle {
+    if data.is-task: Rectangle {
+        x: 7px;
+        y: 5px;
+        width: 9px;
+        height: 9px;
+        border-radius: Midnight.r-2xs;
+        border-width: Midnight.bw;
+        border-color: source-ink;
+        background: data.done ? source-ink : transparent;
+    }
+    if !data.is-task: Rectangle {
         x: 8px;
         y: 3px;
         width: 3px;
@@ -144,15 +166,28 @@ component Event {
         overflow: elide;
         vertical-alignment: top;
     }
-    if now: Text {
-        x: root.width - 8px - 44px - 6px;
-        y: 2px;
+    if data.badge != "": Text {
+        x: root.width - 8px - right-w - 6px;
+        y: 1px;
         height: 16px;
-        width: 44px;
-        text: root.now-text;
+        width: right-w;
+        text: data.badge;
         font-size: Midnight.caption;
         font-weight: Midnight.bold;
         color: Midnight.accent-ink;
+        horizontal-alignment: right;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    if data.badge == "" && data.clock != "": Text {
+        x: root.width - 8px - right-w - 6px;
+        y: 2px;
+        height: 16px;
+        width: right-w;
+        text: data.clock;
+        font-size: Midnight.caption;
+        font-weight: Midnight.semibold;
+        color: Midnight.ink2;
         horizontal-alignment: right;
         overflow: elide;
         vertical-alignment: top;
@@ -163,17 +198,72 @@ component Event {
 component MonthGrid {
     property <length> cell-w: 22px;
     property <length> cell-h: 19px;
-    Text {
+    title-area := TouchArea {
         x: 0px;
         y: 0px;
-        width: 7 * cell-w;
-        height: 16px;
-        text: CalendarBridge.month-title;
-        font-size: Midnight.label;
-        font-weight: Midnight.semibold;
-        color: Midnight.ink;
-        overflow: elide;
-        vertical-alignment: top;
+        width: 7 * cell-w - 38px;
+        height: 18px;
+        mouse-cursor: CalendarBridge.can-go-today ? pointer : default;
+        clicked => {
+            if CalendarBridge.can-go-today {
+                CalendarBridge.go-today();
+            }
+        }
+        Text {
+            x: 0px;
+            y: 1px;
+            width: parent.width;
+            height: 16px;
+            text: CalendarBridge.month-title;
+            font-size: Midnight.label;
+            font-weight: Midnight.semibold;
+            color: CalendarBridge.can-go-today && title-area.has-hover ? Midnight.accent-ink : Midnight.ink;
+            overflow: elide;
+            vertical-alignment: top;
+            animate color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        }
+    }
+    Rectangle {
+        x: 7 * cell-w - 38px;
+        y: 0px;
+        width: 18px;
+        height: 18px;
+        border-radius: Midnight.r-xs;
+        background: prev-area.pressed ? Midnight.s1 : prev-area.has-hover ? Midnight.s2 : transparent;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        prev-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { CalendarBridge.step-month(-1); }
+        }
+        Glyph {
+            x: 4px;
+            y: 4px;
+            width: 10px;
+            height: 10px;
+            d: "M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z";
+            fill: prev-area.has-hover ? Midnight.ink : Midnight.ink3;
+        }
+    }
+    Rectangle {
+        x: 7 * cell-w - 18px;
+        y: 0px;
+        width: 18px;
+        height: 18px;
+        border-radius: Midnight.r-xs;
+        background: next-area.pressed ? Midnight.s1 : next-area.has-hover ? Midnight.s2 : transparent;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        next-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { CalendarBridge.step-month(1); }
+        }
+        Glyph {
+            x: 4px;
+            y: 4px;
+            width: 10px;
+            height: 10px;
+            d: "M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z";
+            fill: next-area.has-hover ? Midnight.ink : Midnight.ink3;
+        }
     }
     for w[i] in CalendarBridge.weekdays: Text {
         x: i * cell-w;
@@ -192,21 +282,33 @@ component MonthGrid {
         y: 36px + floor(i / 7) * cell-h;
         width: cell-w;
         height: cell-h;
-        if c.day > 0 && c.today: Rectangle {
+        cell-area := TouchArea {
+            enabled: c.day > 0;
+            mouse-cursor: c.day > 0 ? pointer : default;
+            clicked => {
+                if c.day > 0 {
+                    CalendarBridge.select-day(c.day);
+                }
+            }
+        }
+        if c.day > 0 && (c.today || c.selected || cell-area.has-hover): Rectangle {
             x: 1px;
             y: 0px;
             width: parent.width - 2px;
             height: 17px;
             border-radius: Midnight.r-2xs;
-            background: Midnight.accent-soft;
+            border-width: c.selected ? Midnight.bw : 0px;
+            border-color: c.selected ? Midnight.accent : transparent;
+            background: c.today ? Midnight.accent-soft : Midnight.s2;
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         }
         if c.day > 0: Text {
             width: parent.width;
             height: 17px;
             text: c.day;
             font-size: Midnight.caption;
-            font-weight: c.today ? Midnight.bold : Midnight.regular;
-            color: c.today ? Midnight.accent-ink : c.past ? Midnight.ink3 : Midnight.ink2;
+            font-weight: c.today || c.selected ? Midnight.bold : Midnight.regular;
+            color: c.today ? Midnight.accent-ink : c.selected ? Midnight.ink : c.past ? Midnight.ink3 : Midnight.ink2;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -252,7 +354,7 @@ export component CalendarPage {
         width: pane-w;
         height: r.kind == 0 ? 22px : 32px;
         if r.kind == 0: Header { width: parent.width; height: parent.height; data: r; }
-        if r.kind == 1: Event { width: parent.width; height: parent.height; data: r; now-text: CalendarBridge.now-text; }
+        if r.kind == 1: Event { width: parent.width; height: parent.height; data: r; }
     }
 
     // See `battery.slint`: bindings are lazy, so `animation-tick()` asks for frames only while the bones show.
@@ -297,16 +399,89 @@ export component CalendarPage {
         vertical-alignment: top;
         overflow: elide;
     }
-    if CalendarBridge.mark != "": Text {
-        x: root.width - 120px;
-        y: root.height - 22px;
-        width: 100px;
-        height: 14px;
-        text: CalendarBridge.mark;
-        font-size: Midnight.caption;
-        font-weight: Midnight.regular;
-        color: Midnight.ink3;
-        horizontal-alignment: right;
-        vertical-alignment: top;
+    if CalendarBridge.can-go-today: Rectangle {
+        x: Midnight.pad;
+        y: root.height - 24px;
+        width: today-text.preferred-width + 14px;
+        height: 18px;
+        border-radius: Midnight.r-xs;
+        background: today-area.pressed ? Midnight.s1 : today-area.has-hover ? Midnight.s2 : Midnight.s1;
+        border-width: Midnight.bw;
+        border-color: Midnight.s2;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        today-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { CalendarBridge.go-today(); }
+        }
+        today-text := Text {
+            x: 7px;
+            y: 0px;
+            height: parent.height;
+            text: CalendarBridge.today-label;
+            font-size: Midnight.caption;
+            font-weight: Midnight.medium;
+            color: today-area.has-hover ? Midnight.ink : Midnight.ink2;
+            vertical-alignment: center;
+        }
+    }
+    if CalendarBridge.mark != "": Rectangle {
+        x: root.width - Midnight.pad - 108px;
+        y: root.height - 23px;
+        width: 108px;
+        height: 18px;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 18px;
+            height: 18px;
+            border-radius: Midnight.r-xs;
+            background: page-prev-area.pressed ? Midnight.s1 : page-prev-area.has-hover ? Midnight.s2 : transparent;
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+            page-prev-area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { CalendarBridge.wheel(1); }
+            }
+            Glyph {
+                x: 4px;
+                y: 4px;
+                width: 10px;
+                height: 10px;
+                d: "M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z";
+                fill: page-prev-area.has-hover ? Midnight.ink : Midnight.ink3;
+            }
+        }
+        Text {
+            x: 20px;
+            y: 0px;
+            width: 68px;
+            height: 18px;
+            text: CalendarBridge.mark;
+            font-size: Midnight.caption;
+            font-weight: Midnight.regular;
+            color: Midnight.ink3;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: 90px;
+            y: 0px;
+            width: 18px;
+            height: 18px;
+            border-radius: Midnight.r-xs;
+            background: page-next-area.pressed ? Midnight.s1 : page-next-area.has-hover ? Midnight.s2 : transparent;
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+            page-next-area := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { CalendarBridge.wheel(-1); }
+            }
+            Glyph {
+                x: 4px;
+                y: 4px;
+                width: 10px;
+                height: 10px;
+                d: "M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z";
+                fill: page-next-area.has-hover ? Midnight.ink : Midnight.ink3;
+            }
+        }
     }
 }
