@@ -125,7 +125,7 @@ fn refresh_timer() -> Timer {
     let tick = Timer::default();
     tick.start(TimerMode::Repeated, TICK, || {
         act(|o| {
-            o.page.tick();
+            o.page.sync();
             push(o);
         });
     });

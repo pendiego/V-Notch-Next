@@ -21,7 +21,6 @@ const DOWNLOAD_DIR: &str = "updates";
 static INSTALL_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Installs the update a click started, once its download is verified, and reports a failed download.
-/// The updater's event thread calls it after every batch of events.
 pub(crate) fn update_changed() {
     if !INSTALL_PENDING.load(Ordering::Acquire) {
         return;

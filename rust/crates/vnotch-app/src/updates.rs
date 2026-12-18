@@ -1,6 +1,6 @@
 //! Update checks, changelog pages and verified installer downloads, driven through the core
 //! `UpdaterHost`. One process-wide service: windows read [`UpdateState`] snapshots, and an event
-//! thread applies the updater's events as they arrive and wakes the windows that show them.
+//! thread applies the updater's events as they arrive and wakes the notch and the settings window.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -159,8 +159,8 @@ pub fn init() -> Result<&'static UpdateService, String> {
     Ok(service)
 }
 
-/// Applies updater events as they arrive, then lets the click-started install proceed and wakes the
-/// notch and the settings window so they show the new state.
+/// Spawns the thread that applies updater events as they arrive, launches a click-started install
+/// and wakes the notch and the settings window.
 fn spawn_event_thread(service: &'static UpdateService) {
     let spawned = std::thread::Builder::new()
         .name("vnotch-updates".to_owned())
@@ -215,29 +215,28 @@ impl UpdateService {
     }
 
     /// Starts a feed check; the result lands in [`UpdateState::check`] once the event thread
-    /// applies it. Only the feed cache mode marks a release newer: it probes the newer releases'
-    /// signed manifests and offers the first one that verifies.
+    /// applies it.
     pub fn check(&self, include_prereleases: bool) {
-        locked(&self.state).check = CheckState::Checking;
         log::info("UPDATE", "check started");
-        let job = self.host.start_check_async(UpdateCheckRequest {
-            current_version: CURRENT_VERSION.to_owned(),
-            include_prereleases,
-            cached_etag: None,
-            feed_url: None,
-            force_refresh: true,
-            use_feed_cache: true,
+        locked(&self.state).check = CheckState::Checking;
+        self.start_job(Job::Check, |host| {
+            host.start_check_async(UpdateCheckRequest {
+                current_version: CURRENT_VERSION.to_owned(),
+                include_prereleases,
+                cached_etag: None,
+                feed_url: None,
+                force_refresh: true,
+                use_feed_cache: true,
+            })
         });
-        locked(&self.jobs).insert(job, Job::Check);
     }
 
     /// Fetches one page of published releases for the changelog window.
     pub fn load_changelog_page(&self, page: u32) {
         locked(&self.state).changelog_loading = true;
-        let job = self
-            .host
-            .start_changelog_page_async(page, build_changelog_page_url(page));
-        locked(&self.jobs).insert(job, Job::Changelog { page });
+        self.start_job(Job::Changelog { page }, |host| {
+            host.start_changelog_page_async(page, build_changelog_page_url(page))
+        });
     }
 
     /// Starts downloading `release`'s installer into `directory`, verifying its signed manifest.
@@ -252,9 +251,12 @@ impl UpdateService {
             .ok_or_else(|| "installer name is not a plain file name".to_owned())?;
         std::fs::create_dir_all(directory).map_err(|e| format!("create download dir: {e}"))?;
         let destination = directory.join(name);
-        let job = self
-            .host
-            .start_download_and_verify_async(DownloadVerifyRequest {
+        locked(&self.state).download = DownloadState::Running {
+            downloaded: 0,
+            total: None,
+        };
+        self.start_job(Job::Download, |host| {
+            host.start_download_and_verify_async(DownloadVerifyRequest {
                 download_url: release.download_url.clone(),
                 manifest_url: release.manifest_url.clone(),
                 manifest_signature_url: release.manifest_signature_url.clone(),
@@ -265,17 +267,22 @@ impl UpdateService {
                 destination_path: destination.to_string_lossy().into_owned(),
                 security_policy: UpdateSecurityPolicy::default(),
                 expected_sha256: None,
-            });
-        locked(&self.state).download = DownloadState::Running {
-            downloaded: 0,
-            total: None,
-        };
-        locked(&self.jobs).insert(job, Job::Download);
+            })
+        });
         log::info("UPDATE", &format!("download started {}", release.version));
         Ok(())
     }
 
-    /// Applies every queued updater event to the state. Only the event thread calls it.
+    /// Starts a job and records it as `job` under one hold of the job table, so the event thread
+    /// cannot see the job's first event (a cached reply is queued before the id returns) and drop it
+    /// as unknown.
+    fn start_job(&self, job: Job, start: impl FnOnce(&UpdaterHost) -> u64) {
+        let mut jobs = locked(&self.jobs);
+        let id = start(&self.host);
+        jobs.insert(id, job);
+    }
+
+    /// Applies up to [`EVENT_BATCH`] queued updater events to the state.
     fn pump(&self) {
         for event in self.host.drain_events(EVENT_BATCH) {
             self.apply(event);
@@ -542,9 +549,9 @@ mod host {
     }
 }
 
-/// Live check against the real release feed: the latest release must be offered, then download and
-/// verify. Build with `VNOTCH_RELEASE_VERSION` set below the latest release, then run
-/// `<test exe> updates::smoke --ignored` on Windows. It writes the real `update-cache.json`.
+/// Live checks against the real release feed. Build with `VNOTCH_RELEASE_VERSION` set below the
+/// latest release, then run `<test exe> updates::smoke --ignored` on Windows. They write the real
+/// `update-cache.json`.
 #[cfg(all(test, windows))]
 mod smoke {
     use std::time::{Duration, Instant};
@@ -586,5 +593,22 @@ mod smoke {
         .expect("the download never finished");
         assert!(std::fs::metadata(&path).expect("installer").len() > 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn load_first_page_and_wait(service: &UpdateService) {
+        service.load_changelog_page(1);
+        let applied = wait_for(Duration::from_secs(30), || {
+            (!service.snapshot().changelog_loading).then_some(())
+        });
+        assert!(applied.is_some(), "the changelog page was never applied");
+    }
+
+    #[test]
+    #[ignore = "needs the live GitHub feed"]
+    fn a_repeated_first_page_request_served_from_cache_is_applied() {
+        let service = init().expect("init");
+        load_first_page_and_wait(service);
+        load_first_page_and_wait(service);
+        assert!(service.snapshot().changelog.is_some());
     }
 }
