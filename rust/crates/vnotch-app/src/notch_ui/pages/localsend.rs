@@ -120,10 +120,7 @@ pub(crate) struct LocalSend {
     busy: Cell<bool>,
     /// The pairing URL last drawn and its QR, so it is encoded once per URL.
     qr: RefCell<(String, Option<Image>)>,
-    /// The page height `LocalSendBridge` gave the state last pushed; `None` until the first push.
     height: Cell<Option<f64>>,
-    /// The tallest height this visit has needed: a page under the pointer never shrinks away from it.
-    reserved: Cell<f64>,
 }
 
 impl Default for LocalSend {
@@ -147,7 +144,6 @@ impl Default for LocalSend {
             busy: Cell::new(false),
             qr: RefCell::new((String::new(), None)),
             height: Cell::new(None),
-            reserved: Cell::new(0.0),
         }
     }
 }
@@ -527,9 +523,7 @@ impl NotchPage for LocalSend {
 
     fn size(&self, island: bool) -> (f64, f64) {
         let (width, tier) = crate::widgets::notch_chrome::page_size(NotchView::LocalSend, island);
-        let height = self.height.get().unwrap_or(tier);
-        self.reserved.set(self.reserved.get().max(height));
-        (width, self.reserved.get())
+        (width, self.height.get().unwrap_or(tier))
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -601,7 +595,6 @@ impl NotchPage for LocalSend {
         let live = shown && self.sample.is_none();
         let frames = cx.frames.clone();
         clipboard_drop::set_localsend_wake(live.then(|| Box::new(move || frames.request()) as Box<dyn Fn()>));
-        self.reserved.set(0.0);
         if shown {
             self.generation = None;
             self.started = Instant::now();
@@ -686,6 +679,29 @@ mod tests {
         assert_eq!(page_count(0), 1);
         assert_eq!(page_count(PER_PAGE), 1);
         assert_eq!(page_count(PER_PAGE + 1), 2);
+    }
+
+    #[test]
+    fn the_page_shrinks_back_when_the_last_device_leaves() {
+        use super::super::{NotchPage, PageCx};
+        use super::LocalSend;
+        use crate::notch_ui::bridge::FrameRequest;
+        use crate::slint_ui::generated::NotchWindow;
+
+        let ui = NotchWindow::new().expect("notch window");
+        let frames = FrameRequest::new(|| {});
+        let cx = PageCx { ui: &ui, frames: &frames };
+        let page = LocalSend::default();
+        let height = |name| {
+            page.push(&cx, &sample(name).expect("sample"));
+            page.size(false).1
+        };
+        let searching = height("searching");
+        let ready = height("ready");
+        assert!(ready > searching, "ready {ready} searching {searching}");
+        assert_eq!(height("searching"), searching);
+        assert!(height("nonet") < searching);
+        assert_eq!(height("transfer"), ready);
     }
 
     #[test]
