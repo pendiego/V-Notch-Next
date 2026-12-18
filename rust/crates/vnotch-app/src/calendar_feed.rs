@@ -60,9 +60,12 @@ pub struct Snapshot {
 }
 
 /// Calendar events refreshed on a worker thread while the Calendar page is shown.
+#[derive(Clone)]
 pub struct CalendarFeed {
     snapshot: Arc<Mutex<Snapshot>>,
     wanted: Arc<Mutex<bool>>,
+    viewed_month: Arc<Mutex<Option<(i32, i8)>>>,
+    on_publish: Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>>,
     worker: Thread,
 }
 
@@ -75,11 +78,23 @@ impl CalendarFeed {
             state: FeedState::Loading,
         }));
         let wanted = Arc::new(Mutex::new(wanted));
-        let (shared, want) = (Arc::clone(&snapshot), Arc::clone(&wanted));
-        let worker = thread::spawn(move || run(&shared, &want)).thread().clone();
+        let viewed_month = Arc::new(Mutex::new(None));
+        let on_publish: Arc<Mutex<Option<Box<dyn Fn() + Send + Sync>>>> =
+            Arc::new(Mutex::new(None));
+        let (shared, want, month, on_pub) = (
+            Arc::clone(&snapshot),
+            Arc::clone(&wanted),
+            Arc::clone(&viewed_month),
+            Arc::clone(&on_publish),
+        );
+        let worker = thread::spawn(move || run(&shared, &want, &month, &on_pub))
+            .thread()
+            .clone();
         Self {
             snapshot,
             wanted,
+            viewed_month,
+            on_publish,
             worker,
         }
     }
@@ -92,6 +107,24 @@ impl CalendarFeed {
             .is_ok_and(|mut current| std::mem::replace(&mut *current, wanted) != wanted);
         if changed {
             self.worker.unpark();
+        }
+    }
+
+    /// Sets the extra month to expand from cache (`None` for only the upcoming window).
+    pub fn set_month(&self, month: Option<(i32, i8)>) {
+        let changed = self
+            .viewed_month
+            .lock()
+            .is_ok_and(|mut current| std::mem::replace(&mut *current, month) != month);
+        if changed {
+            self.worker.unpark();
+        }
+    }
+
+    /// Registers a callback invoked on the worker thread whenever a new snapshot is published.
+    pub fn set_on_publish(&self, cb: impl Fn() + Send + Sync + 'static) {
+        if let Ok(mut slot) = self.on_publish.lock() {
+            *slot = Some(Box::new(cb));
         }
     }
 
@@ -184,6 +217,36 @@ fn window(now: Timestamp, days: i32, tz: &TimeZone) -> (Timestamp, Timestamp) {
             now,
             now + Duration::from_secs(u64::from(days.unsigned_abs()) * 86_400),
         ),
+    }
+}
+
+/// `[first_of_month_midnight, first_of_next_month_midnight)` in `tz`.
+fn month_window(year: i32, month: i8, tz: &TimeZone) -> Option<(Timestamp, Timestamp)> {
+    let first = jiff::civil::Date::new(i16::try_from(year).ok()?, month, 1).ok()?;
+    let next = first.checked_add(Span::new().months(1)).ok()?;
+    let start = first.to_zoned(tz.clone()).ok()?.timestamp();
+    let end = next.to_zoned(tz.clone()).ok()?.timestamp();
+    Some((start, end))
+}
+
+/// The upcoming window plus an optional viewed month, merged when they overlap or touch.
+fn windows(
+    now: Timestamp,
+    days: i32,
+    month: Option<(i32, i8)>,
+    tz: &TimeZone,
+) -> Vec<(Timestamp, Timestamp)> {
+    let base = window(now, days, tz);
+    let Some((y, m)) = month else {
+        return vec![base];
+    };
+    let Some(extra) = month_window(y, m, tz) else {
+        return vec![base];
+    };
+    if base.0 <= extra.1 && extra.0 <= base.1 {
+        vec![(base.0.min(extra.0), base.1.max(extra.1))]
+    } else {
+        vec![base, extra]
     }
 }
 
@@ -334,7 +397,7 @@ struct Pass {
 fn pass(
     client: Option<&Client>,
     sources: &[Source],
-    (from, to): (Timestamp, Timestamp),
+    windows: &[(Timestamp, Timestamp)],
     fetch: bool,
 ) -> Pass {
     let tz = TimeZone::system();
@@ -361,12 +424,19 @@ fn pass(
         match bodies {
             Ok(bodies) => {
                 loaded = true;
-                per_source.push(
-                    bodies
-                        .iter()
-                        .flat_map(|b| occurrences(b, from, to, &tz))
-                        .collect(),
-                );
+                let mut list: Vec<Occurrence> = bodies
+                    .iter()
+                    .flat_map(|b| {
+                        windows
+                            .iter()
+                            .flat_map(|&(from, to)| occurrences(b, from, to, &tz))
+                    })
+                    .collect();
+                if windows.len() > 1 {
+                    list.sort_by(|a, b| (&a.uid, a.start, a.end).cmp(&(&b.uid, b.start, b.end)));
+                    list.dedup_by(|a, b| a.uid == b.uid && a.start == b.start && a.end == b.end);
+                }
+                per_source.push(list);
             }
             Err(message) => {
                 per_source.push(Vec::new());
@@ -384,19 +454,39 @@ fn pass(
     }
 }
 
-fn publish(shared: &Mutex<Snapshot>, events: Vec<Event>, state: FeedState) {
+fn publish(
+    shared: &Mutex<Snapshot>,
+    on_publish: &Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    events: Vec<Event>,
+    state: FeedState,
+) {
     let next = Snapshot { events, state };
-    if let Ok(mut current) = shared.lock()
+    let updated = if let Ok(mut current) = shared.lock()
         && *current != next
     {
         *current = next;
+        true
+    } else {
+        false
+    };
+    if updated
+        && let Ok(slot) = on_publish.lock()
+        && let Some(cb) = slot.as_ref()
+    {
+        cb();
     }
 }
 
 #[allow(clippy::too_many_lines, reason = "the worker loop")]
-fn run(shared: &Mutex<Snapshot>, wanted: &Mutex<bool>) {
+fn run(
+    shared: &Mutex<Snapshot>,
+    wanted: &Mutex<bool>,
+    viewed_month: &Mutex<Option<(i32, i8)>>,
+    on_publish: &Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+) {
     let client = Client::builder().timeout(HTTP_TIMEOUT).build().ok();
     let mut last_key: Option<String> = None;
+    let mut last_month: Option<(i32, i8)> = None;
     let mut next_at = Instant::now();
     loop {
         if !wanted.lock().is_ok_and(|w| *w) {
@@ -406,37 +496,58 @@ fn run(shared: &Mutex<Snapshot>, wanted: &Mutex<bool>) {
         // The committed settings: a link typed in the open settings window must not be fetched or cached before Apply.
         let cfg = crate::settings_ui::live::baseline();
         let key = config_key(&cfg);
+        let month = viewed_month.lock().ok().and_then(|m| *m);
         let changed = last_key.as_deref() != Some(key.as_str());
+        let month_changed = month != last_month;
         let now = Instant::now();
-        if !changed && now < next_at {
+        if !changed && !month_changed && now < next_at {
             thread::park_timeout(next_at - now);
             continue;
         }
         let sources = parse_sources(cfg.calendar_sources.as_deref().unwrap_or_default());
         if sources.is_empty() {
-            publish(shared, Vec::new(), FeedState::NoSources);
+            publish(shared, on_publish, Vec::new(), FeedState::NoSources);
             last_key = Some(key);
+            last_month = month;
             next_at = Instant::now() + Duration::from_secs(3600);
             continue;
         }
-        let span = window(Timestamp::now(), cfg.calendar_days, &TimeZone::system());
+        let spans = windows(
+            Timestamp::now(),
+            cfg.calendar_days,
+            month,
+            &TimeZone::system(),
+        );
+        if !changed && month_changed && now < next_at {
+            let cached = pass(client.as_ref(), &sources, &spans, false);
+            if cached.loaded {
+                publish(shared, on_publish, cached.events, FeedState::Ok);
+            }
+            last_month = month;
+            let after = Instant::now();
+            if after < next_at {
+                thread::park_timeout(next_at - after);
+            }
+            continue;
+        }
         if changed {
             // Cached copies first, so the page opens at once and works offline.
-            let cached = pass(client.as_ref(), &sources, span, false);
+            let cached = pass(client.as_ref(), &sources, &spans, false);
             if cached.loaded {
-                publish(shared, cached.events, FeedState::Ok);
+                publish(shared, on_publish, cached.events, FeedState::Ok);
             } else {
-                publish(shared, Vec::new(), FeedState::Loading);
+                publish(shared, on_publish, Vec::new(), FeedState::Loading);
             }
         }
-        let fresh = pass(client.as_ref(), &sources, span, true);
+        let fresh = pass(client.as_ref(), &sources, &spans, true);
         let state = if fresh.events.is_empty() && fresh.failed > 0 {
             FeedState::Error
         } else {
             FeedState::Ok
         };
-        publish(shared, fresh.events, state);
+        publish(shared, on_publish, fresh.events, state);
         last_key = Some(key);
+        last_month = month;
         let every = Duration::from_secs(
             u64::try_from(cfg.calendar_refresh_minutes.clamp(5, 240)).unwrap_or(900) * 60,
         );
@@ -462,6 +573,7 @@ mod tests {
             start: at,
             end: at,
             all_day: false,
+            kind: vnotch_core::calendar::EntryKind::Event,
         }
     }
 
@@ -550,7 +662,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("vnotch-cal-e2e-{}.ics", std::process::id()));
         fs::write(&path, ics).unwrap();
         let span = window(Timestamp::now(), 1, &TimeZone::system());
-        let got = pass(None, &[Source::File(path.clone())], span, false);
+        let got = pass(None, &[Source::File(path.clone())], &[span], false);
         fs::remove_file(&path).unwrap();
         let titles: Vec<_> = got.events.iter().map(|e| e.occ.title.as_str()).collect();
         assert_eq!(titles, ["Whole day", "Timed"]);
@@ -568,5 +680,59 @@ mod tests {
         assert_eq!(read_local(&dir.join("b.ics")).unwrap(), ["B"]);
         assert!(read_local(&dir.join("missing.ics")).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn month_window_spans_local_month_across_year_boundary() {
+        let tz = TimeZone::get("America/Sao_Paulo").unwrap();
+        let (from, to) = month_window(2026, 12, &tz).unwrap();
+        assert_eq!(
+            from,
+            "2026-12-01T00:00:00-03:00".parse::<Timestamp>().unwrap()
+        );
+        assert_eq!(
+            to,
+            "2027-01-01T00:00:00-03:00".parse::<Timestamp>().unwrap()
+        );
+    }
+
+    #[test]
+    fn windows_merge_overlapping_or_touching_and_keep_disjoint() {
+        let tz = TimeZone::get("America/Sao_Paulo").unwrap();
+        let now: Timestamp = "2026-12-13T15:30:00-03:00".parse().unwrap();
+
+        // Overlapping: Dec 2026 includes Dec 13..20.
+        assert_eq!(
+            windows(now, 7, Some((2026, 12)), &tz),
+            [(
+                "2026-12-01T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+                "2027-01-01T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+            )]
+        );
+
+        // Touching: Dec 25 + 7 days ends 2027-01-01, which touches Jan 2027.
+        let late: Timestamp = "2026-12-25T10:00:00-03:00".parse().unwrap();
+        assert_eq!(
+            windows(late, 7, Some((2027, 1)), &tz),
+            [(
+                "2026-12-25T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+                "2027-02-01T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+            )]
+        );
+
+        // Disjoint: Dec 13..20 and Feb 2027 stay separate.
+        assert_eq!(
+            windows(now, 7, Some((2027, 2)), &tz),
+            [
+                (
+                    "2026-12-13T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+                    "2026-12-20T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+                ),
+                (
+                    "2027-02-01T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+                    "2027-03-01T00:00:00-03:00".parse::<Timestamp>().unwrap(),
+                ),
+            ]
+        );
     }
 }

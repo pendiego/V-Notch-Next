@@ -71,6 +71,8 @@ export global NotchBridge {
     // Status row.
     in property <bool> pinned;
     in property <length> pin-right: 81.2px;
+    // The battery indicator's far edge, from the notch's right edge; the nav row's content ends before it.
+    in property <length> battery-reserve: 0px;
     // The folded pill's swipe feedback (`notch_ui/pill_gesture.rs`): the whole notch shifts by `gesture-dx` and squashes
     // by `gesture-sx`/`gesture-sy` about its top centre.
     in property <length> gesture-dx;
@@ -130,7 +132,9 @@ global Nav {
     out property <length> pill-gap: 2px;
     out property <length> pill-pad: 10px;
     out property <length> icon: 18px;
-    out property <length> right-reserve: 40px;
+    // Where the nav row's content (the active tab's label or the dictation strip) ends: 8px before the pin or the
+    // battery indicator, whichever reaches further.
+    out property <length> row-end: NotchBridge.notch-w - max(NotchBridge.pin-right + self.target / 2, NotchBridge.battery-reserve) - 8px;
     out property <length> gear-right: 25.6px;
     out property <length> status-top: 14.3px;
     out property <length> target: 24px;
@@ -180,7 +184,7 @@ component NavRow {
         font-weight: Midnight.bold;
     }
     property <length> pill-w: Nav.slot + Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
-    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.active * pitch + pill-w <= NotchBridge.notch-w - Nav.right-reserve;
+    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.active * pitch + pill-w <= Nav.row-end;
     property <length> extra: label-shown ? pill-w - Nav.slot : 0px;
     init => {
         NotchBridge.label-extra = extra;
@@ -665,7 +669,7 @@ export component NotchShell {
                 if NotchBridge.dictating: DictationStrip {
                     x: Nav.left;
                     y: Nav.top;
-                    width: max(120px, NotchBridge.notch-w - Nav.left - NotchBridge.pin-right - Nav.target / 2 - 8px);
+                    width: max(120px, Nav.row-end - Nav.left);
                     height: Nav.slot;
                 }
                 StatusRow {

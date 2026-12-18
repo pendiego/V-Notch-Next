@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 use slint::winit_030::WinitWindowAccessor;
 use vnotch_core::platform::shell_state::NotchView;
 
@@ -118,6 +118,12 @@ pub(crate) struct LocalSend {
     dragging: bool,
     drag_pushed: bool,
     busy: Cell<bool>,
+    /// The pairing URL last drawn and its QR, so it is encoded once per URL.
+    qr: RefCell<(String, Option<Image>)>,
+    /// The page height `LocalSendBridge` gave the state last pushed; `None` until the first push.
+    height: Cell<Option<f64>>,
+    /// The tallest height this visit has needed: a page under the pointer never shrinks away from it.
+    reserved: Cell<f64>,
 }
 
 impl Default for LocalSend {
@@ -139,6 +145,9 @@ impl Default for LocalSend {
             dragging: false,
             drag_pushed: false,
             busy: Cell::new(false),
+            qr: RefCell::new((String::new(), None)),
+            height: Cell::new(None),
+            reserved: Cell::new(0.0),
         }
     }
 }
@@ -168,6 +177,8 @@ fn sample(name: &str) -> Option<Snapshot> {
     let snap = |status, phones, transfer| Snapshot {
         status,
         me: me.clone(),
+        address: "172.16.192.175".to_owned(),
+        pair_url: "http://172.16.192.175:53317/".to_owned(),
         phones,
         transfer,
     };
@@ -389,6 +400,24 @@ impl LocalSend {
         clipboard_drop::set_localsend_recipients(target, self.tile_rects(cx));
     }
 
+    /// The QR of `url`, encoded again only when the URL changed; `None` for an empty or oversized URL.
+    fn qr_image(&self, url: &str) -> Option<Image> {
+        let mut cache = self.qr.borrow_mut();
+        if cache.0 != url {
+            let bgra = crate::qr_encode::encode(url).map(|m| crate::qr_encode::to_bgra(&m));
+            cache.1 = bgra.map(|b| {
+                // Black on white only, so the BGRA bytes are the RGBA bytes.
+                let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(b.width.max(1), b.height.max(1));
+                let out = buf.make_mut_bytes();
+                let n = out.len().min(b.pixels.len());
+                out[..n].copy_from_slice(&b.pixels[..n]);
+                Image::from_rgba8(buf)
+            });
+            cache.0 = url.to_owned();
+        }
+        cache.1.clone()
+    }
+
     fn snapshot(&self) -> Snapshot {
         self.sample.clone().unwrap_or_else(|| hub().snapshot())
     }
@@ -434,6 +463,18 @@ impl LocalSend {
         bridge.set_state(state);
         bridge.set_message(text(message));
         bridge.set_hint(text(hint));
+        bridge.set_address_hint(if matches!(snap.status, Status::Searching | Status::Ready) && !snap.address.is_empty() {
+            i18n::tr("localsend.addressHint")
+                .replace("{0}", &snap.address)
+                .into()
+        } else {
+            SharedString::new()
+        });
+        let qr = if matches!(snap.status, Status::Searching | Status::Ready) { self.qr_image(&snap.pair_url) } else { None };
+        bridge.set_qr_on(qr.is_some());
+        if let Some(img) = qr {
+            bridge.set_qr(img);
+        }
         bridge.set_button_label(text(button));
         bridge.set_me_text(
             i18n::tr("localsend.visibleAs")
@@ -471,6 +512,7 @@ impl LocalSend {
             bridge.set_transfer_tone(tone);
             bridge.set_transfer_cancelable(cancelable);
         }
+        self.height.set(Some(f64::from(bridge.get_page_height())));
     }
 }
 
@@ -481,6 +523,13 @@ impl NotchPage for LocalSend {
 
     fn view(&self) -> NotchView {
         NotchView::LocalSend
+    }
+
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (width, tier) = crate::widgets::notch_chrome::page_size(NotchView::LocalSend, island);
+        let height = self.height.get().unwrap_or(tier);
+        self.reserved.set(self.reserved.get().max(height));
+        (width, self.reserved.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -552,6 +601,7 @@ impl NotchPage for LocalSend {
         let live = shown && self.sample.is_none();
         let frames = cx.frames.clone();
         clipboard_drop::set_localsend_wake(live.then(|| Box::new(move || frames.request()) as Box<dyn Fn()>));
+        self.reserved.set(0.0);
         if shown {
             self.generation = None;
             self.started = Instant::now();

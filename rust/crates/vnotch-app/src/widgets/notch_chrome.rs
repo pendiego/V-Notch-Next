@@ -149,7 +149,7 @@ pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
         NotchView::Timer => (WIDE, TALL),
         NotchView::Controls => (WIDE, controls_page::PAGE_HEIGHT),
         NotchView::Battery => battery_page::PAGE_SIZE,
-        NotchView::LocalSend => (NARROW, MEDIUM),
+        NotchView::LocalSend => (NARROW, LARGE),
         NotchView::Calendar => (WIDE, MEDIUM),
         NotchView::Agents => (WIDE, MEDIUM),
         NotchView::AudioMixer => (WIDE, TALL),

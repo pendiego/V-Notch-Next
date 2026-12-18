@@ -216,6 +216,12 @@ impl Sensors {
         self.battery.draw(cx, space, &self.battery_now.borrow())
     }
 
+    /// The battery indicator's far pointer edge from its last draw; the nav row's content ends before it.
+    #[must_use]
+    pub fn battery_far(&self) -> Option<f32> {
+        self.battery.far()
+    }
+
     /// Opens the battery's Windows page when `(x, y)` is on the indicator (C# `Battery_Click`). Returns whether the
     /// press was on it.
     #[must_use]

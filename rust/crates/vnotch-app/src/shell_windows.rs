@@ -103,6 +103,7 @@ fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSetti
         return fail_startup(&e);
     }
     start_updates(cfg, options.whats_new);
+    crate::localsend::hub::keep_alive();
     if let Err(e) = settings_ui::register_host() {
         log::error("SETTINGS", &e);
     }

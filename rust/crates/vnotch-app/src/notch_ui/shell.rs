@@ -819,11 +819,18 @@ impl Shell {
             self.copied_shown = fx_look.copied;
             self.pill.set_copied(fx_look.copied);
         }
+        if let Some(service) = crate::updates::service() {
+            service.pump();
+        }
+        crate::notch::status::poll_install();
         let mut wake = if self.rt.animating() || self.rt.ambient_animating() || gesture_live || fx_live || self.collapsed_at.is_some() || morph_look.is_some() {
             Wake::Frame
         } else {
             Wake::Idle
         };
+        if crate::notch::status::install_pending() {
+            wake = wake.min(Wake::After(Duration::from_millis(33)));
+        }
         wake = wake.min(self.overlays.push(
             cx.ui,
             &PushIn {
@@ -1055,13 +1062,18 @@ impl Shell {
             PIN_RIGHT
         };
         bridge.set_pin_right(self.pin_right);
+        let battery_reserve = if battery_shown {
+            self.pill.sensors().battery_far().unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        bridge.set_battery_reserve(battery_reserve);
         let rows = cx.rows();
         if rows != self.status_rows {
             pages::set_rows(&self.status_model, rows.clone());
             self.status_rows = rows;
         }
-        crate::notch::status::poll_install();
-        // The charging battery pulses, and a running update download is polled; keep ticking while they show.
+        // The charging battery pulses, and a running update download shows its progress; keep ticking while they show.
         if update && update_progress_label().is_some() {
             Wake::After(Duration::from_millis(33))
         } else if battery && !self.pill.sensors().battery_snapshot().is_charging {
@@ -1202,10 +1214,19 @@ impl Shell {
         }
         self.page_box = (w, h);
         let view = self.view;
-        self.pages
+        let wake = self
+            .pages
             .iter_mut()
             .find(|p| p.view() == view)
-            .map_or(Wake::Idle, |page| page.sync(cx, Instant::now()))
+            .map_or(Wake::Idle, |page| page.sync(cx, Instant::now()));
+        // A page whose box follows its state (LocalSend) learns that state in `sync`: draw this frame at the new box.
+        let (sw, sh) = self.page_size();
+        if (sw - w).abs() > 0.5 || (sh - h).abs() > 0.5 {
+            bridge.set_page_w(sw as f32);
+            bridge.set_page_h(sh as f32);
+            self.page_box = (sw, sh);
+        }
+        wake
     }
 }
 

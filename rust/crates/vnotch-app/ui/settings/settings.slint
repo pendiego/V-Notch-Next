@@ -95,7 +95,7 @@ export component SettingsWindow inherits Window {
     in property <[string]> tabs;
     in property <int> tab;
     in property <int> scroll-seq: 0;
-    property <length> hairline-y: root.tabs.length > 0 ? Theme.tabs-y + Theme.tabs-h + Midnight.sp-12 : Theme.header-rule-y;
+    property <length> hairline-y: root.tabs.length > 0 ? Theme.tabs-y + Theme.tabs-h + Midnight.sp-6 : Theme.header-rule-y;
     // Sidebar tooltip: the hovered page and its y (drawn above the nav list, which clips).
     property <int> tip-nav: -1;
     property <length> tip-y;
@@ -289,9 +289,7 @@ export component SettingsWindow inherits Window {
         x: Theme.content-x;
         y: Theme.tabs-y;
         width: min(self.avail, self.row-w);
-        height: Theme.tabs-h;
-        border-radius: Midnight.r-ctl;
-        clip: true;
+        height: Theme.tabs-h + Midnight.sp-6;
 
         bar-fs := FocusScope {
             key-pressed(event) => {
@@ -312,93 +310,141 @@ export component SettingsWindow inherits Window {
             }
         }
 
-        // Beneath the tabs: their TouchAreas ignore the wheel, so it falls through to this one.
-        TouchArea {
-            scroll-event(e) => {
-                tab-bar.off = max(0px, min(tab-bar.max-off, tab-bar.off - (e.delta-x != 0px ? e.delta-x : e.delta-y)));
-                return accept;
-            }
-        }
-
-        tab-row := HorizontalLayout {
-            x: -min(tab-bar.off, tab-bar.max-off);
+        tab-strip := Rectangle {
+            x: 0px;
             y: 0px;
-            width: max(parent.width, tab-bar.row-w);
+            width: parent.width;
             height: parent.height;
-            alignment: start;
+            clip: true;
 
-            tab-inner := HorizontalLayout {
+            // Beneath the tabs: their TouchAreas ignore the wheel, so it falls through to this one.
+            TouchArea {
+                scroll-event(e) => {
+                    tab-bar.off = max(0px, min(tab-bar.max-off, tab-bar.off - (e.delta-x != 0px ? e.delta-x : e.delta-y)));
+                    return accept;
+                }
+            }
+
+            tab-row := HorizontalLayout {
+                x: -min(tab-bar.off, tab-bar.max-off);
+                y: 0px;
+                width: max(parent.width, tab-bar.row-w);
+                height: parent.height;
                 alignment: start;
 
-            for t[j] in root.tabs : Rectangle {
-                property <bool> sel: root.tab == j;
+                tab-inner := HorizontalLayout {
+                    alignment: start;
+                    spacing: Midnight.sp-4;
 
-                changed sel => {
-                    if (self.sel) {
-                        tab-bar.reveal(self.x, self.width);
-                    }
-                }
+                    for t[j] in root.tabs : Rectangle {
+                        property <bool> sel: root.tab == j;
 
-                width: tab-probe.preferred-width + 2 * Midnight.sp-14;
-                background: sel ? Midnight.s2 : (tab-ta.has-hover ? Midnight.s1 : Midnight.s1.with-alpha(0.0));
-                animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+                        changed sel => {
+                            if (self.sel) {
+                                tab-bar.reveal(self.x, self.width);
+                            }
+                        }
 
-                // Widest form of the label (selected is semibold), so a selection never shifts its neighbours.
-                tab-probe := Text {
-                    height: 0px;
-                    overflow: elide;
-                    text: t;
-                    font-size: Midnight.ui;
-                    font-weight: Midnight.semibold;
-                }
+                        width: tab-probe.preferred-width + 2 * Midnight.sp-12;
+                        height: parent.height;
 
-                Text {
-                    x: Midnight.sp-14;
-                    y: 0px;
-                    width: parent.width - 2 * Midnight.sp-14;
-                    height: parent.height;
-                    text: t;
-                    font-size: Midnight.ui;
-                    font-weight: sel ? Midnight.semibold : Midnight.regular;
-                    color: sel ? Midnight.ink : Midnight.ink2;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
+                        // Widest form of the label (selected is semibold), so a selection never shifts its neighbours.
+                        tab-probe := Text {
+                            height: 0px;
+                            overflow: elide;
+                            text: t;
+                            font-size: Midnight.ui;
+                            font-weight: Midnight.semibold;
+                        }
 
-                if j < root.tabs.length - 1 : Rectangle {
-                    x: parent.width - Midnight.bw;
-                    y: 0px;
-                    width: Midnight.bw;
-                    height: parent.height;
-                    background: Midnight.hair-strong;
-                }
+                        // Subtle hover/focus pill so the clickable target is clear without heavy box borders.
+                        Rectangle {
+                            x: 0px;
+                            y: (Theme.tabs-h - Midnight.h-seg) / 2;
+                            width: parent.width;
+                            height: Midnight.h-seg;
+                            border-radius: Midnight.r-xs;
+                            background: tab-ta.has-hover ? Midnight.s1 : Midnight.s1.with-alpha(0.0);
+                            border-width: sel && bar-fs.has-focus ? Midnight.bw : 0px;
+                            border-color: Midnight.accent;
+                            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+                        }
 
-                tab-ta := TouchArea {
-                    clicked => {
-                        tab-bar.reveal(parent.x, parent.width);
-                        bar-fs.focus();
-                        SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: j });
+                        Text {
+                            x: Midnight.sp-12;
+                            y: 0px;
+                            width: parent.width - 2 * Midnight.sp-12;
+                            height: Theme.tabs-h;
+                            text: t;
+                            font-size: Midnight.ui;
+                            font-weight: sel ? Midnight.semibold : Midnight.regular;
+                            color: sel ? Midnight.ink : (tab-ta.has-hover ? Midnight.ink : Midnight.ink2);
+                            vertical-alignment: center;
+                            overflow: elide;
+                            animate color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+                        }
+
+                        // Active underline resting directly on the header hairline.
+                        Rectangle {
+                            x: Midnight.sp-10;
+                            y: parent.height - Midnight.sp-2;
+                            width: parent.width - 2 * Midnight.sp-10;
+                            height: Midnight.sp-2;
+                            border-radius: Midnight.r-hair;
+                            background: Midnight.accent;
+                            opacity: sel ? 1.0 : 0.0;
+                            animate opacity { duration: Midnight.dur-base; easing: Midnight.ease-out; }
+                        }
+
+                        tab-ta := TouchArea {
+                            clicked => {
+                                tab-bar.reveal(parent.x, parent.width);
+                                bar-fs.focus();
+                                SettingsBridge.activate({ kind: TargetKind.section, page: 0, row: 0, part: PartKind.main, index: j });
+                            }
+                        }
                     }
                 }
             }
+
+            if min(tab-bar.off, tab-bar.max-off) > 0px : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: Theme.tabs-fade-w;
+                height: parent.height;
+                background: @linear-gradient(90deg, Theme.bg 55%, Theme.bg.with-alpha(0));
+            }
+
+            if tab-bar.off < tab-bar.max-off - 1px : Rectangle {
+                x: parent.width - self.width;
+                y: 0px;
+                width: Theme.tabs-fade-w;
+                height: parent.height;
+                background: @linear-gradient(90deg, Theme.bg.with-alpha(0), Theme.bg 45%);
             }
         }
 
         if min(tab-bar.off, tab-bar.max-off) > 0px : Rectangle {
             x: 0px;
-            width: Theme.tabs-fade-w;
-            background: @linear-gradient(90deg, Theme.bg 45%, Theme.bg.with-alpha(0));
+            y: (Theme.tabs-h - Midnight.h-seg) / 2;
+            width: Midnight.h-seg;
+            height: Midnight.h-seg;
+            border-radius: Midnight.r-ctl;
+            background: left-ta.has-hover ? Midnight.s2 : Midnight.s1;
+            border-width: Midnight.bw;
+            border-color: Midnight.hair-strong;
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
             Icon {
-                x: Midnight.sp-8;
+                x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 14px;
                 height: 14px;
                 d: Icons.chevron-left;
-                stroke: Midnight.ink2;
+                stroke: left-ta.has-hover ? Midnight.ink : Midnight.ink2;
             }
 
-            TouchArea {
+            left-ta := TouchArea {
                 clicked => {
                     tab-bar.off = max(0px, tab-bar.off - tab-bar.width * 0.6);
                 }
@@ -407,29 +453,29 @@ export component SettingsWindow inherits Window {
 
         if tab-bar.off < tab-bar.max-off - 1px : Rectangle {
             x: parent.width - self.width;
-            width: Theme.tabs-fade-w;
-            background: @linear-gradient(90deg, Theme.bg.with-alpha(0), Theme.bg 55%);
+            y: (Theme.tabs-h - Midnight.h-seg) / 2;
+            width: Midnight.h-seg;
+            height: Midnight.h-seg;
+            border-radius: Midnight.r-ctl;
+            background: right-ta.has-hover ? Midnight.s2 : Midnight.s1;
+            border-width: Midnight.bw;
+            border-color: Midnight.hair-strong;
+            animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
 
             Icon {
-                x: parent.width - self.width - Midnight.sp-8;
+                x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 width: 14px;
                 height: 14px;
                 d: Icons.chevron-right;
-                stroke: Midnight.ink2;
+                stroke: right-ta.has-hover ? Midnight.ink : Midnight.ink2;
             }
 
-            TouchArea {
+            right-ta := TouchArea {
                 clicked => {
                     tab-bar.off = min(tab-bar.max-off, tab-bar.off + tab-bar.width * 0.6);
                 }
             }
-        }
-
-        Rectangle {
-            border-radius: Midnight.r-ctl;
-            border-width: Midnight.bw;
-            border-color: bar-fs.has-focus ? Midnight.accent : Midnight.hair-strong;
         }
     }
 

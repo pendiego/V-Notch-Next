@@ -146,6 +146,8 @@ pub struct Discovery {
     lans: Vec<Ipv4Addr>,
     store: Arc<Mutex<Store>>,
     stop: Arc<AtomicBool>,
+    /// Stops the multicast listener of the current network alone; [`Self::renew`] replaces it.
+    udp_stop: Arc<AtomicBool>,
     scanning: Arc<AtomicBool>,
 }
 
@@ -160,7 +162,10 @@ impl Discovery {
             return Err(NO_NETWORK);
         }
         let socket = bind_group(&lans)?;
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|_| NO_NETWORK)?;
+        // The well-known port lets a phone's own subnet scan or a typed address find this PC.
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
+            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+            .map_err(|_| NO_NETWORK)?;
         listener.set_nonblocking(true).map_err(|_| NO_NETWORK)?;
         let port = listener.local_addr().map_err(|_| NO_NETWORK)?.port();
         let discovery = Self {
@@ -169,6 +174,7 @@ impl Discovery {
             lans,
             store: Arc::default(),
             stop: Arc::default(),
+            udp_stop: Arc::default(),
             scanning: Arc::default(),
         };
         discovery.spawn_threads(listener)?;
@@ -180,19 +186,45 @@ impl Discovery {
     }
 
     fn spawn_threads(&self, listener: TcpListener) -> Result<(), &'static str> {
-        let udp = self.socket.try_clone().map_err(|_| NO_NETWORK)?;
-        let fingerprint = self.me.fingerprint.clone();
-        let (store, stop) = (Arc::clone(&self.store), Arc::clone(&self.stop));
-        thread::Builder::new()
-            .name("vnotch-localsend-udp".to_owned())
-            .spawn(move || listen(&udp, &fingerprint, &store, &stop))
-            .map_err(|_| NO_NETWORK)?;
+        self.spawn_listen()?;
         let me = self.me.clone();
         let (store, stop) = (Arc::clone(&self.store), Arc::clone(&self.stop));
         thread::Builder::new()
             .name("vnotch-localsend-http".to_owned())
             .spawn(move || server::run(&listener, &me, &store, &stop))
             .map_err(|_| NO_NETWORK)?;
+        Ok(())
+    }
+
+    fn spawn_listen(&self) -> Result<(), &'static str> {
+        let udp = self.socket.try_clone().map_err(|_| NO_NETWORK)?;
+        let fingerprint = self.me.fingerprint.clone();
+        let (store, stop) = (Arc::clone(&self.store), Arc::clone(&self.udp_stop));
+        thread::Builder::new()
+            .name("vnotch-localsend-udp".to_owned())
+            .spawn(move || listen(&udp, &fingerprint, &store, &stop))
+            .map_err(|_| NO_NETWORK)?;
+        Ok(())
+    }
+
+    /// Moves discovery to this PC's current networks: joins the group there and forgets the devices heard. The
+    /// `register` server keeps running, so it keeps its port.
+    ///
+    /// # Errors
+    /// An `i18n` key: `clipboard.sendNoNetwork` or `clipboard.sendPortBusy`.
+    pub fn renew(&mut self) -> Result<(), &'static str> {
+        let lans = lan_ips();
+        if lans.is_empty() {
+            return Err(NO_NETWORK);
+        }
+        let socket = bind_group(&lans)?;
+        self.udp_stop.store(true, Ordering::Release);
+        self.udp_stop = Arc::default();
+        self.socket = socket;
+        self.lans = lans;
+        *lock(&self.store) = Store::default();
+        self.spawn_listen()?;
+        log::info("LOCALSEND", &format!("discovery moved to {:?}", self.lans));
         Ok(())
     }
 
@@ -242,6 +274,26 @@ impl Discovery {
         lock(&self.store).recent()
     }
 
+    /// The address to type on a phone to add this PC by hand: every LAN address, with the port when it is not [`PORT`].
+    #[must_use]
+    pub fn address(&self) -> String {
+        let port = if self.me.port == PORT {
+            String::new()
+        } else {
+            format!(":{}", self.me.port)
+        };
+        let ips: Vec<String> = self.lans.iter().map(|ip| format!("{ip}{port}")).collect();
+        ips.join(", ")
+    }
+
+    /// The address a phone opens (the QR code) to make this PC and the phone list each other; "" without a LAN.
+    #[must_use]
+    pub fn pair_url(&self) -> String {
+        self.lans
+            .first()
+            .map_or_else(String::new, |ip| format!("http://{ip}:{}/", self.me.port))
+    }
+
     /// This PC as LocalSend sees it.
     #[must_use]
     pub fn me(&self) -> DeviceInfo {
@@ -259,6 +311,7 @@ impl Discovery {
 impl Drop for Discovery {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        self.udp_stop.store(true, Ordering::Release);
     }
 }
 
@@ -586,5 +639,23 @@ mod tests {
         );
         assert_eq!(super::items(&[], Some("")), []);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn renew_keeps_the_register_server_on_its_port() {
+        use std::io::{Read, Write};
+        let mut discovery = Discovery::start().expect("discovery starts on a PC with a network");
+        let port = discovery.me.port;
+        discovery.renew().expect("renew");
+        assert_eq!(discovery.me.port, port);
+        let mut stream = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .expect("server still listening");
+        stream
+            .write_all(b"GET /api/localsend/v2/info HTTP/1.1\r\n\r\n")
+            .expect("write");
+        let mut reply = String::new();
+        let _ = stream.read_to_string(&mut reply);
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     }
 }

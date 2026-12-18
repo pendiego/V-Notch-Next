@@ -23,6 +23,10 @@ export global LocalSendBridge {
     // Off, searching and problem states: the headline text and the hint under it.
     in property <string> message;
     in property <string> hint;
+    in property <string> address-hint;
+    // The pairing QR (searching and ready); `qr-on` is false when there is no URL to show.
+    in property <bool> qr-on;
+    in property <image> qr;
     in property <string> button-label;
     in property <string> send-label;
     in property <string> files-label;
@@ -46,10 +50,28 @@ export global LocalSendBridge {
     in property <bool> drag-active;
     in property <string> drop-label;
     in property <string> refresh-icon;
+    // Where the header ends and each state's content starts.
+    out property <length> body-top: 72px;
+    // The pairing QR's side, and its row's room above the tiles once ready.
+    out property <length> qr-size: 112px;
+    out property <length> qr-block: root.state == 3 && root.qr-on ? root.qr-size + 8px : 0px;
     // The device tile row; `localsend.rs` reads it to hit-test a drop's release point.
-    out property <length> tile-top: 72px;
+    out property <length> tile-top: root.body-top + root.qr-block;
     out property <length> tile-height: 82px;
     out property <length> tile-gap: 8px;
+    // The action row under the tiles (buttons, transfer card or drop zone) and the hint line under it.
+    out property <length> action-y: root.tile-top + root.tile-height + 6px;
+    out property <length> action-h: 38px;
+    out property <length> hint-h: 16px;
+    // The block of a state without tiles and the room kept above and below it (the searching ring grows 14px past
+    // its disc), then the page's bottom margin.
+    out property <length> block-h: root.state == 0 ? 92px : root.state == 2 ? 56px
+        : root.qr-on ? root.qr-size : root.address-hint != "" ? 132px : 96px;
+    out property <length> block-pad: root.state == 1 && !root.qr-on ? 14px : 4px;
+    out property <length> foot: 12px;
+    // The page height `localsend.rs` sizes the notch to.
+    out property <length> page-height: root.state == 3 ? root.action-y + root.action-h + root.hint-h + root.foot
+        : root.body-top + root.block-h + 2 * root.block-pad + root.foot;
     // The wheel moved: positive is up (previous page).
     callback wheel(float);
     callback refresh();
@@ -136,6 +158,9 @@ component LsButton inherits Rectangle {
     private property <bool> live-primary: root.kind == 0 && root.enabled;
 
     border-radius: Ls.r-control;
+    // Sized to its label so a long translation is not elided; in a layout it keeps that width instead of stretching.
+    preferred-width: label-text.preferred-width + 2 * 14px;
+    horizontal-stretch: 0;
     border-width: Midnight.bw;
     border-color: root.live-primary ? Midnight.accent.mix(Midnight.white, 0.55) : Ls.edge;
     background: root.live-primary ? (root.down ? Midnight.accent.darker(0.12) : root.hot ? Midnight.accent.brighter(0.08) : Midnight.accent)
@@ -152,7 +177,7 @@ component LsButton inherits Rectangle {
         height: 1px;
         background: root.live-primary ? Midnight.white-30 : Ls.light;
     }
-    Text {
+    label-text := Text {
         text: root.label;
         color: root.live-primary ? Midnight.on-accent : root.enabled ? Midnight.ink : Ls.ink3;
         font-size: Ls.body;
@@ -316,6 +341,11 @@ component Tile inherits Raised {
 export component LocalSendPage {
     private property <bool> ready: LocalSendBridge.state == 3;
     private property <length> inner: root.width - 2 * Midnight.pad;
+    // A state's block is centred under the header: the notch can stay taller than the state (the visit ratchet in
+    // `localsend.rs`).
+    private property <length> body-h: root.height - LocalSendBridge.body-top - LocalSendBridge.foot;
+    private property <length> action-y: LocalSendBridge.action-y;
+    private property <length> action-h: LocalSendBridge.action-h;
 
     // The wheel anywhere on the page pages the devices; presses fall through to the shell (window drag).
     Flickable {
@@ -423,17 +453,17 @@ export component LocalSendPage {
         }
     }
 
-    // Off: the mark large in a quiet well, what LocalSend does, and Turn on.
+    // Off: what LocalSend does and Turn on; the text has room for three lines (Portuguese).
     if LocalSendBridge.state == 0: Rectangle {
         x: Midnight.pad;
-        y: 72px;
+        y: LocalSendBridge.body-top + (root.body-h - self.height) / 2;
         width: root.inner;
-        height: 100px;
+        height: LocalSendBridge.block-h;
         Text {
             x: 0px;
-            y: 2px;
+            y: 0px;
             width: parent.width;
-            height: 40px;
+            height: 48px;
             text: LocalSendBridge.message;
             font-size: Ls.body;
             font-weight: Midnight.regular;
@@ -444,7 +474,7 @@ export component LocalSendPage {
         }
         LsButton {
             x: parent.width / 2 - 64px;
-            y: 56px;
+            y: 60px;
             width: 128px;
             height: 32px;
             kind: 0;
@@ -458,9 +488,9 @@ export component LocalSendPage {
     // Problem: a notice with an amber dot and Try again.
     if LocalSendBridge.state == 2: Raised {
         x: Midnight.pad;
-        y: 76px;
+        y: LocalSendBridge.body-top + (root.body-h - self.height) / 2;
         width: root.inner;
-        height: 56px;
+        height: LocalSendBridge.block-h;
         Dot {
             x: 16px;
             y: 24.5px;
@@ -489,57 +519,139 @@ export component LocalSendPage {
         }
     }
 
-    // Searching: the mark in a teal well with a ring spreading from it, the headline and the hint.
-    if LocalSendBridge.state == 1: Rectangle {
-        property <length> grow: LocalSendBridge.phase * 14px;
-        x: root.width / 2 - 24px - self.grow;
-        y: 72px - self.grow;
-        width: 48px + self.grow * 2;
-        height: 48px + self.grow * 2;
-        border-radius: self.width / 2;
-        border-width: Midnight.bw;
-        border-color: Ls.teal.transparentize(0.3 + 0.7 * LocalSendBridge.phase);
-    }
-    if LocalSendBridge.state == 1: Rectangle {
-        x: root.width / 2 - 24px;
-        y: 72px;
-        width: 48px;
-        height: 48px;
-        border-radius: self.width / 2;
-        background: Ls.teal.transparentize(0.88);
-        border-width: Midnight.bw;
-        border-color: Ls.teal.transparentize(0.6);
-        Glyph {
-            x: 12px;
-            y: 12px;
-            width: 24px;
-            height: 24px;
-            d: LocalSendBridge.logo;
-            fill: Ls.teal;
+    // Searching without a QR: the mark in a teal well with a ring spreading from it, the headline and the hints.
+    if LocalSendBridge.state == 1 && !LocalSendBridge.qr-on: Rectangle {
+        x: 0px;
+        y: LocalSendBridge.body-top + (root.body-h - self.height) / 2;
+        width: root.width;
+        height: LocalSendBridge.block-h;
+        Rectangle {
+            property <length> grow: LocalSendBridge.phase * 14px;
+            x: parent.width / 2 - 24px - self.grow;
+            y: -self.grow;
+            width: 48px + self.grow * 2;
+            height: 48px + self.grow * 2;
+            border-radius: self.width / 2;
+            border-width: Midnight.bw;
+            border-color: Ls.teal.transparentize(0.3 + 0.7 * LocalSendBridge.phase);
+        }
+        Rectangle {
+            x: parent.width / 2 - 24px;
+            y: 0px;
+            width: 48px;
+            height: 48px;
+            border-radius: self.width / 2;
+            background: Ls.teal.transparentize(0.88);
+            border-width: Midnight.bw;
+            border-color: Ls.teal.transparentize(0.6);
+            Glyph {
+                x: 12px;
+                y: 12px;
+                width: 24px;
+                height: 24px;
+                d: LocalSendBridge.logo;
+                fill: Ls.teal;
+            }
+        }
+        Text {
+            y: 60px;
+            width: parent.width;
+            height: 18px;
+            text: LocalSendBridge.message;
+            font-size: Midnight.body-lg;
+            font-weight: Ls.semibold;
+            letter-spacing: -0.15px;
+            color: Midnight.ink;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+        }
+        Text {
+            y: 79px;
+            width: parent.width;
+            height: 16px;
+            text: LocalSendBridge.hint;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: Ls.ink3;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+        }
+        Text {
+            x: Midnight.pad;
+            y: 100px;
+            width: parent.width - 2 * Midnight.pad;
+            height: 32px;
+            text: LocalSendBridge.address-hint;
+            wrap: word-wrap;
+            overflow: elide;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: Ls.ink3.transparentize(0.25);
+            horizontal-alignment: center;
+            vertical-alignment: top;
         }
     }
-    if LocalSendBridge.state == 1: Text {
-        y: 132px;
-        width: root.width;
-        height: 18px;
-        text: LocalSendBridge.message;
-        font-size: Midnight.body-lg;
-        font-weight: Ls.semibold;
-        letter-spacing: -0.15px;
-        color: Midnight.ink;
-        horizontal-alignment: center;
-        vertical-alignment: top;
-    }
-    if LocalSendBridge.state == 1: Text {
-        y: 151px;
-        width: root.width;
-        height: 16px;
-        text: LocalSendBridge.hint;
-        font-size: Ls.meta;
-        font-weight: Midnight.regular;
-        color: Ls.ink3;
-        horizontal-alignment: center;
-        vertical-alignment: top;
+
+    // The pairing QR with its text beside it: the headline and hints while searching, above the tiles once ready.
+    if (LocalSendBridge.state == 1 || root.ready) && LocalSendBridge.qr-on: Rectangle {
+        x: Midnight.pad;
+        y: root.ready ? LocalSendBridge.body-top : LocalSendBridge.body-top + (root.body-h - self.height) / 2;
+        width: root.inner;
+        height: LocalSendBridge.qr-size;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: LocalSendBridge.qr-size;
+            height: LocalSendBridge.qr-size;
+            border-radius: Midnight.r-xs;
+            background: Midnight.white;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: LocalSendBridge.qr;
+                image-rendering: pixelated;
+            }
+        }
+        if LocalSendBridge.state == 1: Text {
+            x: 128px;
+            y: 0px;
+            width: parent.width - 128px;
+            height: 18px;
+            text: LocalSendBridge.message;
+            font-size: Midnight.body-lg;
+            font-weight: Ls.semibold;
+            letter-spacing: -0.15px;
+            color: Midnight.ink;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        if LocalSendBridge.state == 1: Text {
+            x: 128px;
+            y: 22px;
+            width: parent.width - 128px;
+            height: 32px;
+            text: LocalSendBridge.hint;
+            wrap: word-wrap;
+            overflow: elide;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: Ls.ink3;
+            vertical-alignment: top;
+        }
+        Text {
+            x: 128px;
+            y: LocalSendBridge.state == 1 ? 60px : 2px;
+            width: parent.width - 128px;
+            height: parent.height - self.y;
+            text: LocalSendBridge.address-hint;
+            wrap: word-wrap;
+            overflow: elide;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: LocalSendBridge.state == 1 ? Ls.ink3.transparentize(0.25) : Ls.ink3;
+            vertical-alignment: top;
+        }
     }
 
     // Ready: the device tiles, four to a page.
@@ -555,49 +667,49 @@ export component LocalSendPage {
             LocalSendBridge.device-clicked(i);
         }
     }
-    if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: LsButton {
+    // The send buttons, packed left at their labels' widths.
+    if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: HorizontalLayout {
         x: Midnight.pad;
-        y: 162px;
-        width: 148px;
+        y: root.action-y + (root.action-h - 32px) / 2;
+        width: root.inner;
         height: 32px;
-        kind: 0;
-        enabled: LocalSendBridge.can-send;
-        label: LocalSendBridge.send-label;
-        clicked => {
-            LocalSendBridge.send-clipboard();
+        spacing: Midnight.sp-8;
+        alignment: start;
+        LsButton {
+            kind: 0;
+            enabled: LocalSendBridge.can-send;
+            label: LocalSendBridge.send-label;
+            clicked => {
+                LocalSendBridge.send-clipboard();
+            }
         }
-    }
-    if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: LsButton {
-        x: Midnight.pad + 156px;
-        y: 162px;
-        width: 140px;
-        height: 32px;
-        kind: 1;
-        enabled: LocalSendBridge.can-send;
-        label: LocalSendBridge.files-label;
-        clicked => {
-            LocalSendBridge.choose-files();
+        LsButton {
+            kind: 1;
+            enabled: LocalSendBridge.can-send;
+            label: LocalSendBridge.files-label;
+            clicked => {
+                LocalSendBridge.choose-files();
+            }
         }
     }
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: Text {
-        x: Midnight.pad + 308px;
-        y: 162px;
-        width: root.inner - 308px;
-        height: 32px;
+        x: Midnight.pad;
+        y: root.action-y + root.action-h;
+        width: root.inner;
+        height: LocalSendBridge.hint-h;
         text: LocalSendBridge.action-hint;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
         color: Ls.ink3;
-        wrap: word-wrap;
-        horizontal-alignment: right;
+        overflow: elide;
         vertical-alignment: center;
     }
 
     if root.ready: zone := Rectangle {
         x: Midnight.pad;
-        y: LocalSendBridge.drag-active ? 160px : 164px;
+        y: LocalSendBridge.drag-active ? root.action-y : root.action-y + 4px;
         width: root.inner;
-        height: 38px;
+        height: root.action-h;
         border-radius: Midnight.r-sm;
         background: Midnight.accent.transparentize(0.88);
         border-width: Midnight.bw;
@@ -634,9 +746,9 @@ export component LocalSendPage {
         property <bool> sending: LocalSendBridge.transfer-progress >= 0;
         property <length> side: LocalSendBridge.transfer-cancelable ? 92px : 44px;
         x: Midnight.pad;
-        y: 160px;
+        y: root.action-y;
         width: root.inner;
-        height: 38px;
+        height: root.action-h;
         border-radius: Midnight.r-sm;
         border-color: self.tone == 1 ? Ls.green.transparentize(0.55) : self.tone == 2 ? Ls.red.transparentize(0.5) : Ls.edge;
 

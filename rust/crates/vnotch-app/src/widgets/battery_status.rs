@@ -257,6 +257,12 @@ impl BatteryIndicator {
             (near..=far).contains(&(width - x)) && (y - ROW_CENTER).abs() <= HIT_HALF
         })
     }
+
+    /// The far pointer edge of the last draw, in DIPs from the notch's right edge; `None` when that draw showed no
+    /// battery.
+    pub(super) fn far(&self) -> Option<f32> {
+        self.span.get().map(|(_, far)| far)
+    }
 }
 
 /// The indicator's pointer span, `(near, far)` in DIPs from the notch's right edge: from the terminal to the far

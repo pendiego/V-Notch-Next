@@ -15,6 +15,8 @@ use crate::log;
 
 /// Discovery is started, or announced again, at most this often unless forced.
 const RETRY: Duration = Duration::from_secs(60);
+/// How often the background keeper checks the setting and the network.
+const KEEP_EVERY: Duration = Duration::from_secs(15);
 /// How long a finished transfer stays in the snapshot.
 const DONE_HOLD: Duration = Duration::from_secs(4);
 const FAILED: &str = "clipboard.sendFailed";
@@ -32,6 +34,22 @@ pub fn hub() -> &'static Hub {
     &HUB
 }
 
+/// Keeps discovery running for the whole session while the applied setting is on, so a phone can find this PC with no
+/// surface open: starts it, renews it on another network, announces it every minute, stops it when the setting goes off.
+pub fn keep_alive() {
+    let spawned = thread::Builder::new()
+        .name("vnotch-localsend-keep".to_owned())
+        .spawn(|| {
+            loop {
+                hub().keep();
+                thread::sleep(KEEP_EVERY);
+            }
+        });
+    if let Err(e) = spawned {
+        log::error("LOCALSEND", &format!("keep-alive thread failed: {e}"));
+    }
+}
+
 /// The applied value: an unsaved draft toggle must not start or stop network discovery.
 fn applied_setting() -> bool {
     crate::settings_ui::live::baseline().clipboard_localsend
@@ -43,6 +61,10 @@ pub struct Snapshot {
     pub status: Status,
     /// Our alias as phones see it ("" while Off).
     pub me: String,
+    /// What to type on a phone to add this PC by hand ("" while Off).
+    pub address: String,
+    /// What a phone opens to pair with this PC, shown as a QR code ("" while Off).
+    pub pair_url: String,
     /// Most recent first.
     pub phones: Vec<Phone>,
     pub transfer: Option<Transfer>,
@@ -115,6 +137,8 @@ struct Inner {
     /// Why discovery could not start.
     error: Option<Status>,
     me: Option<DeviceInfo>,
+    address: String,
+    pair_url: String,
     phones: Vec<Phone>,
     status: Status,
     transfer: Option<Transfer>,
@@ -169,6 +193,8 @@ impl Hub {
                     tried: None,
                     error: None,
                     me: None,
+                    address: String::new(),
+                    pair_url: String::new(),
                     phones: Vec::new(),
                     status: Status::Off,
                     transfer: None,
@@ -191,7 +217,14 @@ impl Hub {
         if shared.refresh(&mut i) && (force || i.tried.is_none_or(|at| at.elapsed() >= RETRY)) {
             i.tried = Some(Instant::now());
             if i.discovery.as_ref().is_some_and(Discovery::moved) {
-                i.discovery = None;
+                // Renewed in place: a fresh start would race the old server thread for port 53317.
+                match i.discovery.as_mut().map(Discovery::renew) {
+                    Some(Ok(())) => {
+                        i.address = i.discovery.as_ref().map(Discovery::address).unwrap_or_default();
+                        i.pair_url = i.discovery.as_ref().map(Discovery::pair_url).unwrap_or_default();
+                    }
+                    _ => i.discovery = None,
+                }
                 i.phones.clear();
                 shared.bump();
             }
@@ -199,6 +232,8 @@ impl Hub {
                 match (shared.start)() {
                     Ok(discovery) => {
                         i.me = Some(discovery.me());
+                        i.address = discovery.address();
+                        i.pair_url = discovery.pair_url();
                         i.error = None;
                         i.discovery = Some(discovery);
                     }
@@ -216,6 +251,12 @@ impl Hub {
             }
             shared.refresh(&mut i);
         }
+    }
+
+    /// [`Self::wake`] with no surface open: starts or renews discovery and announces again once per [`RETRY`], so a
+    /// phone hears this PC without the tab being opened.
+    fn keep(&self) {
+        self.wake(false);
     }
 
     /// Bumped whenever [`Self::snapshot`] would return something different.
@@ -237,6 +278,16 @@ impl Hub {
             } else {
                 i.me.as_ref()
                     .map_or_else(String::new, |me| me.alias.clone())
+            },
+            address: if i.status == Status::Off {
+                String::new()
+            } else {
+                i.address.clone()
+            },
+            pair_url: if i.status == Status::Off {
+                String::new()
+            } else {
+                i.pair_url.clone()
             },
             phones: i.phones.clone(),
             transfer: i.transfer.clone(),
@@ -553,6 +604,21 @@ mod tests {
         hub.wake(true);
         assert_eq!(hub.snapshot().status, Status::Off);
         assert_eq!(hub.snapshot().me, "");
+    }
+
+    #[test]
+    fn keep_starts_discovery_only_while_the_setting_is_on() {
+        static STARTS: AtomicUsize = AtomicUsize::new(0);
+        fn counted() -> Result<Discovery, &'static str> {
+            STARTS.fetch_add(1, Ordering::SeqCst);
+            Err(NO_NETWORK)
+        }
+        Hub::with(off, counted, idle).keep();
+        assert_eq!(STARTS.load(Ordering::SeqCst), 0);
+        let hub = Hub::with(on, counted, idle);
+        hub.keep();
+        assert_eq!(STARTS.load(Ordering::SeqCst), 1);
+        assert_eq!(hub.snapshot().status, Status::NoNetwork);
     }
 
     #[test]

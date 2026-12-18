@@ -31,6 +31,18 @@ const MAX_PER_SERIES: usize = 2_000;
 /// Most occurrences returned.
 const MAX_OUT: usize = 50_000;
 
+/// Whether a calendar entry is a regular event, an open task, or a completed task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EntryKind {
+    /// A `VEVENT` calendar event.
+    #[default]
+    Event,
+    /// An open `VTODO` task.
+    Task,
+    /// A `VTODO` task with `STATUS:COMPLETED`.
+    CompletedTask,
+}
+
 /// One event occurrence inside the asked window, recurring series already expanded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Occurrence {
@@ -46,6 +58,8 @@ pub struct Occurrence {
     pub end: Timestamp,
     /// `DTSTART` was a date, not a date-time.
     pub all_day: bool,
+    /// Event or `VTODO` task status.
+    pub kind: EntryKind,
 }
 
 /// The occurrences of the events in `ics` that overlap `[from, to)`, sorted by start then title. Floating times and
@@ -103,6 +117,7 @@ pub fn occurrences(ics: &str, from: Timestamp, to: Timestamp, local: &TimeZone) 
                     start: i.start,
                     end: i.end,
                     all_day: e.all_day(),
+                    kind: e.kind,
                 });
             }
         }

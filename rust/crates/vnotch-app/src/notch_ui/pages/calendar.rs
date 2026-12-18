@@ -5,7 +5,7 @@
 //! For the offscreen snapshot tool, `VNOTCH_CALENDAR_SAMPLE=calendar|calendarmany|calendarempty|calendarnosources`
 //! shows labeled sample events or an empty state (the app never sets it).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -13,15 +13,19 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use vnotch_core::calendar::Occurrence;
+use vnotch_core::calendar::{EntryKind, Occurrence};
 use vnotch_core::platform::shell_state::NotchView;
 
 use super::{NotchPage, PageCx};
 use crate::calendar_feed::{CalendarFeed, Event, FeedState, Snapshot, config_key};
 use crate::draw::{month_abbreviation, weekday_abbreviation};
-use crate::notch_ui::bridge::Wake;
+use crate::notch_ui::bridge::{FrameRequest, Wake};
 use crate::slint_ui::generated::{CalendarBridge, CalendarCellData, CalendarRowData};
 use crate::{i18n, icon_data};
+
+thread_local! {
+    static CALENDAR_FRAMES: RefCell<Option<FrameRequest>> = const { RefCell::new(None) };
+}
 
 /// How often the highlight of the running event and the dimming of past ones are refreshed.
 const POLL: Duration = Duration::from_secs(30);
@@ -117,6 +121,15 @@ fn is_past(occ: &Occurrence, now: Timestamp) -> bool {
     !occ.all_day && occ.end <= now
 }
 
+fn countdown(start: Timestamp, now: Timestamp) -> String {
+    let secs = start.as_second() - now.as_second();
+    if secs > 0 && secs <= 3600 {
+        format!("{}m", ((secs + 59) / 60).max(1))
+    } else {
+        String::new()
+    }
+}
+
 /// The title and place a row shows: with `hide` set, "Busy" and nothing, whatever the event says.
 fn shown_text(occ: &Occurrence, hide: bool) -> (String, String) {
     if hide {
@@ -147,6 +160,27 @@ fn row_data(event: &Event, now: Timestamp, tz: &TimeZone, look: Look) -> Calenda
         clock(occ.start, tz, look.h24)
     };
     let (title, place) = shown_text(occ, look.hide_titles);
+    let is_task = matches!(occ.kind, EntryKind::Task | EntryKind::CompletedTask);
+    let done = occ.kind == EntryKind::CompletedTask;
+    let row_clock = if occ.all_day {
+        String::new()
+    } else {
+        clock(occ.start, tz, look.h24)
+    };
+    let state = if done || is_past(occ, now) {
+        2
+    } else if !occ.all_day && occ.start <= now {
+        1
+    } else {
+        0
+    };
+    let badge = if state == 1 {
+        i18n::tr("calendar.now")
+    } else if state == 0 && !occ.all_day {
+        countdown(occ.start, now)
+    } else {
+        String::new()
+    };
     CalendarRowData {
         kind: 1,
         y: 0.0,
@@ -156,29 +190,59 @@ fn row_data(event: &Event, now: Timestamp, tz: &TimeZone, look: Look) -> Calenda
         place: place.into(),
         all_day: occ.all_day,
         source: i32::try_from(event.source % SOURCE_COLOURS).unwrap_or(0),
-        state: if is_past(occ, now) {
-            2
-        } else {
-            i32::from(!occ.all_day && occ.start <= now)
-        },
+        state,
+        clock: row_clock.into(),
+        badge: badge.into(),
+        is_task,
+        done,
     }
 }
 
-/// The month of `today` as 42 cells (six Sunday-first weeks), a dot on each day that has an event.
-fn month_cells(today: Date, busy: &[Date]) -> Vec<CalendarCellData> {
-    let first = today.first_of_month();
+/// What the right pane lists: the upcoming days, or one clicked day in the month grid.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Focus {
+    #[default]
+    Upcoming,
+    Day(Date),
+}
+
+/// Interactive navigation state for the Calendar page.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct NavState {
+    month: Option<(i32, i8)>,
+    focus: Focus,
+    page: Option<usize>,
+}
+
+/// Steps `(year, month)` by `delta` months, wrapping across year boundaries.
+fn step_month_ym(year: i32, month: i8, delta: i32) -> (i32, i8) {
+    let total = year * 12 + i32::from(month - 1) + delta;
+    let y = total.div_euclid(12);
+    let m = i8::try_from(total.rem_euclid(12) + 1).unwrap_or(1);
+    (y, m)
+}
+
+/// The month of `month_first` as 42 cells (six Sunday-first weeks), a dot on each day that has an event.
+fn month_cells(
+    month_first: Date,
+    today: Date,
+    selected: Option<Date>,
+    busy: &[Date],
+) -> Vec<CalendarCellData> {
+    let first = month_first.first_of_month();
     let lead = usize::try_from(first.weekday().to_sunday_zero_offset()).unwrap_or(0);
-    let days = usize::try_from(today.days_in_month()).unwrap_or(30);
+    let days = usize::try_from(first.days_in_month()).unwrap_or(30);
     (0..42usize)
         .map(|i| {
             let day = i.checked_sub(lead).filter(|d| *d < days).map_or(0, |d| d + 1);
             let date = u8::try_from(day).ok().filter(|d| *d > 0).and_then(|d| {
-                Date::new(today.year(), today.month(), i8::try_from(d).ok()?).ok()
+                Date::new(first.year(), first.month(), i8::try_from(d).ok()?).ok()
             });
             CalendarCellData {
                 day: i32::try_from(day).unwrap_or(0),
                 today: date == Some(today),
                 past: date.is_some_and(|d| d < today),
+                selected: selected.is_some() && date == selected,
                 dot: date.is_some_and(|d| busy.contains(&d)),
             }
         })
@@ -191,6 +255,7 @@ struct View {
     rows: Vec<CalendarRowData>,
     cells: Vec<CalendarCellData>,
     month_title: String,
+    can_go_today: bool,
     weekdays: Vec<String>,
     mark: String,
     message: &'static str,
@@ -201,29 +266,51 @@ struct View {
     clippy::too_many_lines,
     reason = "one pass: group by day, paginate, lay out the shown page"
 )]
-/// Cuts the snapshot into pages and returns page `want` (or the first page that still has something to come).
-fn build(snap: &Snapshot, want: Option<usize>, now: Timestamp, look: Look) -> (View, usize, usize) {
+/// Cuts the snapshot into pages and returns page `nav.page` (or the first page that still has something to come).
+fn build(snap: &Snapshot, nav: NavState, now: Timestamp, look: Look) -> (View, usize, usize) {
     let tz = TimeZone::system();
     let today = now.to_zoned(tz.clone()).date();
     let tomorrow = today.checked_add(Span::new().days(1)).unwrap_or(today);
-    let midnight = now
-        .to_zoned(tz.clone())
-        .start_of_day()
-        .map_or(now, |z| z.timestamp());
-    let events: Vec<&Event> = snap
-        .events
-        .iter()
-        .filter(|e| e.occ.end > midnight)
-        .collect();
+    let viewed_first = nav
+        .month
+        .and_then(|(y, m)| i16::try_from(y).ok().and_then(|y| Date::new(y, m, 1).ok()))
+        .unwrap_or_else(|| today.first_of_month());
+    let selected = match nav.focus {
+        Focus::Day(d) => Some(d),
+        Focus::Upcoming => None,
+    };
+    let can_go_today =
+        viewed_first != today.first_of_month() || nav.focus != Focus::Upcoming;
 
-    let mut days: Vec<(Date, Vec<&Event>)> = Vec::new();
-    for event in events {
-        let date = day_of(event, today, &tz);
-        match days.last_mut() {
-            Some((day, list)) if *day == date => list.push(event),
-            _ => days.push((date, vec![event])),
+    let days: Vec<(Date, Vec<&Event>)> = match nav.focus {
+        Focus::Upcoming => {
+            let midnight = now
+                .to_zoned(tz.clone())
+                .start_of_day()
+                .map_or(now, |z| z.timestamp());
+            let mut days: Vec<(Date, Vec<&Event>)> = Vec::new();
+            for event in snap.events.iter().filter(|e| e.occ.end > midnight) {
+                let date = day_of(event, today, &tz);
+                match days.last_mut() {
+                    Some((day, list)) if *day == date => list.push(event),
+                    _ => days.push((date, vec![event])),
+                }
+            }
+            days
         }
-    }
+        Focus::Day(day) => {
+            let list: Vec<&Event> = snap
+                .events
+                .iter()
+                .filter(|e| local_days(&e.occ, &tz).contains(&day))
+                .collect();
+            if list.is_empty() {
+                Vec::new()
+            } else {
+                vec![(day, list)]
+            }
+        }
+    };
     let busy: Vec<Date> = snap
         .events
         .iter()
@@ -241,8 +328,8 @@ fn build(snap: &Snapshot, want: Option<usize>, now: Timestamp, look: Look) -> (V
         .collect();
     let month_title = format!(
         "{} {}",
-        month_abbreviation(&culture, i32::from(today.month())),
-        today.year()
+        month_abbreviation(&culture, i32::from(viewed_first.month())),
+        viewed_first.year()
     );
     let sizes: Vec<usize> = days.iter().map(|(_, list)| list.len()).collect();
     let pages = paginate(&sizes);
@@ -255,7 +342,7 @@ fn build(snap: &Snapshot, want: Option<usize>, now: Timestamp, look: Look) -> (V
             })
         })
         .unwrap_or(0);
-    let current = want.unwrap_or(live).min(pages.len() - 1);
+    let current = nav.page.unwrap_or(live).min(pages.len() - 1);
 
     let mut y = TOP;
     let mut rows = Vec::new();
@@ -283,6 +370,10 @@ fn build(snap: &Snapshot, want: Option<usize>, now: Timestamp, look: Look) -> (V
                     all_day: false,
                     source: 0,
                     state: 0,
+                    clock: SharedString::new(),
+                    badge: SharedString::new(),
+                    is_task: false,
+                    done: false,
                 }
             }
             Some(k) => {
@@ -306,8 +397,9 @@ fn build(snap: &Snapshot, want: Option<usize>, now: Timestamp, look: Look) -> (V
     };
     let view = View {
         rows,
-        cells: month_cells(today, &busy),
+        cells: month_cells(viewed_first, today, selected, &busy),
         month_title,
+        can_go_today,
         weekdays,
         mark: if pages.len() > 1 {
             format!("{}/{}", current + 1, pages.len())
@@ -339,6 +431,22 @@ fn sample(kind: &str) -> Option<Snapshot> {
                 start: at(day, from)?,
                 end: at(day, from + len)?,
                 all_day: false,
+                kind: EntryKind::Event,
+            },
+            source,
+        })
+    };
+    let task = |day: i64, at_min: i64, title: &str, source: usize| {
+        let ts = at(day, at_min)?;
+        Some(Event {
+            occ: Occurrence {
+                uid: title.to_owned(),
+                title: format!("Sample: {title}"),
+                location: String::new(),
+                start: ts,
+                end: ts,
+                all_day: false,
+                kind: EntryKind::Task,
             },
             source,
         })
@@ -352,6 +460,7 @@ fn sample(kind: &str) -> Option<Snapshot> {
                 start: at(day, 0)?,
                 end: at(day + 1, 0)?,
                 all_day: true,
+                kind: EntryKind::Event,
             },
             source,
         })
@@ -377,6 +486,7 @@ fn sample(kind: &str) -> Option<Snapshot> {
                     0,
                 ),
                 timed(0, minutes + 90, 45, "Lunch with Ana", "Cafe Central", 2),
+                task(0, minutes + 35, "Send review notes", 0),
                 all_day(0, "Public holiday", 1),
                 timed(1, 9 * 60, 30, "Standup", "", 0),
                 timed(
@@ -409,12 +519,11 @@ fn sample(kind: &str) -> Option<Snapshot> {
     })
 }
 
-/// The Calendar page's model: the feed, the current page (turned by the wheel) and what the page last got.
+/// The Calendar page's model: the feed, the navigation state and what the page last got.
 pub(crate) struct Calendar {
     feed: CalendarFeed,
     key: String,
-    /// The page the wheel chose; `None` shows the first page that still has something to come.
-    page: Rc<Cell<Option<usize>>>,
+    nav: Rc<Cell<NavState>>,
     /// The page shown and the page count, for the wheel callback.
     current: Rc<Cell<usize>>,
     count: Rc<Cell<usize>>,
@@ -430,7 +539,7 @@ impl Default for Calendar {
         Self {
             feed: CalendarFeed::start(false),
             key: String::new(),
-            page: Rc::new(Cell::new(None)),
+            nav: Rc::new(Cell::new(NavState::default())),
             current: Rc::new(Cell::new(0)),
             count: Rc::new(Cell::new(1)),
             shown: None,
@@ -449,13 +558,25 @@ impl NotchPage for Calendar {
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
-        let (page, current, count) = (
-            Rc::clone(&self.page),
+        CALENDAR_FRAMES.with(|slot| *slot.borrow_mut() = Some(cx.frames.clone()));
+        self.feed.set_on_publish(|| {
+            crate::slint_ui::runtime::post(|| {
+                CALENDAR_FRAMES.with(|slot| {
+                    if let Some(frames) = slot.borrow().as_ref() {
+                        frames.request();
+                    }
+                });
+            });
+        });
+
+        let bridge = cx.ui.global::<CalendarBridge<'_>>();
+        let (nav, current, count, frames) = (
+            Rc::clone(&self.nav),
             Rc::clone(&self.current),
             Rc::clone(&self.count),
+            cx.frames.clone(),
         );
-        let frames = cx.frames.clone();
-        cx.ui.global::<CalendarBridge<'_>>().on_wheel(move |delta| {
+        bridge.on_wheel(move |delta| {
             let at = current.get();
             let next = if delta > 0.0 {
                 at.saturating_sub(1)
@@ -465,16 +586,74 @@ impl NotchPage for Calendar {
                 at
             };
             if next != at {
-                page.set(Some(next));
+                let mut state = nav.get();
+                state.page = Some(next);
+                nav.set(state);
                 frames.request();
             }
+        });
+
+        let (nav, frames, feed) = (
+            Rc::clone(&self.nav),
+            cx.frames.clone(),
+            self.feed.clone(),
+        );
+        bridge.on_step_month(move |delta| {
+            let mut state = nav.get();
+            let (y, m) = state.month.unwrap_or_else(|| {
+                let today = Timestamp::now().to_zoned(TimeZone::system()).date();
+                (i32::from(today.year()), today.month())
+            });
+            let next = step_month_ym(y, m, delta);
+            state.month = Some(next);
+            nav.set(state);
+            feed.set_month(Some(next));
+            frames.request();
+        });
+
+        let (nav, frames) = (Rc::clone(&self.nav), cx.frames.clone());
+        bridge.on_select_day(move |day| {
+            let Ok(day) = i8::try_from(day) else {
+                return;
+            };
+            let mut state = nav.get();
+            let (y, m) = state.month.unwrap_or_else(|| {
+                let today = Timestamp::now().to_zoned(TimeZone::system()).date();
+                (i32::from(today.year()), today.month())
+            });
+            let Ok(y16) = i16::try_from(y) else {
+                return;
+            };
+            let Ok(date) = Date::new(y16, m, day) else {
+                return;
+            };
+            state.focus = if state.focus == Focus::Day(date) {
+                Focus::Upcoming
+            } else {
+                Focus::Day(date)
+            };
+            state.page = None;
+            nav.set(state);
+            frames.request();
+        });
+
+        let (nav, frames, feed) = (
+            Rc::clone(&self.nav),
+            cx.frames.clone(),
+            self.feed.clone(),
+        );
+        bridge.on_go_today(move || {
+            nav.set(NavState::default());
+            feed.set_month(None);
+            frames.request();
         });
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
         self.feed.set_wanted(shown && self.sample.is_none());
         if shown {
-            self.page.set(None);
+            self.nav.set(NavState::default());
+            self.feed.set_month(None);
         }
     }
 
@@ -489,7 +668,7 @@ impl NotchPage for Calendar {
         let snap = self.sample.clone().unwrap_or_else(|| self.feed.snapshot());
         let (view, current, count) = build(
             &snap,
-            self.page.get(),
+            self.nav.get(),
             Timestamp::now(),
             Look {
                 h24: cfg.pill_clock_24h,
@@ -503,6 +682,7 @@ impl NotchPage for Calendar {
             bridge.set_rows(ModelRc::new(VecModel::from(view.rows.clone())));
             bridge.set_cells(ModelRc::new(VecModel::from(view.cells.clone())));
             bridge.set_month_title(view.month_title.as_str().into());
+            bridge.set_can_go_today(view.can_go_today);
             bridge.set_weekdays(ModelRc::new(VecModel::from(
                 view.weekdays
                     .iter()
@@ -525,6 +705,7 @@ impl NotchPage for Calendar {
                 .into(),
             );
             bridge.set_now_text(i18n::tr("calendar.now").into());
+            bridge.set_today_label(i18n::tr("calendar.today").into());
             self.shown = Some(view);
         }
         if self.shown.as_ref().is_some_and(|v| v.loading) {
@@ -551,6 +732,7 @@ mod tests {
                 start: at,
                 end: at,
                 all_day: false,
+                kind: EntryKind::Event,
             },
             source: 0,
         };
@@ -607,7 +789,12 @@ mod tests {
     fn month_grid_starts_on_the_right_weekday_and_marks_today() {
         // 2026-12-01 is a Tuesday: two blanks (Sun, Mon) lead the grid.
         let today = Date::new(2026, 12, 14).unwrap();
-        let cells = month_cells(today, &[Date::new(2026, 12, 20).unwrap()]);
+        let cells = month_cells(
+            today.first_of_month(),
+            today,
+            None,
+            &[Date::new(2026, 12, 20).unwrap()],
+        );
         assert_eq!(cells.len(), 42);
         assert_eq!(cells[1].day, 0);
         assert_eq!(cells[2].day, 1);
@@ -615,6 +802,102 @@ mod tests {
         assert_eq!(cells[2 + 31].day, 0);
         assert!(cells[2 + 13].today && !cells[2 + 12].today && cells[2 + 12].past);
         assert!(cells[2 + 19].dot && !cells[2 + 18].dot);
+        assert!(!cells[2 + 13].selected);
+    }
+
+    #[test]
+    fn month_stepping_wraps_across_year_boundaries() {
+        assert_eq!(step_month_ym(2026, 12, 1), (2027, 1));
+        assert_eq!(step_month_ym(2027, 1, -1), (2026, 12));
+        assert_eq!(step_month_ym(2026, 6, 1), (2026, 7));
+        assert_eq!(step_month_ym(2026, 6, -1), (2026, 5));
+    }
+
+    #[test]
+    fn month_cells_support_non_today_months_and_selection() {
+        let today = Date::new(2026, 12, 14).unwrap();
+        let jan_first = Date::new(2027, 1, 1).unwrap();
+        let selected = Date::new(2027, 1, 5).unwrap();
+        // 2027-01-01 is a Friday: 5 blanks (Sun..Thu) lead the grid.
+        let cells = month_cells(jan_first, today, Some(selected), &[selected]);
+        assert_eq!(cells[4].day, 0);
+        assert_eq!(cells[5].day, 1);
+        assert_eq!(cells[5 + 4].day, 5);
+        assert!(cells[5 + 4].selected);
+        assert!(cells[5 + 4].dot);
+        assert!(!cells[5 + 4].today);
+        assert!(!cells[5 + 4].past);
+    }
+
+    #[test]
+    fn build_with_day_focus_filters_to_day_and_handles_empty_day() {
+        let now: Timestamp = "2026-12-14T10:00:00Z".parse().unwrap();
+        let trip = Event {
+            occ: Occurrence {
+                uid: "trip".into(),
+                title: "Trip".into(),
+                location: String::new(),
+                start: "2026-12-14T00:00:00Z".parse().unwrap(),
+                end: "2026-12-17T00:00:00Z".parse().unwrap(),
+                all_day: true,
+                kind: EntryKind::Event,
+            },
+            source: 0,
+        };
+        let other = Event {
+            occ: Occurrence {
+                uid: "other".into(),
+                title: "Other".into(),
+                location: String::new(),
+                start: "2026-12-18T09:00:00Z".parse().unwrap(),
+                end: "2026-12-18T10:00:00Z".parse().unwrap(),
+                all_day: false,
+                kind: EntryKind::Event,
+            },
+            source: 0,
+        };
+        let snap = Snapshot {
+            events: vec![trip, other],
+            state: FeedState::Ok,
+        };
+        let look = Look {
+            h24: true,
+            hide_titles: false,
+        };
+
+        // Day 15 is in the middle of the multi-day trip.
+        let day15 = Date::new(2026, 12, 15).unwrap();
+        let (view, _, _) = build(
+            &snap,
+            NavState {
+                month: None,
+                focus: Focus::Day(day15),
+                page: None,
+            },
+            now,
+            look,
+        );
+        assert!(view.can_go_today);
+        assert!(view.message.is_empty());
+        assert_eq!(view.rows.len(), 2);
+        assert_eq!(view.rows[0].kind, 0);
+        assert_eq!(view.rows[1].title.as_str(), "Trip");
+
+        // Day 20 has no events.
+        let day20 = Date::new(2026, 12, 20).unwrap();
+        let (empty_view, _, _) = build(
+            &snap,
+            NavState {
+                month: None,
+                focus: Focus::Day(day20),
+                page: None,
+            },
+            now,
+            look,
+        );
+        assert!(empty_view.can_go_today);
+        assert!(empty_view.rows.is_empty());
+        assert_eq!(empty_view.message, "calendar.empty");
     }
 
     #[test]
@@ -627,6 +910,7 @@ mod tests {
             start: "2026-12-14T00:00:00Z".parse().unwrap(),
             end: "2026-12-17T00:00:00Z".parse().unwrap(),
             all_day: true,
+            kind: EntryKind::Event,
         };
         let days = local_days(&occ, &tz);
         assert_eq!(
@@ -652,5 +936,87 @@ mod tests {
         assert_eq!(clock(at, &tz, false), "12:05 AM");
         let at: Timestamp = "2026-12-13T15:30:00Z".parse().unwrap();
         assert_eq!(clock(at, &tz, false), "3:30 PM");
+    }
+
+    #[test]
+    fn row_data_populates_clock_countdown_and_task_flags() {
+        let tz = TimeZone::UTC;
+        let look = Look {
+            h24: true,
+            hide_titles: false,
+        };
+        let now: Timestamp = "2026-12-14T09:00:00Z".parse().unwrap();
+
+        let soon = Event {
+            occ: Occurrence {
+                uid: "soon".into(),
+                title: "Standup".into(),
+                location: String::new(),
+                start: "2026-12-14T09:15:00Z".parse().unwrap(),
+                end: "2026-12-14T09:45:00Z".parse().unwrap(),
+                all_day: false,
+                kind: EntryKind::Event,
+            },
+            source: 0,
+        };
+        let row = row_data(&soon, now, &tz, look);
+        assert_eq!(row.clock.as_str(), "09:15");
+        assert_eq!(row.badge.as_str(), "15m");
+        assert_eq!(row.state, 0);
+        assert!(!row.is_task);
+        assert!(!row.done);
+
+        let later = Event {
+            occ: Occurrence {
+                uid: "later".into(),
+                title: "Later".into(),
+                location: String::new(),
+                start: "2026-12-14T11:30:00Z".parse().unwrap(),
+                end: "2026-12-14T12:30:00Z".parse().unwrap(),
+                all_day: false,
+                kind: EntryKind::Event,
+            },
+            source: 0,
+        };
+        let later_row = row_data(&later, now, &tz, look);
+        assert_eq!(later_row.clock.as_str(), "11:30");
+        assert!(later_row.badge.is_empty());
+
+        let open_task = Event {
+            occ: Occurrence {
+                uid: "t1".into(),
+                title: "Open task".into(),
+                location: String::new(),
+                start: "2026-12-14T09:30:00Z".parse().unwrap(),
+                end: "2026-12-14T09:30:00Z".parse().unwrap(),
+                all_day: false,
+                kind: EntryKind::Task,
+            },
+            source: 1,
+        };
+        let task_row = row_data(&open_task, now, &tz, look);
+        assert!(task_row.is_task);
+        assert!(!task_row.done);
+        assert_eq!(task_row.state, 0);
+        assert_eq!(task_row.clock.as_str(), "09:30");
+        assert_eq!(task_row.badge.as_str(), "30m");
+
+        let done_task = Event {
+            occ: Occurrence {
+                uid: "t2".into(),
+                title: "Done task".into(),
+                location: String::new(),
+                start: "2026-12-14T09:30:00Z".parse().unwrap(),
+                end: "2026-12-14T09:30:00Z".parse().unwrap(),
+                all_day: false,
+                kind: EntryKind::CompletedTask,
+            },
+            source: 1,
+        };
+        let done_row = row_data(&done_task, now, &tz, look);
+        assert!(done_row.is_task);
+        assert!(done_row.done);
+        assert_eq!(done_row.state, 2);
+        assert!(done_row.badge.is_empty());
     }
 }
