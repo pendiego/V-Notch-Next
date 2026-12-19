@@ -1,6 +1,6 @@
 //! The music visualizer of the collapsed notch (C# `Controls/MusicVisualizer.cs`): five bars driven by one
-//! shared WASAPI loopback capture, and a play/pause morph into a glyph when the play state changes. The rules
-//! live in `visualizer_math`; this module owns the capture worker and the native drawing.
+//! shared WASAPI loopback capture, morphing into a check mark while the clipboard peek shows. The rules live
+//! in `visualizer_math`; this module owns the capture worker and the native drawing.
 
 #[cfg(windows)]
 use std::sync::atomic::AtomicI64;
@@ -39,9 +39,8 @@ use std::fmt::Write as _;
 use crate::draw::Color;
 use crate::easing::now_ms;
 use crate::visualizer_math::{
-    BAR_PITCH_DIP, BAR_WIDTH_DIP, FrameClock, PLAYBACK_FEEDBACK_SECONDS, RunClock, VIZ_HEIGHT,
-    VIZ_WIDTH, VisualizerState, capture_retry_due, dark_channel, feedback_active, feedback_targets,
-    morph_stop,
+    BAR_PITCH_DIP, BAR_WIDTH_DIP, FrameClock, RunClock, VIZ_HEIGHT, VIZ_WIDTH, VisualizerState,
+    capture_retry_due, dark_channel, feedback_active, feedback_targets, morph_stop,
 };
 #[cfg(windows)]
 use crate::visualizer_math::{
@@ -417,7 +416,7 @@ impl Spring {
     }
 }
 
-/// The play/pause morph's springs: the icon mix, the play glyph and the check glyph (C# `_iconMix`,
+/// The morph's springs: the icon mix, the play/pause blend and the check glyph (C# `_iconMix`,
 /// `_playMix`, `_checkMix`).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Morph {
@@ -469,7 +468,6 @@ pub struct Visualizer {
     rendering: bool,
     copied: bool,
     holds_lease: bool,
-    feedback_until: f64,
     clock: RunClock,
     frames: FrameClock,
     target_fps: f64,
@@ -500,7 +498,6 @@ impl Visualizer {
             rendering: false,
             copied: false,
             holds_lease: false,
-            feedback_until: 0.0,
             clock: RunClock::default(),
             frames: FrameClock::default(),
             target_fps: 60.0,
@@ -525,30 +522,24 @@ impl Visualizer {
         }
         track_id.clone_into(&mut self.track_id);
         if !self.copied {
-            self.reset_playback_feedback();
+            self.reset_morph();
         }
         self.update_internal_state(seconds_now());
     }
 
-    /// Sets whether the track plays (C# `IsPlaying`). A change while visible starts the 1.5 s morph.
+    /// Sets whether the track plays (C# `IsPlaying`).
     pub fn set_playing(&mut self, playing: bool) {
         if self.playing == playing {
             return;
         }
         self.playing = playing;
-        let now = seconds_now();
-        if self.visible && !self.track_id.is_empty() && !self.copied {
-            self.feedback_until = self.clock.elapsed(now) + PLAYBACK_FEEDBACK_SECONDS;
-            self.start_rendering(now);
-        }
-        self.update_internal_state(now);
+        self.update_internal_state(seconds_now());
     }
 
     /// Morphs the bars into a check mark while the clipboard peek shows, and back after it
     /// (C# `SetCopiedFeedback`).
     pub fn set_copied_feedback(&mut self, copied: bool) {
         self.copied = copied;
-        self.feedback_until = 0.0;
         self.start_rendering(seconds_now());
         self.update_internal_state(seconds_now());
     }
@@ -596,7 +587,7 @@ impl Visualizer {
         let total = self.clock.elapsed(now);
         let previous_opacity = self.bars.opacity;
         let bars_settled = self.step_bars(dt, total);
-        let feedback_active = self.step_morph(dt, total);
+        let feedback_active = self.step_morph(dt);
         let draw_settled = self.bars_draw_settled();
         let opacity_changed = (previous_opacity - self.bars.opacity).abs() > 1e-4;
         let copied_settled = self.copied_feedback_settled();
@@ -719,7 +710,7 @@ impl Visualizer {
     /// the lease (C# `UpdateRenderingState`).
     fn update_rendering_state(&mut self, now: f64) {
         if !self.visible || self.state == VisualizerState::Idle {
-            self.reset_playback_feedback();
+            self.reset_morph();
             self.stop_rendering(now);
             self.release_capture_lease();
             return;
@@ -728,8 +719,7 @@ impl Visualizer {
     }
 
     /// Returns the morph and the copy state to rest (C# `ResetPlaybackFeedback`).
-    fn reset_playback_feedback(&mut self) {
-        self.feedback_until = 0.0;
+    fn reset_morph(&mut self) {
         self.copied = false;
         self.morph = Morph {
             play: Spring {
@@ -816,13 +806,8 @@ impl Visualizer {
     }
 
     /// Steps the morph springs (C# `UpdatePlaybackFeedback`). Returns whether the morph is still active.
-    fn step_morph(&mut self, dt: f64, total: f64) -> bool {
-        let (check_target, icon_target) = feedback_targets(
-            self.copied,
-            total,
-            self.feedback_until,
-            self.morph.check.value,
-        );
+    fn step_morph(&mut self, dt: f64) -> bool {
+        let (check_target, icon_target) = feedback_targets(self.copied, self.morph.check.value);
         self.morph.check.step(check_target, dt);
         self.morph.icon.step(icon_target, dt);
         self.morph
@@ -831,7 +816,7 @@ impl Visualizer {
         feedback_active(icon_target, self.morph.icon.value)
     }
 
-    /// Whether a copy check mark has finished its morph and the play glyph is at rest.
+    /// Whether a copy check mark has finished its morph and the play spring is at rest.
     fn copied_feedback_settled(&self) -> bool {
         let play_rest = if self.playing { 1.0 } else { 0.0 };
         self.copied
@@ -894,7 +879,7 @@ impl Visualizer {
 impl Drop for Visualizer {
     fn drop(&mut self) {
         let now = seconds_now();
-        self.reset_playback_feedback();
+        self.reset_morph();
         self.stop_rendering(now);
         self.release_capture_lease();
     }

@@ -2,8 +2,6 @@
 //! compact-mode logic of `Windows/MainWindow.Media.cs`). This file imports nothing from the crate so the rules
 //! are unit-tested natively.
 
-/// Seconds the play/pause morph stays on after the play state changes (`PlaybackFeedbackSeconds`).
-pub const PLAYBACK_FEEDBACK_SECONDS: f64 = 1.5;
 /// Longest step the frame clock reports, in seconds (`AnimationFrameClock` clamps to 50 ms).
 pub const MAX_FRAME_SECONDS: f64 = 0.05;
 /// Audio older than this no longer counts as fresh (`FreshAudioTimeoutMs`).
@@ -74,23 +72,11 @@ impl VisualizerState {
     }
 }
 
-/// Targets of the check and icon springs for this tick, as `(check, icon)` (C# `UpdatePlaybackFeedback`).
-/// The check keeps its shape while it returns to the bars instead of passing through the play/pause
-/// silhouette, so it only leaves while the icon is off.
+/// Targets of the check and icon springs for this tick, as `(check, icon)`.
 #[must_use]
-pub fn feedback_targets(copied: bool, now: f64, feedback_until: f64, check_mix: f64) -> (f64, f64) {
-    let icon = if copied || now < feedback_until {
-        1.0
-    } else {
-        0.0
-    };
-    let check = if copied {
-        1.0
-    } else if icon > 0.0 {
-        0.0
-    } else {
-        check_mix
-    };
+pub fn feedback_targets(copied: bool, check_mix: f64) -> (f64, f64) {
+    let icon = if copied { 1.0 } else { 0.0 };
+    let check = if copied { 1.0 } else { check_mix };
     (check, icon)
 }
 
@@ -283,7 +269,7 @@ pub fn linear_to_srgb(value: f32) -> f32 {
     }
 }
 
-/// A gradient stop of the playback morph (C# `GetPlaybackMorphBrush`): the bar stop `srgb` (`[r, g, b, a]`
+/// A gradient stop of the morph (C# `GetPlaybackMorphBrush`): the bar stop `srgb` (`[r, g, b, a]`
 /// bytes) blended toward opaque white by `mix` in linear light, returned as sRGB components for the stop
 /// collection. At `mix` 0 it is the bar stop itself.
 #[must_use]
@@ -403,13 +389,9 @@ mod tests {
     }
 
     #[test]
-    fn feedback_icon_follows_the_window_and_the_check_holds_while_icon_is_on() {
-        // Inside the 1.5 s window the icon is on, and an inactive check holds its value.
-        assert_eq!(feedback_targets(false, 1.0, 2.5, 0.4), (0.0, 1.0));
-        // After the window the icon is off and the check is free to return.
-        assert_eq!(feedback_targets(false, 3.0, 2.5, 0.4), (0.4, 0.0));
-        // A copied feedback drives both on regardless of the window.
-        assert_eq!(feedback_targets(true, 9.0, 0.0, 0.0), (1.0, 1.0));
+    fn icon_and_check_follow_copy_and_check_holds_otherwise() {
+        assert_eq!(feedback_targets(false, 0.4), (0.4, 0.0));
+        assert_eq!(feedback_targets(true, 0.0), (1.0, 1.0));
         assert!(feedback_active(0.0, 0.2));
         assert!(!feedback_active(0.0, 0.0));
     }
