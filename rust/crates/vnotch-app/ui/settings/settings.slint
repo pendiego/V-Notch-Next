@@ -88,6 +88,25 @@ export component SettingsWindow inherits Window {
     in property <int> page;
     in property <[string]> sections;
     in-out property <int> active-section: 0;
+    property <int> last-crossed-section: 0;
+    property <int> spy-seq: 0;
+    property <length> spy-y: scroll.content-y;
+    changed spy-y => {
+        root.spy-seq += 1;
+    }
+    property <length> content-h: content.height;
+    changed content-h => {
+        root.spy-seq += 1;
+    }
+    property <int> spy-root-watch: root.spy-seq;
+    changed spy-root-watch => {
+        if (root.sections.length > 1) {
+            root.active-section = scroll.content-height > scroll.visible-height
+                && scroll.content-height + scroll.content-y <= scroll.visible-height + Midnight.bw
+                ? max(0, root.sections.length - 1)
+                : root.last-crossed-section;
+        }
+    }
     // Section whose first block the content scrolled to; bump jump-seq to jump again.
     in-out property <int> jump-section: 0;
     in-out property <int> jump-seq: 0;
@@ -109,6 +128,22 @@ export component SettingsWindow inherits Window {
 
     changed page => {
         root.active-section = 0;
+        root.last-crossed-section = 0;
+    }
+
+    function spy-move(section: int, passed: bool) {
+        if (passed) {
+            root.last-crossed-section = max(root.last-crossed-section, section);
+            root.active-section = max(root.active-section, section);
+        } else {
+            if (section <= root.last-crossed-section) {
+                root.last-crossed-section = max(0, section - 1);
+            }
+            root.active-section = scroll.content-height > scroll.visible-height
+                && scroll.content-height + scroll.content-y <= scroll.visible-height + Midnight.bw
+                ? max(0, root.sections.length - 1)
+                : root.last-crossed-section;
+        }
     }
 
     changed query => {
@@ -150,7 +185,7 @@ export component SettingsWindow inherits Window {
         height: root.height - self.y;
         visible: !root.empty-search;
 
-        VerticalLayout {
+        content := VerticalLayout {
             // An element with an explicit width is centred in its parent unless it has an x.
             x: 0px;
             width: scroll.width - Theme.scroll-gutter;
@@ -160,6 +195,19 @@ export component SettingsWindow inherits Window {
 
             for b[i] in root.blocks : VerticalLayout {
                 vertical-stretch: 0;
+
+                property <bool> spy-first: b.first && root.sections.length > 1;
+                property <bool> spy-passed: false;
+                property <int> spy-watch: root.spy-seq;
+                changed spy-watch => {
+                    if (self.spy-first) {
+                        let passed = content.y + self.y + scroll.content-y <= Theme.spy-top-offset;
+                        if (passed != self.spy-passed) {
+                            self.spy-passed = passed;
+                            root.spy-move(b.section, passed);
+                        }
+                    }
+                }
 
                 property <int> jump: root.jump-seq;
                 changed jump => {
