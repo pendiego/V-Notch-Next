@@ -208,9 +208,14 @@ fn drop_closed() {
     drop(dropped);
 }
 
-/// Closes the window at process exit.
+/// Saves the pending edit and closes the window at process exit.
 pub fn close_for_shutdown() {
-    with_session(finish);
+    with_session(|s| {
+        if !s.ui.flush_pending() {
+            log::error("SETTINGS", "pending edit could not be saved on shutdown");
+        }
+        finish(s);
+    });
 }
 
 /// Runs `f` on the open window, if any. `None` when there is no window, or it is in use: a
@@ -911,6 +916,12 @@ mod tests {
         assert!(!load().value_equals(&previewed), "the drag is not on disk yet");
         assert_eq!(ui.request_close(), Reaction::Close);
         assert!(load().value_equals(&previewed), "closing writes the drag preview");
+
+        let mut ui = Ui::new(behavior, live::baseline(), null_mut());
+        ui.edit_field(text_row, "autosave-shutdown");
+        assert!(ui.dirty(), "typing previews before shutdown");
+        assert!(ui.flush_pending(), "shutdown flushes the focused field");
+        assert!(load().value_equals(&ui.draft), "shutdown writes the focused field");
 
         let baseline = live::baseline();
         let aside = path.with_extension("json.aside");
