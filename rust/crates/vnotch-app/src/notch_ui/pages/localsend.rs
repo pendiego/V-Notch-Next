@@ -19,7 +19,7 @@ use super::{NotchPage, PageCx, set_rows};
 use crate::localsend::hub::{Snapshot, Status, Transfer, TransferState, hub};
 use crate::localsend::{self, DeviceKind, Phone};
 use crate::notch_ui::bridge::Wake;
-use crate::slint_ui::generated::{LocalSendBridge, LsDevice, Midnight, NotchBridge};
+use crate::slint_ui::generated::{LocalSendBridge, LsDevice, NotchBridge};
 use crate::{clipboard_drop, i18n, icon_data};
 
 /// Device tiles on one page.
@@ -366,14 +366,14 @@ impl LocalSend {
         let notch = cx.ui.global::<NotchBridge<'_>>();
         let tiles = cx.ui.global::<LocalSendBridge<'_>>();
         let (row_top, height, gap) = (tiles.get_tile_top(), tiles.get_tile_height(), tiles.get_tile_gap());
-        let pad = cx.ui.global::<Midnight<'_>>().get_pad();
-        let slot = (notch.get_page_w() - 2.0 * pad + gap) / PER_PAGE as f32;
+        let tile_x = tiles.get_tile_x();
+        let slot = tiles.invoke_tile_slot(notch.get_page_w());
         let px = |dip: f32, origin: i32| origin + (dip * scale).round() as i32;
         let sh = self.shared.borrow();
         sh.shown()
             .enumerate()
             .map(|(i, p)| {
-                let left = notch.get_notch_x() + pad + i as f32 * slot;
+                let left = notch.get_notch_x() + tile_x + i as f32 * slot;
                 let top = notch.get_notch_y() + row_top;
                 let rect = [
                     px(left, pos.x),

@@ -52,15 +52,17 @@ export global LocalSendBridge {
     in property <string> refresh-icon;
     // Where the header ends and each state's content starts.
     out property <length> body-top: 72px;
-    // The pairing QR's side, and its row's room above the tiles once ready.
     out property <length> qr-size: 112px;
-    out property <length> qr-block: root.state == 3 && root.qr-on ? root.qr-size + 8px : 0px;
-    // The device tile row; `localsend.rs` reads it to hit-test a drop's release point.
-    out property <length> tile-top: root.body-top + root.qr-block;
+    private property <bool> qr-beside: root.state == 3 && root.qr-on;
+    out property <length> tile-x: Midnight.pad + (root.qr-beside ? root.qr-size + 16px : 0px);
+    public pure function tile-slot(width: length) -> length {
+        return (width - Midnight.pad - root.tile-x + root.tile-gap) / 4;
+    }
     out property <length> tile-height: 82px;
+    out property <length> tile-top: root.body-top + (root.qr-beside ? root.qr-size - root.tile-height : 0px);
     out property <length> tile-gap: 8px;
     // The action row under the tiles (buttons, transfer card or drop zone) and the hint line under it.
-    out property <length> action-y: root.tile-top + root.tile-height + 6px;
+    out property <length> action-y: root.tile-top + root.tile-height + 10px;
     out property <length> action-h: 38px;
     out property <length> hint-h: 16px;
     // The block of a state without tiles and the room kept above and below it (the searching ring grows 14px past
@@ -643,7 +645,7 @@ export component LocalSendPage {
             x: 128px;
             y: LocalSendBridge.state == 1 ? 60px : 2px;
             width: parent.width - 128px;
-            height: parent.height - self.y;
+            height: LocalSendBridge.state == 1 ? parent.height - self.y : LocalSendBridge.tile-top - LocalSendBridge.body-top - 4px;
             text: LocalSendBridge.address-hint;
             wrap: word-wrap;
             overflow: elide;
@@ -656,9 +658,9 @@ export component LocalSendPage {
 
     // Ready: the device tiles, four to a page.
     for d[i] in LocalSendBridge.devices: Tile {
-        x: Midnight.pad + i * (root.inner + LocalSendBridge.tile-gap) / 4;
+        x: LocalSendBridge.tile-x + i * LocalSendBridge.tile-slot(root.width);
         y: LocalSendBridge.tile-top - (self.dragging && d.selected ? 2px : 0px);
-        width: (root.inner + LocalSendBridge.tile-gap) / 4 - LocalSendBridge.tile-gap;
+        width: LocalSendBridge.tile-slot(root.width) - LocalSendBridge.tile-gap;
         height: LocalSendBridge.tile-height;
         data: d;
         dragging: LocalSendBridge.drag-active;

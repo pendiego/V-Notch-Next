@@ -29,7 +29,7 @@ use super::super::keys::Key;
 use super::super::live;
 use super::super::schema::Tone;
 use super::super::search::Entry;
-use super::super::ui::{BannerKey, Focus, Footer, Part, Reaction, Target, Ui};
+use super::super::ui::{BannerKey, Focus, Part, Reaction, Target, Ui};
 use super::super::window;
 use super::model::{self, Block, Chrome, NavView, RowView, Seat};
 use vnotch_core::settings::model::NotchSettings;
@@ -176,13 +176,12 @@ fn react(s: &mut Session, reaction: Reaction) {
     match reaction {
         Reaction::None => {}
         Reaction::Redraw => refresh(s),
-        Reaction::Close => finish(s, false),
-        Reaction::CloseSaved => finish(s, true),
+        Reaction::Close => finish(s),
     }
 }
 
-/// Hides the window, reverting unsaved edits unless `saved`, and ends the edit session.
-fn finish(s: &mut Session, saved: bool) {
+/// Hides the window and ends the edit session. Every edit is already saved.
+fn finish(s: &mut Session) {
     if s.closed {
         return;
     }
@@ -190,14 +189,8 @@ fn finish(s: &mut Session, saved: bool) {
     if let Err(e) = s.view.hide() {
         log::error("SETTINGS", &format!("hide: {e}"));
     }
-    if !saved {
-        live::revert();
-    }
     live::end_session();
-    log::info(
-        "SETTINGS",
-        &format!("window closed (slint, saved: {saved})"),
-    );
+    log::info("SETTINGS", "window closed (slint)");
     // Dropping the component inside its own callback is not allowed, so it goes on a later turn.
     Timer::single_shot(Duration::ZERO, drop_closed);
 }
@@ -215,9 +208,9 @@ fn drop_closed() {
     drop(dropped);
 }
 
-/// Closes the window at process exit: unsaved edits are reverted.
+/// Closes the window at process exit.
 pub fn close_for_shutdown() {
-    with_session(|s| finish(s, false));
+    with_session(finish);
 }
 
 /// Runs `f` on the open window, if any. `None` when there is no window, or it is in use: a
@@ -316,6 +309,9 @@ fn wire(view: &SettingsWindow) {
     bridge.on_slide(|page, row, fraction| {
         edit(|ui| ui.slide_to(entry(page, row), f64::from(fraction)));
     });
+    bridge.on_slide_end(|page, row, fraction| {
+        edit(|ui| ui.slide_end(entry(page, row), f64::from(fraction)));
+    });
     bridge.on_key(|page, row, vk| {
         act(|ui| {
             ui.key_focus = Some(Target::Control(entry(page, row), Part::Main));
@@ -363,16 +359,12 @@ fn target(t: &Tgt) -> Target {
         TargetKind::Nav => Target::Nav(index),
         TargetKind::SearchClear => Target::SearchClear,
         TargetKind::Control => Target::Control(e, part(t.part, index)),
-        TargetKind::FooterReset => Target::Footer(Footer::Reset),
-        TargetKind::FooterApply => Target::Footer(Footer::Apply),
-        TargetKind::FooterSave => Target::Footer(Footer::Save),
         TargetKind::BannerLater => Target::Banner(BannerKey::RestartLater),
         TargetKind::BannerNow => Target::Banner(BannerKey::RestartNow),
         TargetKind::ConfirmYes => Target::Confirm(true),
         TargetKind::ConfirmNo => Target::Confirm(false),
         TargetKind::Row => Target::Row(e),
         TargetKind::Quit => Target::Quit,
-        TargetKind::Section => Target::Tab(index),
     }
 }
 
@@ -530,6 +522,8 @@ fn block_data(block: &Block) -> BlockData {
     BlockData {
         seat: seat(block.seat),
         row: row_data(&block.row),
+        section: int(block.section),
+        first: block.first,
     }
 }
 
@@ -538,7 +532,6 @@ fn nav_data(n: &NavView) -> NavData {
         label: n.label.as_str().into(),
         tooltip: n.tooltip.as_str().into(),
         icon: n.icon.into(),
-        customized: n.customized,
         group: n.group.as_str().into(),
     }
 }
@@ -548,7 +541,12 @@ fn same_layout(a: &[Block], b: &[Block]) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b)
-            .all(|(x, y)| x.seat == y.seat && x.row.entry == y.row.entry)
+            .all(|(x, y)| {
+                x.seat == y.seat
+                    && x.row.entry == y.row.entry
+                    && x.section == y.section
+                    && x.first == y.first
+            })
 }
 
 /// The models the window reads, kept between refreshes. Unchanged rows keep their components, so
@@ -560,9 +558,7 @@ pub(super) struct Mirror {
     views: Vec<Block>,
     nav: Rc<VecModel<NavData>>,
     nav_views: Vec<NavView>,
-    tabs: Vec<String>,
-    /// The tab last shown, by heading row; `None` before the first sync.
-    tab: Option<Option<usize>>,
+    sections: Vec<String>,
     /// The page last shown (`-1` while searching); `None` before the first sync.
     page: Option<i32>,
 }
@@ -579,8 +575,7 @@ impl Mirror {
             views: Vec::new(),
             nav,
             nav_views: Vec::new(),
-            tabs: Vec::new(),
-            tab: None,
+            sections: Vec::new(),
             page: None,
         }
     }
@@ -632,22 +627,20 @@ impl Mirror {
 }
 
 /// Pushes the state of `ui` into `view`. Returns whether the content must scroll back to its top:
-/// the page or the tab changed. The caller asks for the scroll once the new layout exists.
+/// the page changed (including entering or leaving search). The caller asks for the scroll once
+/// the new layout exists.
 pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) -> bool {
     ui.recommended = window::recommended_tier();
     let chrome = model::chrome(ui);
     set_chrome(view, &chrome, &ui.draft);
     mirror.sync_nav(&chrome.nav);
-    if chrome.tabs != mirror.tabs {
-        view.set_tabs(model_of(chrome.tabs.iter().map(|t| t.as_str().into())));
+    if chrome.sections != mirror.sections {
+        view.set_sections(model_of(chrome.sections.iter().map(|s| s.as_str().into())));
+        mirror.sections.clone_from(&chrome.sections);
     }
-    view.set_tab(chrome.tab);
     mirror.sync_blocks(model::blocks(ui));
-    let shown = ui.shown_tab();
-    let moved = mirror.page.is_some_and(|p| p != chrome.page) || mirror.tab.is_some_and(|t| t != shown);
+    let moved = mirror.page.is_some_and(|p| p != chrome.page);
     mirror.page = Some(chrome.page);
-    mirror.tab = Some(shown);
-    mirror.tabs = chrome.tabs;
     moved
 }
 
@@ -661,8 +654,6 @@ fn set_chrome(view: &SettingsWindow, c: &Chrome, draft: &NotchSettings) {
     view.set_heading(c.title.as_str().into());
     view.set_subtitle(c.subtitle.as_str().into());
     view.set_subtitle_tone(tone(c.subtitle_tone));
-    view.set_dirty(c.dirty);
-    view.set_unsaved_label(c.unsaved_label.as_str().into());
     view.set_page(c.page);
     if view.get_query().as_str() != c.query {
         view.set_query(c.query.as_str().into());
@@ -689,10 +680,6 @@ fn set_chrome(view: &SettingsWindow, c: &Chrome, draft: &NotchSettings) {
         view.set_dialog_cancel_label(d.cancel.as_str().into());
         view.set_dialog_confirm_label(d.confirm.as_str().into());
     }
-    view.set_reset_label(c.reset_label.as_str().into());
-    view.set_apply_label(c.apply_label.as_str().into());
-    view.set_save_label(c.save_label.as_str().into());
-    view.set_apply_enabled(c.apply_enabled);
     view.set_brand(c.brand.as_str().into());
     view.set_build(c.version.as_str().into());
     view.set_quit_label(c.quit_label.as_str().into());
@@ -757,7 +744,7 @@ mod tests {
 
     use super::*;
     use crate::settings_ui::live;
-    use crate::settings_ui::pages::{PAGES, index_of};
+    use crate::settings_ui::pages::index_of;
     use crate::slint_ui::offscreen;
     use slint::platform::software_renderer::MinimalSoftwareWindow;
     use slint::platform::{PointerEventButton, WindowEvent, update_timers_and_animations};
@@ -765,7 +752,6 @@ mod tests {
 
     const SIDEBAR_X: f32 = 116.0;
     const NAV_TOP: f32 = 116.0;
-    const NAV_H: f32 = 544.0;
 
     struct Rig {
         window: Rc<MinimalSoftwareWindow>,
@@ -786,23 +772,6 @@ mod tests {
 
         fn at(x: f32, y: f32) -> LogicalPosition {
             LogicalPosition::new(x, y)
-        }
-
-        fn wheel(&mut self, x: f32, y: f32, delta_y: f32) {
-            let position = Self::at(x, y);
-            self.window.dispatch_event(WindowEvent::PointerMoved { position });
-            self.window.dispatch_event(WindowEvent::PointerScrolled {
-                position,
-                delta_x: 0.0,
-                delta_y,
-            });
-            self.pump();
-        }
-
-        /// The pixels of the tab bar's left end, where the scroll fade and arrow appear.
-        fn tab_bar_start(&self) -> Vec<Rgb8Pixel> {
-            let w = WINDOW_SIZE.0 as usize;
-            (84..116).flat_map(|y| self.pixels[y * w + 262..y * w + 330].to_vec()).collect()
         }
 
         fn click(&mut self, x: f32, y: f32) {
@@ -854,43 +823,142 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_switch_replaces_the_rows_and_every_page_is_one_click_away() {
+    fn a_section_click_scrolls_the_content_and_a_page_change_resets_the_highlight() {
         let mut rig = rig();
-        let rows = |_: &Rig| {
-            with_session(|s| s.mirror.views.iter().map(|b| b.row.entry).collect::<Vec<_>>())
-                .expect("session")
+        let content = |p: &Vec<Rgb8Pixel>| -> Vec<Rgb8Pixel> {
+            let w = WINDOW_SIZE.0 as usize;
+            (0..p.len()).filter(|i| i % w >= 240).map(|i| p[i]).collect()
         };
-        let before = rows(&rig);
-        assert!(!before.is_empty());
-        act(|ui| ui.activate(Target::Tab(1)));
+        assert!(with_session(|s| model::chrome(&s.ui).sections.len() > 1).expect("session"));
+        let before = content(&rig.pixels);
+        // Sidebar: 28 px group header, 32 px page row, then one 28 px sub-item per section, 2 px gaps.
+        let sub_y = |j: f32| NAV_TOP + 28.0 + 2.0 + 32.0 + 2.0 + j * 30.0 + 14.0;
+        rig.click(SIDEBAR_X, sub_y(1.0));
+        assert_eq!(with_session(|s| s.view.get_active_section()).expect("session"), 1);
+        assert_ne!(content(&rig.pixels), before, "clicking a sub-item scrolls the page");
+        act(|ui| ui.activate(Target::Nav(1)));
         rig.pump();
-        let after = rows(&rig);
-        assert!(!after.is_empty());
-        assert!(after.iter().all(|e| !before.contains(e)), "the second tab shows other rows");
+        assert_eq!(rig.page(), 1);
+        assert_eq!(with_session(|s| s.view.get_active_section()).expect("session"), 0);
+    }
 
-        // Without sub-links the whole page list fits: the last page is a plain click away.
-        let last = PAGES.len() - 1;
-        let groups = with_session(|s| {
-            model::chrome(&s.ui).nav.iter().filter(|n| !n.group.is_empty()).count()
-        })
-        .expect("session");
-        let last_top = groups as f32 * 28.0 + last as f32 * 34.0;
-        assert!(last_top + 32.0 <= NAV_H, "the nav list fits ({last_top} + 32 > {NAV_H})");
-        assert_ne!(rig.page(), last);
-        rig.click(SIDEBAR_X, NAV_TOP + last_top + 16.0);
-        assert_eq!(rig.page(), last, "Updates is reachable without scrolling");
+    /// Runs in its own test process with scratch APPDATA from [`auto_saved_edits_reach_disk_on_close`],
+    /// so `live::init` and the settings store never touch the other tests' state.
+    #[test]
+    #[ignore = "helper run in a child process by auto_saved_edits_reach_disk_on_close"]
+    fn autosave_child_roundtrip() {
+        use crate::settings_ui::pages::{PAGES, index_of};
+        use crate::settings_ui::schema::{Control, TextKind};
+        use crate::settings_ui::store::SettingsFile;
+
+        let dir = std::path::PathBuf::from(std::env::var_os("APPDATA").expect("APPDATA"));
+        let marker = dir.join("autosave-child.marker");
+        let scratch = std::fs::read_to_string(&marker).unwrap_or_else(|_| {
+            panic!(
+                "autosave helper runs only from auto_saved_edits_reach_disk_on_close (no {})",
+                marker.display()
+            )
+        });
+        assert_eq!(scratch, dir.to_string_lossy(), "scratch marker does not match APPDATA");
+        let path = dir.join("V-Notch").join("settings.json");
+        let load = || {
+            let mut file = SettingsFile::open(&path).expect("open store");
+            file.load().settings
+        };
+        live::init();
+        live::begin_session();
+        let behavior = index_of("behavior").expect("page");
+        let mut ui = Ui::new(behavior, live::baseline(), null_mut());
+
+        let row = PAGES[behavior]
+            .rows
+            .iter()
+            .position(|r| matches!(r.control, Control::Toggle { .. }))
+            .expect("toggle");
+        ui.activate(Target::Row(Entry { page: behavior, row }));
+        assert!(ui.draft.value_equals(&load()), "a toggle is written at once");
+        assert!(!ui.dirty());
+
+        let (page, row) = PAGES
+            .iter()
+            .enumerate()
+            .find_map(|(p, pg)| {
+                pg.rows
+                    .iter()
+                    .position(|r| matches!(r.control, Control::Text(_, TextKind::Plain)))
+                    .map(|r| (p, r))
+            })
+            .expect("a text row");
+        let text_row = Entry { page, row };
+        let before = live::baseline();
+        ui.edit_field(text_row, "autosave-check");
+        assert!(!ui.draft.value_equals(&before), "typing previews the draft");
+        assert_eq!(ui.request_close(), Reaction::Close);
+        let after_close = load();
+        assert!(after_close.value_equals(&ui.draft), "closing writes the focused field");
+        assert!(!after_close.value_equals(&before), "the typed text reached the file");
+
+        let row = PAGES[behavior]
+            .rows
+            .iter()
+            .position(|r| matches!(r.control, Control::Slider(..)))
+            .expect("slider");
+        let slider = Entry { page: behavior, row };
+        let mut ui = Ui::new(behavior, live::baseline(), null_mut());
+        ui.slide_to(slider, 0.25);
+        let previewed = ui.draft.clone();
+        assert!(ui.dirty(), "a drag previews without writing");
+        assert!(!load().value_equals(&previewed), "the drag is not on disk yet");
+        assert_eq!(ui.request_close(), Reaction::Close);
+        assert!(load().value_equals(&previewed), "closing writes the drag preview");
+
+        let baseline = live::baseline();
+        let aside = path.with_extension("json.aside");
+        std::fs::rename(&path, &aside).expect("move settings aside");
+        std::fs::create_dir(&path).expect("block the settings path");
+        let mut ui = Ui::new(behavior, live::baseline(), null_mut());
+        ui.edit_field(text_row, "autosave-failure");
+        assert!(ui.dirty(), "the failed write leaves the draft uncommitted");
+        assert_eq!(ui.request_close(), Reaction::Redraw, "a failed write keeps the window open");
+        live::end_session();
+        assert!(live::current().value_equals(&baseline), "the failed preview is not kept live");
+        let _ = std::fs::remove_dir(&path);
+        std::fs::rename(&aside, &path).expect("restore settings");
+        std::fs::write(dir.join("autosave-child.done"), "done").expect("write completion marker");
     }
 
     #[test]
-    fn a_scrolled_tab_strip_starts_over_on_the_next_page() {
-        let mut rig = rig();
-        let nav = |row: f32| NAV_TOP + 28.0 + 34.0 * row + 16.0;
-        rig.click(SIDEBAR_X, nav(1.0));
-        let fresh = rig.tab_bar_start();
-        rig.click(SIDEBAR_X, nav(0.0));
-        rig.wheel(360.0, 100.0, -400.0);
-        assert_ne!(rig.tab_bar_start(), fresh, "the appearance strip scrolled");
-        rig.click(SIDEBAR_X, nav(1.0));
-        assert_eq!(rig.tab_bar_start(), fresh, "behavior opens with its strip at the start");
+    fn auto_saved_edits_reach_disk_on_close() {
+        let exe = std::env::current_exe().expect("test executable");
+        let dir = std::env::temp_dir().join(format!("vnotch-autosave-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("V-Notch")).expect("scratch APPDATA");
+        std::fs::write(dir.join("V-Notch").join("settings.json"), "{}\n").expect("seed settings");
+        std::fs::write(
+            dir.join("autosave-child.marker"),
+            dir.to_string_lossy().as_bytes(),
+        )
+        .expect("scratch marker");
+        let out = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "settings_ui::slint::session::tests::autosave_child_roundtrip",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env("APPDATA", &dir)
+            .env("LOCALAPPDATA", &dir)
+            .output()
+            .expect("spawn child test");
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        let done = std::fs::read_to_string(dir.join("autosave-child.done")).ok();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(out.status.success(), "child failed:\n{stdout}\n{stderr}");
+        assert_eq!(
+            done.as_deref(),
+            Some("done"),
+            "the child test did not run to completion:\n{stdout}"
+        );
     }
 }

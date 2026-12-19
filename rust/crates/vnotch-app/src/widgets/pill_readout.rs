@@ -38,19 +38,13 @@ const TIMER_SHIFT_DIP: f32 = -1.4;
 /// thick ring, so the hole is 16 px at 175 %).
 const RING_DIP: f32 = 14.9;
 const RING_PATH: &str = "M0,12 A12,12 0 1 0 24,12 A12,12 0 1 0 0,12 Z M4.6,12 A7.4,7.4 0 1 1 19.4,12 A7.4,7.4 0 1 1 4.6,12 Z";
-/// Outlined icons traced from the reference pixels, on their ink boxes in pixels (path units are pixels of the
-/// reference's 20 px glyphs): the processor, the memory stick, the graphics card, the download arrow and the
-/// headphones.
-const CPU_PATH: &str = "M4.5,2.5 H15.5 Q17.5,2.5 17.5,4.5 V15.5 Q17.5,17.5 15.5,17.5 H4.5 Q2.5,17.5 2.5,15.5 V4.5 \
-    Q2.5,2.5 4.5,2.5 Z M5.5,6.5 H14.5 V13.5 H5.5 Z M5,0 V2.5 M9.5,0 V2.5 M14,0 V2.5 M5,17.5 V20 M9.5,17.5 V20 \
-    M14,17.5 V20 M0,5.5 H2.5 M0,9.5 H2.5 M0,13.5 H2.5 M17.5,5.5 H20 M17.5,9.5 H20 M17.5,13.5 H20";
-const RAM_PATH: &str = "M1,1.5 H19 V9.5 H1 Z M4.5,4 V8 M8.5,4 V8 M11.5,4 V8 M15.5,4 V8 M3,9.5 V13 M6.5,9.5 V13 \
-    M10,9.5 V13 M13.5,9.5 V13 M17,9.5 V13";
-const GPU_PATH: &str = "M0.9,1.2 H19.1 V12.6 H0.9 Z M4.1,8.5 A2.7,2.7 0 1 0 9.5,8.5 A2.7,2.7 0 1 0 4.1,8.5 Z \
-    M10.5,8.5 A2.7,2.7 0 1 0 15.9,8.5 A2.7,2.7 0 1 0 10.5,8.5 Z M3.5,12.6 V17.4 H9.5 V12.6";
-const NET_PATH: &str = "M6.8,0.6 V14.4 M0.9,7.6 L6.8,14.4 L12.9,7.6";
-const HEADPHONES_PATH: &str = "M1.8,11 A8.2,9.5 0 0 1 18.2,11 M1,11 H6.8 V16.6 Q6.8,18.6 4.5,18.6 H3.3 Q1,18.6 1,16.6 Z \
-    M19,11 H13.2 V16.6 Q13.2,18.6 15.5,18.6 H16.7 Q19,18.6 19,16.6 Z";
+/// Iconoir stroke icons on a 24 unit canvas: the processor, the memory stick, the graphics card, the
+/// network arrows and the headphones.
+const CPU_PATH: &str = "M8,15.4 V8.6 C8,8.26863 8.26863,8 8.6,8 H15.4 C15.7314,8 16,8.26863 16,8.6 V15.4 C16,15.7314 15.7314,16 15.4,16 H8.6 C8.26863,16 8,15.7314 8,15.4 Z M20,4.6 V19.4 C20,19.7314 19.7314,20 19.4,20 H4.6 C4.26863,20 4,19.7314 4,19.4 V4.6 C4,4.26863 4.26863,4 4.6,4 H19.4 C19.7314,4 20,4.26863 20,4.6 Z M17,4 V2 M12,4 V2 M7,4 V2 M7,20 V22 M12,20 V22 M17,20 V22 M20,17 H22 M20,12 H22 M20,7 H22 M4,17 H2 M4,12 H2 M4,7 H2";
+const RAM_PATH: &str = "M10,17.01 L10.01,16.9989 M6,17.01 L6.01,16.9989 M2,13 V20.4 C2,20.7314 2.26863,21 2.6,21 H21.4 C21.7314,21 22,20.7314 22,20.4 V13 M2,13 H22 M2,13 L4.87172,3.42759 C4.94786,3.1738 5.18145,3 5.44642,3 H18.5536 C18.8185,3 19.0521,3.1738 19.1283,3.42759 L22,13";
+const GPU_PATH: &str = "M13.5,9 L13.5,13 M13.5,15 L13.5,13 M13.5,13 L14.8706,11.4336 M17,9 L14.8706,11.4336 M14.8706,11.4336 L17,15 M9.5,9 L6.5,13.5 L10,13.5 L10,15 M2,18.4 V5.6 C2,5.26863 2.26863,5 2.6,5 H21.4 C21.7314,5 22,5.26863 22,5.6 V18.4 C22,18.7314 21.7314,19 21.4,19 H2.6 C2.26863,19 2,18.7314 2,18.4 Z";
+const NET_PATH: &str = "M17,20 V4 M17,4 L20,7 M17,4 L14,7 M7,4 V20 M7,20 L10,17 M7,20 L4,17";
+const HEADPHONES_PATH: &str = "M4,13.4998 L3.51493,13.6211 C2.62459,13.8437 2,14.6437 2,15.5614 V17.4383 C2,18.356 2.62459,19.156 3.51493,19.3786 L5.25448,19.8135 C5.63317,19.9081 6,19.6217 6,19.2314 V13.7683 C6,13.378 5.63317,13.0916 5.25448,13.1862 L4,13.4998 Z M4,13.4998 V13 C4,8.02944 7.58172,4 12,4 C16.4183,4 20,8.02944 20,13 V13.5 M20,13.5 L20.4851,13.6211 C21.3754,13.8437 22,14.6437 22,15.5614 V17.4383 C22,18.356 21.3754,19.156 20.4851,19.3786 L18.7455,19.8135 C18.3668,19.9081 18,19.6217 18,19.2314 V13.7683 C18,13.378 18.3668,13.0916 18.7455,13.1862 L20,13.5 Z";
 /// Gaps between the parts of a row, in DIPs, measured from the reference sheet (ink to ink, less the bearings).
 const GLYPH_GAP: f32 = 7.0;
 const CLOCK_GAP: f32 = 14.4;
@@ -99,14 +93,19 @@ fn usage_track() -> Color {
 }
 /// Gap after a provider's readout, and after a ring with no readout, in DIPs.
 const USAGE_GAP: f32 = 12.0;
-/// The sample the snapshot tool draws for the AI row: a short window at 73% and a second provider at 21%.
-const SAMPLE_RINGS: [(f64, [u8; 3], &str); 3] = [
+/// The sample the snapshot tool draws for the AI row: every provider's ring.
+const SAMPLE_RINGS: [(f64, [u8; 3], &str); 4] = [
     (73.0, [0xFF, 0x5A, 0x1F], crate::icon_data::BRAND_CLAUDE),
     (21.0, [0x00, 0xD4, 0x91], crate::icon_data::BRAND_CODEX),
     (
         52.0,
         [0x4D, 0x8B, 0xFF],
         crate::icon_data::BRAND_ANTIGRAVITY,
+    ),
+    (
+        8.0,
+        [0xCF, 0xCE, 0xCD],
+        crate::icon_data::BRAND_OPENCODE,
     ),
 ];
 

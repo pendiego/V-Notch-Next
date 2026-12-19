@@ -103,7 +103,6 @@ pub(crate) fn persist_tab_order(dragged: NotchView, target: NotchView) {
     }
 }
 
-/// The Phosphor path of the tab icon of `view`.
 pub(crate) fn icon_for(view: NotchView) -> &'static str {
     match view {
         NotchView::Secondary => icon_data::NAV_TRAY,

@@ -34,7 +34,7 @@ export global Theme {
     out property <length> sidebar-w: 232px;
     out property <length> content-x: 260px;
     out property <length> content-r: 28px;
-    out property <length> footer-h: 60px;
+    out property <length> side-foot-h: 60px;
     out property <length> pad-x: Midnight.sp-12;
     out property <length> pad-y: Midnight.sp-14;
     out property <length> row-gap: Midnight.sp-8;
@@ -51,7 +51,7 @@ export global Theme {
     out property <length> swatch: 28px;
     out property <length> swatch-gap: 6px;
     out property <length> item-h: Midnight.h-row;
-    out property <int> theme-cols: 5;
+    out property <int> theme-cols: 3;
     out property <length> list-pitch: 40px;
     out property <length> child-indent: 20px;
     out property <length> gutter: Midnight.sp-12;
@@ -59,6 +59,7 @@ export global Theme {
     out property <length> scroll-gutter: 16px;
     out property <length> nav-group-h: 28px;
     out property <length> nav-item-h: 32px;
+    out property <length> nav-sub-h: 28px;
     out property <length> theme-preview-h: 64px;
     out property <float> disabled-opacity: Midnight.disabled;
 
@@ -74,10 +75,7 @@ export global Theme {
     out property <int> theme-big-cols: 3;
     out property <float> theme-big-ratio: 0.56;
     out property <length> theme-big-name-h: 20px;
-    out property <length> tabs-y: 84px;
-    out property <length> tabs-h: 32px;
     out property <length> header-rule-y: 88px;
-    out property <length> tabs-fade-w: 48px;
 
     public pure function tone(t: ToneKind) -> color {
         if (t == ToneKind.success) {

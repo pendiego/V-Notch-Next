@@ -27,10 +27,10 @@ const NAME_DIP: f32 = 12.5;
 const SIZE_DIP: f32 = 10.5;
 /// Gap between the file name and the size, in DIPs.
 const NAME_GAP_DIP: f32 = 12.0;
-/// The arrow fits a 12 DIP box: its 18 unit tall glyph at 2/3 DIP per unit.
-const ARROW_UNIT_DIP: f32 = 12.0 / 18.0;
-/// A down arrow into a line, on a 24 unit canvas (Lucide `arrow-down-to-line`).
-const ARROW: &str = "M12 17V3 M6 11l6 6 6-6 M19 21H5";
+/// The arrow fits a 12 DIP box: its 16 unit tall glyph at 3/4 DIP per unit.
+const ARROW_UNIT_DIP: f32 = 12.0 / 16.0;
+/// A down arrow into a line, on a 24 unit canvas (Iconoir `download`).
+const ARROW: &str = "M6,20 L18,20 M12,4 V16 M12,16 L15.5,12.5 M12,16 L8.5,12.5";
 /// Width of the arrow's stroke, in DIPs.
 const ARROW_STROKE_DIP: f32 = 1.3;
 

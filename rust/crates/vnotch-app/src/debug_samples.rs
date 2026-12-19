@@ -25,7 +25,8 @@ fn ready_usage(provider: &str, now: i64, windows: Vec<AiQuotaWindow>) -> AiAccou
     }
 }
 
-/// An AI page model: Codex, Claude and Antigravity accounts, each with a five-hour and a seven-day window.
+/// An AI page model: Codex, Claude, Antigravity and OpenCode Go accounts, each with a five-hour and a seven-day
+/// window.
 #[must_use]
 pub fn ai_model() -> AiModel {
     let now = now_unix_sec();
@@ -53,6 +54,7 @@ pub fn ai_model() -> AiModel {
         codex: account("Codex", Some("plus"), [42.0, 13.0], [8_040, 3 * 86_400]),
         claude: account("Claude", Some("team 5x"), [2.0, 33.0], [14_880, 2 * 86_400]),
         antigravity: account("Antigravity", None, [0.0, 12.0], [3 * 3600, 5 * 86_400]),
+        opencode_go: account("OpenCode Go", None, [8.0, 21.0], [4 * 3600, 4 * 86_400]),
         claude_setup: ClaudeBridgeSetupStatus::default(),
         appearance: AiAppearance::from_settings(&NotchSettings::default()),
     }

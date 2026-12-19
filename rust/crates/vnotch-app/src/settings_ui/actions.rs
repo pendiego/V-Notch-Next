@@ -136,7 +136,7 @@ pub fn export(cx: &mut ActionCx<'_>) -> Option<Notice> {
     }
 }
 
-/// Replaces the edited settings with a `.vns` or JSON file the user picks. Nothing is saved until Apply or Save.
+/// Replaces the edited settings with a `.vns` or JSON file the user picks.
 pub fn import(cx: &mut ActionCx<'_>) -> Option<Notice> {
     let path = match pick_open_path(cx.hwnd, &tr("settings.importSettings")) {
         Ok(Some(path)) => path,

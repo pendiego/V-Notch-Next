@@ -623,6 +623,8 @@ pub struct NotchSettings {
     pub track_antigravity_usage: bool,
     /// The Antigravity ring reads the Claude and GPT model group instead of the Gemini one.
     pub ai_usage_antigravity_claude_group: bool,
+    /// Track OpenCode Go usage quota (OMP's report, else the opencode.ai usage endpoint with the opencode CLI key).
+    pub track_opencode_go_usage: bool,
     /// Custom Codex CLI executable path.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub codex_usage_executable: String,
@@ -918,6 +920,7 @@ impl Default for NotchSettings {
             track_claude_usage: true,
             track_antigravity_usage: false,
             ai_usage_antigravity_claude_group: false,
+            track_opencode_go_usage: false,
             codex_usage_executable: String::new(),
             nav_tab_order: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend"
                 .to_owned(),
@@ -1277,6 +1280,7 @@ impl NotchSettings {
             && self.track_claude_usage == o.track_claude_usage
             && self.track_antigravity_usage == o.track_antigravity_usage
             && self.ai_usage_antigravity_claude_group == o.ai_usage_antigravity_claude_group
+            && self.track_opencode_go_usage == o.track_opencode_go_usage
             && self.has_seen_cpp26_notice == o.has_seen_cpp26_notice
             && self.enable_local_only_mode == o.enable_local_only_mode
             && self.allow_online_ai == o.allow_online_ai

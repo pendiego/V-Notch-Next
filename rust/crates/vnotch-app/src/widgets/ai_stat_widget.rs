@@ -291,16 +291,31 @@ pub fn pill_rings(model: &AiModel, now: i64, weekly: bool) -> Vec<PillRing> {
             percent: read_window(account.usage, account.window(weekly), now, show_used).percent,
         })
         .collect();
-    // Antigravity is not one of the AI page's two providers: its ring shows whenever it is tracked.
-    let usage = &model.antigravity;
-    if !matches!(
-        usage.state,
-        AiUsageState::Disabled | AiUsageState::PrivacyBlocked
-    ) {
+    // Antigravity and OpenCode Go are not among the AI page's two ordered providers: their rings show whenever
+    // they are tracked.
+    let extras = [
+        (
+            &model.antigravity,
+            model.appearance.antigravity_rgb,
+            icon_data::BRAND_ANTIGRAVITY,
+        ),
+        (
+            &model.opencode_go,
+            model.appearance.opencode_go_rgb,
+            icon_data::BRAND_OPENCODE,
+        ),
+    ];
+    for (usage, rgb, logo) in extras {
+        if matches!(
+            usage.state,
+            AiUsageState::Disabled | AiUsageState::PrivacyBlocked
+        ) {
+            continue;
+        }
         let (short, long) = account_windows(usage);
         rings.push(PillRing {
-            logo: icon_data::BRAND_ANTIGRAVITY,
-            rgb: model.appearance.antigravity_rgb,
+            logo,
+            rgb,
             percent: read_window(usage, if weekly { long } else { short }, now, show_used).percent,
         });
     }
@@ -492,8 +507,11 @@ mod pill_tests {
         model.appearance.show_codex = false;
         model.appearance.show_claude = false;
         model.antigravity = AiAccountUsage::with_state("Antigravity", AiUsageState::Disabled);
+        model.opencode_go = AiAccountUsage::with_state("OpenCode Go", AiUsageState::Disabled);
         assert!(pill_rings(&model, 0, false).is_empty());
         model.antigravity = AiAccountUsage::with_state("Antigravity", AiUsageState::Loading);
         assert_eq!(pill_rings(&model, 0, false).len(), 1);
+        model.opencode_go = AiAccountUsage::with_state("OpenCode Go", AiUsageState::Loading);
+        assert_eq!(pill_rings(&model, 0, false).len(), 2);
     }
 }

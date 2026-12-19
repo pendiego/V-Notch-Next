@@ -264,17 +264,6 @@ impl SettingsFile {
     pub fn flush_backup(&mut self) {
         self.presets().flush_backup();
     }
-
-    /// A copy of the preset selection state, to put back with [`Self::restore_presets`] when a previewed pick is
-    /// discarded.
-    pub fn presets_checkpoint(&mut self) -> PerformancePresetSession {
-        self.presets().clone()
-    }
-
-    /// Puts back a [`Self::presets_checkpoint`], dropping picks made since and the backup they captured.
-    pub fn restore_presets(&mut self, checkpoint: PerformancePresetSession) {
-        *self.presets() = checkpoint;
-    }
 }
 
 #[cfg(test)]
@@ -296,17 +285,10 @@ mod tests {
         let backup = dir.join("Presets").join(PRESET_BACKUP_FILE_NAME);
         let mut file = SettingsFile::open(&dir.join("settings.json")).unwrap();
         let setup = custom_setup();
-        let before = file.preset_status(&setup).active_selection;
 
-        let checkpoint = file.presets_checkpoint();
         let picked = file.prepare_preset(0, &setup).unwrap();
         assert!(picked.captured_backup && !backup.exists(), "a preview writes nothing");
-        file.restore_presets(checkpoint);
-        let reopened = file.preset_status(&setup);
-        assert!(!backup.exists() && !reopened.has_user_backup, "discard leaves no backup");
-        assert_eq!(reopened.active_selection, before, "discard leaves the selection as it was");
-
-        let a = file.prepare_preset(0, &setup).unwrap().snapshot.unwrap();
+        let a = picked.snapshot.unwrap();
         file.commit_preset(&a);
         let b = file.prepare_preset(1, &a).unwrap();
         assert!(!b.captured_backup, "a second pick keeps the first backup");

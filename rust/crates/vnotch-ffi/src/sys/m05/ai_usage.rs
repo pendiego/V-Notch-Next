@@ -17,10 +17,14 @@ use vnotch_core::VnCoreError;
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaAlert, AiQuotaNotificationsTracker, AiUsagePollPolicy, AiUsageState,
     ClaudeBridgeSetup, ClaudeBridgeSetupStatus, LEGACY_SCRIPT, CodexRpcLineAction, LocalClock, LocalMoment,
-    MAX_CLAUDE_CLI_BYTES, MAX_OMP_USAGE_BYTES, OmpProvider, build_claude_bridge_command_utf8,
-    chain_existing_status_line, choose_claude_usage, choose_codex_usage, claude_needs_omp,
-    codex_needs_omp, inspect_claude_settings_json, inspect_codex_rpc_line, parse_claude_cli_usage,
-    parse_claude_sample_json, parse_codex_account_identity, parse_codex_usage, parse_omp_usage,
+    MAX_CLAUDE_CLI_BYTES, MAX_OMP_USAGE_BYTES, MAX_OPENCODE_AUTH_BYTES, OpenCodeDirect, OmpProvider,
+    apply_opencode_go_result, build_claude_bridge_command_utf8, chain_existing_status_line,
+    choose_claude_usage,
+    choose_codex_usage, claude_needs_omp, codex_needs_omp, inspect_claude_settings_json,
+    inspect_codex_rpc_line, opencode_api_key, opencode_export_key, opencode_session_id,
+    parse_claude_cli_usage,
+    parse_claude_sample_json, parse_codex_account_identity, parse_codex_usage,
+    parse_omp_usage, parse_opencode_go_usage,
     patch_claude_settings_install, patch_claude_settings_remove, refresh_claude_bridge_command,
     restore_chained_status_line, strip_jsonc_comments_and_trailing_commas,
 };
@@ -105,6 +109,9 @@ pub struct AiUsageMonitorSettings {
     pub enable_codex: bool,
     /// Enable Anthropic Claude Code bridge polling.
     pub enable_claude: bool,
+    /// Enable OpenCode Go polling (OMP's report, else the opencode.ai usage endpoint).
+    #[serde(default)]
+    pub enable_opencode_go: bool,
     /// Optional explicit path to `codex.exe`.
     pub codex_exe_override: Option<String>,
     /// Read provider limits from OMP (`omp usage --json`), which contacts the providers: off when online AI
@@ -121,6 +128,8 @@ pub struct AiUsageCombinedSnapshot {
     pub codex: Option<AiAccountUsage>,
     /// Latest Claude account usage (when enabled).
     pub claude: Option<AiAccountUsage>,
+    /// Latest OpenCode Go account usage (when enabled).
+    pub opencode_go: Option<AiAccountUsage>,
     /// Quota alerts triggered during the last refresh.
     pub alerts: Vec<AiQuotaAlert>,
 }
@@ -216,13 +225,26 @@ struct Poll {
     now_sec: i64,
 }
 
-/// How long an OMP report is reused before `omp usage` runs again.
-const OMP_REPORT_SECS: i64 = 120;
+/// How long a usage report (OMP or direct) is reused before it is asked for again.
+const USAGE_REPORT_SECS: i64 = 120;
 const OMP_TIMEOUT: Duration = Duration::from_secs(20);
 const CLAUDE_CLI_TIMEOUT: Duration = Duration::from_secs(30);
+const OPENCODE_USAGE_URL: &str = "https://opencode.ai/zen/go/v1/usage";
+const OPENCODE_HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+const OPENCODE_CLI_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_OPENCODE_USAGE_BYTES: usize = 128 * 1024;
+
+/// Last direct OpenCode Go fetch, reused for [`USAGE_REPORT_SECS`].
+#[derive(Default)]
+struct OpenCodeGoCache {
+    asked_sec: i64,
+    last_good: Option<AiAccountUsage>,
+    last: Option<AiAccountUsage>,
+}
 
 struct AiUsageInner {
     omp: Mutex<std::collections::HashMap<&'static str, OmpCache>>,
+    opencode_go: Mutex<OpenCodeGoCache>,
     claude_cli: Mutex<(i64, Option<AiAccountUsage>)>,
     settings: Mutex<AiUsageMonitorSettings>,
     codex_state: Mutex<CodexCadenceState>,
@@ -246,10 +268,15 @@ impl AiUsageInner {
         let claude = cfg
             .enable_claude
             .then(|| self.claude_usage(cfg.allow_omp, poll, cancel));
+        let opencode_go = cfg
+            .enable_opencode_go
+            .then(|| self.opencode_go_usage(poll, cancel))
+            .flatten();
         let alerts = self.collect_alerts(codex.as_ref(), claude.as_ref(), poll.now_sec);
         let combined = AiUsageCombinedSnapshot {
             codex,
             claude,
+            opencode_go,
             alerts,
         };
         *self.snapshot.lock() = combined.clone();
@@ -298,11 +325,11 @@ impl AiUsageInner {
         usage
     }
 
-    /// Claude usage from the Claude Code CLI, reusing its last answer (a failure too) for [`OMP_REPORT_SECS`];
+    /// Claude usage from the Claude Code CLI, reusing its last answer (a failure too) for [`USAGE_REPORT_SECS`];
     /// a forced poll asks again.
     fn claude_cli_usage(&self, poll: Poll, cancel: &Arc<ActorCancel>) -> Option<AiAccountUsage> {
         let (asked, last) = self.claude_cli.lock().clone();
-        if !poll.force && poll.now_sec - asked < OMP_REPORT_SECS {
+        if !poll.force && poll.now_sec - asked < USAGE_REPORT_SECS {
             return last;
         }
         let clock = LocalClock {
@@ -315,7 +342,7 @@ impl AiUsageInner {
         usage
     }
 
-    /// `provider`'s usage from OMP, reusing its last answer for [`OMP_REPORT_SECS`] (a forced poll asks again).
+    /// `provider`'s usage from OMP, reusing its last answer for [`USAGE_REPORT_SECS`] (a forced poll asks again).
     fn omp_usage(
         &self,
         provider: OmpProvider,
@@ -326,7 +353,7 @@ impl AiUsageInner {
             .omp
             .lock()
             .get(provider.id())
-            .filter(|cache| !poll.force && poll.now_sec - cache.asked_sec < OMP_REPORT_SECS)
+            .filter(|cache| !poll.force && poll.now_sec - cache.asked_sec < USAGE_REPORT_SECS)
             .map(|cache| cache.report.clone());
         let report = cached.unwrap_or_else(|| {
             let report = run_omp_usage(provider, cancel);
@@ -340,6 +367,45 @@ impl AiUsageInner {
             report
         })?;
         parse_omp_usage(&report, provider, poll.now_sec)
+    }
+
+    /// Whether the latest settings still allow an OpenCode Go request: the Codex and Claude polls before it can
+    /// take long, and switching to local-only meanwhile must stop it.
+    fn opencode_go_allowed(&self) -> bool {
+        let cfg = self.settings.lock();
+        cfg.enable_opencode_go && cfg.allow_omp
+    }
+
+    /// OpenCode Go usage: OMP's report first, else the direct account endpoint with the opencode CLI's API key.
+    /// `None` when the settings stopped allowing it before a request.
+    fn opencode_go_usage(&self, poll: Poll, cancel: &Arc<ActorCancel>) -> Option<AiAccountUsage> {
+        if !self.opencode_go_allowed() {
+            return None;
+        }
+        if let Some(usage) = self.omp_usage(OmpProvider::OpencodeGo, poll, cancel) {
+            return Some(usage);
+        }
+        self.opencode_go_allowed()
+            .then(|| self.direct_opencode_go_usage(poll, cancel))
+    }
+
+    /// Direct OpenCode Go lookup through [`OpenCodeGoCache`].
+    fn direct_opencode_go_usage(&self, poll: Poll, cancel: &Arc<ActorCancel>) -> AiAccountUsage {
+        {
+            let guard = self.opencode_go.lock();
+            if !poll.force
+                && poll.now_sec - guard.asked_sec < USAGE_REPORT_SECS
+                && let Some(last) = guard.last.clone()
+            {
+                return last;
+            }
+        }
+        let result = direct_opencode_go(poll.now_sec, cancel);
+        let mut guard = self.opencode_go.lock();
+        guard.asked_sec = poll.now_sec;
+        let usage = apply_opencode_go_result(&mut guard.last_good, result, poll.now_sec);
+        guard.last = Some(usage.clone());
+        usage
     }
 
     fn collect_alerts(
@@ -412,6 +478,7 @@ impl AiUsageMonitorHost {
         Self {
             inner: Arc::new(AiUsageInner {
                 omp: Mutex::new(std::collections::HashMap::new()),
+                opencode_go: Mutex::new(OpenCodeGoCache::default()),
                 claude_cli: Mutex::new((0, None)),
                 settings: Mutex::new(AiUsageMonitorSettings::default()),
                 codex_state: Mutex::new(CodexCadenceState::default()),
@@ -434,7 +501,7 @@ impl AiUsageMonitorHost {
 
     /// Updates monitor settings, resets backoff/cadence counters, and starts background actor if enabled.
     pub fn apply_settings(&self, next: AiUsageMonitorSettings) {
-        let active = next.enable_codex || next.enable_claude;
+        let active = next.enable_codex || next.enable_claude || next.enable_opencode_go;
         if next.enable_claude {
             // Best effort: an explicit Connect reports the failure.
             let _ = refresh_claude_bridge_in_settings();
@@ -474,7 +541,7 @@ impl AiUsageMonitorHost {
         self.inner.snapshot.lock().clone()
     }
 
-    /// Refreshes enabled AI usage providers (`Codex` and/or `Claude`), honoring `force_codex`.
+    /// Refreshes enabled AI usage providers (`Codex`, `Claude` and/or `OpenCode Go`), honoring `force_codex`.
     ///
     /// # Errors
     /// Returns [`VnCoreError::Failure`] if runtime initialization fails.
@@ -521,7 +588,7 @@ async fn run_ai_usage_actor(inner: Arc<AiUsageInner>, cancel: Arc<ActorCancel>) 
 async fn poll_ai_usage_if_enabled(inner: &Arc<AiUsageInner>, cancel: &Arc<ActorCancel>) {
     let any_enabled = {
         let cfg = inner.settings.lock();
-        cfg.enable_codex || cfg.enable_claude
+        cfg.enable_codex || cfg.enable_claude || cfg.enable_opencode_go
     };
     if !any_enabled {
         return;
@@ -920,6 +987,161 @@ fn run_omp_usage(provider: OmpProvider, cancel: &Arc<ActorCancel>) -> Option<ser
         return None;
     }
     serde_json::from_slice(&stdout).ok()
+}
+
+/// The opencode CLI data directory's `auth.json`: `$XDG_DATA_HOME/opencode/auth.json` when set, else
+/// `~/.local/share/opencode/auth.json` (`%USERPROFILE%` on Windows).
+fn opencode_auth_path() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("XDG_DATA_HOME")
+        && !dir.is_empty()
+    {
+        return Some(PathBuf::from(dir).join("opencode").join("auth.json"));
+    }
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .filter(|home| !home.is_empty())
+        .map(|home| {
+            PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join("opencode")
+                .join("auth.json")
+        })
+}
+
+fn opencode_direct_key(cancel: &Arc<ActorCancel>) -> Option<String> {
+    if let Ok(key) = std::env::var("OPENCODE_API_KEY") {
+        let key = key.trim();
+        if !key.is_empty() {
+            return Some(key.to_owned());
+        }
+    }
+    opencode_auth_file_key().or_else(|| run_opencode_export(cancel))
+}
+
+fn opencode_auth_file_key() -> Option<String> {
+    let path = opencode_auth_path()?;
+    let metadata = std::fs::metadata(&path).ok()?;
+    if metadata.len() > u64::try_from(MAX_OPENCODE_AUTH_BYTES).ok()? {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    if bytes.len() > MAX_OPENCODE_AUTH_BYTES {
+        return None;
+    }
+    let auth: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    opencode_api_key(&auth)
+}
+
+fn find_opencode_executable() -> Option<PathBuf> {
+    let known = [
+        ("APPDATA", "npm"),
+        ("USERPROFILE", r".bun\bin"),
+        ("USERPROFILE", r".local\bin"),
+    ];
+    find_executable("opencode.exe", &known).or_else(|| find_executable("opencode.cmd", &known))
+}
+
+fn run_opencode_export(cancel: &Arc<ActorCancel>) -> Option<String> {
+    ["opencode-go", "opencode"]
+        .iter()
+        .find_map(|target| run_opencode_export_target(target, cancel))
+}
+
+/// opencode v2 keeps credentials in `opencode.db`; only `auth export` reads them.
+fn run_opencode_export_target(target: &str, cancel: &Arc<ActorCancel>) -> Option<String> {
+    let exe = find_opencode_executable()?;
+    let rt = shared_runtime().ok()?;
+    let cancel = Arc::clone(cancel);
+    let target = target.to_owned();
+    let stdout = rt.block_on(async move {
+        let mut cmd = Command::new(exe);
+        cmd.args(["auth", "export", &target])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .creation_flags(CREATE_NO_WINDOW);
+        let notifier = cancel.notifier();
+        tokio::select! {
+            () = notifier.notified() => None,
+            out = tokio::time::timeout(OPENCODE_CLI_TIMEOUT, cmd.output()) => {
+                out.ok()?.ok().filter(|o| o.status.success()).map(|o| o.stdout)
+            }
+        }
+    })?;
+    if stdout.len() > MAX_OPENCODE_AUTH_BYTES {
+        return None;
+    }
+    let export: serde_json::Value = serde_json::from_slice(&stdout).ok()?;
+    opencode_export_key(&export)
+}
+
+enum OpenCodeHttp {
+    Ok(serde_json::Value),
+    AuthFailed,
+    Transient,
+}
+
+/// Calls the OpenCode Go usage endpoint with a bounded timeout, cancelled with the actor.
+fn fetch_opencode_go_usage(key: &str, cancel: &Arc<ActorCancel>) -> OpenCodeHttp {
+    let Ok(rt) = shared_runtime() else {
+        return OpenCodeHttp::Transient;
+    };
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(OPENCODE_HTTP_TIMEOUT)
+        .user_agent(concat!("V-Notch-Next/", env!("CARGO_PKG_VERSION")))
+        .build()
+    else {
+        return OpenCodeHttp::Transient;
+    };
+    let request = client
+        .get(OPENCODE_USAGE_URL)
+        .header("accept", "application/json")
+        .header("x-opencode-session", opencode_session_id())
+        .bearer_auth(key);
+    let notifier = Arc::clone(cancel).notifier();
+    rt.block_on(async move {
+        tokio::select! {
+            () = notifier.notified() => OpenCodeHttp::Transient,
+            timed = tokio::time::timeout(OPENCODE_HTTP_TIMEOUT, async {
+                let Ok(response) = request.send().await else {
+                    return OpenCodeHttp::Transient;
+                };
+                let status = response.status();
+                if matches!(status.as_u16(), 401 | 403) {
+                    return OpenCodeHttp::AuthFailed;
+                }
+                if !status.is_success() {
+                    return OpenCodeHttp::Transient;
+                }
+                let Ok(bytes) = response.bytes().await else {
+                    return OpenCodeHttp::Transient;
+                };
+                if bytes.len() > MAX_OPENCODE_USAGE_BYTES {
+                    return OpenCodeHttp::Transient;
+                }
+                serde_json::from_slice(&bytes).map_or(OpenCodeHttp::Transient, OpenCodeHttp::Ok)
+            }) => timed.unwrap_or(OpenCodeHttp::Transient),
+        }
+    })
+}
+
+/// One direct OpenCode Go attempt: env or auth-file key, then the usage endpoint.
+fn direct_opencode_go(now_sec: i64, cancel: &Arc<ActorCancel>) -> OpenCodeDirect {
+    let Some(key) = opencode_direct_key(cancel) else {
+        let state = if find_omp_executable().is_some() {
+            AiUsageState::Unavailable
+        } else {
+            AiUsageState::NotInstalled
+        };
+        return OpenCodeDirect::Missing(state);
+    };
+    match fetch_opencode_go_usage(&key, cancel) {
+        OpenCodeHttp::Ok(payload) => parse_opencode_go_usage(&payload, now_sec)
+            .map_or(OpenCodeDirect::Transient, OpenCodeDirect::Usage),
+        OpenCodeHttp::AuthFailed => OpenCodeDirect::SignedOut,
+        OpenCodeHttp::Transient => OpenCodeDirect::Transient,
+    }
 }
 
 fn unavailable_usage(provider: &str, state: AiUsageState, now_sec: i64) -> AiAccountUsage {

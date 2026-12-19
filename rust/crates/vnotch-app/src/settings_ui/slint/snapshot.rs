@@ -1,7 +1,6 @@
-//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] [--tab <index>] <png>`:
+//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] <png>`:
 //! renders one page offscreen with Slint's software renderer, to a PNG. The window is never shown.
-//! `--confirm` opens the page's first button confirmation over it. `--tab <index>` shows that tab
-//! of the page.
+//! `--confirm` opens the page's first button confirmation over it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -14,7 +13,7 @@ use super::super::pages::PAGES;
 use super::super::schema::{Button, Control};
 use super::super::search::Entry;
 use super::super::textbuf::TextBuf;
-use super::super::ui::{Pending, Target, Then, Ui};
+use super::super::ui::{Pending, Then, Ui};
 use super::session::{Mirror, WINDOW_SIZE, logo, sync};
 use crate::i18n;
 use crate::slint_ui::generated::SettingsWindow;
@@ -30,7 +29,6 @@ struct Args {
     scroll: f32,
     scale: f32,
     confirm: bool,
-    tab: Option<usize>,
     path: PathBuf,
 }
 
@@ -42,7 +40,6 @@ fn parse(args: &[String]) -> Option<Args> {
         scroll: 0.0,
         scale: DEFAULT_SCALE,
         confirm: false,
-        tab: None,
         path: PathBuf::new(),
     };
     let mut path = None;
@@ -53,7 +50,6 @@ fn parse(args: &[String]) -> Option<Args> {
             "--page" => out.page.clone_from(it.next()?),
             "--search" => out.search = Some(it.next()?.clone()),
             "--confirm" => out.confirm = true,
-            "--tab" => out.tab = Some(it.next()?.parse::<usize>().ok()?),
             "--scroll" => {
                 out.scroll = it.next()?.parse::<f32>().ok().filter(|s| *s >= 0.0)?;
             }
@@ -97,9 +93,6 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         };
         ui.confirm = Some(pending);
-    }
-    if let Some(tab) = opts.tab {
-        ui.activate(Target::Tab(tab));
     }
     match render(&window, &mut ui, &opts) {
         Ok(()) => ExitCode::SUCCESS,
@@ -164,18 +157,6 @@ mod tests {
             .to_vec();
         assert!((parse(&args).expect("valid").scroll - 120.0).abs() < f32::EPSILON);
         let bad: Vec<String> = ["settings", "--scroll", "-3", "out.png"]
-            .map(str::to_owned)
-            .to_vec();
-        assert!(parse(&bad).is_none());
-    }
-
-    #[test]
-    fn parses_tab_index() {
-        let args: Vec<String> = ["settings", "--tab", "2", "out.png"]
-            .map(str::to_owned)
-            .to_vec();
-        assert_eq!(parse(&args).expect("valid").tab, Some(2));
-        let bad: Vec<String> = ["settings", "--tab", "x", "out.png"]
             .map(str::to_owned)
             .to_vec();
         assert!(parse(&bad).is_none());

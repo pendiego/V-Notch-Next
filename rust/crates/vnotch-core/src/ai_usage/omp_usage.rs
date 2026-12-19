@@ -16,6 +16,8 @@ pub enum OmpProvider {
     Claude,
     /// `OpenAI` Codex (OMP provider id `openai-codex`).
     Codex,
+    /// OpenCode Go (OMP provider id `opencode-go`).
+    OpencodeGo,
 }
 
 impl OmpProvider {
@@ -25,6 +27,7 @@ impl OmpProvider {
         match self {
             Self::Claude => "anthropic",
             Self::Codex => "openai-codex",
+            Self::OpencodeGo => "opencode-go",
         }
     }
 
@@ -32,6 +35,7 @@ impl OmpProvider {
         match self {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
+            Self::OpencodeGo => "OpenCode Go",
         }
     }
 
@@ -43,6 +47,8 @@ impl OmpProvider {
             (Self::Claude, "7d") => Some(("aiUsage.sevenDay", None)),
             (Self::Codex, "5h") => Some(("aiUsage.primary", Some("codex".to_owned()))),
             (Self::Codex, "7d") => Some(("aiUsage.secondary", Some("codex".to_owned()))),
+            (Self::OpencodeGo, "5h") => Some(("aiUsage.fiveHour", None)),
+            (Self::OpencodeGo, "7d") => Some(("aiUsage.sevenDay", None)),
             _ => None,
         }
     }
@@ -97,12 +103,12 @@ fn report_windows(report: &Value, provider: OmpProvider, now_unix_sec: i64) -> V
         .collect()
 }
 
-/// Ready with windows; without them `NoQuota` for Claude and `Unavailable` for Codex.
+/// Ready with windows; without them `NoQuota` for Claude and `Unavailable` for Codex and OpenCode Go.
 fn window_state(provider: OmpProvider, no_windows: bool) -> AiUsageState {
     match (no_windows, provider) {
         (false, _) => AiUsageState::Ready,
         (true, OmpProvider::Claude) => AiUsageState::NoQuota,
-        (true, OmpProvider::Codex) => AiUsageState::Unavailable,
+        (true, OmpProvider::Codex | OmpProvider::OpencodeGo) => AiUsageState::Unavailable,
     }
 }
 
@@ -110,7 +116,7 @@ fn window_state(provider: OmpProvider, no_windows: bool) -> AiUsageState {
 ///
 /// With several accounts for the provider, the one with the most windows (then the newest) is used. `None` when
 /// the report has no entry for the provider; an entry without usable windows is `NoQuota` for Claude and
-/// `Unavailable` for Codex.
+/// `Unavailable` for Codex and OpenCode Go.
 #[must_use]
 pub fn parse_omp_usage(
     root: &Value,
@@ -135,17 +141,19 @@ pub fn parse_omp_usage(
         }
     }
     let (windows, fetched, report) = best?;
+    // OpenCode Go's `planType` repeats the provider name, so it has no plan line.
     let plan_key = match provider {
-        OmpProvider::Claude => "subscriptionPlan",
-        OmpProvider::Codex => "planType",
+        OmpProvider::Claude => Some("subscriptionPlan"),
+        OmpProvider::Codex => Some("planType"),
+        OmpProvider::OpencodeGo => None,
     };
     Some(AiAccountUsage {
         provider: provider.name().to_owned(),
         state: window_state(provider, windows.is_empty()),
         updated_at_unix_sec: Some(fetched),
         windows,
-        plan: report
-            .pointer(&format!("/metadata/{plan_key}"))
+        plan: plan_key
+            .and_then(|key| report.pointer(&format!("/metadata/{key}")))
             .and_then(Value::as_str)
             .map(str::to_owned),
         account_label: None,
@@ -328,4 +336,38 @@ mod tests {
             None
         );
     }
+    #[test]
+    fn opencode_go_windows_drop_the_monthly_limit_and_have_no_plan() {
+        let report = serde_json::json!({ "reports": [{
+            "provider": "opencode-go", "fetchedAt": 1_797_626_048_235_i64,
+            "limits": [
+                { "id": "rolling-5h", "label": "5 Hour limit",
+                  "scope": {"provider": "opencode-go", "windowId": "5h", "shared": true},
+                  "window": {"id": "5h", "label": "5 Hour", "resetsAt": 1_797_640_793_000_i64, "durationMs": 18_000_000},
+                  "amount": {"used": 0, "usedFraction": 0.0, "remainingFraction": 1.0, "unit": "percent", "limit": null},
+                  "status": "ok" },
+                { "id": "weekly", "label": "Weekly limit",
+                  "scope": {"provider": "opencode-go", "windowId": "7d", "shared": true},
+                  "window": {"id": "7d", "label": "Weekly", "resetsAt": 1_797_811_200_000_i64, "durationMs": 604_800_000},
+                  "amount": {"used": 0, "usedFraction": 0.0, "remainingFraction": 1.0, "unit": "percent"},
+                  "status": "ok" },
+                { "id": "monthly", "label": "Monthly limit",
+                  "scope": {"provider": "opencode-go", "windowId": "monthly", "shared": true},
+                  "window": {"id": "monthly", "label": "Monthly", "resetsAt": 1_800_301_037_000_i64},
+                  "amount": {"used": 0, "usedFraction": 0.0, "remainingFraction": 1.0, "unit": "percent"},
+                  "status": "ok" } ],
+            "metadata": {"planType": "OpenCode Go", "endpoint": "https://opencode.ai/zen/go/v1/usage", "credentialId": 6}
+        }] });
+        let usage = parse_omp_usage(&report, OmpProvider::OpencodeGo, 1_797_626_048).unwrap();
+        assert_eq!(usage.provider, "OpenCode Go");
+        assert_eq!(usage.state, AiUsageState::Ready);
+        assert_eq!(usage.plan, None);
+        assert_eq!(usage.windows.len(), 2);
+        assert_eq!(usage.windows[0].label_key, "aiUsage.fiveHour");
+        assert_eq!(usage.windows[1].label_key, "aiUsage.sevenDay");
+        assert!((usage.windows[0].used_percent - 0.0).abs() < 1e-9);
+        assert_eq!(usage.windows[0].duration_minutes, Some(300));
+        assert_eq!(usage.windows[1].duration_minutes, Some(10_080));
+    }
+
 }

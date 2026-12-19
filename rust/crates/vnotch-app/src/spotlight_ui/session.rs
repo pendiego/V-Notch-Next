@@ -409,7 +409,7 @@ pub(super) fn set_texts(view: &SpotlightWindow) {
 fn fill_actions(model: &VecModel<ActionRow>, items: &[ActionItem]) {
     let want = |item: &ActionItem| ActionRow {
         label: item.label.as_str().into(),
-        glyph: item.glyph.to_string().into(),
+        glyph: item.glyph.into(),
     };
     while model.row_count() > items.len() {
         model.remove(model.row_count() - 1);
@@ -466,7 +466,7 @@ fn row_data(row: &Row, image: Option<Image>, index: usize, query: &str) -> Spotl
         title: row.title.as_str().into(),
         parts: ModelRc::new(VecModel::from(parts)),
         source: row.source.as_str().into(),
-        glyph: glyph.to_string().into(),
+        glyph: glyph.into(),
         has_icon: image.is_some(),
         icon: image.unwrap_or_default(),
         pinned: row.pinned,

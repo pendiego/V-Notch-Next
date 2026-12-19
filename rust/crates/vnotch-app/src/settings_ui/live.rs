@@ -1,7 +1,6 @@
 //! The live settings: one loaded `NotchSettings` that every window reads, and the edit session of the
-//! settings window. As in C# (`SettingsEditSession`), edits are previewed at once on every subscribed
-//! window ([`preview`]), written by Apply/Save ([`apply`]) and undone when the window closes without
-//! saving ([`revert`]).
+//! settings window. Edits are previewed at once on every subscribed window ([`preview`]) and written
+//! by the settings window as they are made ([`apply`]).
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 
@@ -9,7 +8,7 @@ use vnotch_core::settings::model::NotchSettings;
 use vnotch_core::settings::normalize::{normalize_process_priority, normalize_settings};
 #[cfg(windows)]
 use vnotch_core::settings::normalize::PRIORITY_HIGH;
-use vnotch_core::settings::store::{PerformancePresetSession, PresetSessionState, SettingsEditSession};
+use vnotch_core::settings::store::{PresetSessionState, SettingsEditSession};
 use super::HWND;
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
@@ -52,15 +51,9 @@ struct Live {
     file: Option<Mutex<SettingsFile>>,
     current: RwLock<Arc<NotchSettings>>,
     session: Mutex<Option<SettingsEditSession>>,
-    preset_pick: Mutex<Option<PresetPick>>,
+    /// A performance preset was picked since the last write; the next [`apply`] writes its backup.
+    preset_pick: Mutex<bool>,
     subscribers: Mutex<Vec<isize>>,
-}
-
-/// Performance presets picked in the open settings window since the last save. Picks are recorded in the store at
-/// once (so a second pick knows the first one); the next [`apply`] writes their backup, [`revert`] undoes them.
-struct PresetPick {
-    /// The preset selection before the first unsaved pick.
-    checkpoint: PerformancePresetSession,
 }
 
 static LIVE: OnceLock<Live> = OnceLock::new();
@@ -77,7 +70,7 @@ pub fn init() -> String {
         file,
         current: RwLock::new(Arc::new(settings)),
         session: Mutex::new(None),
-        preset_pick: Mutex::new(None),
+        preset_pick: Mutex::new(false),
         subscribers: Mutex::new(Vec::new()),
     };
     let _ = LIVE.set(live);
@@ -221,7 +214,7 @@ pub fn apply() -> Result<(), String> {
     if let Some(session) = lock(&live.session).as_mut() {
         session.commit(&snapshot);
     }
-    let picked = lock(&live.preset_pick).take().is_some();
+    let picked = std::mem::take(&mut *lock(&live.preset_pick));
     if picked && let Some(file) = &live.file {
         lock(file).flush_backup();
     }
@@ -233,8 +226,8 @@ pub fn apply() -> Result<(), String> {
 }
 
 /// Applies a change made outside the settings window (tray command, shortcut, dragging the notch) and saves it.
-/// While the settings window has unsaved previews open, only the change is saved on top of the committed settings, so
-/// closing that window still reverts the previews. `change` runs on both snapshots and must set values, not toggle.
+/// While a field or slider in the settings window is mid-edit (previewed, not yet written), only the change is saved
+/// on top of the committed settings. `change` runs on both snapshots and must set values, not toggle.
 ///
 /// # Errors
 /// Returns a message when the file cannot be written.
@@ -269,27 +262,15 @@ pub fn apply_change(change: impl Fn(&mut NotchSettings)) -> Result<(), String> {
     Ok(())
 }
 
-/// Puts the session's committed settings back live (the window closed without saving).
-pub fn revert() {
+/// Ends the edit session (the window closed). A failed write leaves previews that never reached
+/// disk, so the committed settings are put back live instead of passing for saved ones.
+pub fn end_session() {
     let Some(live) = LIVE.get() else {
         return;
     };
-    let pick = lock(&live.preset_pick).take();
-    if let (Some(pick), Some(file)) = (pick, &live.file) {
-        lock(file).restore_presets(pick.checkpoint);
-    }
-    let baseline = lock(&live.session)
-        .as_mut()
-        .map(SettingsEditSession::revert);
+    let baseline = lock(&live.session).take().as_ref().map(SettingsEditSession::baseline);
     if let Some(baseline) = baseline {
         preview(&baseline);
-    }
-}
-
-/// Ends the edit session (the window closed).
-pub fn end_session() {
-    if let Some(live) = LIVE.get() {
-        *lock(&live.session) = None;
     }
 }
 
@@ -303,9 +284,7 @@ fn with_store<R>(f: impl FnOnce(&mut SettingsFile) -> R) -> Option<R> {
 pub fn prepare_preset(id: i32, draft: &NotchSettings) -> Option<PresetSessionState> {
     let live = LIVE.get()?;
     let mut file = lock(live.file.as_ref()?);
-    lock(&live.preset_pick).get_or_insert_with(|| PresetPick {
-        checkpoint: file.presets_checkpoint(),
-    });
+    *lock(&live.preset_pick) = true;
     if id == -2 {
         Some(file.prepare_rollback(draft))
     } else {

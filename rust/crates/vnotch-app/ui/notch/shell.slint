@@ -262,23 +262,17 @@ component DictationStrip {
         background: Midnight.danger-soft;
     }
     press-shield := TouchArea { }
-    Rectangle {
-        x: 12px;
-        y: 6px;
-        width: 6px;
-        height: 10px;
-        border-radius: self.width / 2;
-        border-width: 1.2px;
-        border-color: Midnight.danger;
-    }
+    // The dictation microphone: the Iconoir `microphone` path on the 24 unit canvas.
     Path {
-        x: 9px;
-        y: 10px;
-        width: 12px;
-        height: 12px;
-        viewbox-width: 12;
-        viewbox-height: 12;
-        commands: "M1.5 2 a4.5 4.5 0 0 0 9 0 M6 6.5 v4";
+        x: 6px;
+        y: 4.5px;
+        width: 18px;
+        height: 18px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M12,2 H12 A3 3 0 0 1 15,5 V11 A3 3 0 0 1 12,14 H12 A3 3 0 0 1 9,11 V5 A3 3 0 0 1 12,2 Z M5,10 V11 C5,14.866 8.13401,18 12,18 V18 V18 C15.866,18 19,14.866 19,11 V10 M12,18 V22 M12,22 H9 M12,22 H15";
         stroke: Midnight.danger;
         stroke-width: 1.2px;
         fill: transparent;
@@ -320,9 +314,11 @@ component DictationStrip {
             y: (parent.height - 8px) / 2;
             width: 8px;
             height: 8px;
-            viewbox-width: 8;
-            viewbox-height: 8;
-            commands: "M0 0 L8 8 M8 0 L0 8";
+            viewbox-x: 6.76;
+            viewbox-y: 6.76;
+            viewbox-width: 10.49;
+            viewbox-height: 10.49;
+            commands: "M6.75827,17.2426 L12.0009,12 M17.2435,6.75736 L12.0009,12 M12.0009,12 L6.75827,6.75736 M12.0009,12 L17.2435,17.2426";
             stroke: Midnight.ink2;
             stroke-width: 1.2px;
         }

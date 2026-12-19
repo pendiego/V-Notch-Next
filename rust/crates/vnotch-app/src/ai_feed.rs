@@ -47,6 +47,7 @@ const WEEKLY_MINUTES: i32 = 10_080;
 const FALLBACK_CODEX_RGB: [u8; 3] = [0x00, 0xD4, 0x91];
 const FALLBACK_CLAUDE_RGB: [u8; 3] = [0xD9, 0x77, 0x57];
 const ANTIGRAVITY_RGB: [u8; 3] = [0x4D, 0x8B, 0xFF];
+const OPENCODE_GO_RGB: [u8; 3] = [0xCF, 0xCE, 0xCD];
 /// How often the Antigravity CLI is asked for its usage report, and the longest one run may take.
 #[cfg(windows)]
 const AGY_POLL_INTERVAL: Duration = Duration::from_secs(300);
@@ -93,6 +94,8 @@ pub struct AiAppearance {
     pub antigravity_claude_group: bool,
     /// Antigravity ring color (`[r, g, b]`).
     pub antigravity_rgb: [u8; 3],
+    /// OpenCode Go ring color (`[r, g, b]`).
+    pub opencode_go_rgb: [u8; 3],
 }
 
 /// Everything the AI page draws, composed once per monitor update.
@@ -104,6 +107,9 @@ pub struct AiModel {
     pub claude: AiAccountUsage,
     /// Antigravity usage (read from the Antigravity CLI), or the state it is in before its first report.
     pub antigravity: AiAccountUsage,
+    /// OpenCode Go usage (from OMP or the opencode.ai usage endpoint), or the state it is in before its first
+    /// report.
+    pub opencode_go: AiAccountUsage,
     /// Claude bridge state in `~/.claude/settings.json`.
     pub claude_setup: ClaudeBridgeSetupStatus,
     /// Appearance settings.
@@ -122,6 +128,7 @@ struct Policy {
     track_codex: bool,
     track_claude: bool,
     track_antigravity: bool,
+    track_opencode_go: bool,
     blocked: bool,
     codex_exe: String,
 }
@@ -134,6 +141,7 @@ impl Policy {
             track_codex: s.track_codex_usage,
             track_claude: s.track_claude_usage,
             track_antigravity: s.track_antigravity_usage,
+            track_opencode_go: s.track_opencode_go_usage,
             blocked: s.enable_local_only_mode || !s.allow_online_ai,
             codex_exe: s.codex_usage_executable.clone(),
         }
@@ -150,6 +158,7 @@ impl Policy {
             track_codex: p.track_codex && c.track_codex,
             track_claude: p.track_claude && c.track_claude,
             track_antigravity: p.track_antigravity && c.track_antigravity,
+            track_opencode_go: p.track_opencode_go && c.track_opencode_go,
             blocked: p.blocked || c.blocked,
             codex_exe: c.codex_exe,
         }
@@ -169,6 +178,23 @@ impl Policy {
     /// online access is off, else `Loading`.
     const fn antigravity_static_state(&self) -> AiUsageState {
         if !(self.enabled && self.track_antigravity) {
+            AiUsageState::Disabled
+        } else if self.blocked {
+            AiUsageState::PrivacyBlocked
+        } else {
+            AiUsageState::Loading
+        }
+    }
+
+    /// OpenCode Go is polled only when it is tracked and online access is allowed (OMP or the usage endpoint
+    /// contacts the provider).
+    const fn opencode_go_polled(&self) -> bool {
+        self.enabled && self.track_opencode_go && !self.blocked
+    }
+
+    /// Initial state of OpenCode Go before its first report: `Disabled`, `PrivacyBlocked` or `Loading`.
+    const fn opencode_go_static_state(&self) -> AiUsageState {
+        if !(self.enabled && self.track_opencode_go) {
             AiUsageState::Disabled
         } else if self.blocked {
             AiUsageState::PrivacyBlocked
@@ -206,6 +232,7 @@ impl Policy {
         AiUsageMonitorSettings {
             enable_codex: self.codex_polled(),
             enable_claude: self.claude_polled(),
+            enable_opencode_go: self.opencode_go_polled(),
             codex_exe_override: (!self.codex_exe.is_empty()).then(|| self.codex_exe.clone()),
             allow_omp: !self.blocked,
         }
@@ -229,6 +256,7 @@ impl AiAppearance {
             claude_rgb: parse_hex_rgb(&s.ai_usage_claude_color, FALLBACK_CLAUDE_RGB),
             antigravity_claude_group: s.ai_usage_antigravity_claude_group,
             antigravity_rgb: ANTIGRAVITY_RGB,
+            opencode_go_rgb: OPENCODE_GO_RGB,
         }
     }
 }
@@ -323,10 +351,17 @@ fn compose(
         }
         _ => AiAccountUsage::with_state("Antigravity", policy.antigravity_static_state()),
     };
+    let opencode_go = provider_usage(
+        "OpenCode Go",
+        policy.opencode_go_polled(),
+        policy.opencode_go_static_state(),
+        last.and_then(|s| s.opencode_go.clone()),
+    );
     AiModel {
         codex,
         claude,
         antigravity,
+        opencode_go,
         claude_setup: setup,
         appearance,
     }
@@ -561,10 +596,11 @@ fn log_started(policy: &Policy) {
     log::info(
         "AI",
         &format!(
-            "monitor started codex={} claude={} antigravity={}",
+            "monitor started codex={} claude={} antigravity={} opencode_go={}",
             policy.codex_polled(),
             policy.claude_polled(),
-            policy.antigravity_polled()
+            policy.antigravity_polled(),
+            policy.opencode_go_polled()
         ),
     );
 }
@@ -725,6 +761,7 @@ fn appearance_with_accent(mut appearance: AiAppearance) -> AiAppearance {
         appearance.codex_rgb = accent;
         appearance.claude_rgb = accent;
         appearance.antigravity_rgb = accent;
+        appearance.opencode_go_rgb = accent;
     }
     appearance
 }
@@ -734,6 +771,7 @@ fn fallback_model() -> AiModel {
         codex: AiAccountUsage::with_state("Codex", AiUsageState::Disabled),
         claude: AiAccountUsage::with_state("Claude", AiUsageState::Disabled),
         antigravity: AiAccountUsage::with_state("Antigravity", AiUsageState::Disabled),
+        opencode_go: AiAccountUsage::with_state("OpenCode Go", AiUsageState::Disabled),
         claude_setup: ClaudeBridgeSetupStatus::default(),
         appearance: AiAppearance::from_settings(&NotchSettings::default()),
     }

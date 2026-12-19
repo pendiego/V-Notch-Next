@@ -36,17 +36,6 @@ pub enum Part {
     Reveal,
 }
 
-/// Footer buttons (C# `ResetButton`, `ApplyButton`, `SaveButton`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Footer {
-    /// Reset every setting to its default (after confirmation).
-    Reset,
-    /// Save without closing.
-    Apply,
-    /// Save and close.
-    Save,
-}
-
 /// Banner buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerKey {
@@ -65,8 +54,6 @@ pub enum Target {
     SearchClear,
     /// A row's control.
     Control(Entry, Part),
-    /// A footer button.
-    Footer(Footer),
     /// A banner button.
     Banner(BannerKey),
     /// Confirmation dialog: `true` confirms.
@@ -75,14 +62,13 @@ pub enum Target {
     Row(Entry),
     /// The red Quit row under the sidebar pages.
     Quit,
-    /// A tab of the current page, by its index in [`Ui::tabs`].
-    Tab(usize),
 }
 
-/// One tab of a page: its heading row (none for the leading rows of a page that does not start with
-/// a heading) and the rows it shows.
+/// One section of a page: its heading row and its rows. The sidebar lists the page's sections as
+/// sub-items; every section of the page is stacked in one scroll.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TabSpan {
+pub struct SectionSpan {
+    /// The heading row, when the section has one.
     pub heading: Option<usize>,
     pub rows: std::ops::Range<usize>,
 }
@@ -105,10 +91,8 @@ pub enum Reaction {
     None,
     /// Repaint.
     Redraw,
-    /// Close the window (after reverting uncommitted edits).
+    /// Close the window.
     Close,
-    /// Close the window, keeping the saved edits.
-    CloseSaved,
 }
 
 /// What an accepted confirmation runs.
@@ -118,12 +102,6 @@ pub enum Then {
     ToggleOn(Entry),
     /// Run a row's button.
     Button(Entry),
-    /// Reset every setting.
-    Reset,
-    /// Discard the unsaved edits and close the window.
-    Discard,
-    /// Discard the unsaved edits and quit the app.
-    DiscardQuit,
 }
 
 /// A confirmation dialog waiting for an answer.
@@ -134,27 +112,6 @@ pub struct Pending {
     /// What confirming does.
     pub then: Then,
 }
-
-const RESET_CONFIRM: Confirm = Confirm {
-    title: "settings.reset.title",
-    message: "settings.reset.confirm",
-    detail: None,
-    danger: true,
-};
-
-const DISCARD_CONFIRM: Confirm = Confirm {
-    title: "settings.discard.title",
-    message: "settings.discard.message",
-    detail: None,
-    danger: true,
-};
-
-const QUIT_DISCARD_CONFIRM: Confirm = Confirm {
-    title: "settings.quitDiscard.title",
-    message: "settings.quitDiscard.message",
-    detail: None,
-    danger: true,
-};
 
 /// The settings window's state.
 pub struct Ui {
@@ -187,9 +144,6 @@ pub struct Ui {
     pub presets: Option<PresetSessionState>,
     /// The preset this PC's hardware fits (`-1` until detected).
     pub recommended: i32,
-    /// The selected tab of the current page, by its heading row (`None` for a first tab without one).
-    /// A row, not an index: rows that appear or vanish add or remove tabs before it.
-    pub tab: Option<usize>,
     /// The settings window (owner of dialogs).
     pub hwnd: HWND,
 }
@@ -199,9 +153,8 @@ impl Ui {
     #[must_use]
     pub fn new(page: usize, draft: NotchSettings, hwnd: HWND) -> Self {
         let presets = live::preset_status(&draft);
-        let mut ui = Self {
+        Self {
             page,
-            tab: None,
             query: TextBuf::default(),
             results: Vec::new(),
             index: None,
@@ -217,9 +170,7 @@ impl Ui {
             presets,
             recommended: -1,
             hwnd,
-        };
-        ui.tab = ui.first_tab();
-        ui
+        }
     }
 
     /// Whether the content shows search results instead of a page.
@@ -232,7 +183,6 @@ impl Ui {
     pub fn research(&mut self) {
         if !self.searching() {
             self.results.clear();
-            self.tab = self.first_tab();
             return;
         }
         if !self.index.as_ref().is_some_and(Index::is_current) {
@@ -245,84 +195,53 @@ impl Ui {
     }
 
     /// Rows shown by the current view and allowed by their visibility rules. Outside search that is
-    /// the selected tab's rows; a page with several tabs omits the section headings (they label the
-    /// tabs), a single-tab page keeps them unless one repeats the page title.
+    /// the whole page in one scroll: every section heading (unless it repeats the page title) and
+    /// every visible row under it.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
-        let all: Vec<Entry> = if self.searching() {
-            self.results.clone()
-        } else {
-            let tabs = self.tabs();
-            let single = tabs.len() < 2;
-            let title = i18n::tr(PAGES[self.page].label);
-            let rows = tabs.get(self.selected_tab(&tabs)).map_or(0..0, |t| {
-                let start = if single { t.heading.map_or(t.rows.start, |h| h.min(t.rows.start)) } else { t.rows.start };
-                start..t.rows.end
-            });
-            rows.map(|row| Entry {
-                page: self.page,
-                row,
+        if self.searching() {
+            return self.results.iter().copied().filter(|e| self.visible(*e)).collect();
+        }
+        let title = i18n::tr(PAGES[self.page].label);
+        self.sections()
+            .into_iter()
+            .flat_map(|s| {
+                let heading = s
+                    .heading
+                    .filter(|h| i18n::tr(PAGES[self.page].rows[*h].label) != title);
+                heading.into_iter().chain(s.rows).map(|row| Entry { page: self.page, row })
             })
-            .filter(|e| match e.row().control {
-                Control::Section => single && i18n::tr(e.row().label) != title,
-                _ => true,
-            })
+            .filter(|e| self.visible(*e))
             .collect()
-        };
-        all.into_iter().filter(|e| self.visible(*e)).collect()
     }
 
+    /// The shown sections of the current page, in order: the rows before its first heading, then one
+    /// per heading. A section without a visible row is left out. Empty while searching (results are
+    /// not grouped by section).
     #[must_use]
-    pub fn selected_tab(&self, tabs: &[TabSpan]) -> usize {
-        tabs.iter().position(|t| t.heading == self.tab).unwrap_or(0)
-    }
-
-    /// The heading row of the tab on screen, which differs from [`Ui::tab`] once that section vanished.
-    #[must_use]
-    pub fn shown_tab(&self) -> Option<usize> {
-        let tabs = self.tabs();
-        tabs.get(self.selected_tab(&tabs)).and_then(|t| t.heading)
-    }
-
-    fn first_tab(&self) -> Option<usize> {
-        self.tabs().first().and_then(|t| t.heading)
-    }
-
-    /// The tabs of the current page: the rows before its first later heading, then one per heading.
-    /// A tab whose rows are all hidden is left out; one holding only notes joins the next tab (the last
-    /// such tab joins the one before), so its text stays reachable.
-    #[must_use]
-    pub fn tabs(&self) -> Vec<TabSpan> {
+    pub fn sections(&self) -> Vec<SectionSpan> {
+        if self.searching() {
+            return Vec::new();
+        }
         let rows = PAGES[self.page].rows;
         let is_heading = |row: usize| matches!(rows[row].control, Control::Section);
         let mut starts: Vec<usize> = vec![0];
         starts.extend((1..rows.len()).filter(|row| is_heading(*row)));
         starts.push(rows.len());
-        let shown = |row: usize, controls_only: bool| {
-            let entry = Entry {
-                page: self.page,
-                row,
-            };
-            !(controls_only && matches!(entry.row().control, Control::Note | Control::Warning))
-                && self.visible(entry)
-        };
-        let mut out: Vec<TabSpan> = Vec::new();
-        let mut pending: Option<usize> = None;
+        let mut out = Vec::new();
         for w in starts.windows(2) {
-            let heading = is_heading(w[0]).then_some(w[0]);
-            let span = TabSpan {
-                heading,
-                rows: w[0] + usize::from(heading.is_some())..w[1],
-            };
-            if span.rows.clone().any(|row| shown(row, true)) {
-                let start = pending.take().unwrap_or(span.rows.start);
-                out.push(TabSpan { rows: start..span.rows.end, ..span });
-            } else if span.rows.clone().any(|row| shown(row, false)) {
-                pending.get_or_insert(w[0]);
+            let raw_heading = is_heading(w[0]).then_some(w[0]);
+            let content = w[0] + usize::from(raw_heading.is_some())..w[1];
+            let shown = content
+                .clone()
+                .any(|row| self.visible(Entry { page: self.page, row }));
+            if !shown {
+                continue;
             }
-        }
-        if let (Some(_), Some(last)) = (pending, out.last_mut()) {
-            last.rows.end = rows.len();
+            out.push(SectionSpan {
+                heading: raw_heading,
+                rows: content,
+            });
         }
         out
     }
@@ -386,22 +305,26 @@ impl Ui {
 
     // ---- edits --------------------------------------------------------------------------------
 
-    /// Previews the draft on every window and shows the restart banner when the change needs one
-    /// (C# `ProcessPriorityCombo_SelectionChanged` / `ApplyEffectiveGpuPreference`).
-    pub fn commit_draft(&mut self) {
-        let (next, changed) = live::preview(&self.draft);
+    /// Shows the draft on every window without writing it yet (typing, dragging a slider).
+    pub fn preview_draft(&mut self) {
+        let (next, _) = live::preview(&self.draft);
         self.draft = next;
-        if !changed {
-            return;
+        self.presets = live::preset_status(&self.draft);
+    }
+
+    /// Previews the draft and writes it to `settings.json`; returns whether it is written (C# `ApplyEffectiveGpuPreference`).
+    pub fn commit_draft(&mut self) -> bool {
+        self.preview_draft();
+        if !self.dirty() {
+            return true;
         }
-        let baseline = live::baseline();
         // Priority is applied live by the preview; only the GPU preference needs a restart.
         if actions::effective_gpu_preference(&self.draft)
-            != actions::effective_gpu_preference(&baseline)
+            != actions::effective_gpu_preference(&live::baseline())
         {
             self.restart_banner = true;
         }
-        self.presets = live::preset_status(&self.draft);
+        self.apply()
     }
 
     /// Takes the live settings after another window changed them.
@@ -422,26 +345,32 @@ impl Ui {
         !self.draft.value_equals(&live::baseline())
     }
 
-    /// Saves the live settings (Apply); shows the failure under the footer.
+    /// Writes the live settings to disk; shows the failure in the header subtitle.
     pub fn apply(&mut self) -> bool {
         match live::apply() {
             Ok(()) => true,
             Err(e) => {
                 crate::log::error("SETTINGS", &e);
                 let text = super::tr_fmt("error.settingsSave", &[&e]);
-                self.post(FOOTER_ENTRY, Notice::new(text, Tone::Error));
+                self.post(WINDOW_ENTRY, Notice::new(text, Tone::Error));
                 false
             }
         }
     }
 
-    /// Sets slider `entry` to `fraction` (0 = min, 1 = max) of its range and commits the preview.
+    /// Sets slider `entry` to `fraction` (0 = min, 1 = max) of its range and previews it.
     pub fn slide_to(&mut self, entry: Entry, fraction: f64) {
         let Control::Slider(_, range) = entry.row().control else {
             return;
         };
         let shown = range.min + fraction.clamp(0.0, 1.0) * (range.max - range.min);
         edit::set_slider(entry.row(), &mut self.draft, shown);
+        self.preview_draft();
+    }
+
+    /// Ends a slider drag: sets the final value and commits it.
+    pub fn slide_end(&mut self, entry: Entry, fraction: f64) {
+        self.slide_to(entry, fraction);
         self.commit_draft();
     }
 
@@ -449,7 +378,7 @@ impl Ui {
 
     /// Runs what `target` does.
     pub fn activate(&mut self, target: Target) -> Reaction {
-        self.clear_error(FOOTER_ENTRY);
+        self.clear_error(WINDOW_ENTRY);
         if let Target::Control(entry, _) | Target::Row(entry) = target {
             self.clear_error(entry);
         }
@@ -464,26 +393,12 @@ impl Ui {
             Target::Control(entry, part) if self.enabled(entry) => {
                 self.activate_control(entry, part)
             }
-            Target::Footer(f) => self.footer(f),
             Target::Banner(b) => self.banner(b),
             Target::Confirm(yes) => self.answer(yes),
             Target::Row(entry) if self.enabled(entry) => self.activate_row(entry),
-            Target::Quit => self.request_quit(),
-            Target::Tab(index) => self.select_tab(index),
+            Target::Quit => self.quit(),
             Target::Control(..) | Target::Row(_) => Reaction::Redraw,
         }
-    }
-
-    /// Shows tab `index` of the current page; an index past the listed tabs does nothing.
-    fn select_tab(&mut self, index: usize) -> Reaction {
-        if self.searching() {
-            return Reaction::None;
-        }
-        let Some(tab) = self.tabs().get(index).map(|t| t.heading) else {
-            return Reaction::None;
-        };
-        self.tab = tab;
-        Reaction::Redraw
     }
 
     fn activate_row(&mut self, entry: Entry) -> Reaction {
@@ -497,7 +412,6 @@ impl Ui {
         self.page = index;
         self.query = TextBuf::default();
         self.results.clear();
-        self.tab = self.first_tab();
         crate::log::info("SETTINGS", &format!("page {}", PAGES[index].id));
         if PAGES[index].id == "devices" {
             // Hardware may have changed since the window opened.
@@ -685,7 +599,11 @@ impl Ui {
         match edit::set_text(entry.row(), &mut self.draft, &text) {
             Ok(()) => {
                 self.clear_error(entry);
-                self.commit_draft();
+                if final_commit {
+                    self.commit_draft();
+                } else {
+                    self.preview_draft();
+                }
             }
             Err(edit::Refused::Color) => {
                 self.post(
@@ -738,14 +656,14 @@ impl Ui {
         };
         let notice = f(&mut cx);
         self.draft = draft;
-        self.commit_draft();
-        if let Some(n) = notice {
+        let saved = self.commit_draft();
+        if let Some(n) = notice
+            && (saved || n.tone != Tone::Success)
+        {
             self.post(entry, n);
         }
     }
 
-    /// Previews preset `index` as the draft. It, the selection and the backup it captures are saved by Apply or Save
-    /// like any other edit, and dropped when the edits are discarded.
     fn pick_preset(&mut self, entry: Entry, index: usize) {
         let has_backup = self.presets.as_ref().is_some_and(|p| p.has_user_backup);
         let id = edit::preset_ids(has_backup)
@@ -759,15 +677,18 @@ impl Ui {
             return;
         };
         self.draft = next;
-        self.commit_draft();
+        self.preview_draft();
         live::stage_preset(&live::current(), id == -2);
+        let saved = self.commit_draft();
         self.presets = live::preset_status(&self.draft);
-        let key = match (id, state.captured_backup) {
-            (-2, _) => "settings.performance.preset.statusRestored",
-            (_, true) => "settings.performance.preset.statusBackedUp",
-            _ => "settings.performance.preset.statusApplied",
-        };
-        self.post(entry, Notice::new(i18n::tr(key), Tone::Success));
+        if saved {
+            let key = match (id, state.captured_backup) {
+                (-2, _) => "settings.performance.preset.statusRestored",
+                (_, true) => "settings.performance.preset.statusBackedUp",
+                _ => "settings.performance.preset.statusApplied",
+            };
+            self.post(entry, Notice::new(i18n::tr(key), Tone::Success));
+        }
     }
 
     fn answer(&mut self, yes: bool) -> Reaction {
@@ -787,56 +708,8 @@ impl Ui {
                     self.run(entry, b.run);
                 }
             }
-            Then::Reset => self.reset(),
-            Then::Discard => return Reaction::Close,
-            Then::DiscardQuit => {
-                live::revert();
-                self.settings_changed();
-                crate::notch::request_quit();
-            }
         }
         Reaction::Redraw
-    }
-
-    /// C# `Reset_Click`: defaults, previewed (not saved).
-    fn reset(&mut self) {
-        let mut defaults = NotchSettings::default();
-        super::glass::ensure_custom(&mut defaults);
-        // Bookkeeping, not preferences: a reset must not look like an old file or bring back first-run notices.
-        defaults.settings_version = self.draft.settings_version;
-        defaults.last_run_version.clone_from(&self.draft.last_run_version);
-        defaults.has_seen_cpp26_notice = self.draft.has_seen_cpp26_notice;
-        // Launch at logon is not a look to reset: Save would otherwise register it without being asked.
-        defaults.auto_start = self.draft.auto_start;
-        self.draft = defaults;
-        self.commit_draft();
-        self.research();
-    }
-
-    fn footer(&mut self, which: Footer) -> Reaction {
-        self.blur_field();
-        match which {
-            Footer::Reset => {
-                self.confirm = Some(Pending {
-                    confirm: RESET_CONFIRM,
-                    then: Then::Reset,
-                });
-                Reaction::Redraw
-            }
-            Footer::Apply => {
-                if self.dirty() {
-                    self.apply();
-                }
-                Reaction::Redraw
-            }
-            Footer::Save => {
-                if self.apply() {
-                    Reaction::CloseSaved
-                } else {
-                    Reaction::Redraw
-                }
-            }
-        }
     }
 
     fn banner(&mut self, which: BannerKey) -> Reaction {
@@ -845,7 +718,7 @@ impl Ui {
                 self.blur_field();
                 let failed = self.apply().then(actions::restart_with_notice).flatten();
                 if let Some(notice) = failed {
-                    self.post(FOOTER_ENTRY, notice);
+                    self.post(WINDOW_ENTRY, notice);
                 }
             }
             BannerKey::RestartLater => self.restart_banner = false,
@@ -870,39 +743,35 @@ impl Ui {
         self.request_close()
     }
 
-    /// Quits the app; while edits are unsaved a confirmation asks first, as closing the window does.
-    fn request_quit(&mut self) -> Reaction {
-        if self.dirty() {
-            if self.confirm.is_none() {
-                self.confirm = Some(Pending {
-                    confirm: QUIT_DISCARD_CONFIRM,
-                    then: Then::DiscardQuit,
-                });
-            }
-        } else {
-            crate::notch::request_quit();
+    fn quit(&mut self) -> Reaction {
+        if !self.flush_pending() {
+            return Reaction::Redraw;
         }
+        crate::notch::request_quit();
         Reaction::Redraw
     }
 
-    /// Closes the window; while edits are unsaved it never closes here: a dialog already open stays up, otherwise a
-    /// confirmation asks whether to discard them (its confirm button closes).
+    /// Closes the window after committing input still being edited. A failed write keeps it open.
     pub fn request_close(&mut self) -> Reaction {
-        if !self.dirty() {
-            return Reaction::Close;
+        if !self.flush_pending() {
+            return Reaction::Redraw;
         }
-        if self.confirm.is_none() {
-            self.confirm = Some(Pending {
-                confirm: DISCARD_CONFIRM,
-                then: Then::Discard,
-            });
+        Reaction::Close
+    }
+
+    /// Commits the focused field and any previewed edit (a slider drag); returns whether the draft
+    /// is fully written.
+    fn flush_pending(&mut self) -> bool {
+        self.blur_field();
+        if self.dirty() {
+            self.commit_draft();
         }
-        Reaction::Redraw
+        !self.dirty()
     }
 }
 
-/// Pseudo-entry the footer's notices are posted under.
-pub const FOOTER_ENTRY: Entry = Entry {
+/// Pseudo-entry the window-level notices (a failed save) are posted under; shown in the header subtitle.
+pub const WINDOW_ENTRY: Entry = Entry {
     page: usize::MAX,
     row: usize::MAX,
 };
@@ -917,30 +786,28 @@ mod tests {
     }
 
     #[test]
-    fn a_page_splits_into_tabs_and_shows_only_the_selected_tab() {
-        let (page, mut ui) = appearance();
-        let tabs = ui.tabs();
-        assert!(tabs.len() > 1, "appearance has several sections");
-        assert_eq!(PAGES[page].rows[tabs[0].heading.expect("first heading")].label, "settings.appearance");
-        for (i, tab) in tabs.iter().enumerate() {
-            assert!(matches!(ui.activate(Target::Tab(i)), Reaction::Redraw));
-            assert_eq!(ui.selected_tab(&ui.tabs()), i);
+    fn a_page_shows_every_visible_row_in_one_scroll() {
+        for page in 0..PAGES.len() {
+            let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
             let entries = ui.entries();
-            assert!(!entries.is_empty(), "tab {i} lists rows");
-            assert!(entries.iter().all(|e| tab.rows.contains(&e.row)), "tab {i} lists only its rows");
-            assert!(
-                entries.iter().all(|e| !matches!(e.row().control, Control::Section)),
-                "headings are the tabs, not rows"
-            );
+            for row in 0..PAGES[page].rows.len() {
+                let e = Entry { page, row };
+                if !matches!(e.row().control, Control::Section) && ui.visible(e) {
+                    assert!(
+                        entries.contains(&e),
+                        "{} on page {} is hidden",
+                        e.row().label,
+                        PAGES[page].id
+                    );
+                }
+            }
         }
     }
 
     #[test]
-    fn single_tab_pages_keep_headings_that_do_not_repeat_the_title() {
-        let headings = |id: &str| {
-            let page = super::super::pages::index_of(id).expect("page");
+    fn section_headings_never_repeat_the_page_title() {
+        for page in 0..PAGES.len() {
             let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-            assert!(ui.tabs().len() < 2, "{id} has a single tab");
             let title = i18n::tr(PAGES[page].label);
             let shown: Vec<&str> = ui
                 .entries()
@@ -948,93 +815,37 @@ mod tests {
                 .filter(|e| matches!(e.row().control, Control::Section))
                 .map(|e| e.row().label)
                 .collect();
-            assert!(shown.iter().all(|l| i18n::tr(l) != title), "{id} repeats its title");
-            shown
-        };
-        assert!(headings("devices").contains(&"settings.section.devices"));
-        assert!(headings("speech").contains(&"settings.speech.models"));
-    }
-
-    #[test]
-    fn a_tab_resets_when_the_page_changes_or_the_search_clears() {
-        let (_, mut ui) = appearance();
-        ui.activate(Target::Tab(1));
-        ui.activate(Target::Nav(0));
-        assert_eq!(ui.selected_tab(&ui.tabs()), 0, "page change");
-        ui.activate(Target::Tab(1));
-        ui.set_query("pill");
-        assert!(ui.searching());
-        assert!(ui.entries().iter().all(|e| !matches!(e.row().control, Control::Section)));
-        ui.activate(Target::SearchClear);
-        assert_eq!(ui.selected_tab(&ui.tabs()), 0, "search cleared");
-    }
-
-    #[test]
-    fn the_selected_tab_survives_a_tab_appearing_before_it() {
-        let (_, mut ui) = appearance();
-        let span = |heading: Option<usize>, rows: std::ops::Range<usize>| TabSpan { heading, rows };
-        ui.tab = Some(5);
-        assert_eq!(ui.selected_tab(&[span(Some(5), 6..9)]), 0);
-        assert_eq!(ui.selected_tab(&[span(None, 0..5), span(Some(5), 0..9)]), 1, "stays on the same section");
-        assert_eq!(ui.selected_tab(&[span(None, 0..9)]), 0, "a vanished section falls back to the first tab");
-    }
-
-    #[test]
-    fn a_vanished_selection_shows_the_first_tab_without_forgetting_the_choice() {
-        let (_, mut ui) = appearance();
-        ui.tab = Some(usize::MAX);
-        assert_eq!(ui.shown_tab(), ui.tabs()[0].heading);
-        assert_eq!(ui.tab, Some(usize::MAX));
-    }
-
-    #[test]
-    fn an_unknown_tab_index_changes_nothing_visible() {
-        let (_, mut ui) = appearance();
-        let before = ui.entries();
-        ui.activate(Target::Tab(999));
-        assert_eq!(ui.entries(), before);
-    }
-
-    #[test]
-    fn every_listed_tab_has_a_visible_row() {
-        let (page, ui) = appearance();
-        for t in ui.tabs() {
             assert!(
-                t.rows
-                    .map(|row| Entry { page, row })
-                    .any(|e| ui.visible(e) && !matches!(e.row().control, Control::Note | Control::Warning)),
-                "listed tab without a visible row"
+                shown.iter().all(|l| i18n::tr(l) != title),
+                "{} repeats its title",
+                PAGES[page].id
             );
         }
     }
 
     #[test]
-    fn every_visible_row_is_in_some_tab() {
-        for page in 0..PAGES.len() {
-            let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-            let mut reachable = Vec::new();
-            for i in 0..ui.tabs().len() {
-                ui.activate(Target::Tab(i));
-                reachable.extend(ui.entries());
-            }
-            for row in 0..PAGES[page].rows.len() {
-                let e = Entry { page, row };
-                if !matches!(e.row().control, Control::Section) && ui.visible(e) {
-                    assert!(reachable.contains(&e), "{} on page {} has no tab", e.row().label, PAGES[page].id);
-                }
-            }
+    fn every_section_has_a_visible_row_and_covers_the_page() {
+        let (page, ui) = appearance();
+        let sections = ui.sections();
+        assert!(sections.len() > 1, "appearance has several sections");
+        for s in &sections {
+            assert!(s.rows.clone().any(|row| ui.visible(Entry { page, row })));
+        }
+        for row in 0..PAGES[page].rows.len() {
+            let hits = sections
+                .iter()
+                .filter(|s| s.heading == Some(row) || s.rows.contains(&row))
+                .count();
+            assert_eq!(hits, 1, "row {row} belongs to exactly one section");
         }
     }
 
     #[test]
-    fn repeated_close_requests_keep_asking_while_edits_are_unsaved() {
-        let mut draft = live::baseline();
-        draft.enable_weather = !draft.enable_weather;
-        let mut ui = Ui::new(0, draft, std::ptr::null_mut());
-        assert!(matches!(ui.request_close(), Reaction::Redraw));
-        assert!(ui.confirm.is_some());
-        assert!(matches!(ui.request_close(), Reaction::Redraw));
-        assert!(ui.confirm.is_some());
+    fn searching_lists_no_sections() {
+        let (_, mut ui) = appearance();
+        ui.set_query("pill");
+        assert!(ui.sections().is_empty());
+        assert!(ui.entries().iter().all(|e| !matches!(e.row().control, Control::Section)));
     }
 
     #[test]
@@ -1055,23 +866,8 @@ mod tests {
     }
 
     #[test]
-    fn close_request_closes_when_nothing_is_unsaved() {
+    fn closing_always_closes() {
         let mut ui = Ui::new(0, live::baseline(), std::ptr::null_mut());
-        assert!(matches!(ui.request_close(), Reaction::Close));
-    }
-
-    #[test]
-    fn reset_restores_preferences_but_keeps_the_file_bookkeeping() {
-        let mut draft = live::baseline();
-        draft.settings_version = 15;
-        draft.last_run_version = "9.9.9".to_owned();
-        draft.has_seen_cpp26_notice = true;
-        draft.enable_weather = !NotchSettings::default().enable_weather;
-        let mut ui = Ui::new(0, draft, std::ptr::null_mut());
-        ui.reset();
-        assert_eq!(ui.draft.enable_weather, NotchSettings::default().enable_weather);
-        assert_eq!(ui.draft.settings_version, 15);
-        assert_eq!(ui.draft.last_run_version, "9.9.9");
-        assert!(ui.draft.has_seen_cpp26_notice);
+        assert_eq!(ui.request_close(), Reaction::Close);
     }
 }

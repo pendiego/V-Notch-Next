@@ -16,6 +16,8 @@ use crate::ticks::now_ticks;
 /// `PrivacyDotSize`.
 const DIAMETER: f32 = 7.0;
 const RIGHT_MARGIN: f32 = 27.0;
+/// The music pill keeps the dot this much farther from its right edge, in DIPs (`PrivacyDotCompactMusicRightMargin`).
+pub const MUSIC_RIGHT_SHIFT: f32 = 7.0;
 /// Space between the dot and the temperature it keeps clear of, in DIPs.
 const GAP: f32 = 7.0;
 /// Gap between the pair of dots and the temperature, in DIPs.

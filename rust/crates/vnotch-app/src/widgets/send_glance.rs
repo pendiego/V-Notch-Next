@@ -53,9 +53,9 @@ const BAR_DIP: f32 = 3.0;
 const DOT_R_DIP: f32 = 2.0;
 const DOT_PITCH_DIP: f32 = 6.0;
 const DOTS_DIP: f32 = 16.0;
-/// Check and cross strokes on a 24 unit canvas.
-const CHECK: &str = "M5,12.5 L10,17.5 L19,7.5";
-const CROSS: &str = "M7,7 L17,17 M17,7 L7,17";
+/// Check and cross strokes on a 24 unit canvas (Iconoir `check` and `xmark`).
+const CHECK: &str = "M5,13 L9,17 L19,7";
+const CROSS: &str = "M6.75827,17.2426 L12.0009,12 M17.2435,6.75736 L12.0009,12 M12.0009,12 L6.75827,6.75736 M12.0009,12 L17.2435,17.2426";
 
 /// How the send chip moves this frame.
 #[derive(Debug, Clone, Copy)]
