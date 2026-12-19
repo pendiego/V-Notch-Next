@@ -37,7 +37,7 @@ pub const DEFAULT_THEME: &str = "midnight";
 pub const DEFAULT_WINDOW_THEME: &str = "dark";
 
 /// Current settings schema version matching `SettingsMigrator.CurrentVersion`.
-pub const CURRENT_SETTINGS_VERSION: i32 = 15;
+pub const CURRENT_SETTINGS_VERSION: i32 = 16;
 /// The tab set of `NotchSettings::default()`: 1 added Controls, Notes, Battery and LocalSend to the C# tabs.
 pub const NAV_TABS_REVISION: i32 = 1;
 /// Bumped when fullscreen hiding became on by default: a file saved at an older revision gets both flags on once.
@@ -168,7 +168,7 @@ pub struct LiquidGlassConfig {
 impl Default for LiquidGlassConfig {
     #[allow(
         clippy::too_many_lines,
-        reason = "Flat 34-field LiquidGlassConfig::default() struct literal matching C# model"
+        reason = "Flat settings struct LiquidGlassConfig::default() struct literal matching C# model"
     )]
     fn default() -> Self {
         Self {
@@ -272,7 +272,7 @@ impl LiquidGlassConfig {
     reason = "JSON DTO matching C# NotchSettings boolean properties"
 )]
 pub struct NotchSettings {
-    /// Schema version (`0..=15`, or `> 15` for forward compatibility).
+    /// Schema version (`0..=16`, or `> 16` for forward compatibility).
     pub settings_version: i32,
     /// Ghost / invisible capture mode toggle.
     pub invisible_mode: bool,
@@ -320,6 +320,8 @@ pub struct NotchSettings {
     pub pill_show_sensors: bool,
     /// AI usage rings (one per shown provider) on the folded pill toggle (replaces the idle clock row).
     pub pill_show_ai: bool,
+    /// Calls on the folded pill: call time and a microphone mute button while a call app uses the microphone.
+    pub pill_meeting: bool,
     /// The pill rings read the weekly window instead of the short one.
     pub pill_ai_weekly: bool,
     /// The pill rings show their percentage beside the ring.
@@ -361,16 +363,11 @@ pub struct NotchSettings {
     /// Selected monitor device ID.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub monitor_device_id: String,
-    /// Hide webcam widget toggle.
-    pub hide_camera: bool,
     /// Auto-delete sensitive clipboard entries.
     pub clipboard_auto_delete_sensitive: bool,
-    /// Capture text clipboard changes.
-    pub clipboard_capture_text: bool,
-    /// Capture image clipboard changes.
-    pub clipboard_capture_images: bool,
-    /// Capture file-drop clipboard changes.
-    pub clipboard_capture_files: bool,
+    /// What the clipboard history captures: `"off"`, `"text"`, `"media"` or `"all"`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub clipboard_capture_mode: String,
     /// Keep LocalSend discovery running so phones can be sent to from the tray card menu and the LocalSend tab.
     pub clipboard_localsend: bool,
     /// Clipboard capture debounce delay in ms `[100, 2000]`.
@@ -415,22 +412,6 @@ pub struct NotchSettings {
     pub clipboard_max_size_mb: i32,
     /// Days an unpinned clipboard item is kept (`1` to `3650`).
     pub clipboard_retention_days: i32,
-    /// Screen recording frame rate: 60 when asked, otherwise 30.
-    pub recording_fps: i32,
-    /// Screen recording quality: `low`, `medium` or `high`.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub recording_quality: String,
-    /// Record system audio as an AAC track.
-    pub recording_sound: bool,
-    /// Folder for recordings; a relative path is under the user profile folder.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub recording_dir: String,
-    /// GDI device name of the display to record; empty is the primary display.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub recording_monitor: String,
-    /// Global shortcut that starts and stops a screen recording; empty turns it off.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub recording_hotkey: String,
     /// Active live translation model ID.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub translation_model_id: String,
@@ -492,9 +473,6 @@ pub struct NotchSettings {
     pub translation_top_k: i32,
     /// Translation timeout in seconds `[15, 600]`.
     pub translation_timeout_seconds: i32,
-    /// Selected webcam device ID.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub camera_device_id: String,
     /// Selected audio visualizer device ID.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub visualizer_audio_device_id: String,
@@ -527,8 +505,6 @@ pub struct NotchSettings {
     pub medium_expand_multiplier: f64,
     /// Large expansion width multiplier `[2.0, 4.0]`.
     pub large_expand_multiplier: f64,
-    /// Drop shadow toggle.
-    pub enable_shadow: bool,
     /// Notch visual style (`"default"` or `"liquidglass"`).
     #[serde(deserialize_with = "deserialize_null_default")]
     pub notch_style: String,
@@ -572,8 +548,6 @@ pub struct NotchSettings {
     pub enable_gesture_controls: bool,
     /// First-launch Hello greeting toggle.
     pub enable_hello_greeting: bool,
-    /// Spotlight launcher enabled flag.
-    pub enable_spotlight: bool,
     /// Spotify lyrics overlay toggle.
     pub enable_spotify_lyrics: bool,
     /// Comma-separated lyrics provider priority order.
@@ -625,6 +599,8 @@ pub struct NotchSettings {
     pub ai_usage_antigravity_claude_group: bool,
     /// Track OpenCode Go usage quota (OMP's report, else the opencode.ai usage endpoint with the opencode CLI key).
     pub track_opencode_go_usage: bool,
+    /// Track GitHub Copilot usage quota by running `gh api /copilot_internal/user` with the GitHub CLI sign-in.
+    pub track_copilot_usage: bool,
     /// Custom Codex CLI executable path.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub codex_usage_executable: String,
@@ -654,6 +630,8 @@ pub struct NotchSettings {
     pub has_seen_cpp26_notice: bool,
     /// Strict offline local-only mode toggle.
     pub enable_local_only_mode: bool,
+    /// Pause automatic background refreshes while Windows Battery Saver is on.
+    pub pause_refresh_on_battery_saver: bool,
     /// Allow online AI requests.
     pub allow_online_ai: bool,
     /// Allow online subtitle requests.
@@ -714,6 +692,8 @@ pub struct NotchSettings {
     pub reminders_enabled: bool,
     /// Pill chip: a Steam app download progress.
     pub pill_status_steam: bool,
+    /// Pill chip: a Hydra Launcher download or extraction.
+    pub pill_status_hydra: bool,
     /// Pill chip: browser downloads growing in the Downloads folder.
     pub pill_status_downloads: bool,
     /// Pill chip: OBS recording or streaming, read over obs-websocket.
@@ -760,7 +740,7 @@ pub struct NotchSettings {
 impl Default for NotchSettings {
     #[allow(
         clippy::too_many_lines,
-        reason = "Flat 158-field NotchSettings::default() struct literal matching C# model"
+        reason = "Flat settings struct NotchSettings::default() struct literal matching C# model"
     )]
     fn default() -> Self {
         Self {
@@ -785,6 +765,7 @@ impl Default for NotchSettings {
             pill_show_weather: true,
             pill_show_sensors: false,
             pill_show_ai: false,
+            pill_meeting: true,
             pill_ai_weekly: false,
             pill_ai_percent: true,
             pill_ai_over_music: false,
@@ -805,11 +786,8 @@ impl Default for NotchSettings {
             custom_notch_position: None,
             monitor_index: 0,
             monitor_device_id: String::new(),
-            hide_camera: false,
             clipboard_auto_delete_sensitive: false,
-            clipboard_capture_text: true,
-            clipboard_capture_images: true,
-            clipboard_capture_files: true,
+            clipboard_capture_mode: "all".to_owned(),
             clipboard_localsend: true,
             clipboard_capture_delay: 250,
             clipboard_hotkey: String::new(),
@@ -827,12 +805,6 @@ impl Default for NotchSettings {
             clipboard_max_entries: crate::clipboard::model::DEFAULT_MAX_UNPINNED_ENTRIES,
             clipboard_max_size_mb: 2048,
             clipboard_retention_days: crate::clipboard::model::DEFAULT_RETENTION_DAYS,
-            recording_fps: 30,
-            recording_quality: "medium".to_owned(),
-            recording_sound: false,
-            recording_dir: "Videos\\V-Notch".to_owned(),
-            recording_monitor: String::new(),
-            recording_hotkey: "Ctrl+Alt+Shift+R".to_owned(),
             translation_model_id: "small100-int8-v1".to_owned(),
             enable_live_translation: false,
             translation_ignore_fullscreen: true,
@@ -860,7 +832,6 @@ impl Default for NotchSettings {
             translation_top_p_percent: 80,
             translation_top_k: 20,
             translation_timeout_seconds: 90,
-            camera_device_id: String::new(),
             visualizer_audio_device_id: String::new(),
             battery_device_id: SYSTEM_BATTERY_DEVICE_ID.to_owned(),
             auto_start: true,
@@ -876,7 +847,6 @@ impl Default for NotchSettings {
             compact_expand_multiplier: 1.2,
             medium_expand_multiplier: 1.8,
             large_expand_multiplier: 2.5,
-            enable_shadow: true,
             notch_style: "default".to_owned(),
             liquid_glass: LiquidGlassConfig::default(),
             liquid_glass_custom: None,
@@ -897,7 +867,6 @@ impl Default for NotchSettings {
             enable_subject_blur: true,
             enable_gesture_controls: true,
             enable_hello_greeting: true,
-            enable_spotlight: true,
             enable_spotify_lyrics: false,
             lyrics_provider_priority: DEFAULT_LYRICS_PROVIDER_PRIORITY.to_owned(),
             enable_spotify_canvas: false,
@@ -921,11 +890,13 @@ impl Default for NotchSettings {
             track_antigravity_usage: false,
             ai_usage_antigravity_claude_group: false,
             track_opencode_go_usage: false,
+            track_copilot_usage: false,
             codex_usage_executable: String::new(),
-            nav_tab_order: "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend"
-                .to_owned(),
+            nav_tab_order:
+                "Media,Secondary,Timer,AudioMixer,AiUsage,Controls,Notes,Battery,LocalSend"
+                    .to_owned(),
             visible_nav_tabs:
-                "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend"
+                "Media,Secondary,Timer,AudioMixer,AiUsage,Controls,Notes,Battery,LocalSend"
                     .to_owned(),
             nav_tabs_revision: NAV_TABS_REVISION,
             fullscreen_hide_revision: FULLSCREEN_HIDE_REVISION,
@@ -934,6 +905,7 @@ impl Default for NotchSettings {
             gpu_preference: 0,
             has_seen_cpp26_notice: false,
             enable_local_only_mode: false,
+            pause_refresh_on_battery_saver: false,
             allow_online_ai: true,
             allow_online_subtitles: true,
             allow_online_canvas: false,
@@ -963,6 +935,7 @@ impl Default for NotchSettings {
             ai_usage_claude_color: DEFAULT_CLAUDE_COLOR.to_owned(),
             reminders_enabled: true,
             pill_status_steam: false,
+            pill_status_hydra: false,
             pill_status_downloads: false,
             pill_status_obs: false,
             pill_status_vpn: false,
@@ -1013,14 +986,6 @@ impl NotchSettings {
         self.clamp_translation_bounds();
         self.ai_usage_bar_height = self.ai_usage_bar_height.clamp(3, 10);
         self.ai_usage_motion_intensity = self.ai_usage_motion_intensity.clamp(0, 100);
-        self.recording_fps = if self.recording_fps == 60 { 60 } else { 30 };
-        // The recorder reads the text case-insensitively; keep the stored value in the form the dropdown lists.
-        let quality = self.recording_quality.trim().to_ascii_lowercase();
-        self.recording_quality = if matches!(quality.as_str(), "low" | "medium" | "high") {
-            quality
-        } else {
-            "medium".to_owned()
-        };
         self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
         self.calendar_days = self.calendar_days.clamp(1, 14);
         self.calendar_refresh_minutes = self.calendar_refresh_minutes.clamp(5, 240);
@@ -1044,12 +1009,14 @@ impl NotchSettings {
             return;
         }
         self.nav_tabs_revision = NAV_TABS_REVISION;
-        const EARLIER_DEFAULTS: [&str; 3] = [
+        const EARLIER_DEFAULTS: [&str; 4] = [
             "Media,Secondary,Timer,AudioMixer,Camera,AiUsage",
             "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes",
             "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery",
+            "Media,Secondary,Timer,AudioMixer,AiUsage,Controls,Notes,Battery",
         ];
-        const NEW: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend";
+        const NEW: &str =
+            "Media,Secondary,Timer,AudioMixer,AiUsage,Controls,Notes,Battery,LocalSend";
         for tabs in [&mut self.nav_tab_order, &mut self.visible_nav_tabs] {
             if EARLIER_DEFAULTS.contains(&tabs.as_str()) {
                 NEW.clone_into(tabs);
@@ -1180,13 +1147,13 @@ impl NotchSettings {
             && self.auto_animation_fps == o.auto_animation_fps
             && self.allow_notch_dragging == o.allow_notch_dragging
             && self.monitor_index == o.monitor_index
-            && self.hide_camera == o.hide_camera
             && self.pill_animate == o.pill_animate
             && self.pill_cursor_reach == o.pill_cursor_reach
             && self.pill_show_line == o.pill_show_line
             && self.pill_show_weather == o.pill_show_weather
             && self.pill_show_sensors == o.pill_show_sensors
             && self.pill_show_ai == o.pill_show_ai
+            && self.pill_meeting == o.pill_meeting
             && self.pill_ai_weekly == o.pill_ai_weekly
             && self.pill_ai_percent == o.pill_ai_percent
             && self.pill_ai_over_music == o.pill_ai_over_music
@@ -1199,11 +1166,8 @@ impl NotchSettings {
 
     fn clip_trans_scalars_eq(&self, o: &Self) -> bool {
         self.clipboard_auto_delete_sensitive == o.clipboard_auto_delete_sensitive
-            && self.clipboard_capture_text == o.clipboard_capture_text
-            && self.clipboard_capture_images == o.clipboard_capture_images
             && self.capture_save_to_disk == o.capture_save_to_disk
             && self.capture_copy_to_clipboard == o.capture_copy_to_clipboard
-            && self.clipboard_capture_files == o.clipboard_capture_files
             && self.clipboard_localsend == o.clipboard_localsend
             && self.clipboard_capture_delay == o.clipboard_capture_delay
             && self.clipboard_max_entries == o.clipboard_max_entries
@@ -1240,7 +1204,6 @@ impl NotchSettings {
             && self.hover_expand_delay == o.hover_expand_delay
             && self.hover_collapse_delay == o.hover_collapse_delay
             && self.hover_zone_margin == o.hover_zone_margin
-            && self.enable_shadow == o.enable_shadow
             && self.enable_dynamic_island_mode == o.enable_dynamic_island_mode
             && self.hide_on_exclusive_fullscreen == o.hide_on_exclusive_fullscreen
             && self.hide_on_windowed_fullscreen == o.hide_on_windowed_fullscreen
@@ -1261,7 +1224,6 @@ impl NotchSettings {
             && self.enable_subject_blur == o.enable_subject_blur
             && self.enable_gesture_controls == o.enable_gesture_controls
             && self.enable_hello_greeting == o.enable_hello_greeting
-            && self.enable_spotlight == o.enable_spotlight
             && self.enable_spotify_lyrics == o.enable_spotify_lyrics
             && self.enable_spotify_canvas == o.enable_spotify_canvas
             && self.spotify_canvas_consent_version == o.spotify_canvas_consent_version
@@ -1281,8 +1243,10 @@ impl NotchSettings {
             && self.track_antigravity_usage == o.track_antigravity_usage
             && self.ai_usage_antigravity_claude_group == o.ai_usage_antigravity_claude_group
             && self.track_opencode_go_usage == o.track_opencode_go_usage
+            && self.track_copilot_usage == o.track_copilot_usage
             && self.has_seen_cpp26_notice == o.has_seen_cpp26_notice
             && self.enable_local_only_mode == o.enable_local_only_mode
+            && self.pause_refresh_on_battery_saver == o.pause_refresh_on_battery_saver
             && self.allow_online_ai == o.allow_online_ai
             && self.allow_online_subtitles == o.allow_online_subtitles
             && self.allow_online_canvas == o.allow_online_canvas
@@ -1296,13 +1260,12 @@ impl NotchSettings {
             && self.enable_diagnostic_logging == o.enable_diagnostic_logging
             && self.enable_spotlight_history == o.enable_spotlight_history
             && self.gpu_preference == o.gpu_preference
-            && self.recording_fps == o.recording_fps
-            && self.recording_sound == o.recording_sound
     }
 
     fn productivity_flags_eq(&self, o: &Self) -> bool {
         self.reminders_enabled == o.reminders_enabled
             && self.pill_status_steam == o.pill_status_steam
+            && self.pill_status_hydra == o.pill_status_hydra
             && self.pill_status_downloads == o.pill_status_downloads
             && self.pill_status_obs == o.pill_status_obs
             && self.pill_status_vpn == o.pill_status_vpn
@@ -1359,7 +1322,6 @@ impl NotchSettings {
     fn strings_eq(&self, o: &Self) -> bool {
         self.core_trans_strings_eq(o)
             && self.capture_strings_eq(o)
-            && self.recording_strings_eq(o)
             && self.nav_ai_strings_eq(o)
             && self.ai_media_strings_eq(o)
             && self.device_style_strings_eq(o)
@@ -1372,6 +1334,7 @@ impl NotchSettings {
             && str_bytes_eq(&self.settings_window_theme, &o.settings_window_theme)
             && str_bytes_eq(&self.monitor_device_id, &o.monitor_device_id)
             && str_bytes_eq(&self.clipboard_hotkey, &o.clipboard_hotkey)
+            && str_bytes_eq(&self.clipboard_capture_mode, &o.clipboard_capture_mode)
             && str_bytes_eq(
                 &self.clipboard_plain_paste_hotkey,
                 &o.clipboard_plain_paste_hotkey,
@@ -1399,21 +1362,12 @@ impl NotchSettings {
     }
 
     fn device_style_strings_eq(&self, o: &Self) -> bool {
-        str_bytes_eq(&self.camera_device_id, &o.camera_device_id)
-            && str_bytes_eq(
-                &self.visualizer_audio_device_id,
-                &o.visualizer_audio_device_id,
-            )
-            && str_bytes_eq(&self.battery_device_id, &o.battery_device_id)
+        str_bytes_eq(
+            &self.visualizer_audio_device_id,
+            &o.visualizer_audio_device_id,
+        ) && str_bytes_eq(&self.battery_device_id, &o.battery_device_id)
             && str_bytes_eq(&self.notch_style, &o.notch_style)
             && str_bytes_eq(&self.liquid_glass_preset, &o.liquid_glass_preset)
-    }
-
-    fn recording_strings_eq(&self, o: &Self) -> bool {
-        str_bytes_eq(&self.recording_quality, &o.recording_quality)
-            && str_bytes_eq(&self.recording_dir, &o.recording_dir)
-            && str_bytes_eq(&self.recording_monitor, &o.recording_monitor)
-            && str_bytes_eq(&self.recording_hotkey, &o.recording_hotkey)
     }
 
     fn capture_strings_eq(&self, o: &Self) -> bool {
@@ -1551,7 +1505,11 @@ fn coerce_to_default_types(root: &mut serde_json::Map<String, Value>) {
 }
 
 fn coerce_map(map: &mut serde_json::Map<String, Value>, defaults: &serde_json::Map<String, Value>) {
-    map.retain(|key, value| defaults.get(key).is_none_or(|default| coerce_value(value, default)));
+    map.retain(|key, value| {
+        defaults
+            .get(key)
+            .is_none_or(|default| coerce_value(value, default))
+    });
 }
 
 /// Fixes `value` to the type of `default`; `false` drops a value that cannot be fixed.
@@ -1565,7 +1523,10 @@ fn coerce_value(value: &mut Value, default: &Value) -> bool {
                 return false;
             };
             if value.as_i64().and_then(|v| i32::try_from(v).ok()).is_none() {
-                #[allow(clippy::cast_possible_truncation, reason = "clamped to the i32 range first")]
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "clamped to the i32 range first"
+                )]
                 let fixed = n.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
                 *value = Value::from(fixed);
             }

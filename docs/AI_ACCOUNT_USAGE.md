@@ -1,8 +1,9 @@
 # AI Subscriptions
 
-V-Notch can show the remaining allowance and reset times of your Codex and Claude
-Code subscriptions in the expanded notch. This feature only monitors limits. It
-does not send prompts, create AI sessions, or add another chat interface.
+V-Notch can show the remaining allowance and reset times of your Codex, Claude
+Code, Antigravity, and OpenCode Go subscriptions in the expanded notch. This
+feature only monitors limits. It does not send prompts, create AI sessions, or
+add another chat interface.
 
 Open **Settings → AI Subscriptions** and enable **Track my subscriptions**.
 Monitoring is off by default. The section has three tabs:
@@ -12,8 +13,9 @@ Monitoring is off by default. The section has three tabs:
   order, density, remaining/used percentages, weekly limits, resets, logos, account
   details, colors, bar thickness, and motion strength. Detail, color, and motion
   controls are collapsed until needed. Replay previews without making requests.
-- **Connections** groups Codex and Claude setup separately, with manual executable
-  selection and disconnecting under **Advanced setup**.
+- **Connections** has a toggle per provider (Codex, Claude Code, Antigravity, and
+  OpenCode Go), Claude Code connection setup, and manual executable selection and
+  disconnecting under **Advanced setup**.
 
 Appearance changes do not restart quota polling. **Reset appearance** keeps account
 connections and monitoring preferences. Apply saves edits; Cancel restores the
@@ -117,6 +119,38 @@ session IDs, prompts, transcript paths, or token estimates. The widget describes
 the latest reporting Claude Code session; the status-line contract does not
 identify an account. If you use different accounts simultaneously, check the
 official usage page for the account you want to inspect.
+
+## Antigravity
+
+Enable **Antigravity** in **Settings → AI Subscriptions → Connections**. V-Notch
+looks for `agy.exe` in `%LOCALAPPDATA%\agy\bin` or on `PATH` and runs
+`agy -p "/usage" --print-timeout 30s` every five minutes, with auto-update off and
+no console window. The report is a local slash command that prints each model
+group's five-hour and weekly limits without a model call. The CLI already holds
+your Google sign-in; V-Notch does not read its credentials.
+
+The report has two groups, Gemini models and Claude and GPT models. Appearance
+offers a choice of group to show. Only percentages and reset times stay in memory
+and are never written to disk. When tracking is off, or local-only mode or
+disabling online AI access blocks online features, V-Notch stops the CLI calls and
+forgets the last report. Antigravity also shows a ring on the folded pill when
+pill rings are on.
+
+## OpenCode Go
+
+Enable **OpenCode Go** in **Settings → AI Subscriptions → Connections**. Every two
+minutes V-Notch first reads limits from Oh My Pi with `omp usage --json --provider
+opencode-go`. If OMP is missing or prints nothing, it calls
+`https://opencode.ai/zen/go/v1/usage` with the API key saved by the OpenCode CLI:
+first `OPENCODE_API_KEY`, then `%XDG_DATA_HOME%\opencode\auth.json` (else
+`%USERPROFILE%\.local\share\opencode\auth.json`), then `opencode auth export
+opencode-go`. Only an API key entry is used; OAuth entries are ignored. Sign in to
+OpenCode Go with the OpenCode CLI to create the key.
+
+The direct endpoint receives your API key and returns your five-hour and weekly
+limits; V-Notch stores only percentages and reset times in memory. Local-only mode
+or disabling online AI access stops both the OMP call and the direct request.
+OpenCode Go also shows a ring on the folded pill when pill rings are on.
 
 ## Reading the display
 

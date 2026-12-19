@@ -1,9 +1,8 @@
 import { Midnight } from "../../theme/midnight.slint";
 import { MProgress, MReveal, MMenuSpring, MFlowPercent } from "../../theme/components.slint";
-// The Controls page (`src/notch_ui/pages/controls.rs`): four tiles (Wi-Fi, Bluetooth, dark theme, battery), a system
-// strip (CPU, memory, GPU, network), the brightness of each external monitor or an open list of networks / paired
-// devices, and four power buttons. Coordinates are DIPs from the page's top-left, the same numbers as the old
-// Direct2D page (`widgets/controls_page.rs`); every text and reading is pushed by Rust.
+// The Controls page (`src/notch_ui/pages/controls.rs`): six tiles, a system strip (CPU, memory, GPU, network), the
+// brightness of each external monitor or an open list of networks / paired devices, and four power buttons.
+// Coordinates are DIPs from the page's top-left; every text and reading is pushed by Rust.
 
 // A filled glyph path. `vx`, `vy` and `side` are the square view box that fits the path's bounds, so a 16 DIP box
 // draws it like the old `DrawCx::icon` (uniform fit, centred).
@@ -48,6 +47,7 @@ export struct ControlsRow {
     name: string,
     detail: string,
     connected: bool,
+    secured: bool,
 }
 
 export struct ControlsPower {
@@ -64,20 +64,29 @@ export global ControlsBridge {
     in property <string> no-display;
     in property <[ControlsRow]> rows;
     in property <string> rows-empty;
+    in-out property <string> wifi-password;
+    in property <int> password-row: -1;
+    in property <string> wifi-password-hint;
+    in property <string> wifi-connect-label;
     in property <[ControlsPower]> powers;
     in property <string> error;
     callback tile-clicked(int);
     callback list-clicked(int);
     callback row-clicked(int);
     callback power-clicked(int);
+    callback password-edited(string);
+    callback password-accepted();
+    callback password-cancelled();
     // A brightness track was pressed or dragged: display index, percent 0..100.
     callback brightness(int, int);
     callback brightness-released();
 }
 
-// Board `Page/controls` (docs/design/build/parts/controls_battery.py): four 134x112 tiles at x 20 + 142 i, y 44, the
-// system strip at y 168, the brightness row (or its note) at y 218, the power row at y 268 and the error line at 312.
+// Six 90x112 tiles at x 20 + 98 i, y 44, the system strip at y 168, the brightness row (or its note) at y 218,
+// the power row at y 268 and the error line at 312.
 global Grid {
+    out property <length> tile-card-w: 90px;
+    out property <length> tile-step: 98px;
     out property <length> tile-w: 134px;
     out property <length> step: 142px;
     out property <length> tile-top: 44px;
@@ -129,9 +138,9 @@ component Line {
 component TileCard {
     in property <ControlsTile> tile;
     in property <int> index;
-    x: Midnight.pad + index * Grid.step;
+    x: Midnight.pad + index * Grid.tile-step;
     y: Grid.tile-top;
-    width: Grid.tile-w;
+    width: Grid.tile-card-w;
     height: 112px;
     property <bool> lit: area.has-hover && !list-area.has-hover && root.tile.clickable;
     Rectangle {
@@ -358,10 +367,23 @@ component ListRow {
                 ControlsBridge.row-clicked(root.index);
             }
         }
-        Line {
+        if root.item.secured: Path {
             x: 14px;
+            y: 8px;
+            width: 10px;
+            height: 10px;
+            viewbox-x: 32;
+            viewbox-y: 32;
+            viewbox-width: 192;
+            viewbox-height: 192;
+            commands: "M208 80h-32V56a48 48 0 0 0-96 0v24H48a16 16 0 0 0-16 16v112a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V96a16 16 0 0 0-16-16M96 56a32 32 0 0 1 64 0v24H96Zm112 152H48V96h160zm-68-56a12 12 0 1 1-12-12a12 12 0 0 1 12 12";
+            fill: root.item.connected ? Midnight.accent-ink : Midnight.ink2;
+            fill-rule: evenodd;
+        }
+        Line {
+            x: root.item.secured ? 30px : 14px;
             y: 3px;
-            width: root.width - 28px - 130px;
+            width: root.width - (root.item.secured ? 44px : 28px) - 130px;
             weight: Midnight.bold;
             value: root.item.name;
             ink: root.item.connected ? Midnight.accent-ink : Midnight.ink;
@@ -375,6 +397,78 @@ component ListRow {
             value: root.item.detail;
             align: right;
         }
+    }
+}
+
+component PasswordField inherits FocusScope {
+    width: 420px;
+    height: 32px;
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            ControlsBridge.password-cancelled();
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        border-radius: Midnight.r-md;
+        background: Midnight.s2;
+        border-width: input.has-focus ? Midnight.bw : 0px;
+        border-color: Midnight.accent;
+        TouchArea {
+            clicked => {
+                input.focus();
+            }
+        }
+        if ControlsBridge.wifi-password == "" && !input.has-focus: Text {
+            x: 12px;
+            y: 0px;
+            width: root.width - 24px;
+            height: root.height;
+            text: ControlsBridge.wifi-password-hint;
+            font-size: Midnight.body;
+            color: Midnight.ink3;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        input := TextInput {
+            x: 12px;
+            y: 0px;
+            width: root.width - 24px;
+            height: root.height;
+            single-line: true;
+            input-type: InputType.password;
+            font-size: Midnight.body;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            text <=> ControlsBridge.wifi-password;
+            edited => {
+                ControlsBridge.password-edited(ControlsBridge.wifi-password);
+            }
+            accepted => {
+                ControlsBridge.password-accepted();
+            }
+        }
+    }
+}
+
+component PasswordConnect inherits Rectangle {
+    width: 100px;
+    height: 32px;
+    border-radius: Midnight.r-md;
+    background: area.pressed ? Midnight.s1 : area.has-hover ? Midnight.s3 : Midnight.s2;
+    area := TouchArea {
+        clicked => {
+            ControlsBridge.password-accepted();
+        }
+    }
+    Line {
+        y: 7px;
+        width: 100%;
+        size: Midnight.caption;
+        weight: Midnight.bold;
+        value: ControlsBridge.wifi-connect-label;
+        align: center;
     }
 }
 
@@ -461,9 +555,18 @@ export component ControlsPage {
             index: i;
         }
     }
+    if ControlsBridge.password-row >= 0: PasswordField {
+        x: Midnight.pad;
+        y: 268px;
+    }
+    if ControlsBridge.password-row >= 0: PasswordConnect {
+        x: Midnight.pad + 430px;
+        y: 268px;
+    }
     for power[i] in ControlsBridge.powers: PowerButton {
         power: power;
         index: i;
+        visible: ControlsBridge.password-row < 0;
     }
     Line {
         x: Midnight.pad;

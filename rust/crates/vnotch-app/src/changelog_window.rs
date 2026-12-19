@@ -1,6 +1,6 @@
-//! What's New window: the merged release history from the update service, the installed release
-//! marked, and the update action for a newer release. One window on the shared Slint thread;
-//! [`open`] brings it to the front when it is already showing.
+//! What's New window: the merged release history from the update service, with the installed
+//! release marked. One window on the shared Slint thread; [`open`] brings it to the front when it
+//! is already showing.
 
 mod model;
 mod page;
@@ -10,14 +10,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use vnotch_core::settings::model::NotchSettings;
-use vnotch_core::updater::{ChangelogEntry, ChangelogSnapshot, ReleaseInfo};
+use vnotch_core::updater::{ChangelogEntry, ChangelogSnapshot};
 
 use crate::i18n;
 use crate::log;
 use crate::settings_ui;
 use crate::slint_ui::generated::WhatsNewWindow;
 use crate::slint_ui::{offscreen, runtime};
-use crate::updates::{self, CheckState, DownloadState, UpdateService, UpdateState};
+use crate::updates::{self, UpdateService, UpdateState};
 use page::WhatsNew;
 
 pub(crate) use session::close_for_shutdown;
@@ -62,8 +62,8 @@ pub fn write_snapshot(path: &Path, scale: f32, fixture: bool) -> Result<(), Stri
     offscreen::render_png(&window, &view, SIZE_DIP, scale, path)
 }
 
-/// The release history the `--fixture` snapshot shows: a newer release on offer, and one older
-/// release that is installed.
+/// The release history the `--fixture` snapshot shows: a newer release and one older release that is
+/// installed.
 fn fixture_state() -> UpdateState {
     let mut newest = fixture_entry(
         "v0.2.0",
@@ -74,31 +74,12 @@ fn fixture_state() -> UpdateState {
     let mut installed = fixture_entry("v0.1.0", "- First Rust release", "2026-11-01T00:00:00Z");
     installed.is_current = true;
     UpdateState {
-        check: CheckState::Available(fixture_release()),
-        download: DownloadState::Idle,
         changelog: Some(ChangelogSnapshot {
             entries: vec![newest, installed],
             next_page: 2,
             select_published_current: false,
         }),
-        changelog_error: None,
-        changelog_loading: false,
-    }
-}
-
-/// The newer release the fixture offers for download.
-fn fixture_release() -> ReleaseInfo {
-    ReleaseInfo {
-        version: "0.2.0".to_owned(),
-        release_tag: "v0.2.0".to_owned(),
-        download_url: String::new(),
-        manifest_url: String::new(),
-        manifest_signature_url: String::new(),
-        installer_name: String::new(),
-        release_notes: String::new(),
-        published_at: "2026-12-01T00:00:00Z".to_owned(),
-        is_newer_version: true,
-        is_prerelease: false,
+        ..UpdateState::default()
     }
 }
 
@@ -117,17 +98,13 @@ fn fixture_entry(label: &str, content: &str, date: &str) -> ChangelogEntry {
     }
 }
 
-/// Starts the update check and the first changelog page when they have not run yet. Local-only
-/// mode blocks both, as the legacy shell does.
+/// Starts the first changelog page when it has not run yet. Local-only mode blocks it, as the
+/// legacy shell does.
 fn start_fetches(service: &UpdateService, cfg: &NotchSettings) {
     if cfg.enable_local_only_mode {
         return;
     }
     let state = service.snapshot();
-    if matches!(state.check, CheckState::Idle) {
-        service.check(cfg.include_prerelease_updates);
-        log::info("WHATSNEW", "update check started");
-    }
     if state.changelog.is_none() && !state.changelog_loading {
         request_page(service, 1);
     }

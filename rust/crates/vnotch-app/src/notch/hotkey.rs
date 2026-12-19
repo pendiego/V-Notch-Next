@@ -75,8 +75,6 @@ pub(crate) const CLIPBOARD_ID: i32 = 0x564F;
 const INVISIBLE_ID: i32 = 0x5650;
 /// Hotkey id of the plain-text paste shortcut (Ctrl+Alt+Shift+V by default).
 pub(crate) const PLAIN_PASTE_ID: i32 = 0x5651;
-/// Hotkey id of the screen-recording shortcut (Ctrl+Alt+Shift+R by default).
-pub(crate) const RECORDING_ID: i32 = 0x5652;
 /// Hotkey id of the voice-typing shortcut (Ctrl+Alt+Shift+D by default).
 pub(crate) const SPEECH_ID: i32 = 0x5671;
 /// Hotkey id of the push-to-talk voice-typing shortcut (hold to dictate).
@@ -100,7 +98,6 @@ pub struct Hotkeys {
     capture: crate::capture::hotkeys::Slots,
     plain_paste: RefCell<String>,
     spotlight: RefCell<String>,
-    recording: RefCell<String>,
     speech: RefCell<String>,
     speech_ptt: RefCell<String>,
 }
@@ -125,8 +122,8 @@ pub(crate) unsafe fn register_invisible(hwnd: HWND) {
 
 #[cfg(windows)]
 impl Hotkeys {
-    /// Re-registers the settings' shortcuts whose text changed (Clipboard, screen capture, plain-text paste, screen
-    /// recording, Spotlight); an empty text leaves a shortcut unregistered.
+    /// Re-registers the settings' shortcuts whose text changed (Clipboard, screen capture, plain-text paste,
+    /// Spotlight); an empty text leaves a shortcut unregistered.
     ///
     /// # Safety
     /// `hwnd` must be the live notch window, called on its UI thread.
@@ -157,7 +154,6 @@ impl Hotkeys {
                 &self.plain_paste,
                 &cfg.clipboard_plain_paste_hotkey,
             );
-            apply_gesture(hwnd, RECORDING_ID, &self.recording, &cfg.recording_hotkey);
             apply_gesture(
                 hwnd,
                 SPEECH_ID,
@@ -190,8 +186,6 @@ pub(crate) enum Action {
     Invisible,
     /// Paste the clipboard as plain text.
     PlainPaste,
-    /// Start or stop the screen recording.
-    Recording,
     /// Open the Notes page, or collapse the notch when it is open.
     Notes,
     /// Toggle the Spotlight search bar.
@@ -211,7 +205,6 @@ pub(crate) const fn action(id: i32) -> Action {
         CLIPBOARD_ID => Action::Clipboard,
         INVISIBLE_ID => Action::Invisible,
         PLAIN_PASTE_ID => Action::PlainPaste,
-        RECORDING_ID => Action::Recording,
         NOTES_ID => Action::Notes,
         SPOTLIGHT_ID => Action::Spotlight,
         SPEECH_ID => Action::Speech,
@@ -392,7 +385,6 @@ pub(crate) unsafe fn release(hwnd: HWND) {
     unsafe {
         UnregisterHotKey(hwnd, CLIPBOARD_ID);
         UnregisterHotKey(hwnd, PLAIN_PASTE_ID);
-        UnregisterHotKey(hwnd, RECORDING_ID);
         UnregisterHotKey(hwnd, SPOTLIGHT_ID);
         UnregisterHotKey(hwnd, SPEECH_ID);
         UnregisterHotKey(hwnd, SPEECH_PTT_ID);
@@ -430,7 +422,6 @@ mod tests {
         let mut cfg = NotchSettings::default();
         cfg.clipboard_hotkey = "Ctrl+Alt+Shift+F23".to_owned();
         cfg.clipboard_plain_paste_hotkey = "Ctrl+Alt+Shift+F23".to_owned();
-        cfg.recording_hotkey = String::new();
         cfg.spotlight_enabled = false;
         // SAFETY: a null window registers thread hotkeys, released below.
         unsafe { keys.apply(hwnd, &cfg) };

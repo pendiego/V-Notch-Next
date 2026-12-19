@@ -1,86 +1,10 @@
-//! Decisions behind the What's New window, kept free of drawing: which update action the button
-//! offers, how the download reads, what the body shows, and how navigation moves.
+//! Decisions behind the What's New window, kept free of drawing: what the body shows and how
+//! navigation moves.
 
-use std::path::Path;
-
-use vnotch_core::updater::{ChangelogEntry, NoteBlock, ReleaseInfo};
+use vnotch_core::updater::{ChangelogEntry, NoteBlock};
 
 use crate::i18n;
-use crate::updates::{CheckState, DownloadState, UpdateState};
-
-/// What the update button does when pressed.
-pub(super) enum UpdateAction<'a> {
-    /// Nothing to do: no newer release, or a download is already running.
-    None,
-    /// Start downloading and verifying this release's installer.
-    Download(&'a ReleaseInfo),
-    /// Launch the verified installer.
-    Install(&'a Path),
-}
-
-/// The action for the current update state.
-#[must_use]
-pub(super) fn update_action(state: &UpdateState) -> UpdateAction<'_> {
-    match (&state.check, &state.download) {
-        (CheckState::Available(release), DownloadState::Idle | DownloadState::Failed(_)) => {
-            UpdateAction::Download(release)
-        }
-        (CheckState::Available(_), DownloadState::Ready(path)) => {
-            UpdateAction::Install(path.as_path())
-        }
-        _ => UpdateAction::None,
-    }
-}
-
-/// Label and enabled flag of the update button, when a newer release is on offer.
-#[must_use]
-pub(super) fn update_button(state: &UpdateState) -> Option<(String, bool)> {
-    if !matches!(state.check, CheckState::Available(_)) {
-        return None;
-    }
-    Some(match &state.download {
-        DownloadState::Idle | DownloadState::Failed(_) => (i18n::tr("update.clickToInstall"), true),
-        DownloadState::Running { downloaded, total } => (percent_label(*downloaded, *total), false),
-        DownloadState::Ready(_) => (i18n::tr("update.readyToUpdate"), true),
-    })
-}
-
-/// `Preparing download...` before the first byte, `Downloading... 42%` once the size is known and the
-/// plain downloading text while it is not.
-#[must_use]
-pub(super) fn percent_label(downloaded: u64, total: Option<u64>) -> String {
-    match total.filter(|total| *total > 0) {
-        None if downloaded == 0 => i18n::tr("update.preparing"),
-        None => i18n::tr("update.downloading"),
-        Some(total) => {
-            let percent = (downloaded.saturating_mul(100) / total).min(100);
-            i18n::tr("update.downloadingPercent").replace("{0}", &percent.to_string())
-        }
-    }
-}
-
-/// The line under the update button: the latest failure, if any.
-#[must_use]
-pub(super) fn status_message(state: &UpdateState, action_error: Option<&str>) -> Option<String> {
-    if let Some(error) = action_error {
-        return Some(error.to_owned());
-    }
-    if let DownloadState::Failed(message) = &state.download {
-        return Some(message.clone());
-    }
-    if matches!(state.download, DownloadState::Running { .. }) {
-        return Some(i18n::tr("update.pleaseWait"));
-    }
-    if matches!(state.check, CheckState::Failed(_)) {
-        return Some(i18n::tr("update.releaseUnavailable"));
-    }
-    if state.changelog.is_some()
-        && let Some(error) = state.changelog_error.as_deref()
-    {
-        return Some(load_error(error));
-    }
-    None
-}
+use crate::updates::UpdateState;
 
 /// What the body shows instead of release notes: loading, failure, local-only mode, no entries,
 /// or a release without notes. `None` when the selected release's notes can be drawn.
@@ -153,18 +77,6 @@ pub(super) fn next_page_to_load(state: &UpdateState, selected: usize) -> Option<
         .then_some(list.next_page)
 }
 
-/// Log text for a finished update check.
-#[must_use]
-pub(super) fn describe_check(check: &CheckState) -> String {
-    match check {
-        CheckState::Idle => "idle".to_owned(),
-        CheckState::Checking => "checking".to_owned(),
-        CheckState::Current => "up to date".to_owned(),
-        CheckState::Available(release) => format!("update {} available", release.version),
-        CheckState::Failed(error) => format!("failed: {error}"),
-    }
-}
-
 /// The window's content as plain values the Slint properties bind to.
 #[allow(
     clippy::struct_excessive_bools,
@@ -176,14 +88,6 @@ pub(super) struct Scene {
     pub title: String,
     /// Line under the heading.
     pub subtitle: String,
-    /// Whether the update button is shown.
-    pub update_visible: bool,
-    /// Update button label.
-    pub update_label: String,
-    /// Whether the update button can be pressed.
-    pub update_enabled: bool,
-    /// Line under the update button; empty when there is none.
-    pub status: String,
     /// Body text that replaces the notes (loading, failure, local-only); empty when the notes show.
     pub message: String,
     /// Label of the selected release; empty without entries.
@@ -212,8 +116,6 @@ pub(super) struct Input<'a> {
     pub selected: usize,
     /// Structured release-note blocks of the selected release.
     pub note_blocks: &'a [NoteBlock],
-    /// Failure of the latest update action, if any.
-    pub action_error: Option<&'a str>,
     /// Whether local-only mode is on.
     pub local_only: bool,
 }
@@ -225,14 +127,9 @@ pub(super) fn scene(state: &UpdateState, input: &Input<'_>) -> Scene {
     let len = list.map_or(0, |list| list.entries.len());
     let next_page = list.map_or(0, |list| list.next_page);
     let entry = list.and_then(|list| list.entries.get(input.selected));
-    let (update_visible, update_label, update_enabled) = update_fields(state);
     Scene {
         title: i18n::tr("changelog.title"),
         subtitle: i18n::tr("changelog.subtitle"),
-        update_visible,
-        update_label,
-        update_enabled,
-        status: status_message(state, input.action_error).unwrap_or_default(),
         message: body_message(state, input.selected, input.local_only).unwrap_or_default(),
         version: entry.map_or_else(String::new, |entry| entry.label.clone()),
         prerelease: entry.is_some_and(|entry| entry.prerelease),
@@ -245,14 +142,6 @@ pub(super) fn scene(state: &UpdateState, input: &Input<'_>) -> Scene {
         counter: counter(len, input.selected, next_page),
         newer_enabled: input.selected > 0,
         older_enabled: input.selected + 1 < len || next_page != 0,
-    }
-}
-
-/// Visibility, label and enabled flag of the update button.
-fn update_fields(state: &UpdateState) -> (bool, String, bool) {
-    match update_button(state) {
-        Some((label, enabled)) => (true, label, enabled),
-        None => (false, String::new(), false),
     }
 }
 
@@ -330,7 +219,6 @@ mod tests {
         let input = Input {
             selected,
             note_blocks,
-            action_error: None,
             local_only,
         };
         scene(state, &input)

@@ -93,6 +93,6 @@ mod tests {
         );
         assert_eq!(csv_with_token(csv, "Media", true), "Secondary,Timer,Media");
         assert!(csv_has_token(csv, " secondary "));
-        assert!(!csv_has_token(csv, "Camera"));
+        assert!(!csv_has_token(csv, "LocalSend"));
     }
 }

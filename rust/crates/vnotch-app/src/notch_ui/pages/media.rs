@@ -61,7 +61,7 @@ const TITLE_SIZE: f32 = 15.0;
 const ARTIST_SIZE: f32 = 11.5;
 /// `LyricsBlurBackground`'s resting opacity (`FadeInLyricsBlurBackgroundIfActive` ends at 0.55).
 const LYRICS_BLUR_OPACITY: f32 = 0.55;
-const PIN_PATH: &str = "M4.47,10.02 Q4.25,9.8 4.25,9.48 Q4.25,9.18 4.47,8.95 L6.17,7.26 Q6.42,7.01 6.77,7.04 L10.17,7.39 L14.59,2.19 Q14.6,2.16 14.63,2.14 Q14.85,1.92 15.16,1.92 Q15.47,1.92 15.69,2.14 L21.54,7.99 Q21.56,8.01 21.58,8.04 Q21.78,8.27 21.75,8.58 Q21.73,8.89 21.49,9.09 L16.28,13.51 L16.64,16.9 Q16.67,17.26 16.42,17.51 L14.72,19.21 Q14.5,19.43 14.19,19.43 Q13.88,19.43 13.66,19.21 L9.76,15.3 L3.53,21.53 Q3.31,21.75 3,21.75 Q2.69,21.75 2.47,21.53 Q2.25,21.31 2.25,21 Q2.25,20.69 2.47,20.47 L8.7,14.24 Z";
+const PIN_PATH: &str = "m235.32 81.37l-60.69-60.68a16 16 0 0 0-22.63 0l-53.63 53.8c-10.66-3.34-35-7.37-60.4 13.14a16 16 0 0 0-1.29 23.78L85 159.71l-42.66 42.63a8 8 0 0 0 11.32 11.32L96.29 171l48.29 48.29A16 16 0 0 0 155.9 224h1.13a15.93 15.93 0 0 0 11.64-6.33c19.64-26.1 17.75-47.32 13.19-60L235.33 104a16 16 0 0 0-.01-22.63M224 92.69l-57.27 57.46a8 8 0 0 0-1.49 9.22c9.46 18.93-1.8 38.59-9.34 48.62L48 100.08c12.08-9.74 23.64-12.31 32.48-12.31A40.1 40.1 0 0 1 96.81 91a8 8 0 0 0 9.25-1.51L163.32 32L224 92.68Z";
 const PIN_IN_MS: f64 = 240.0;
 const PIN_OUT_MS: f64 = 160.0;
 /// The badge's size and centre in the 92 DIP cover's own coordinates (board `Badge/Pin`).
@@ -1118,32 +1118,52 @@ fn timer_tab_center(bridge: &NotchBridge<'_>) -> Option<(f32, f32)> {
 /// The pin badge as path data in the cover's own DIP coordinates: the 24-unit pin shrunk to the badge, rotated and set
 /// in the cover's bottom right corner (`draw_pin_badge` for a 102 DIP cover).
 fn pin_path(reveal: f32) -> String {
+    use crate::pathdata::{Seg, parse};
     use std::fmt::Write as _;
-    let scale = (0.8 + 0.2 * reveal) * (PIN_DIAMETER / 24.0);
-    let (sin, cos) = (35.0 - 12.0 * (1.0 - reveal)).to_radians().sin_cos();
+    let Some(path) = parse(PIN_PATH) else {
+        return String::new();
+    };
+    let scale = (0.8 + 0.2 * reveal) * (PIN_DIAMETER / 256.0);
+    let angle = 35.0 - 12.0 * (1.0 - reveal);
+    let (sin, cos) = angle.to_radians().sin_cos();
     let (right, bottom) = PIN_CENTER;
     let map = |x: f32, y: f32| {
-        let (x, y) = ((x - 12.0) * scale, (y - 12.0) * scale);
+        let (x, y) = ((x - 128.0) * scale, (y - 128.0) * scale);
         (x * cos - y * sin + right, x * sin + y * cos + bottom)
     };
     let mut out = String::new();
-    for token in PIN_PATH.split_whitespace() {
-        let (op, rest) = token.split_at(1);
-        let (letter, coords) = if op.chars().all(|c| c.is_ascii_alphabetic()) {
-            (op, rest)
-        } else {
-            ("", token)
-        };
-        let mut pair = coords.split(',').filter_map(|v| v.parse::<f32>().ok());
-        let _ = write!(out, "{letter}");
-        if let (Some(x), Some(y)) = (pair.next(), pair.next()) {
-            let (x, y) = map(x, y);
-            let _ = write!(out, "{x:.2} {y:.2} ");
-        } else {
-            out.push(' ');
+    for seg in path.segs {
+        match seg {
+            Seg::Move(x, y) => {
+                let (x, y) = map(x, y);
+                let _ = write!(out, "M{x:.2} {y:.2} ");
+            }
+            Seg::Line(x, y) => {
+                let (x, y) = map(x, y);
+                let _ = write!(out, "L{x:.2} {y:.2} ");
+            }
+            Seg::Cubic(c1, c2, to) => {
+                let (a, b) = map(c1[0], c1[1]);
+                let (c, d) = map(c2[0], c2[1]);
+                let (x, y) = map(to[0], to[1]);
+                let _ = write!(out, "C{a:.2} {b:.2} {c:.2} {d:.2} {x:.2} {y:.2} ");
+            }
+            Seg::Arc(arc) => {
+                let (x, y) = map(arc.to[0], arc.to[1]);
+                let _ = write!(
+                    out,
+                    "A{:.2} {:.2} {:.1} {} {} {x:.2} {y:.2} ",
+                    arc.rx * scale,
+                    arc.ry * scale,
+                    arc.rotation + angle,
+                    u8::from(arc.large),
+                    u8::from(arc.sweep)
+                );
+            }
+            Seg::Close => out.push_str("Z "),
         }
     }
-    out
+    out.trim_end().to_owned()
 }
 
 /// Runs `f` on the page's state, then hands the notch what the callback asked for once the state is released.
@@ -1295,15 +1315,10 @@ mod tests {
     #[test]
     fn the_pin_badge_lands_in_the_covers_top_right_corner() {
         let path = pin_path(1.0);
-        let numbers: Vec<f32> = path
-            .split(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
-            .filter_map(|v| v.parse().ok())
-            .collect();
-        assert_eq!(numbers.len() % 2, 0);
-        assert!(path.starts_with('M') && path.trim_end().ends_with('Z'));
-        let (xs, ys): (Vec<f32>, Vec<f32>) = numbers.chunks(2).map(|p| (p[0], p[1])).unzip();
-        assert!(xs.iter().all(|c| (68.0..=92.0).contains(c)), "{xs:?}");
-        assert!(ys.iter().all(|c| (0.0..=26.0).contains(c)), "{ys:?}");
+        assert!(path.starts_with('M') && path.ends_with('Z'));
+        let b = super::super::svg::bounds(&path).expect("valid pin path");
+        assert!(b.min[0] >= 60.0 && b.max[0] <= 92.0, "{b:?}");
+        assert!(b.min[1] >= 0.0 && b.max[1] <= 30.0, "{b:?}");
     }
 
     #[test]

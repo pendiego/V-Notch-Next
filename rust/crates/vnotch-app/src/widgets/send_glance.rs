@@ -53,9 +53,9 @@ const BAR_DIP: f32 = 3.0;
 const DOT_R_DIP: f32 = 2.0;
 const DOT_PITCH_DIP: f32 = 6.0;
 const DOTS_DIP: f32 = 16.0;
-/// Check and cross strokes on a 24 unit canvas (Iconoir `check` and `xmark`).
-const CHECK: &str = "M5,13 L9,17 L19,7";
-const CROSS: &str = "M6.75827,17.2426 L12.0009,12 M17.2435,6.75736 L12.0009,12 M12.0009,12 L6.75827,6.75736 M12.0009,12 L17.2435,17.2426";
+/// Check and cross icons on a 256 unit canvas.
+const CHECK: &str = "M229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32";
+const CROSS: &str = "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
 
 /// How the send chip moves this frame.
 #[derive(Debug, Clone, Copy)]
@@ -156,10 +156,10 @@ fn badge(
     cx.circle(centre, r + 1.0 * s * scale, theme::surface_2())?;
     cx.circle(centre, r, color)?;
     let g = r * 1.2;
-    cx.icon_stroke(
+    cx.icon(
         data,
         (centre.0 - g / 2.0, centre.1 - g / 2.0, g, g),
-        (1.4 * s * scale, Color(255, 255, 255, 255)),
+        Color(255, 255, 255, 255),
     )
 }
 

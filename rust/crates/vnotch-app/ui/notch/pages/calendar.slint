@@ -24,6 +24,7 @@ export struct CalendarRowData {
     badge: string,
     is-task: bool,
     done: bool,
+    join: bool,
 }
 
 export struct CalendarCellData {
@@ -52,11 +53,13 @@ export global CalendarBridge {
     in property <string> today-label;
     // The `n/N` mark; empty when the rows fit one page.
     in property <string> mark;
+    in property <string> join-label;
     // The wheel moved: positive is up (previous page).
     callback wheel(float);
     callback step-month(int);
     callback select-day(int);
     callback go-today();
+    callback join-clicked(int);
 }
 
 component Glyph inherits Path {
@@ -109,11 +112,13 @@ component Header {
 
 component Event {
     in property <CalendarRowData> data;
+    in property <int> index;
     property <color> source-ink: data.source == 0 ? Midnight.accent : data.source == 1 ? Midnight.ok : data.source == 2 ? Midnight.warn : Midnight.ink2;
     property <bool> now: data.state == 1;
     property <length> text-left: 22px;
     property <length> right-w: data.badge != "" || data.clock != "" ? 56px : 0px;
-    property <length> text-width: root.width - text-left - 12px - (right-w > 0px ? right-w + 4px : 0px);
+    property <length> join-w: data.join ? 56px : 0px;
+    property <length> text-width: root.width - text-left - 12px - join-w - (right-w > 0px ? right-w + 4px : 0px);
     opacity: data.state == 2 ? 0.45 : data.done ? 0.55 : 1.0;
 
     if now: Rectangle {
@@ -167,7 +172,7 @@ component Event {
         vertical-alignment: top;
     }
     if data.badge != "": Text {
-        x: root.width - 8px - right-w - 6px;
+        x: root.width - 8px - join-w - right-w - 6px;
         y: 1px;
         height: 16px;
         width: right-w;
@@ -180,7 +185,7 @@ component Event {
         vertical-alignment: top;
     }
     if data.badge == "" && data.clock != "": Text {
-        x: root.width - 8px - right-w - 6px;
+        x: root.width - 8px - join-w - right-w - 6px;
         y: 2px;
         height: 16px;
         width: right-w;
@@ -191,6 +196,27 @@ component Event {
         horizontal-alignment: right;
         overflow: elide;
         vertical-alignment: top;
+    }
+}
+
+component JoinButton inherits Rectangle {
+    in property <int> index;
+    width: 48px;
+    height: 22px;
+    border-radius: Midnight.r-md;
+    background: area.pressed ? Midnight.s1 : area.has-hover ? Midnight.s3 : Midnight.s2;
+    area := TouchArea {
+        clicked => { CalendarBridge.join-clicked(root.index); }
+    }
+    Text {
+        width: 100%;
+        height: 100%;
+        text: CalendarBridge.join-label;
+        font-size: Midnight.caption;
+        font-weight: Midnight.bold;
+        color: Midnight.accent-ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -348,13 +374,14 @@ export component CalendarPage {
     MonthGrid { x: Midnight.pad; y: 44px; width: 7 * 22px; height: 150px; }
     Rectangle { x: pane-x - 8px; y: 48px; width: 1px; height: root.height - 76px; background: Midnight.s2; }
 
-    for r in CalendarBridge.rows: Rectangle {
+    for r[i] in CalendarBridge.rows: Rectangle {
         x: pane-x;
         y: r.y;
         width: pane-w;
         height: r.kind == 0 ? 22px : 32px;
         if r.kind == 0: Header { width: parent.width; height: parent.height; data: r; }
-        if r.kind == 1: Event { width: parent.width; height: parent.height; data: r; }
+        if r.kind == 1: Event { width: parent.width; height: parent.height; data: r; index: i; }
+        if r.join: JoinButton { x: parent.width - 8px - 48px; y: 5px; index: i; }
     }
 
     // See `battery.slint`: bindings are lazy, so `animation-tick()` asks for frames only while the bones show.

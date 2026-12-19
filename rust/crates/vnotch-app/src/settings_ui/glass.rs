@@ -322,13 +322,6 @@ pub fn select(s: &mut NotchSettings, preset: &str) {
     };
 }
 
-/// After a glass slider moved (C# `GlassConfigSlider_Changed`): the values become the custom slot and
-/// the preset switches to Custom.
-pub fn tuned(s: &mut NotchSettings) {
-    s.liquid_glass_custom = Some(s.liquid_glass.clone());
-    CUSTOM.clone_into(&mut s.liquid_glass_preset);
-}
-
 /// Ensures the custom slot exists (C# `LoadLiquidGlassUi`: `LiquidGlassCustom ??= LiquidGlass`).
 pub fn ensure_custom(s: &mut NotchSettings) {
     if s.liquid_glass_custom.is_none() {
@@ -362,10 +355,10 @@ mod tests {
     }
 
     #[test]
-    fn custom_restores_the_tuned_slot() {
+    fn custom_restores_the_saved_values() {
         let mut s = NotchSettings::default();
         s.liquid_glass.blur_amount = 0.77;
-        tuned(&mut s);
+        ensure_custom(&mut s);
         select(&mut s, "thick");
         assert!((s.liquid_glass.blur_amount - 0.35).abs() < 1e-9);
         select(&mut s, CUSTOM);

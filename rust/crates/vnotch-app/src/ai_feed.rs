@@ -13,10 +13,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vnotch_core::ai_usage::{
-    AiAccountUsage, AiQuotaAlert, AiQuotaWindow, AiUsageState, ClaudeBridgeSetupStatus,
+    AiAccountUsage, AiQuotaAlert, AiQuotaWindow, AiUsageState, COPILOT_PROVIDER,
+    ClaudeBridgeSetupStatus,
 };
 #[cfg(windows)]
-use vnotch_core::ai_usage::{AntigravityGroup, antigravity_usage, parse_agy_usage};
+use vnotch_core::ai_usage::{AntigravityGroup, antigravity_usage, parse_agy_usage, parse_copilot_user};
 use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::sys::m05::{
@@ -48,11 +49,18 @@ const FALLBACK_CODEX_RGB: [u8; 3] = [0x00, 0xD4, 0x91];
 const FALLBACK_CLAUDE_RGB: [u8; 3] = [0xD9, 0x77, 0x57];
 const ANTIGRAVITY_RGB: [u8; 3] = [0x4D, 0x8B, 0xFF];
 const OPENCODE_GO_RGB: [u8; 3] = [0xCF, 0xCE, 0xCD];
+const COPILOT_RGB: [u8; 3] = [0x89, 0x57, 0xE5];
 /// How often the Antigravity CLI is asked for its usage report, and the longest one run may take.
 #[cfg(windows)]
 const AGY_POLL_INTERVAL: Duration = Duration::from_secs(300);
 #[cfg(windows)]
 const AGY_RUN_LIMIT: Duration = Duration::from_secs(40);
+/// How often `gh api /copilot_internal/user` runs.
+#[cfg(windows)]
+const COPILOT_POLL_INTERVAL: Duration = Duration::from_secs(300);
+/// Longest one `gh api /copilot_internal/user` run may take.
+#[cfg(windows)]
+const COPILOT_RUN_LIMIT: Duration = Duration::from_secs(15);
 /// How long after the CLI exits its output may still take to arrive.
 #[cfg(windows)]
 const AGY_DRAIN_GRACE: Duration = Duration::from_secs(2);
@@ -96,6 +104,8 @@ pub struct AiAppearance {
     pub antigravity_rgb: [u8; 3],
     /// OpenCode Go ring color (`[r, g, b]`).
     pub opencode_go_rgb: [u8; 3],
+    /// GitHub Copilot ring color (`[r, g, b]`).
+    pub copilot_rgb: [u8; 3],
 }
 
 /// Everything the AI page draws, composed once per monitor update.
@@ -110,6 +120,8 @@ pub struct AiModel {
     /// OpenCode Go usage (from OMP or the opencode.ai usage endpoint), or the state it is in before its first
     /// report.
     pub opencode_go: AiAccountUsage,
+    /// GitHub Copilot usage (read through `gh`), or the state it is in before its first report.
+    pub copilot: AiAccountUsage,
     /// Claude bridge state in `~/.claude/settings.json`.
     pub claude_setup: ClaudeBridgeSetupStatus,
     /// Appearance settings.
@@ -129,7 +141,9 @@ struct Policy {
     track_claude: bool,
     track_antigravity: bool,
     track_opencode_go: bool,
+    track_copilot: bool,
     blocked: bool,
+    pause_on_saver: bool,
     codex_exe: String,
 }
 
@@ -142,7 +156,9 @@ impl Policy {
             track_claude: s.track_claude_usage,
             track_antigravity: s.track_antigravity_usage,
             track_opencode_go: s.track_opencode_go_usage,
+            track_copilot: s.track_copilot_usage,
             blocked: s.enable_local_only_mode || !s.allow_online_ai,
+            pause_on_saver: s.pause_refresh_on_battery_saver,
             codex_exe: s.codex_usage_executable.clone(),
         }
     }
@@ -159,7 +175,9 @@ impl Policy {
             track_claude: p.track_claude && c.track_claude,
             track_antigravity: p.track_antigravity && c.track_antigravity,
             track_opencode_go: p.track_opencode_go && c.track_opencode_go,
+            track_copilot: p.track_copilot && c.track_copilot,
             blocked: p.blocked || c.blocked,
+            pause_on_saver: p.pause_on_saver || c.pause_on_saver,
             codex_exe: c.codex_exe,
         }
     }
@@ -203,6 +221,22 @@ impl Policy {
         }
     }
 
+    /// GitHub Copilot is polled only when it is tracked and online access is allowed (the `gh` CLI contacts GitHub).
+    const fn copilot_polled(&self) -> bool {
+        self.enabled && self.track_copilot && !self.blocked
+    }
+
+    /// Initial state of GitHub Copilot before its first report: `Disabled`, `PrivacyBlocked` or `Loading`.
+    const fn copilot_static_state(&self) -> AiUsageState {
+        if !(self.enabled && self.track_copilot) {
+            AiUsageState::Disabled
+        } else if self.blocked {
+            AiUsageState::PrivacyBlocked
+        } else {
+            AiUsageState::Loading
+        }
+    }
+
     const fn claude_polled(&self) -> bool {
         self.enabled && self.track_claude
     }
@@ -235,6 +269,7 @@ impl Policy {
             enable_opencode_go: self.opencode_go_polled(),
             codex_exe_override: (!self.codex_exe.is_empty()).then(|| self.codex_exe.clone()),
             allow_omp: !self.blocked,
+            pause_on_battery_saver: self.pause_on_saver,
         }
     }
 }
@@ -257,6 +292,7 @@ impl AiAppearance {
             antigravity_claude_group: s.ai_usage_antigravity_claude_group,
             antigravity_rgb: ANTIGRAVITY_RGB,
             opencode_go_rgb: OPENCODE_GO_RGB,
+            copilot_rgb: COPILOT_RGB,
         }
     }
 }
@@ -329,10 +365,11 @@ fn compose(
     reports: (
         Option<&AiUsageCombinedSnapshot>,
         Option<&[AntigravityGroup]>,
+        Option<&AiAccountUsage>,
     ),
     setup: ClaudeBridgeSetupStatus,
 ) -> AiModel {
-    let (last, agy) = reports;
+    let (last, agy, copilot_last) = reports;
     let codex = provider_usage(
         "Codex",
         policy.codex_polled(),
@@ -357,11 +394,18 @@ fn compose(
         policy.opencode_go_static_state(),
         last.and_then(|s| s.opencode_go.clone()),
     );
+    let copilot = provider_usage(
+        COPILOT_PROVIDER,
+        policy.copilot_polled(),
+        policy.copilot_static_state(),
+        copilot_last.cloned(),
+    );
     AiModel {
         codex,
         claude,
         antigravity,
         opencode_go,
+        copilot,
         claude_setup: setup,
         appearance,
     }
@@ -374,6 +418,8 @@ struct State {
     last: Option<AiUsageCombinedSnapshot>,
     /// The groups of the last Antigravity report; `None` before the first one.
     agy: Option<Vec<AntigravityGroup>>,
+    /// The last GitHub Copilot report; `None` before the first one.
+    copilot: Option<AiAccountUsage>,
     setup: ClaudeBridgeSetupStatus,
     setup_inspected_at: Instant,
 }
@@ -388,6 +434,8 @@ struct Core {
     refreshing: AtomicBool,
     /// The next Antigravity poll runs now instead of at its interval.
     agy_now: AtomicBool,
+    /// The next GitHub Copilot poll runs now instead of at its interval.
+    copilot_now: AtomicBool,
 }
 
 #[cfg(windows)]
@@ -396,7 +444,7 @@ impl Core {
         let model = compose(
             &state.policy,
             state.appearance.clone(),
-            (state.last.as_ref(), state.agy.as_deref()),
+            (state.last.as_ref(), state.agy.as_deref(), state.copilot.as_ref()),
             state.setup,
         );
         if let Ok(mut slot) = self.model.lock() {
@@ -489,16 +537,25 @@ fn spawn_agy_worker(core: Arc<Core>) {
                 {
                     core.publish(&state);
                 }
-            } else if core.agy_now.swap(false, Ordering::AcqRel)
-                || last_poll.is_none_or(|at| at.elapsed() >= AGY_POLL_INTERVAL)
-            {
-                last_poll = Some(Instant::now());
-                let groups = run_agy_usage();
-                if let Ok(mut state) = core.state.lock() {
-                    if !groups.is_empty() || state.agy.is_none() {
-                        state.agy = Some(groups);
+            } else {
+                let forced = core.agy_now.swap(false, Ordering::AcqRel);
+                let due = last_poll.is_none_or(|at| at.elapsed() >= AGY_POLL_INTERVAL);
+                let paused = !forced
+                    && core.state.lock().is_ok_and(|state| {
+                        state.policy.pause_on_saver && crate::power::battery_now().is_battery_saver
+                    });
+                if paused {
+                    // Re-check Battery Saver sooner than the full poll interval.
+                    last_poll = Some(Instant::now() - AGY_POLL_INTERVAL + Duration::from_secs(60));
+                } else if forced || due {
+                    last_poll = Some(Instant::now());
+                    let groups = run_agy_usage();
+                    if let Ok(mut state) = core.state.lock() {
+                        if !groups.is_empty() || state.agy.is_none() {
+                            state.agy = Some(groups);
+                        }
+                        core.publish(&state);
                     }
-                    core.publish(&state);
                 }
             }
             thread::sleep(Duration::from_secs(5));
@@ -515,14 +572,17 @@ fn agy_executable() -> std::path::PathBuf {
         .unwrap_or_else(|| "agy".into())
 }
 
-/// Waits for `child` up to [`AGY_RUN_LIMIT`]; kills it and returns `None` when it runs longer.
+/// Waits for `child` up to `limit`; kills it and returns `None` when it runs longer.
 #[cfg(windows)]
-fn finished_in_time(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
+fn finished_in_time(
+    child: &mut std::process::Child,
+    limit: Duration,
+) -> Option<std::process::ExitStatus> {
     let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Some(status),
-            Ok(None) if started.elapsed() < AGY_RUN_LIMIT => {
+            Ok(None) if started.elapsed() < limit => {
                 thread::sleep(Duration::from_millis(100));
             }
             _ => {
@@ -574,7 +634,7 @@ fn run_agy_usage() -> Vec<AntigravityGroup> {
     let Some((mut child, receiver)) = start_agy_usage() else {
         return Vec::new();
     };
-    let Some(status) = finished_in_time(&mut child) else {
+    let Some(status) = finished_in_time(&mut child, AGY_RUN_LIMIT) else {
         log::error("AI", "antigravity usage timed out");
         return Vec::new();
     };
@@ -590,17 +650,120 @@ fn run_agy_usage() -> Vec<AntigravityGroup> {
     groups
 }
 
+/// Polls GitHub Copilot through the `gh` CLI while Copilot is tracked, in the same way as the Antigravity worker.
+#[cfg(windows)]
+fn spawn_copilot_worker(core: Arc<Core>) {
+    thread::spawn(move || {
+        let mut last_poll: Option<Instant> = None;
+        loop {
+            let polled = core
+                .state
+                .lock()
+                .is_ok_and(|state| state.policy.copilot_polled());
+            if !polled {
+                last_poll = None;
+                if let Ok(mut state) = core.state.lock()
+                    && state.copilot.take().is_some()
+                {
+                    core.publish(&state);
+                }
+            } else {
+                let forced = core.copilot_now.swap(false, Ordering::AcqRel);
+                let due = last_poll.is_none_or(|at| at.elapsed() >= COPILOT_POLL_INTERVAL);
+                let paused = !forced
+                    && core.state.lock().is_ok_and(|state| {
+                        state.policy.pause_on_saver && crate::power::battery_now().is_battery_saver
+                    });
+                if paused {
+                    last_poll =
+                        Some(Instant::now() - COPILOT_POLL_INTERVAL + Duration::from_secs(60));
+                } else if forced || due {
+                    last_poll = Some(Instant::now());
+                    if let Some(usage) = run_copilot_usage() {
+                        if let Ok(mut state) = core.state.lock() {
+                            state.copilot = Some(usage);
+                            core.publish(&state);
+                        }
+                    }
+                }
+            }
+            thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
+
+/// The standard per-machine GitHub CLI install, else `gh` from `PATH`.
+#[cfg(windows)]
+fn gh_executable() -> std::path::PathBuf {
+    std::env::var_os("ProgramFiles")
+        .map(|dir| std::path::Path::new(&dir).join(r"GitHub CLI\gh.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| "gh".into())
+}
+
+/// Runs `gh api /copilot_internal/user`; `None` keeps the last good report on timeout or spawn errors other than a
+/// missing `gh`.
+#[cfg(windows)]
+fn run_copilot_usage() -> Option<AiAccountUsage> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let spawned = Command::new(gh_executable())
+        .args(["api", "/copilot_internal/user"])
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("NO_COLOR", "1")
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(e) => {
+            log::error("AI", &format!("copilot usage not started: {e}"));
+            return (e.kind() == std::io::ErrorKind::NotFound).then(|| {
+                AiAccountUsage::with_state(COPILOT_PROVIDER, AiUsageState::NotInstalled)
+            });
+        }
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let stdout = child.stdout.take();
+    thread::spawn(move || {
+        let mut report = String::new();
+        if let Some(out) = stdout {
+            let _ = out.take(256 * 1024).read_to_string(&mut report);
+        }
+        let _ = sender.send(report);
+    });
+    let Some(status) = finished_in_time(&mut child, COPILOT_RUN_LIMIT) else {
+        log::error("AI", "copilot usage timed out");
+        return None;
+    };
+    let report = receiver.recv_timeout(AGY_DRAIN_GRACE).unwrap_or_default();
+    if status.success() {
+        Some(parse_copilot_user(&report, now_unix_sec()))
+    } else {
+        Some(AiAccountUsage::with_state(
+            COPILOT_PROVIDER,
+            AiUsageState::SignedOut,
+        ))
+    }
+}
+
 /// Logs which providers the monitor polls.
 #[cfg(windows)]
 fn log_started(policy: &Policy) {
     log::info(
         "AI",
         &format!(
-            "monitor started codex={} claude={} antigravity={} opencode_go={}",
+            "monitor started codex={} claude={} antigravity={} opencode_go={} copilot={}",
             policy.codex_polled(),
             policy.claude_polled(),
             policy.antigravity_polled(),
-            policy.opencode_go_polled()
+            policy.opencode_go_polled(),
+            policy.copilot_polled()
         ),
     );
 }
@@ -645,6 +808,7 @@ impl AiUsageFeed {
             appearance,
             last: None,
             agy: None,
+            copilot: None,
             setup,
             setup_inspected_at: Instant::now(),
         };
@@ -653,17 +817,19 @@ impl AiUsageFeed {
             model: Mutex::new(Arc::new(compose(
                 &state.policy,
                 state.appearance.clone(),
-                (None, None),
+                (None, None, None),
                 setup,
             ))),
             state: Mutex::new(state),
             alerts: Mutex::new(Vec::new()),
             refreshing: AtomicBool::new(false),
             agy_now: AtomicBool::new(false),
+            copilot_now: AtomicBool::new(false),
         });
         core.host.apply_settings(policy.monitor_settings());
         spawn_worker(Arc::clone(&core));
         spawn_agy_worker(Arc::clone(&core));
+        spawn_copilot_worker(Arc::clone(&core));
         log_started(&policy);
         Self { core }
     }
@@ -718,6 +884,7 @@ impl AiUsageFeed {
         }
         log::info("AI", "refresh requested");
         self.core.agy_now.store(true, Ordering::Release);
+        self.core.copilot_now.store(true, Ordering::Release);
         let core = Arc::clone(&self.core);
         thread::spawn(move || {
             if let Err(e) = core.host.refresh(true) {
@@ -762,6 +929,7 @@ fn appearance_with_accent(mut appearance: AiAppearance) -> AiAppearance {
         appearance.claude_rgb = accent;
         appearance.antigravity_rgb = accent;
         appearance.opencode_go_rgb = accent;
+        appearance.copilot_rgb = accent;
     }
     appearance
 }
@@ -772,6 +940,7 @@ fn fallback_model() -> AiModel {
         claude: AiAccountUsage::with_state("Claude", AiUsageState::Disabled),
         antigravity: AiAccountUsage::with_state("Antigravity", AiUsageState::Disabled),
         opencode_go: AiAccountUsage::with_state("OpenCode Go", AiUsageState::Disabled),
+        copilot: AiAccountUsage::with_state(COPILOT_PROVIDER, AiUsageState::Disabled),
         claude_setup: ClaudeBridgeSetupStatus::default(),
         appearance: AiAppearance::from_settings(&NotchSettings::default()),
     }

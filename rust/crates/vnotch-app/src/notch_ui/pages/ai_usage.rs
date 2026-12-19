@@ -157,11 +157,6 @@ impl NotchPage for AiUsage {
         let bridge = cx.ui.global::<AiUsageBridge<'_>>();
         bridge.set_panes(ModelRc::from(Rc::clone(&self.panes_model)));
         bridge.set_rows(ModelRc::from(Rc::clone(&self.rows_model)));
-        let (x, y, size) = glyph_view(&ai_page::refresh_glyph());
-        bridge.set_refresh_glyph(ai_page::refresh_glyph().as_str().into());
-        bridge.set_refresh_x(x);
-        bridge.set_refresh_y(y);
-        bridge.set_refresh_size(size);
         let actions = Rc::clone(&self.actions);
         let frames = cx.frames.clone();
         bridge.on_activate(move |index| {
@@ -327,10 +322,13 @@ const ROW_GAP: f32 = 8.0;
 const CAPTION_LINE: f32 = 14.0;
 const CARD_BOTTOM_PAD: f32 = 12.0;
 /// Setup state: status text top, its line height, and the room under the button.
+const STATUS_TOP: f32 = 35.5;
 const STATUS_LINE: f32 = 17.0;
 const BUTTON_TOP: f32 = 43.0;
 const BUTTON_HEIGHT: f32 = 28.0;
 const BUTTON_BOTTOM_PAD: f32 = 16.0;
+/// Extra room a narrow card's stacked title takes above its status text.
+const NARROW_HEADER: f32 = 21.0;
 
 /// A card's frame: `(x, width)` of card `index` of `count`.
 fn card_frame(index: usize, count: usize) -> (f32, f32) {
@@ -344,6 +342,7 @@ struct Geo {
     /// Per row: label-line top, bar top, reset-line top.
     rows: Vec<(f32, f32, f32)>,
     footer_top: f32,
+    status_top: f32,
     status_height: f32,
     button_top: f32,
     height: f32,
@@ -353,6 +352,7 @@ fn geometry(pane: &PaneLayout, width: f32) -> Geo {
     let mut geo = Geo {
         rows: Vec::new(),
         footer_top: 0.0,
+        status_top: 0.0,
         status_height: 0.0,
         button_top: 0.0,
         height: 0.0,
@@ -362,8 +362,9 @@ fn geometry(pane: &PaneLayout, width: f32) -> Geo {
             pane.status.as_deref().unwrap_or_default(),
             width - 2.0 * INSET,
         );
+        geo.status_top = STATUS_TOP + if pane.narrow { NARROW_HEADER } else { 0.0 };
         geo.status_height = lines * STATUS_LINE;
-        geo.button_top = BUTTON_TOP + geo.status_height;
+        geo.button_top = geo.status_top + geo.status_height + (BUTTON_TOP - STATUS_TOP);
         geo.height = geo.button_top + BUTTON_HEIGHT + BUTTON_BOTTOM_PAD;
         return geo;
     }
@@ -439,6 +440,7 @@ fn pane_data(
         logo_x,
         logo_y,
         logo_size,
+        narrow: pane.narrow,
         opens_settings: pane.opens_settings,
         focal: pane.rows.first().map_or("", |r| r.number.as_str()).into(),
         focal_cells,
@@ -446,6 +448,7 @@ fn pane_data(
         row_count: i32::try_from(pane.rows.len()).unwrap_or(0),
         status: status.as_str().into(),
         has_button,
+        status_top: geo.status_top,
         status_height: geo.status_height,
         button_top: geo.button_top,
         footer: footer.into(),
@@ -488,6 +491,7 @@ fn sample_model(kind: &str) -> AiModel {
     if matches!(kind, "two" | "one" | "empty" | "signedout") {
         model.antigravity = AiAccountUsage::with_state("Antigravity", AiUsageState::Disabled);
         model.opencode_go = AiAccountUsage::with_state("OpenCode Go", AiUsageState::Disabled);
+        model.copilot = AiAccountUsage::with_state("GitHub Copilot", AiUsageState::Disabled);
     }
     if matches!(kind, "one" | "empty" | "signedout") {
         model.appearance.show_claude = false;

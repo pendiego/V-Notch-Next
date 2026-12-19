@@ -144,6 +144,8 @@ pub struct WeatherSettings {
     pub allow_online: bool,
     /// Configured city; empty resolves the location from the IP address.
     pub city: String,
+    /// Pause automatic refreshes while Windows Battery Saver is on.
+    pub pause_on_saver: bool,
 }
 
 impl WeatherSettings {
@@ -245,6 +247,8 @@ fn run(shared: &Shared, initial: &WeatherSettings) {
     let mut schedule = Schedule {
         allowed,
         city: initial.city.clone(),
+        pause_on_saver: initial.pause_on_saver,
+        forced: false,
         next_fetch: allowed.then(Instant::now),
     };
     while !shared.stopped.load(Ordering::Acquire) {
@@ -254,12 +258,27 @@ fn run(shared: &Shared, initial: &WeatherSettings) {
         }
         if shared.retry.swap(false, Ordering::AcqRel) && schedule.allowed {
             schedule.next_fetch = Some(Instant::now());
+            schedule.forced = true;
         }
         if shared.stopped.load(Ordering::Acquire) {
             break;
         }
         match schedule.next_fetch {
-            Some(at) if at <= Instant::now() => fetch_and_schedule(&host, shared, &mut schedule),
+            Some(at) if at <= Instant::now() => {
+                let waiting_for_saver = schedule.pause_on_saver
+                    && !schedule.forced
+                    && crate::power::battery_now().is_battery_saver
+                    && shared
+                        .state
+                        .lock()
+                        .is_ok_and(|s| matches!(&*s, WeatherState::Ready(_)));
+                if waiting_for_saver {
+                    schedule.next_fetch = Some(Instant::now() + REFRESH_BASE);
+                } else {
+                    schedule.forced = false;
+                    fetch_and_schedule(&host, shared, &mut schedule);
+                }
+            }
             Some(at) => thread::park_timeout(at - Instant::now()),
             None => thread::park(),
         }
@@ -272,6 +291,10 @@ struct Schedule {
     allowed: bool,
     /// The configured city fetches are for.
     city: String,
+    /// Pause automatic refreshes while Battery Saver is on.
+    pause_on_saver: bool,
+    /// A manual refresh or retry skips the Battery Saver pause.
+    forced: bool,
     next_fetch: Option<Instant>,
 }
 
@@ -298,6 +321,10 @@ fn apply_pending(
     let action = host.apply_settings(settings.host());
     let was_allowed = std::mem::replace(&mut schedule.allowed, settings.allowed());
     schedule.city.clone_from(&settings.city);
+    schedule.pause_on_saver = settings.pause_on_saver;
+    if matches!(action, WeatherAction::Refresh) {
+        schedule.forced = true;
+    }
     if !schedule.allowed {
         schedule.next_fetch = None;
         publish(shared, WeatherState::Off);

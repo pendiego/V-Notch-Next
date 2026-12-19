@@ -14,15 +14,6 @@ use windows_sys::Win32::Globalization::{GetOEMCP, MultiByteToWideChar};
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-/// One visible network from the scan.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Network {
-    /// The network name.
-    pub name: String,
-    /// Signal strength in percent, when the scan reports one.
-    pub signal: Option<u8>,
-}
-
 /// Decodes `netsh` output from the OEM code page, falling back to UTF-8.
 #[cfg(windows)]
 #[must_use]
@@ -97,13 +88,6 @@ pub fn connected_ssid() -> Option<String> {
         .and_then(|output| parse_connected_ssid(&output))
 }
 
-/// The visible networks, strongest first, from `netsh wlan show networks mode=bssid`.
-#[must_use]
-pub fn networks() -> Vec<Network> {
-    run(&["show", "networks", "mode=bssid"])
-        .map_or_else(|_| Vec::new(), |output| parse_networks(&output))
-}
-
 /// Joins the network `ssid`, which needs a saved profile.
 ///
 /// # Errors
@@ -134,47 +118,9 @@ pub fn parse_connected_ssid(output: &str) -> Option<String> {
     })
 }
 
-/// Whether `key` is the header of a scan block: `SSID` followed by its block number.
-fn is_network_header(key: &str) -> bool {
-    key.strip_prefix("SSID ")
-        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// The networks of a scan, one per name (the strongest of its access points), strongest first. Hidden networks with
-/// no name are dropped.
-#[must_use]
-pub fn parse_networks(output: &str) -> Vec<Network> {
-    let mut blocks: Vec<Network> = Vec::new();
-    for line in output.lines() {
-        let Some((key, value)) = line.trim().split_once(':') else {
-            continue;
-        };
-        let (key, value) = (key.trim(), value.trim());
-        if is_network_header(key) {
-            blocks.push(Network {
-                name: value.to_owned(),
-                signal: None,
-            });
-        } else if let Some(block) = blocks.last_mut().filter(|b| b.signal.is_none())
-            && let Some(percent) = value.strip_suffix('%')
-        {
-            block.signal = percent.trim().parse().ok();
-        }
-    }
-    let mut merged: Vec<Network> = Vec::new();
-    for network in blocks.into_iter().filter(|n| !n.name.is_empty()) {
-        match merged.iter_mut().find(|m| m.name == network.name) {
-            Some(existing) => existing.signal = existing.signal.max(network.signal),
-            None => merged.push(network),
-        }
-    }
-    merged.sort_by(|a, b| b.signal.cmp(&a.signal).then_with(|| a.name.cmp(&b.name)));
-    merged
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Network, parse_connected_ssid, parse_networks};
+    use super::parse_connected_ssid;
 
     const INTERFACES: &str = "\
 There is 1 interface on the system:
@@ -203,57 +149,4 @@ There is 1 interface on the system:
         assert_eq!(parse_connected_ssid("    SSID   :   \n"), None);
     }
 
-    const NETWORKS: &str = "\
-Interface name : Wi-Fi
-There are 4 networks currently visible.
-
-SSID 1 : Casa 5G
-    Network type            : Infrastructure
-    Authentication          : WPA2-Personal
-    BSSID 1                 : aa:bb:cc:dd:ee:ff
-         Signal             : 84%
-         Radio type         : 802.11ac
-SSID 2 : Vizinho
-    BSSID 1                 : 11:22:33:44:55:66
-         Signal             : 40%
-SSID 3 : Casa 5G
-    BSSID 1                 : 11:22:33:44:55:77
-         Signal             : 91%
-SSID 4 :
-    BSSID 1                 : 99:88:77:66:55:44
-         Signal             : 70%
-";
-
-    #[test]
-    fn networks_merge_access_points_and_order_by_signal() {
-        assert_eq!(
-            parse_networks(NETWORKS),
-            vec![
-                Network {
-                    name: "Casa 5G".to_owned(),
-                    signal: Some(91),
-                },
-                Network {
-                    name: "Vizinho".to_owned(),
-                    signal: Some(40),
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn networks_keep_colons_inside_a_name() {
-        let output = "SSID 1 : Rede: lab\n         Signal : 55%\n";
-        let networks = parse_networks(output);
-        assert_eq!(networks[0].name, "Rede: lab");
-        assert_eq!(networks[0].signal, Some(55));
-    }
-
-    #[test]
-    fn networks_without_signal_sort_last() {
-        let output = "SSID 1 : Aberta\nSSID 2 : Forte\n   Signal : 30%\n";
-        let networks = parse_networks(output);
-        assert_eq!(networks[0].name, "Forte");
-        assert_eq!(networks[1].signal, None);
-    }
 }

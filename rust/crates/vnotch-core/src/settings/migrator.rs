@@ -267,10 +267,11 @@ fn apply_migration_step(root: &mut Map<String, Value>, version: i32) {
             root.remove("PaxSenixApiKey");
         }
         10 => migrate_v10(root),
-        11 => ensure_prop(root, "EnableSpotlight", json!(true)),
+        11 => {}
         12 => migrate_v12(root),
         13 => migrate_v13(root),
         14 => migrate_v14(root),
+        15 => migrate_v15(root),
         _ => {}
     }
 }
@@ -344,6 +345,27 @@ fn migrate_v14(root: &mut Map<String, Value>) {
             root.insert(key.to_owned(), json!(updated));
         }
     }
+}
+
+
+/// V15 -> V16: three clipboard capture booleans become one mode (`off`, `text`, `media`, `all`).
+fn migrate_v15(root: &mut Map<String, Value>) {
+    let flag = |key: &str| root.get(key).and_then(Value::as_bool).unwrap_or(true);
+    let (text, images, files) = (
+        flag("ClipboardCaptureText"),
+        flag("ClipboardCaptureImages"),
+        flag("ClipboardCaptureFiles"),
+    );
+    let mode = match (text, images, files) {
+        (false, false, false) => "off",
+        (true, false, false) | (true, true, false) | (true, false, true) => "text",
+        (false, true, true) | (false, true, false) | (false, false, true) => "media",
+        _ => "all",
+    };
+    for key in ["ClipboardCaptureText", "ClipboardCaptureImages", "ClipboardCaptureFiles"] {
+        root.remove(key);
+    }
+    root.insert("ClipboardCaptureMode".to_owned(), json!(mode));
 }
 
 fn protect_plaintext_secrets(

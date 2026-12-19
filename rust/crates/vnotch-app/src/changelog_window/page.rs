@@ -1,19 +1,15 @@
-//! The What's New page's state: the cached update snapshot, the selected release, and the update
-//! action. The Slint window reads [`WhatsNew::scene`] and calls the methods here from its callbacks
-//! and its timer. Over the live service it follows the updater; built with [`WhatsNew::with_state`]
-//! (the snapshot fixture) it shows the state it was given.
+//! The What's New page's state: the cached update snapshot and the selected release. The Slint
+//! window reads [`WhatsNew::scene`] and calls the methods here from its callbacks and its timer.
+//! Over the live service it follows the updater; built with [`WhatsNew::with_state`] (the snapshot
+//! fixture) it shows the state it was given.
 
 use std::cell::{Cell, RefCell};
-use std::path::Path;
 
-use vnotch_core::updater::{NoteBlock, ReleaseInfo, parse_release_notes};
+use vnotch_core::updater::{NoteBlock, parse_release_notes};
 
-use super::model::{self, Scene, UpdateAction};
+use super::model::{self, Scene};
 use super::request_page;
-use crate::updates::{self, CheckState, UpdateService, UpdateState};
-use crate::{log, notch};
-
-const DOWNLOAD_SUBDIR: &str = "updates";
+use crate::updates::{UpdateService, UpdateState};
 
 /// The What's New page.
 pub(super) struct WhatsNew {
@@ -23,8 +19,6 @@ pub(super) struct WhatsNew {
     notes: RefCell<NotesCache>,
     selected: Cell<usize>,
     loaded: Cell<bool>,
-    was_checking: Cell<bool>,
-    action_error: RefCell<Option<String>>,
 }
 
 /// Parsed release-note blocks of the selected release, keyed by selection and list length.
@@ -53,12 +47,10 @@ impl WhatsNew {
         let page = Self {
             service,
             local_only,
-            was_checking: Cell::new(matches!(state.check, CheckState::Checking)),
             state: RefCell::new(state),
             notes: RefCell::default(),
             selected: Cell::new(0),
             loaded: Cell::new(false),
-            action_error: RefCell::new(None),
         };
         page.sync();
         page
@@ -73,7 +65,6 @@ impl WhatsNew {
     /// Refreshes the cached snapshot and the derived selection and notes. Never blocks.
     pub(super) fn sync(&self) {
         let state = self.current_state();
-        self.log_check_transition(&state);
         self.adopt_first_load(&state);
         let len = state
             .changelog
@@ -113,16 +104,6 @@ impl WhatsNew {
             .map_or_else(Vec::new, |entry| parse_release_notes(&entry.content));
     }
 
-    fn log_check_transition(&self, state: &UpdateState) {
-        let checking = matches!(state.check, CheckState::Checking);
-        if self.was_checking.replace(checking) && !checking {
-            log::info(
-                "WHATSNEW",
-                &format!("check result: {}", model::describe_check(&state.check)),
-            );
-        }
-    }
-
     /// Moves the selection one release newer or older, fetching the next page at the end.
     fn navigate(&self, older: bool) {
         let state = self.current_state();
@@ -155,62 +136,11 @@ impl WhatsNew {
     pub(super) fn scene(&self) -> Scene {
         let state = self.state.borrow();
         let notes = self.notes.borrow();
-        let error = self.action_error.borrow();
         let input = model::Input {
             selected: self.selected.get(),
             note_blocks: &notes.blocks,
-            action_error: error.as_deref(),
             local_only: self.local_only,
         };
         model::scene(&state, &input)
-    }
-
-    /// Runs the update button's action: starts the download, or launches the verified installer.
-    /// Returns `true` when the installer launched and the window should close.
-    pub(super) fn install(&self) -> bool {
-        let Some(service) = self.service else {
-            return false;
-        };
-        let state = service.snapshot();
-        match model::update_action(&state) {
-            UpdateAction::Download(release) => {
-                self.download(service, release);
-                false
-            }
-            UpdateAction::Install(path) => self.launch(path),
-            UpdateAction::None => false,
-        }
-    }
-
-    fn download(&self, service: &UpdateService, release: &ReleaseInfo) {
-        let directory = std::env::temp_dir().join("V-Notch").join(DOWNLOAD_SUBDIR);
-        match service.start_download(release, &directory) {
-            Ok(()) => {
-                *self.action_error.borrow_mut() = None;
-                log::info("WHATSNEW", &format!("download started {}", release.version));
-            }
-            Err(error) => self.fail(&error),
-        }
-    }
-
-    /// Starts the verified installer and ends the shell so the installer can replace the running
-    /// files. Returns `true` when the installer started.
-    fn launch(&self, installer: &Path) -> bool {
-        match updates::launch_installer(installer) {
-            Ok(()) => {
-                log::info("WHATSNEW", "installer launched; closing the app");
-                notch::request_quit();
-                true
-            }
-            Err(error) => {
-                self.fail(&error);
-                false
-            }
-        }
-    }
-
-    fn fail(&self, message: &str) {
-        log::error("WHATSNEW", message);
-        *self.action_error.borrow_mut() = Some(message.to_owned());
     }
 }

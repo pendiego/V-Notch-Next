@@ -41,7 +41,6 @@ fn a_wrong_typed_or_overflowing_field_does_not_reset_the_file() {
     doc.insert("Width".into(), json!(99_999_999_999_i64));
     doc.insert("Height".into(), json!(40.7));
     doc.insert("ClipboardMaxEntries".into(), json!(1.0e300));
-    doc.insert("EnableShadow".into(), json!("yes"));
     doc.insert("Opacity".into(), json!("opaque"));
     doc.insert("Language".into(), json!(7));
     doc.insert("PillAnimate".into(), Value::Null);
@@ -58,7 +57,6 @@ fn a_wrong_typed_or_overflowing_field_does_not_reset_the_file() {
     assert_eq!(s.width, 4000);
     assert_eq!(s.height, 41);
     assert_eq!(s.clipboard_max_entries, 10_000);
-    assert_eq!(s.enable_shadow, d.enable_shadow);
     assert!((s.opacity - d.opacity).abs() < f64::EPSILON);
     assert_eq!(s.language, "en");
     assert_eq!(s.pill_animate, d.pill_animate);
@@ -191,22 +189,11 @@ fn first_difference(a: &NotchSettings, b: &NotchSettings) -> String {
         .join("; ")
 }
 
-#[test]
-fn a_recording_quality_in_other_case_keeps_its_meaning() {
-    let loaded = |quality: &str| {
-        let mut doc = default_doc();
-        doc.insert("RecordingQuality".to_owned(), json!(quality));
-        load(&Value::Object(doc).to_string()).unwrap().recording_quality
-    };
-    assert_eq!(loaded(" High "), "high");
-    assert_eq!(loaded("LOW"), "low");
-    assert_eq!(loaded("ultra"), "medium");
-}
 
 #[test]
 fn a_trimmed_tab_list_survives_reload_and_an_old_default_is_upgraded_once() {
-    const NINE: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery";
-    // The user unticks LocalSend from the defaults: the list now reads like the older 9-tab default.
+    const NINE: &str = "Media,Secondary,Timer,AudioMixer,AiUsage,Controls,Notes,Battery";
+    // The user unticks LocalSend from the defaults: the list now reads like the older 8-tab default.
     let mut s = NotchSettings::default();
     NINE.clone_into(&mut s.visible_nav_tabs);
     let raw = s.to_protected_json_string(&XorProtector, true).expect("save");

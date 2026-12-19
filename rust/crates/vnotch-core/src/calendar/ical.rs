@@ -311,6 +311,8 @@ pub(super) struct Event {
     pub(super) uid: String,
     pub(super) title: String,
     pub(super) location: String,
+    /// Teams, Zoom or Meet join link from the event, when it has one.
+    pub(super) join_url: Option<String>,
     start: Moment,
     /// Zone `start` is read in; the local zone for all-day events.
     pub(super) zone: Zone,
@@ -415,6 +417,16 @@ impl Event {
             }
         }
         let text = |n: &str| find(n).map_or_else(String::new, |p| unescape(&p.value));
+        let join_url = [
+            "URL",
+            "CONFERENCE",
+            "X-GOOGLE-CONFERENCE",
+            "X-MICROSOFT-SKYPETEAMSMEETINGURL",
+            "LOCATION",
+            "DESCRIPTION",
+        ]
+        .iter()
+        .find_map(|name| find(name).and_then(|p| super::meeting_link(&unescape(&p.value))));
         let uid = find("UID")
             .map(|p| p.value.trim().to_owned())
             .filter(|u| !u.is_empty());
@@ -422,6 +434,7 @@ impl Event {
             uid: uid.unwrap_or_else(|| format!("no-uid-{index}")),
             title: text("SUMMARY"),
             location: text("LOCATION"),
+            join_url,
             rdates: moments("RDATE"),
             rid: find("RECURRENCE-ID").and_then(|p| parse_moment(p, ctx)),
             cancelled: find("STATUS")

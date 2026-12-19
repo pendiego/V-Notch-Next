@@ -1,4 +1,4 @@
-//! The Controls page on Slint: four tiles (Wi-Fi, Bluetooth, dark theme, battery), a system strip, the brightness of
+//! The Controls page on Slint: six tiles (Wi-Fi, Bluetooth, dark theme, battery, keep awake, always on top), a system strip, the brightness of
 //! each external monitor or an open list of networks / paired devices, and four power buttons.
 //!
 //! The layout lives in `ui/notch/pages/controls.slint`; hover is Slint's. The readings, their texts and the
@@ -20,12 +20,13 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use vnotch_core::platform::shell_state::NotchView;
+use crate::controls::pin;
 use vnotch_core::power::battery::BatterySnapshot;
 
 use super::{NotchPage, PageCx};
 use crate::controls::brightness::Display;
 use crate::controls::confirm::{Confirm, Press};
-use crate::controls::feed::{Command, Feed, List, Snapshot};
+use crate::controls::feed::{Command, Feed, List, Secret, Snapshot};
 use crate::controls::stats::format_rate;
 use crate::easing::now_ms;
 use crate::notch_ui::bridge::{FrameRequest, Wake};
@@ -53,7 +54,14 @@ const MAX_DISPLAYS: usize = 4;
 /// The power buttons in screen order.
 const POWERS: [Power; 4] = [Power::Lock, Power::Sleep, Power::Restart, Power::Shutdown];
 /// The tiles in screen order.
-const TILES: [Tile; 4] = [Tile::Wifi, Tile::Bluetooth, Tile::Dark, Tile::Battery];
+const TILES: [Tile; 6] = [
+    Tile::Wifi,
+    Tile::Bluetooth,
+    Tile::Dark,
+    Tile::Battery,
+    Tile::KeepAwake,
+    Tile::AlwaysOnTop,
+];
 
 /// A glyph path drawn over its whole `side` canvas (the board's `canvas_icon`): the page scales the canvas to the box.
 fn glyph_of(commands: &str, side: f32) -> ControlsGlyph {
@@ -114,7 +122,7 @@ const fn list_id(tile: Tile) -> i32 {
     match tile {
         Tile::Wifi => 1,
         Tile::Bluetooth => 2,
-        Tile::Dark | Tile::Battery => 0,
+        Tile::Dark | Tile::Battery | Tile::KeepAwake | Tile::AlwaysOnTop => 0,
     }
 }
 
@@ -123,7 +131,7 @@ fn tile_clickable(tile: Tile, snap: &Snapshot) -> bool {
     match tile {
         Tile::Wifi => !snap.wifi_missing,
         Tile::Bluetooth => !snap.bluetooth_missing,
-        Tile::Dark => true,
+        Tile::Dark | Tile::KeepAwake | Tile::AlwaysOnTop => true,
         Tile::Battery => false,
     }
 }
@@ -134,6 +142,8 @@ fn tile_glyph(tile: Tile, battery: &BatterySnapshot) -> ControlsGlyph {
         Tile::Wifi => wifi_glyph(),
         Tile::Bluetooth => bluetooth_glyph(),
         Tile::Dark => moon_glyph(),
+        Tile::KeepAwake => glyph_of(glyph::COFFEE, 24.0),
+        Tile::AlwaysOnTop => glyph_of(glyph::PUSH_PIN, 24.0),
         Tile::Battery => glyph_of(
             level_icon(&BatteryRow {
                 name: String::new(),
@@ -218,10 +228,13 @@ fn rows(snap: &Snapshot, list: List) -> Vec<ControlsRow> {
     (0..row_count(snap, Some(list)))
         .map(|index| {
             let (name, detail, connected) = row_text(snap, list, index);
+            let secured = list == List::Wifi
+                && snap.networks.get(index).is_some_and(|network| network.secured);
             ControlsRow {
                 name: name.into(),
                 detail: detail.into(),
                 connected,
+                secured,
             }
         })
         .collect()
@@ -255,6 +268,7 @@ struct Key {
     armed: Option<Power>,
     battery: (bool, i32, bool, bool),
     accent: (u8, u8, u8),
+    password_row: i32,
 }
 
 /// State the callbacks and the watchdog share with the page.
@@ -268,6 +282,10 @@ struct Inner {
     last_sync: Cell<Option<Instant>>,
     /// The monitor and percent last sent by the drag in progress, so a held pointer writes each value once.
     last_brightness: Cell<Option<(i32, i32)>>,
+    /// The Wi-Fi row whose password field is open, or `-1`.
+    password_row: Cell<i32>,
+    /// The typed password; never logged or pushed into a snapshot.
+    password: RefCell<String>,
 }
 
 impl Inner {
@@ -296,6 +314,8 @@ impl Inner {
         self.list.set(None);
         self.confirm.borrow_mut().disarm();
         self.last_brightness.set(None);
+        self.password_row.set(-1);
+        crate::controls::wipe_string(&mut self.password.borrow_mut());
         self.apply(false);
         self.frames.request();
     }
@@ -323,6 +343,10 @@ impl Inner {
             Tile::Dark => self
                 .feed
                 .send(Command::DarkTheme(!snap.dark.unwrap_or(false))),
+            Tile::KeepAwake => self.feed.send(Command::KeepAwake(!snap.keep_awake)),
+            Tile::AlwaysOnTop => self
+                .feed
+                .send(Command::TogglePin(pin::foreground_target().unwrap_or(0))),
             Tile::Battery => {}
         }
         self.frames.request();
@@ -364,9 +388,55 @@ impl Inner {
         };
         if snap.ssid.as_deref() == Some(network.name.as_str()) {
             self.feed.send(Command::DisconnectWifi);
-        } else {
+        } else if network.saved {
             self.feed.send(Command::ConnectWifi(network.name.clone()));
+        } else if matches!(
+            network.auth,
+            crate::controls::wlan::Auth::Open | crate::controls::wlan::Auth::Unsupported
+        ) {
+            self.feed.send(Command::ConnectNew(
+                network.name.clone(),
+                Secret::new(String::new()),
+            ));
+        } else {
+            self.password.replace(String::new());
+            self.password_row.set(index);
         }
+        self.frames.request();
+    }
+
+    /// Stores the password typed in the open field.
+    fn edit_password(&self, text: &str) {
+        let mut password = self.password.borrow_mut();
+        crate::controls::wipe_string(&mut password);
+        password.push_str(text);
+    }
+
+    /// Sends the password for the open row and closes the field.
+    fn accept_password(&self) {
+        let row = self.password_row.get();
+        let mut password = self.password.borrow_mut();
+        if let Some(network) = usize::try_from(row)
+            .ok()
+            .and_then(|index| self.snapshot().networks.get(index).cloned())
+            && !password.is_empty()
+        {
+            let secret = Secret::new(password.clone());
+            crate::controls::wipe_string(&mut password);
+            self.feed
+                .send(Command::ConnectNew(network.name, secret));
+        } else {
+            crate::controls::wipe_string(&mut password);
+        }
+        drop(password);
+        self.password_row.set(-1);
+        self.frames.request();
+    }
+
+    /// Closes the password field and wipes the typed text.
+    fn cancel_password(&self) {
+        self.password_row.set(-1);
+        crate::controls::wipe_string(&mut self.password.borrow_mut());
         self.frames.request();
     }
 
@@ -444,6 +514,8 @@ impl NotchPage for Controls {
             told: Cell::new((false, None)),
             last_sync: Cell::new(None),
             last_brightness: Cell::new(None),
+            password_row: Cell::new(-1),
+            password: RefCell::new(String::new()),
         });
         if fixture().is_some_and(|f| f.armed) {
             inner.confirm.borrow_mut().press(Power::Restart, now_ms());
@@ -461,7 +533,22 @@ impl NotchPage for Controls {
         bridge.on_brightness(move |index, percent| i.set_brightness(index, percent));
         let i = Rc::clone(&inner);
         bridge.on_brightness_released(move || i.last_brightness.set(None));
+        let i = Rc::clone(&inner);
+        bridge.on_password_edited(move |text| i.edit_password(&text));
+        let i = Rc::clone(&inner);
+        bridge.on_password_accepted(move || i.accept_password());
+        let i = Rc::clone(&inner);
+        bridge.on_password_cancelled(move || i.cancel_password());
+        bridge.set_password_row(-1);
+        bridge.set_wifi_password_hint(i18n::tr("controls.wifiPassword").into());
+        bridge.set_wifi_connect_label(i18n::tr("controls.wifiConnect").into());
         self.inner = Some(inner);
+    }
+
+    fn wants_keys(&self) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.password_row.get() >= 0)
     }
 
     fn sync(&mut self, cx: &PageCx<'_>, now: Instant) -> Wake {
@@ -493,9 +580,16 @@ impl NotchPage for Controls {
                 self.battery.is_plugged_in,
             ),
             accent: (accent.0, accent.1, accent.2),
+            password_row: inner.password_row.get(),
         };
         if self.pushed != Some(key) {
-            push(cx, &inner.snapshot(), &self.battery, key);
+            push(
+                cx,
+                &inner.snapshot(),
+                &self.battery,
+                key,
+                &inner.password.borrow(),
+            );
             self.pushed = Some(key);
         }
         Wake::After(POLL)
@@ -526,8 +620,16 @@ impl Controls {
 }
 
 /// Pushes `snap` and `battery` to the page's bridge.
-fn push(cx: &PageCx<'_>, snap: &Snapshot, battery: &BatterySnapshot, key: Key) {
+fn push(
+    cx: &PageCx<'_>,
+    snap: &Snapshot,
+    battery: &BatterySnapshot,
+    key: Key,
+    password: &str,
+) {
     let bridge = cx.ui.global::<ControlsBridge<'_>>();
+    bridge.set_password_row(key.password_row);
+    bridge.set_wifi_password(password.into());
     if let Some(model) = super::put_rows(&bridge.get_tiles(), tiles(snap, battery, key.list)) {
         bridge.set_tiles(model);
     }
@@ -575,10 +677,13 @@ impl Fixture {
     #[allow(clippy::too_many_lines, reason = "one sample value per line")]
     fn snapshot(self) -> Snapshot {
         use crate::controls::bluetooth::Device;
-        use crate::controls::netsh::Network;
+        use crate::controls::wlan::Network;
         let network = |name: &str, signal| Network {
             name: name.to_owned(),
             signal,
+            secured: true,
+            saved: false,
+            auth: crate::controls::wlan::Auth::Wpa2Psk,
         };
         Snapshot {
             wifi_on: Some(true),
@@ -680,10 +785,11 @@ mod tests {
         .snapshot();
         let battery = BatterySnapshot::default();
         let t = tiles(&snap, &battery, Some(List::Bluetooth));
-        assert_eq!(t.len(), 4);
+        assert_eq!(t.len(), 6);
         assert!(t[0].on && t[0].clickable && t[0].vpn && !t[0].list_open);
         assert!(t[1].list_open);
         assert!(!t[3].clickable && t[3].glyph.commands == icon_data::BAT_WARNING);
+        assert!(t[4].clickable && t[5].clickable);
     }
 
     #[test]
@@ -721,9 +827,12 @@ mod tests {
     fn rows_stop_at_the_list_cap() {
         let snap = Snapshot {
             networks: (0..9)
-                .map(|i| crate::controls::netsh::Network {
+                .map(|i| crate::controls::wlan::Network {
                     name: format!("n{i}"),
                     signal: None,
+                    secured: false,
+                    saved: false,
+                    auth: crate::controls::wlan::Auth::Open,
                 })
                 .collect(),
             ..Snapshot::default()

@@ -35,7 +35,7 @@ const ART_SIZE: f32 = 102.0;
 const GLOW_MARGIN: f32 = 14.0;
 pub(crate) const GLOW_INNER: f32 = ART_SIZE / (ART_SIZE + 2.0 * GLOW_MARGIN);
 
-const PIN_PATH: &str = "M4.47,10.02 Q4.25,9.8 4.25,9.48 Q4.25,9.18 4.47,8.95 L6.17,7.26 Q6.42,7.01 6.77,7.04 L10.17,7.39 L14.59,2.19 Q14.6,2.16 14.63,2.14 Q14.85,1.92 15.16,1.92 Q15.47,1.92 15.69,2.14 L21.54,7.99 Q21.56,8.01 21.58,8.04 Q21.78,8.27 21.75,8.58 Q21.73,8.89 21.49,9.09 L16.28,13.51 L16.64,16.9 Q16.67,17.26 16.42,17.51 L14.72,19.21 Q14.5,19.43 14.19,19.43 Q13.88,19.43 13.66,19.21 L9.76,15.3 L3.53,21.53 Q3.31,21.75 3,21.75 Q2.69,21.75 2.47,21.53 Q2.25,21.31 2.25,21 Q2.25,20.69 2.47,20.47 L8.7,14.24 Z";
+const PIN_PATH: &str = "m235.32 81.37l-60.69-60.68a16 16 0 0 0-22.63 0l-53.63 53.8c-10.66-3.34-35-7.37-60.4 13.14a16 16 0 0 0-1.29 23.78L85 159.71l-42.66 42.63a8 8 0 0 0 11.32 11.32L96.29 171l48.29 48.29A16 16 0 0 0 155.9 224h1.13a15.93 15.93 0 0 0 11.64-6.33c19.64-26.1 17.75-47.32 13.19-60L235.33 104a16 16 0 0 0-.01-22.63M224 92.69l-57.27 57.46a8 8 0 0 0-1.49 9.22c9.46 18.93-1.8 38.59-9.34 48.62L48 100.08c12.08-9.74 23.64-12.31 32.48-12.31A40.1 40.1 0 0 1 96.81 91a8 8 0 0 0 9.25-1.51L163.32 32L224 92.68Z";
 const PIN_IN_MS: f64 = 240.0;
 const PIN_OUT_MS: f64 = 160.0;
 
@@ -228,9 +228,9 @@ pub(crate) fn draw_pin_badge(
     let t = ((edge_dip - 22.0) / 80.0).clamp(0.0, 1.0);
     let diameter = 12.0 + 6.0 * t;
     let offset = (2.0 + t) * s;
-    let scale = (0.8 + 0.2 * reveal) * (diameter / 24.0) * s;
+    let scale = (0.8 + 0.2 * reveal) * (diameter / 256.0) * s;
     let angle = 35.0 - 12.0 * (1.0 - reveal);
-    let matrix = super::canvas::shim::Matrix3x2::translation(-12.0, -12.0)
+    let matrix = super::canvas::shim::Matrix3x2::translation(-128.0, -128.0)
         * super::canvas::shim::Matrix3x2::scale(scale, scale)
         * super::canvas::shim::Matrix3x2::rotation(angle)
         * super::canvas::shim::Matrix3x2::translation(right - offset, bottom - offset);

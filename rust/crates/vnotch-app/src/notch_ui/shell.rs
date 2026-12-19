@@ -504,9 +504,14 @@ impl Shell {
             && self.pill.sensors().press_battery(x, y, self.page_width())
     }
 
-    /// Whether the folded pill's recording Stop button is at pill point `p`, and stops the recording if so.
+    /// Whether the folded pill's voice Stop or Cancel button is at pill point `p`, and stops or cancels dictation.
     pub(crate) fn click_recording((x, y): (f32, f32), size: (f32, f32)) -> bool {
         crate::widgets::recording_glance::click_stop(x, y, size)
+    }
+
+    /// Handles a press at `(x, y)` in a pill of `size` (DIPs): the meeting mic disc toggles the input mute.
+    pub(crate) fn click_meeting((x, y): (f32, f32), size: (f32, f32)) -> bool {
+        crate::widgets::meeting_glance::click_mute(x, y, size)
     }
 
     /// Whether a press on the compact artwork keeps the notch folded: gesture controls on and media playing.
@@ -594,7 +599,7 @@ impl Shell {
         self.overlays.suppress_compact_wheel();
     }
 
-    /// Whether a recording, music or timer keeps the folded notch from idling away.
+    /// Whether dictation, music or a timer keeps the folded notch from idling away.
     pub(crate) fn keeps_awake(&self) -> bool {
         self.pill.keeps_awake()
     }

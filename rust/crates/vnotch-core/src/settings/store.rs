@@ -149,7 +149,6 @@ pub fn to_perf_preset_state(settings: &NotchSettings) -> PerfPresetState {
         enable_subject_blur: settings.enable_subject_blur,
         enable_smart_crop: settings.enable_smart_crop,
         show_media_art_background: settings.show_media_art_background,
-        enable_shadow: settings.enable_shadow,
         is_liquid_glass,
         use_gpu_refraction: settings.liquid_glass.use_gpu_refraction,
         use_ultimate_gpu: settings.liquid_glass.use_ultimate_gpu,
@@ -167,7 +166,6 @@ pub fn apply_perf_preset_state(state: PerfPresetState, target: &mut NotchSetting
     target.enable_subject_blur = state.enable_subject_blur;
     target.enable_smart_crop = state.enable_smart_crop;
     target.show_media_art_background = state.show_media_art_background;
-    target.enable_shadow = state.enable_shadow;
     if !state.is_liquid_glass {
         "default".clone_into(&mut target.notch_style);
     }

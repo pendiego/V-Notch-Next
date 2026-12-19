@@ -53,8 +53,6 @@ pub const CMD_RESET: usize = 1010;
 pub const CMD_RESTART: usize = 1012;
 /// Menu command id that turns Invisible mode on or off.
 pub const CMD_INVISIBLE: usize = 1011;
-/// Menu command id that starts or stops a screen recording.
-pub const CMD_RECORD: usize = 1013;
 /// Command id that flips "Hide over full-screen programs" (the Spotlight action; not in the tray menu).
 pub const CMD_HIDE_FULLSCREEN: usize = 1020;
 

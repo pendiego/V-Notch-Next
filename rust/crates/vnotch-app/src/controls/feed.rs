@@ -15,7 +15,9 @@ use windows::Devices::Radios::RadioKind;
 #[cfg(not(windows))]
 use super::radio::RadioKind;
 
-use super::{bluetooth, brightness, netsh, power, radio, stats, theme, vpn};
+use super::{
+    bluetooth, brightness, keep_awake, netsh, pin, power, radio, stats, theme, vpn, wlan,
+};
 
 /// How often the worker wakes while the page is on screen, for the metrics.
 const POLL: Duration = Duration::from_secs(1);
@@ -35,6 +37,36 @@ pub enum List {
     Bluetooth,
 }
 
+/// A Wi-Fi password. Debug prints `***`; drop wipes it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// Wraps a password, taking ownership of the copy to wipe.
+    #[must_use]
+    pub fn new(password: String) -> Self {
+        Self(password)
+    }
+
+    /// The password for a WLAN call that does not keep it.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        super::wipe_string(&mut self.0);
+    }
+}
+
 /// A request from the page, run by the worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -44,8 +76,14 @@ pub enum Command {
     BluetoothRadio(bool),
     /// Switch the app and system theme to dark (`true`) or light.
     DarkTheme(bool),
+    /// Turn keep awake on or off.
+    KeepAwake(bool),
+    /// Toggle always on top for the window with this raw `HWND`.
+    TogglePin(isize),
     /// Join the network named `ssid`.
     ConnectWifi(String),
+    /// Join `ssid` with `password` using a temporary profile.
+    ConnectNew(String, Secret),
     /// Leave the current Wi-Fi network.
     DisconnectWifi,
     /// Set the monitor `key` to `percent` of its brightness range.
@@ -77,7 +115,7 @@ pub struct Snapshot {
     /// The network the adapter is joined to.
     pub ssid: Option<String>,
     /// The visible networks, when the Wi-Fi list is open.
-    pub networks: Vec<netsh::Network>,
+    pub networks: Vec<wlan::Network>,
     /// Whether the Bluetooth radio is on, or `None` when it cannot be read.
     pub bluetooth_on: Option<bool>,
     /// Whether the machine has no Bluetooth adapter at all (Windows lists no Bluetooth radio).
@@ -90,6 +128,10 @@ pub struct Snapshot {
     pub displays: Vec<brightness::Display>,
     /// The name of the active VPN or remote-access connection.
     pub vpn: Option<String>,
+    /// Whether keep awake is on.
+    pub keep_awake: bool,
+    /// Title of the window pinned always on top, `None` when none is pinned.
+    pub pinned_title: Option<String>,
     /// The latest CPU, memory, GPU and network readings.
     pub metrics: stats::Metrics,
     /// The i18n key of the last action that failed; cleared when that action next succeeds.
@@ -238,6 +280,8 @@ struct Worker {
     list_shown: Option<List>,
     /// The radio readings last logged, so a change is logged once.
     radios_seen: Option<(radio::Reading, radio::Reading)>,
+    /// The window this worker pinned, if any.
+    pinned: Option<pin::Pinned>,
 }
 
 /// Whether a read last done at `at` is due again after `every`.
@@ -260,7 +304,38 @@ impl Worker {
             Command::DarkTheme(dark) => {
                 self.report("controls.error.theme", theme::write_dark(dark));
             }
+            Command::KeepAwake(on) => {
+                let result = keep_awake::set(on);
+                if result.is_ok() {
+                    self.snap.keep_awake = on;
+                }
+                self.report("controls.error.keepAwake", result);
+            }
+            Command::TogglePin(target) => match pin::toggle(&self.pinned, target) {
+                Ok(next) => {
+                    self.snap.pinned_title = next.as_ref().map(|pinned| pinned.title.clone());
+                    self.pinned = next;
+                    if self.snap.error == Some("controls.error.pin") {
+                        self.snap.error = None;
+                    }
+                }
+                Err(message) => self.report("controls.error.pin", Err(message)),
+            },
             Command::ConnectWifi(ssid) => self.report("controls.error.wifi", netsh::connect(&ssid)),
+            Command::ConnectNew(ssid, secret) => {
+                let auth = self
+                    .snap
+                    .networks
+                    .iter()
+                    .find(|network| network.name == ssid)
+                    .map_or(wlan::Auth::Unsupported, |network| network.auth);
+                match wlan::connect_new(&ssid, secret.expose(), auth) {
+                    Err(message) if message == "controls.error.wifiEnterprise" => {
+                        self.report("controls.error.wifiEnterprise", Err(message));
+                    }
+                    result => self.report("controls.error.wifi", result),
+                }
+            }
             Command::DisconnectWifi => self.report("controls.error.wifi", netsh::disconnect()),
             Command::Brightness { key, percent } => self.brightness(&key, percent),
             Command::Lock => self.report("controls.error.power", power::lock()),
@@ -332,6 +407,10 @@ impl Worker {
                 &format!("radios wifi={wifi:?} bluetooth={bluetooth:?}"),
             );
         }
+        if self.pinned.as_ref().is_some_and(|pinned| !pinned.still_exists()) {
+            self.pinned = None;
+            self.snap.pinned_title = None;
+        }
         self.snap.battery_presence = crate::power::battery_presence();
         self.snap.dark = theme::read_dark();
         self.snap.displays = brightness::list();
@@ -351,7 +430,7 @@ impl Worker {
             return;
         }
         match list {
-            List::Wifi => self.snap.networks = netsh::networks(),
+            List::Wifi => self.snap.networks = wlan::networks(),
             List::Bluetooth => self.snap.devices = bluetooth::paired_devices(),
         }
         self.list_at = Some(Instant::now());

@@ -182,6 +182,16 @@ fn normalize_translation_languages(s: &mut NotchSettings, changed: &mut bool) {
 }
 
 fn normalize_text_policies(s: &mut NotchSettings, changed: &mut bool) {
+    let mode = s.clipboard_capture_mode.trim().to_ascii_lowercase();
+    let mode = if matches!(mode.as_str(), "off" | "text" | "media" | "all") {
+        mode
+    } else {
+        "all".to_owned()
+    };
+    if s.clipboard_capture_mode != mode {
+        s.clipboard_capture_mode = mode;
+        *changed = true;
+    }
     let norm_priority = normalize_process_priority(&s.process_priority);
     if s.process_priority != norm_priority {
         norm_priority.clone_into(&mut s.process_priority);

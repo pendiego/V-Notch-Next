@@ -4,26 +4,24 @@ use crate::error::VnCoreError;
 use crate::platform::geometry::round_to_i32_ties_even;
 
 /// Default comma-separated navigation tab order (the C# order, which the golden fixtures pin).
-pub const DEFAULT_NAV_TABS: &str = "Media,Secondary,Timer,AudioMixer,Camera,AiUsage";
+pub const DEFAULT_NAV_TABS: &str = "Media,Secondary,Timer,AudioMixer,AiUsage";
 
 /// Canonical supported navigation tab keys in default order (the C# set).
-pub const SUPPORTED_NAV_TAB_KEYS: [&str; 6] = [
+pub const SUPPORTED_NAV_TAB_KEYS: [&str; 5] = [
     "Media",
     "Secondary",
     "Timer",
     "AudioMixer",
-    "Camera",
     "AiUsage",
 ];
 
 /// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes, Battery, LocalSend,
 /// Calendar and Agents tabs, last. Calendar and Agents are opt-in: they are in no default tab list.
-pub const NAV_TAB_KEYS: [&str; 12] = [
+pub const NAV_TAB_KEYS: [&str; 11] = [
     "Media",
     "Secondary",
     "Timer",
     "AudioMixer",
-    "Camera",
     "AiUsage",
     "Controls",
     "Notes",

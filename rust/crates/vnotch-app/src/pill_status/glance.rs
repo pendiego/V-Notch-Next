@@ -22,8 +22,8 @@ fn recording() -> Color {
 }
 const LIVE: Color = Color(0x30, 0xD1, 0x58, 255);
 const INK: Color = Color(0xDD, 0xE5, 0xF5, 255);
-/// A padlock (Iconoir `lock`), on a 24 unit canvas.
-const LOCK: &str = "M16.75 11.25L17.4 11.25Q18.75 11.25 18.75 12.6L18.75 19.4Q18.75 20.75 17.4 20.75L6.6 20.75Q5.25 20.75 5.25 19.4L5.25 12.6Q5.25 11.25 6.6 11.25L7.25 11.25L7.25 8Q7.25 6.37 8.19 5.06Q9.5 3.25 12 3.25Q14.5 3.25 15.81 5.06Q16.75 6.37 16.75 8ZM6.75 12.75L6.75 19.25L17.25 19.25L17.25 12.75L6.75 12.75ZM8.75 11.25L15.25 11.25L15.25 8Q15.25 4.75 12 4.75Q8.75 4.75 8.75 8Z";
+/// A padlock, on a 256 unit canvas.
+const LOCK: &str = "M208 80h-32V56a48 48 0 0 0-96 0v24H48a16 16 0 0 0-16 16v112a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V96a16 16 0 0 0-16-16M96 56a32 32 0 0 1 64 0v24H96Zm112 152H48V96h160zm-68-56a12 12 0 1 1-12-12a12 12 0 0 1 12 12";
 
 /// The label a chip shows.
 #[must_use]
@@ -75,7 +75,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, chip: &Chip) -> Result<()> {
 fn icon(cx: &dyn Canvas, path: &str, center_x: f32, mid: f32) -> Result<()> {
     let size = ICON_DIP * cx.scale();
     let view = Viewbox {
-        canvas: (24.0, 24.0),
+        canvas: (256.0, 256.0),
         dest: (center_x - size / 2.0, mid - size / 2.0, size, size),
     };
     cx.icon_canvas(path, &view, INK)

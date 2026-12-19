@@ -100,3 +100,22 @@ Reference: the subsequently supplied `performance_bottlenecks_report.md`. Its re
 | 13. Settings | Fixed scalar P/Invoke overhead. Backup and persistence ordering are unchanged. |
 
 Targeted validation passed 75 existing cases, then 25 focused cases including new scalar differential and cascade lifetime checks. The final Release regression selection passed 451/451 cases without skips; these selections overlap. Logs are under `artifacts/ponytail-report-*.log`. Ponytail review checked bugs, safety, scale, targeted tests, speed/lean, and debt, with no remaining findings in these changed paths. This pass has no new shortcut ceiling; the five existing shortcut markers found in the source all include upgrade triggers. No app-wide FPS, RAM, or GPU improvement is inferred from static review alone.
+
+## Folded idle wakes (2026-12)
+
+The metro-notch review listed an idle-wake audit. Reading the folded notch's loops found these UI-thread and background wake sources:
+
+| Source | Period | Closed-state gate | Feeds that depend on it |
+| --- | --- | --- | --- |
+| `notch_ui/overlay/mod.rs` `wake()` fallback `Wake::After(POLL)` | 100 ms | None | Notifications, AI quota alerts and due reminders are read in `push()`; their producers do not request a frame themselves |
+| `notch_ui/pages/timer.rs` background ticker | 100 ms | Runs while folded by design (countdown on the pill) | Pill timer text and completion overlay |
+| `notch_ui/pages/clipboard/mod.rs` `HIDDEN_POLL` | 250 ms | Drains worker replies while the page is hidden | Clipboard store replies |
+| `clipboard_feed/capture.rs` capture/prune loop | 1 s | None | Clipboard capture |
+| `pill_status/mod.rs` chip worker | 500 ms | Setting only | Steam/download/VPN chips |
+| `m05/notify.rs` notification listener | 1.1 s | Setting only | System toast banners |
+| `ai_feed.rs` Antigravity and GitHub Copilot workers | 5 s loop, 300 s poll | Tracked + online + not paused | AI usage |
+| `ai_feed.rs` event pump | 2 s with Claude tracked, else 1 h | None | AI usage reports |
+
+Decision: leave `POLL` at 100 ms. The overlay poll is the delivery path for notifications, quota alerts and reminders (their producers do not wake the frame clock), so raising it to 500 ms would delay banners by up to 400 ms. The Timer and Clipboard timers are required by folded content. No behavior change was made in this pass.
+
+Measurement status: not measured on a Windows runtime in this pass (the work ran on the Linux VPS, which has no notch runtime). The baseline and gate from the plan stay open: run `vnotch.exe --notch-stats` for 120 s folded twice with PRs 1-8 in and compare Slint-thread CPU %. The 30 % gate and 150 ms volume-HUD check apply only if a future change alters a wake source.

@@ -1,18 +1,14 @@
 //! Transient notch banners: system notifications and the AI quota alerts turn the collapsed notch into a card for a
 //! few seconds.
 //!
-//! Follows `MainWindow.AppNotification*.cs` and the quota path of `MainWindow.AiUsage.cs`:
-//! - a system notification replaces the card on screen when the notch is free; one that arrives while the notch is
-//!   busy is dropped (C# `PresentAppNotificationBanner`);
+//! Based on `MainWindow.AppNotification*.cs` and `MainWindow.AiUsage.cs`:
 //! - quota alerts wait until the notch is free and no card is up or leaving, then all show in one card;
 //! - the dismiss timer pauses while the pointer is over the card or pressing it; the card can be clicked (a click on a
-//!   system notification also activates its app), right-clicked, or swiped sideways away;
-//! - every visual (card fade/slide, press nudge, hover tint, progress bar, swipe offset) is a keyframe motion with the
-//!   C# duration and easing.
+//!   system notification also activates its app), right-clicked, or swiped sideways away.
 //!
-//! This module owns the cards, their timers and their motions; `notch.rs` morphs the outline as [`Step`] asks and
-//! `widgets::banner_card` draws [`View`].
+//! The overlay draws [`View`] and morphs the outline in response to [`Step`].
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use vnotch_core::agents::card::{Action, Rect, Tone};
@@ -52,6 +48,8 @@ const QUOTA_MIN_WIDTH: f64 = 380.0;
 const QUOTA_ISLAND_RADIUS: f64 = 22.0;
 /// Extra travel of a swiped-away card past its drag offset.
 const SWIPE_TRAVEL: f64 = 80.0;
+const NOTICE_MAX_WAIT_MS: f64 = 30_000.0;
+const NOTICE_QUEUE_CAP: usize = 5;
 
 /// Notch shape a card needs, in DIPs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -138,13 +136,15 @@ pub struct AppNotice {
 pub struct AppCard {
     /// Application user model ID or executable path, for activation on click.
     pub app_id: String,
+    /// Sending app, omitted when absent or already shown as the title.
+    pub source: String,
     /// Title line as drawn.
     pub title: String,
     /// Body text as drawn.
     pub body: String,
     /// Avatar text (C# `ExtractInitials`).
     pub initials: String,
-    /// The sending app's logo, drawn as a badge on the avatar.
+    /// The sending app's logo, when available.
     pub logo: Option<Arc<RgbaIcon>>,
     /// Measured layout.
     pub layout: NoticeBox,
@@ -254,6 +254,10 @@ impl Card {
     /// Whether the card is an agent ask card.
     const fn is_agent(&self) -> bool {
         matches!(self.content, Content::Agent(_))
+    }
+
+    fn yields_to_notice(&self) -> bool {
+        !self.is_agent() && (self.is_quota() || !self.auto_dismiss)
     }
 
     /// The request an agent ask card answers.
@@ -506,11 +510,16 @@ pub struct Frame<'a> {
     pub measure: &'a dyn Measure,
 }
 
-/// Owner of the quota queue, the system notification options and the card on screen.
+struct PendingNotice {
+    notice: AppNotice,
+    arrived_ms: f64,
+}
+
 #[derive(Default)]
 pub struct Banners {
     current: Option<Current>,
     pending_alerts: Vec<AiQuotaAlert>,
+    pending_notices: VecDeque<PendingNotice>,
     options: NoticeOptions,
     activation: Option<String>,
     open: Option<CardAction>,
@@ -521,6 +530,11 @@ impl Banners {
     #[must_use]
     pub const fn is_active(&self) -> bool {
         self.current.is_some()
+    }
+
+    #[must_use]
+    pub fn has_pending_notices(&self) -> bool {
+        !self.pending_notices.is_empty()
     }
 
     /// Whether a card is on screen and not leaving, so it takes pointer input.
@@ -609,6 +623,9 @@ impl Banners {
         {
             self.current = None;
         }
+        self.queue_notices(frame.notices, now);
+        self.pending_notices
+            .retain(|pending| now - pending.arrived_ms < NOTICE_MAX_WAIT_MS);
         if let Some(step) = self.step_agent(frame.agent, now) {
             self.pending_alerts.extend(frame.alerts);
             return step;
@@ -623,10 +640,10 @@ impl Banners {
         }
         self.pending_alerts.extend(frame.alerts);
         if frame.gate.can_present
-            && !self.agent_card_showing()
-            && let Some(notice) = frame.notices.last()
+            && self.notice_may_take_over()
+            && let Some(pending) = self.pending_notices.pop_front()
         {
-            let card = app_card(notice, frame.geometry, frame.measure, self.options);
+            let card = app_card(&pending.notice, frame.geometry, frame.measure, self.options);
             return self.present(card, now);
         }
         if frame.gate.can_present && self.current.is_none() {
@@ -634,6 +651,24 @@ impl Banners {
                 self.step_pending_alerts(now, frame.now_unix_sec, (frame.geometry, frame.measure));
         }
         step
+    }
+
+    fn queue_notices(&mut self, notices: Vec<AppNotice>, now_ms: f64) {
+        for notice in notices {
+            while self.pending_notices.len() >= NOTICE_QUEUE_CAP {
+                self.pending_notices.pop_front();
+            }
+            self.pending_notices.push_back(PendingNotice {
+                notice,
+                arrived_ms: now_ms,
+            });
+        }
+    }
+
+    fn notice_may_take_over(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_none_or(|current| current.card.yields_to_notice())
     }
 
     /// The agent card's part of a step: presents the card for the front request, updates it in place when its
@@ -931,7 +966,7 @@ impl Current {
         self.feedback(now);
     }
 
-    /// `ScheduleAppNotificationDismiss`: runs the timer for the time left, the bar draining with it.
+    /// `ScheduleAppNotificationDismiss`: runs the timer for the time left.
     fn schedule(&mut self, now: f64) {
         if !self.card.auto_dismiss
             || self.hovered
@@ -958,7 +993,7 @@ impl Current {
         (left / total).clamp(0.0, 1.0)
     }
 
-    /// `PauseAppNotificationDismiss`: keeps the time left and freezes the bar where it is.
+    /// `PauseAppNotificationDismiss`: freezes the countdown.
     fn pause(&mut self, now: f64) {
         if let Some(deadline) = self.timer.deadline_ms.take() {
             self.timer.remaining_ms = (deadline - now).clamp(1.0, MAX_DISMISS_MS);
@@ -1078,8 +1113,7 @@ pub fn quota_card(alerts: &[AiQuotaAlert], geometry: Geometry, measure: &dyn Mea
     }
 }
 
-/// Card for one system notification (C# `PresentAppNotificationBanner` with `ApplyAppNotificationContent` and
-/// `ComputeBannerMetrics`).
+/// Builds the notification and its outline from the visible rows.
 #[must_use]
 pub fn app_card(
     notice: &AppNotice,
@@ -1088,20 +1122,24 @@ pub fn app_card(
     options: NoticeOptions,
 ) -> Card {
     let label = app_label(&notice.app_name);
-    let (title, body) = display_text(&label, &notice.title, &notice.body);
-    let metrics = app_metrics(&title, &body, &geometry, options);
-    let content_top = app_content_top(&geometry);
+    let title = notice.title.trim();
+    let title = if title.is_empty() { &label } else { title };
+    let body = notice.body.trim();
+    let has_source = !notice.app_name.trim().is_empty() && !eq_ignore_case(title, &label);
+    let metrics = app_metrics(title, body, &geometry, options);
+    let content_top = layout::NOTICE_MARGIN;
     let card_width = (metrics.width - layout::CARD_INSET).max(220.0);
-    let notice_box = layout::notice_box(measure, card_width, &body, options.auto_dismiss);
-    let height = metrics
-        .height
-        .max(content_top + notice_box.content_height + layout::NOTICE_BOTTOM_MARGIN);
-    let avatar = initials(&title, &label);
+    let notice_box = layout::notice_box(measure, card_width, body, has_source);
+    let height = geometry
+        .collapsed_height
+        .max(notice_box.row_height + 2.0 * layout::NOTICE_MARGIN);
+    let avatar = initials(title, &label);
     let content = Content::App(AppCard {
         app_id: notice.app_id.clone(),
         initials: avatar,
-        title,
-        body,
+        title: title.to_owned(),
+        source: if has_source { label } else { String::new() },
+        body: body.to_owned(),
         logo: notice.logo.clone(),
         layout: notice_box,
     });
@@ -1140,15 +1178,6 @@ fn app_metrics(
     })
 }
 
-/// Top of a system notification's content below the notch's top edge (C# `ApplyAppNotificationContent`).
-fn app_content_top(geometry: &Geometry) -> f64 {
-    if geometry.dynamic_island {
-        (geometry.collapsed_height * 0.55).max(18.0)
-    } else {
-        (geometry.collapsed_height - 6.0).max(26.0)
-    }
-}
-
 /// The name shown for a notification's app, or the generic `Notification` when it has none.
 fn app_label(app_name: &str) -> String {
     let name = app_name.trim();
@@ -1157,25 +1186,6 @@ fn app_label(app_name: &str) -> String {
     } else {
         name.to_owned()
     }
-}
-
-/// Title and body as C# shows them: with a body, the title (or the app name) above it; a lone title that is not
-/// the app's own name goes under the app name; otherwise the title alone.
-fn display_text(label: &str, title: &str, body: &str) -> (String, String) {
-    let title_or_label = || {
-        if title.trim().is_empty() {
-            label.to_owned()
-        } else {
-            title.to_owned()
-        }
-    };
-    if !body.trim().is_empty() {
-        return (title_or_label(), body.to_owned());
-    }
-    if !title.trim().is_empty() && !eq_ignore_case(title, label) {
-        return (label.to_owned(), title.to_owned());
-    }
-    (title_or_label(), String::new())
 }
 
 /// Rows of a quota card: `GroupBy(Provider, OrdinalIgnoreCase).SelectMany`, the first row of each provider
@@ -1229,26 +1239,95 @@ mod tests {
         assert!(!eq_ignore_case("Mail", "Mails"));
     }
 
+    fn notice(app: &str, title: &str, body: &str) -> AppNotice {
+        AppNotice {
+            app_id: "mail.exe".into(),
+            app_name: app.into(),
+            title: title.into(),
+            body: body.into(),
+            logo: None,
+            action: None,
+        }
+    }
+
+    fn options() -> NoticeOptions {
+        NoticeOptions {
+            expanded_width: 600.0,
+            duration_ms: 4_000,
+            ..NoticeOptions::default()
+        }
+    }
+
     #[test]
-    fn lone_title_moves_under_the_app_name_unless_it_is_the_app_name() {
+    fn title_stays_primary_and_only_distinct_apps_get_a_source_row() {
+        for (app, title, body, source, primary) in [
+            ("Slack", "Channel", "", "Slack", "Channel"),
+            (" École ", "ÉCOLE", "Hello", "", "ÉCOLE"),
+            ("Mail", "  ", "Hello", "", "Mail"),
+            ("", "Inbox", "Hello", "", "Inbox"),
+        ] {
+            let card = app_card(&notice(app, title, body), geometry(), &OneLine, options());
+            let Content::App(shown) = card.content else {
+                panic!("expected app notification");
+            };
+            assert_eq!(shown.source, source);
+            assert_eq!(shown.title, primary);
+            assert_eq!(shown.body, body);
+        }
+    }
+
+    #[test]
+    fn countdown_pauses_on_hover_and_takes_no_extra_space() {
+        let message = notice("Mail", "Inbox", " ");
+        let card = app_card(&message, geometry(), &OneLine, options());
+        let mut banners = Banners::default();
+        let shape = card.shape;
+        assert_eq!(shape.height, layout::NOTICE_ICON + 2.0 * shape.content_top);
+        banners.present(card, 0.0);
+        banners.set_hovered(true, 1_000.0);
         assert_eq!(
-            display_text("Slack", "Channel", ""),
-            ("Slack".to_owned(), "Channel".to_owned())
+            banners.visible(8_000.0).expect("hovered").progress,
+            Some(0.75)
         );
+        banners.set_hovered(false, 8_000.0);
         assert_eq!(
-            display_text("Slack", "slack", ""),
-            ("slack".to_owned(), String::new())
+            banners.visible(9_000.0).expect("resumed").progress,
+            Some(0.5)
         );
+
+        let persistent = NoticeOptions {
+            auto_dismiss: false,
+            ..options()
+        };
+        let card = app_card(&message, geometry(), &OneLine, persistent);
+        assert_eq!(card.shape, shape);
+        banners.present(card, 10_000.0);
         assert_eq!(
-            display_text("Mail", "Inbox", "Hello"),
-            ("Inbox".to_owned(), "Hello".to_owned())
+            banners.visible(11_000.0).expect("persistent").progress,
+            None
         );
     }
-}
 
-#[cfg(test)]
-mod agent_card_tests {
-    use super::*;
+    #[test]
+    fn click_activates_once_but_swipe_only_dismisses() {
+        let message = notice("Mail", "Inbox", "Hello");
+        for swipe in [false, true] {
+            let mut banners = Banners::default();
+            banners.present(app_card(&message, geometry(), &OneLine, options()), 0.0);
+            assert!(banners.pointer_down((20.0, 20.0), 100.0));
+            let end = if swipe { (220.0, 20.0) } else { (20.0, 20.0) };
+            if swipe {
+                assert!(banners.pointer_move(end, 150.0));
+            }
+            banners.pointer_up(end, 160.0);
+            assert!(!banners.is_interactive());
+            assert_eq!(
+                banners.take_activation().as_deref(),
+                (!swipe).then_some("mail.exe")
+            );
+            assert_eq!(banners.take_activation(), None);
+        }
+    }
 
     struct OneLine;
 
@@ -1316,6 +1395,108 @@ mod agent_card_tests {
             geometry: geometry(),
             measure: &measure,
         })
+    }
+
+    fn step_notices(
+        banners: &mut Banners,
+        notices: Vec<AppNotice>,
+        gate: Gate,
+        now_ms: f64,
+    ) -> Step {
+        let measure = OneLine;
+        banners.step(Frame {
+            now_ms,
+            now_unix_sec: 0,
+            gate,
+            alerts: Vec::new(),
+            notices,
+            agent: None,
+            geometry: geometry(),
+            measure: &measure,
+        })
+    }
+
+    fn shown_title(banners: &Banners, now_ms: f64) -> String {
+        let view = banners.visible(now_ms).expect("card on screen");
+        let Content::App(app) = &view.card.content else {
+            panic!("expected app notification");
+        };
+        app.title.clone()
+    }
+
+    #[test]
+    fn notices_queue_while_busy_and_show_oldest_first() {
+        let mut banners = Banners::default();
+        let closed = Gate {
+            can_present: false,
+            closed: true,
+        };
+        let open = Gate {
+            can_present: true,
+            closed: true,
+        };
+        assert_eq!(
+            step_notices(
+                &mut banners,
+                vec![notice("Mail", "First", ""), notice("Chat", "Second", "")],
+                closed,
+                0.0
+            ),
+            Step::Idle
+        );
+        assert!(banners.has_pending_notices());
+        assert!(!banners.is_active());
+
+        let step = step_notices(&mut banners, Vec::new(), open, 500.0);
+        assert!(matches!(step, Step::Morph(_)));
+        assert_eq!(shown_title(&banners, 500.0), "First");
+
+        step_notices(
+            &mut banners,
+            vec![notice("Mail", "Third", "")],
+            open,
+            1_000.0,
+        );
+        assert_eq!(shown_title(&banners, 1_000.0), "First");
+        assert!(banners.has_pending_notices());
+
+        banners.dismiss(1_500.0);
+        let leaving = Gate {
+            can_present: false,
+            closed: false,
+        };
+        step_notices(&mut banners, Vec::new(), leaving, 1_600.0);
+        let step = step_notices(&mut banners, Vec::new(), open, 1_800.0);
+        assert!(matches!(step, Step::Morph(_)));
+        assert_eq!(shown_title(&banners, 1_800.0), "Second");
+    }
+
+    #[test]
+    fn queued_notices_expire_after_the_wait_limit_and_keep_the_newest() {
+        let mut banners = Banners::default();
+        let closed = Gate {
+            can_present: false,
+            closed: true,
+        };
+        let open = Gate {
+            can_present: true,
+            closed: true,
+        };
+        step_notices(&mut banners, vec![notice("Mail", "Old", "")], closed, 0.0);
+        assert_eq!(
+            step_notices(&mut banners, Vec::new(), open, NOTICE_MAX_WAIT_MS + 1.0),
+            Step::Idle
+        );
+        assert!(!banners.is_active());
+        assert!(!banners.has_pending_notices());
+
+        let burst = (0..=NOTICE_QUEUE_CAP)
+            .map(|i| notice("Mail", &format!("Msg {i}"), ""))
+            .collect();
+        step_notices(&mut banners, burst, closed, 40_000.0);
+        let step = step_notices(&mut banners, Vec::new(), open, 40_100.0);
+        assert!(matches!(step, Step::Morph(_)));
+        assert_eq!(shown_title(&banners, 40_100.0), "Msg 1");
     }
 
     #[test]

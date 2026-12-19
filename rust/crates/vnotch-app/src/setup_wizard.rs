@@ -158,7 +158,7 @@ fn page_index(key: &str) -> std::result::Result<usize, String> {
 /// Docs installed next to the staged `V-Notch.exe`, embedded so a standalone setup exe (no files
 /// beside it) installs the same set as the portable zip and keeps an upgrade from pruning them. The
 /// legal texts keep the repository's `docs/` layout so their relative links resolve.
-const PAYLOAD_DOCS: [(&str, &[u8]); 15] = [
+const PAYLOAD_DOCS: [(&str, &[u8]); 14] = [
     ("LICENSE", include_bytes!("../../../../LICENSE")),
     ("NOTICE", include_bytes!("../../../../NOTICE")),
     ("README.md", include_bytes!("../../../../README.md")),
@@ -170,7 +170,6 @@ const PAYLOAD_DOCS: [(&str, &[u8]); 15] = [
     ("docs/TERMS_OF_SERVICE_PT.md", include_bytes!("../../../../docs/TERMS_OF_SERVICE_PT.md")),
     ("docs/TERMS_OF_SERVICE_VI.md", include_bytes!("../../../../docs/TERMS_OF_SERVICE_VI.md")),
     ("docs/wireless-protocol-sources.md", include_bytes!("../../../../docs/wireless-protocol-sources.md")),
-    ("docs/licenses/Iconoir-MIT.txt", include_bytes!("../../../../docs/licenses/Iconoir-MIT.txt")),
     ("docs/licenses/Lucide-ISC.txt", include_bytes!("../../../../docs/licenses/Lucide-ISC.txt")),
     ("docs/licenses/PhosphorIcons-MIT.txt", include_bytes!("../../../../docs/licenses/PhosphorIcons-MIT.txt")),
     ("docs/licenses/RUST_CRATES.txt", include_bytes!("../../../../docs/licenses/RUST_CRATES.txt")),

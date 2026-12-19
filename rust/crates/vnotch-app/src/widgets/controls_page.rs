@@ -1,4 +1,4 @@
-//! The Controls page: four tiles (Wi-Fi, Bluetooth, dark theme, battery), a system strip (CPU, memory, GPU, network), the
+//! The Controls page: six tiles (Wi-Fi, Bluetooth, dark theme, battery, keep awake, always on top), a system strip (CPU, memory, GPU, network), the
 //! brightness of each external monitor, an optional list of Wi-Fi networks or paired devices, and four power buttons.
 //!
 //! The layout is one pure pass over [`Rect`]s in DIPs from the notch's top-left corner. Drawing, hit tests and the
@@ -15,7 +15,7 @@ pub const PAGE_HEIGHT: f64 = super::notch_chrome::LARGE;
 
 const LIST_ROWS: usize = 4;
 
-/// One of the four tiles.
+/// One of the six tiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tile {
     /// Wi-Fi: toggles the radio; its list button opens the networks.
@@ -26,6 +26,10 @@ pub enum Tile {
     Dark,
     /// Battery: shows the charge, takes no clicks.
     Battery,
+    /// Keep awake: stops sleep and screen-off while on.
+    KeepAwake,
+    /// Always on top: pins the focused window, unpins it on the next press.
+    AlwaysOnTop,
 }
 
 /// One of the four power buttons.
@@ -128,6 +132,18 @@ pub(crate) fn tile_text(
             ),
             false,
         ),
+        Tile::KeepAwake => (
+            "controls.keepAwake",
+            on_off(Some(snap.keep_awake)),
+            snap.keep_awake,
+        ),
+        Tile::AlwaysOnTop => (
+            "controls.alwaysOnTop",
+            snap.pinned_title
+                .clone()
+                .unwrap_or_else(|| i18n::tr("controls.pinNone")),
+            snap.pinned_title.is_some(),
+        ),
     }
 }
 
@@ -167,7 +183,7 @@ fn battery_text(battery: &BatterySnapshot, absent: bool) -> String {
 mod tests {
     use super::{Power, Tile, battery_summary, row_count};
     use crate::controls::feed::{List, Snapshot};
-    use crate::controls::netsh::Network;
+    use crate::controls::wlan::{Auth, Network};
     use vnotch_core::power::battery::BatterySnapshot;
 
     #[test]
@@ -192,12 +208,35 @@ mod tests {
     }
 
     #[test]
+    fn keep_awake_and_pin_tiles_follow_the_snapshot() {
+        let battery = BatterySnapshot::default();
+        let off = Snapshot::default();
+        let awake = super::tile_text(Tile::KeepAwake, &off, &battery);
+        assert_eq!(awake, ("controls.keepAwake", crate::i18n::tr("controls.off"), false));
+        let pin_off = super::tile_text(Tile::AlwaysOnTop, &off, &battery);
+        assert_eq!(pin_off.1, crate::i18n::tr("controls.pinNone"));
+        assert!(!pin_off.2);
+        let on = Snapshot {
+            keep_awake: true,
+            pinned_title: Some("Notepad".to_owned()),
+            ..Snapshot::default()
+        };
+        assert!(super::tile_text(Tile::KeepAwake, &on, &battery).2);
+        let pin_on = super::tile_text(Tile::AlwaysOnTop, &on, &battery);
+        assert_eq!(pin_on.1, "Notepad");
+        assert!(pin_on.2);
+    }
+
+    #[test]
     fn row_count_is_capped_and_follows_the_list() {
         let snap = Snapshot {
             networks: (0..9)
                 .map(|i| Network {
                     name: format!("n{i}"),
                     signal: None,
+                    secured: false,
+                    saved: false,
+                    auth: Auth::Open,
                 })
                 .collect(),
             ..Snapshot::default()

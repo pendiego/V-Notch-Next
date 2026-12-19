@@ -27,7 +27,6 @@ use crate::theme;
 /// Sampling period of the computer load, in ms.
 const SAMPLE_MS: f64 = 1000.0;
 /// Stroke of the outlined icons, in pixels (as the reference's two-pixel strokes).
-const ICON_STROKE_PX: f32 = 1.8;
 /// How far the outlined icons sit below the centre line of the text beside them, in DIPs (as in the reference).
 const ICON_DROP_DIP: f32 = 0.6;
 /// How far the text sits below the centre line, in DIPs, and how far the timer's group sits left of the centre, as
@@ -38,13 +37,13 @@ const TIMER_SHIFT_DIP: f32 = -1.4;
 /// thick ring, so the hole is 16 px at 175 %).
 const RING_DIP: f32 = 14.9;
 const RING_PATH: &str = "M0,12 A12,12 0 1 0 24,12 A12,12 0 1 0 0,12 Z M4.6,12 A7.4,7.4 0 1 1 19.4,12 A7.4,7.4 0 1 1 4.6,12 Z";
-/// Iconoir stroke icons on a 24 unit canvas: the processor, the memory stick, the graphics card, the
-/// network arrows and the headphones.
-const CPU_PATH: &str = "M8,15.4 V8.6 C8,8.26863 8.26863,8 8.6,8 H15.4 C15.7314,8 16,8.26863 16,8.6 V15.4 C16,15.7314 15.7314,16 15.4,16 H8.6 C8.26863,16 8,15.7314 8,15.4 Z M20,4.6 V19.4 C20,19.7314 19.7314,20 19.4,20 H4.6 C4.26863,20 4,19.7314 4,19.4 V4.6 C4,4.26863 4.26863,4 4.6,4 H19.4 C19.7314,4 20,4.26863 20,4.6 Z M17,4 V2 M12,4 V2 M7,4 V2 M7,20 V22 M12,20 V22 M17,20 V22 M20,17 H22 M20,12 H22 M20,7 H22 M4,17 H2 M4,12 H2 M4,7 H2";
-const RAM_PATH: &str = "M10,17.01 L10.01,16.9989 M6,17.01 L6.01,16.9989 M2,13 V20.4 C2,20.7314 2.26863,21 2.6,21 H21.4 C21.7314,21 22,20.7314 22,20.4 V13 M2,13 H22 M2,13 L4.87172,3.42759 C4.94786,3.1738 5.18145,3 5.44642,3 H18.5536 C18.8185,3 19.0521,3.1738 19.1283,3.42759 L22,13";
-const GPU_PATH: &str = "M13.5,9 L13.5,13 M13.5,15 L13.5,13 M13.5,13 L14.8706,11.4336 M17,9 L14.8706,11.4336 M14.8706,11.4336 L17,15 M9.5,9 L6.5,13.5 L10,13.5 L10,15 M2,18.4 V5.6 C2,5.26863 2.26863,5 2.6,5 H21.4 C21.7314,5 22,5.26863 22,5.6 V18.4 C22,18.7314 21.7314,19 21.4,19 H2.6 C2.26863,19 2,18.7314 2,18.4 Z";
-const NET_PATH: &str = "M17,20 V4 M17,4 L20,7 M17,4 L14,7 M7,4 V20 M7,20 L10,17 M7,20 L4,17";
-const HEADPHONES_PATH: &str = "M4,13.4998 L3.51493,13.6211 C2.62459,13.8437 2,14.6437 2,15.5614 V17.4383 C2,18.356 2.62459,19.156 3.51493,19.3786 L5.25448,19.8135 C5.63317,19.9081 6,19.6217 6,19.2314 V13.7683 C6,13.378 5.63317,13.0916 5.25448,13.1862 L4,13.4998 Z M4,13.4998 V13 C4,8.02944 7.58172,4 12,4 C16.4183,4 20,8.02944 20,13 V13.5 M20,13.5 L20.4851,13.6211 C21.3754,13.8437 22,14.6437 22,15.5614 V17.4383 C22,18.356 21.3754,19.156 20.4851,19.3786 L18.7455,19.8135 C18.3668,19.9081 18,19.6217 18,19.2314 V13.7683 C18,13.378 18.3668,13.0916 18.7455,13.1862 L20,13.5 Z";
+/// Phosphor icons: the processor, the memory stick, the graphics card, the network arrows and the
+/// headphones.
+const CPU_PATH: &str = "M152 96h-48a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8h48a8 8 0 0 0 8-8v-48a8 8 0 0 0-8-8m-8 48h-32v-32h32Zm88 0h-16v-32h16a8 8 0 0 0 0-16h-16V56a16 16 0 0 0-16-16h-40V24a8 8 0 0 0-16 0v16h-32V24a8 8 0 0 0-16 0v16H56a16 16 0 0 0-16 16v40H24a8 8 0 0 0 0 16h16v32H24a8 8 0 0 0 0 16h16v40a16 16 0 0 0 16 16h40v16a8 8 0 0 0 16 0v-16h32v16a8 8 0 0 0 16 0v-16h40a16 16 0 0 0 16-16v-40h16a8 8 0 0 0 0-16m-32 56H56V56h144z";
+const RAM_PATH: &str = "M232 56H24A16 16 0 0 0 8 72v128a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0V72a16 16 0 0 0-16-16M24 72h208v96H24Zm88 80a8 8 0 0 0 8-8V96a8 8 0 0 0-8-8H48a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8Zm-56-48h48v32H56Zm88 48h64a8 8 0 0 0 8-8V96a8 8 0 0 0-8-8h-64a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8m8-48h48v32h-48Z";
+const GPU_PATH: &str = "M232 48H16a8 8 0 0 0-8 8v152a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h16v16a8 8 0 0 0 16 0v-16h112a16 16 0 0 0 16-16V64a16 16 0 0 0-16-16m0 128H24V64h208Zm-56-16a40 40 0 1 0-40-40a40 40 0 0 0 40 40m-24-40a23.74 23.74 0 0 1 2.35-10.34l32 32A23.74 23.74 0 0 1 176 144a24 24 0 0 1-24-24m48 0a23.74 23.74 0 0 1-2.35 10.34l-32-32A23.74 23.74 0 0 1 176 96a24 24 0 0 1 24 24M80 160a40 40 0 1 0-40-40a40 40 0 0 0 40 40m-24-40a23.74 23.74 0 0 1 2.35-10.34l32 32A23.74 23.74 0 0 1 80 144a24 24 0 0 1-24-24m48 0a23.74 23.74 0 0 1-2.35 10.34l-32-32A23.74 23.74 0 0 1 80 96a24 24 0 0 1 24 24";
+const NET_PATH: &str = "m213.66 181.66l-32 32a8 8 0 0 1-11.32-11.32L188.69 184H48a8 8 0 0 1 0-16h140.69l-18.35-18.34a8 8 0 0 1 11.32-11.32l32 32a8 8 0 0 1 0 11.32m-139.32-64a8 8 0 0 0 11.32-11.32L67.31 88H208a8 8 0 0 0 0-16H67.31l18.35-18.34a8 8 0 0 0-11.32-11.32l-32 32a8 8 0 0 0 0 11.32Z";
+const HEADPHONES_PATH: &str = "M201.89 54.66A103.43 103.43 0 0 0 128.79 24H128A104 104 0 0 0 24 128v56a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-40a24 24 0 0 0-24-24H40.36A88 88 0 0 1 128 40h.67a87.71 87.71 0 0 1 87 80H192a24 24 0 0 0-24 24v40a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-56a103.4 103.4 0 0 0-30.11-73.34M64 136a8 8 0 0 1 8 8v40a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8v-48Zm152 48a8 8 0 0 1-8 8h-16a8 8 0 0 1-8-8v-40a8 8 0 0 1 8-8h24Z";
 /// Gaps between the parts of a row, in DIPs, measured from the reference sheet (ink to ink, less the bearings).
 const GLYPH_GAP: f32 = 7.0;
 const CLOCK_GAP: f32 = 14.4;
@@ -94,7 +93,7 @@ fn usage_track() -> Color {
 /// Gap after a provider's readout, and after a ring with no readout, in DIPs.
 const USAGE_GAP: f32 = 12.0;
 /// The sample the snapshot tool draws for the AI row: every provider's ring.
-const SAMPLE_RINGS: [(f64, [u8; 3], &str); 4] = [
+const SAMPLE_RINGS: [(f64, [u8; 3], &str); 5] = [
     (73.0, [0xFF, 0x5A, 0x1F], crate::icon_data::BRAND_CLAUDE),
     (21.0, [0x00, 0xD4, 0x91], crate::icon_data::BRAND_CODEX),
     (
@@ -106,6 +105,11 @@ const SAMPLE_RINGS: [(f64, [u8; 3], &str); 4] = [
         8.0,
         [0xCF, 0xCE, 0xCD],
         crate::icon_data::BRAND_OPENCODE,
+    ),
+    (
+        26.0,
+        [0x89, 0x57, 0xE5],
+        crate::icon_data::BRAND_COPILOT,
     ),
 ];
 
@@ -287,11 +291,7 @@ fn draw_piece(cx: &dyn Canvas, area: RectF, piece: &Piece<'_>, x: f32) -> Result
         Piece::Text(block) => cx.text_anchored(block, (x, mid + TEXT_DROP_DIP * s), Anchor::Left),
         Piece::Icon { path, size, ink } => {
             let (w, h) = (size.0 * s, size.1 * s);
-            cx.icon_stroke(
-                path,
-                (x, mid - h / 2.0 + ICON_DROP_DIP * s, w, h),
-                (ICON_STROKE_PX, *ink),
-            )
+            cx.icon(path, (x, mid - h / 2.0 + ICON_DROP_DIP * s, w, h), *ink)
         }
         Piece::Ring => {
             let d = RING_DIP * s;

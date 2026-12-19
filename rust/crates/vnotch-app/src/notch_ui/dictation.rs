@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use crate::speech::{self, Live, LivePhase};
-use crate::{i18n, recorder};
+use crate::{audio_common, i18n};
 
 /// Seconds the bars take to pulse once while the final transcription runs.
 const PULSE_SECS: f32 = 1.2;
@@ -75,7 +75,7 @@ pub(crate) fn strip(live: &Live, still: bool) -> Strip {
         if busy {
             i18n::tr("speech.transcribing")
         } else {
-            recorder::format_elapsed(live.elapsed)
+            audio_common::format_elapsed(live.elapsed)
         }
     } else {
         tail(&live.partial)

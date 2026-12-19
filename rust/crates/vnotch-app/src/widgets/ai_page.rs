@@ -106,8 +106,10 @@ pub(crate) struct PaneLayout {
     pub(crate) logo: &'static str,
     pub(crate) rgb: [u8; 3],
     pub(crate) show_logo: bool,
-    /// Narrow pane (three providers): smaller type and no plan name.
+    /// Three or more providers share the page: smaller type and no plan name.
     pub(crate) compact: bool,
+    /// Four providers: the page gives each card too little room for the full "N% left" text.
+    pub(crate) narrow: bool,
     pub(crate) left: f32,
     pub(crate) width: f32,
     pub(crate) opens_settings: bool,
@@ -134,6 +136,7 @@ struct Ctx<'a> {
     now: i64,
     /// Three panes share the page, so type is smaller.
     compact: bool,
+    narrow: bool,
 }
 
 /// Position of a quota row: the first row is the large one.
@@ -170,6 +173,7 @@ pub(crate) fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
         setup: &model.claude_setup,
         now,
         compact: shown.len() >= 3,
+        narrow: shown.len() >= 4,
     };
     shown
         .iter()
@@ -223,6 +227,11 @@ fn shown_providers(model: &AiModel) -> Vec<(&AiAccountUsage, [u8; 3], &'static s
             model.appearance.opencode_go_rgb,
             icon_data::BRAND_OPENCODE,
         ))
+        .chain(extra_provider(
+            &model.copilot,
+            model.appearance.copilot_rgb,
+            icon_data::BRAND_COPILOT,
+        ))
         .collect()
 }
 
@@ -252,6 +261,7 @@ fn build_pane(slot: &Slot<'_>, ctx: &Ctx<'_>) -> PaneLayout {
         rgb: slot.rgb,
         show_logo: ctx.appearance.show_logos,
         compact: ctx.compact,
+        narrow: ctx.narrow,
         left: slot.left,
         width: slot.width,
         opens_settings,
@@ -400,7 +410,12 @@ fn build_row(window: &AiQuotaWindow, spot: Spot, updated: Option<i64>, ctx: &Ctx
             .appearance
             .show_resets
             .then(|| reset_text(window, &visual)),
-        percent: percent_label((!expired).then_some(shown), ctx.appearance.show_used),
+        // Narrow cards have no room for "% left" beside the window label.
+        percent: if ctx.narrow {
+            number_label((!expired).then_some(shown))
+        } else {
+            percent_label((!expired).then_some(shown), ctx.appearance.show_used)
+        },
         number: number_label((!expired).then_some(shown)),
         state: quota_state(
             visual.clamped_remaining_percent,
@@ -448,6 +463,8 @@ fn status_and_action(
     };
     let text = if usage.state == AiUsageState::Ready && window_count == 0 {
         i18n::tr("aiUsage.chooseProviders")
+    } else if key == "aiUsage.state.SignedOut" {
+        fill(&i18n::tr(key), &[&usage.provider])
     } else {
         i18n::tr(key)
     };
@@ -552,26 +569,6 @@ fn capitalized(text: &str) -> String {
 pub(crate) fn wrapped_lines(status: &str, width: f32) -> f32 {
     let per_line = (width / (STATUS_SIZE * CHARS_PER_EM)).max(1.0);
     (status.chars().count() as f32 / per_line).ceil().max(1.0)
-}
-
-const ARROWHEAD: &str =
-    "M20.4,2.7 Q21.5,1.6 21.5,3.2 L21.5,9 Q21.5,10 20.5,10 L14.7,10 Q13.1,10 14.2,8.9 Z";
-
-/// The refresh glyph's path data on a 24 unit canvas.
-pub(crate) fn refresh_glyph() -> String {
-    const CENTER: f32 = 12.0;
-    const R_OUTER: f32 = 9.6;
-    const R_INNER: f32 = 6.4;
-    let start = (-40.0_f32).to_radians();
-    let end = 26.0_f32.to_radians();
-    let at =
-        |radius: f32, angle: f32| (CENTER + radius * angle.cos(), CENTER + radius * angle.sin());
-    let (s_out, e_out) = (at(R_OUTER, start), at(R_OUTER, end));
-    let (e_in, s_in) = (at(R_INNER, end), at(R_INNER, start));
-    format!(
-        "M{:.2},{:.2} A{R_OUTER},{R_OUTER} 0 1 0 {:.2},{:.2} L{:.2},{:.2} A{R_INNER},{R_INNER} 0 1 1 {:.2},{:.2} Z {ARROWHEAD}",
-        s_out.0, s_out.1, e_out.0, e_out.1, e_in.0, e_in.1, s_in.0, s_in.1,
-    )
 }
 
 #[cfg(test)]

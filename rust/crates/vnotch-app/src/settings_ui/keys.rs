@@ -388,18 +388,18 @@ mod tests {
 
     #[test]
     fn a_shortcut_another_row_already_has_is_refused() {
-        // Ctrl+Alt+Shift+V is the plain-text paste default; the recording row may not take it.
-        let (ui, entry) = type_shortcut("settings.recording.hotkey", 0x56);
-        assert_eq!(ui.draft.recording_hotkey, "Ctrl+Alt+Shift+R");
+        // Ctrl+Alt+Shift+V is the plain-text paste default; the capture row may not take it.
+        let (ui, entry) = type_shortcut("settings.capture.areaHotkey", 0x56);
+        assert_eq!(ui.draft.capture_area_hotkey, "Ctrl+Alt+Shift+S");
         assert!(ui.notice(entry).is_some());
         // Ctrl+Alt+Shift+N belongs to the Notes page, whatever the settings say.
-        let (ui, _) = type_shortcut("settings.recording.hotkey", 0x4E);
-        assert_eq!(ui.draft.recording_hotkey, "Ctrl+Alt+Shift+R");
+        let (ui, _) = type_shortcut("settings.capture.areaHotkey", 0x4E);
+        assert_eq!(ui.draft.capture_area_hotkey, "Ctrl+Alt+Shift+S");
     }
 
     #[test]
     fn a_switched_off_spotlight_does_not_hold_its_shortcut() {
-        let entry = behavior_entry("settings.recording.hotkey");
+        let entry = behavior_entry("settings.capture.areaHotkey");
         let key = Key {
             vk: 0x4B,
             mods: Mods {
@@ -409,7 +409,7 @@ mod tests {
                 win: false,
             },
         };
-        for (enabled, expected) in [(true, "Ctrl+Alt+Shift+R"), (false, "Ctrl+Alt+Shift+K")] {
+        for (enabled, expected) in [(true, "Ctrl+Alt+Shift+S"), (false, "Ctrl+Alt+Shift+K")] {
             let mut settings = NotchSettings::default();
             settings.spotlight_hotkey = "Ctrl+Alt+Shift+K".to_owned();
             settings.spotlight_enabled = enabled;
@@ -417,14 +417,14 @@ mod tests {
             ui.focus = Focus::Field(entry);
             ui.field = TextBuf::default();
             ui.key(key);
-            assert_eq!(ui.draft.recording_hotkey, expected);
+            assert_eq!(ui.draft.capture_area_hotkey, expected);
         }
     }
 
     #[test]
     fn a_free_shortcut_is_stored() {
-        let (ui, entry) = type_shortcut("settings.recording.hotkey", 0x42);
-        assert_eq!(ui.draft.recording_hotkey, "Ctrl+Alt+Shift+B");
+        let (ui, entry) = type_shortcut("settings.capture.areaHotkey", 0x42);
+        assert_eq!(ui.draft.capture_area_hotkey, "Ctrl+Alt+Shift+B");
         assert!(ui.notice(entry).is_none());
     }
 }

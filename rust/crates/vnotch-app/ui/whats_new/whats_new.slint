@@ -25,7 +25,6 @@ component NavButton inherits Rectangle {
         height: 12px;
         d: root.chevron;
         stroke: Midnight.ink;
-        stroke-width: 2px;
     }
     ta := TouchArea {
         enabled: root.active;
@@ -38,10 +37,6 @@ export component WhatsNewWindow inherits Window {
     in property <string> window-title;
     in property <string> heading;
     in property <string> subtitle;
-    in property <bool> update-visible;
-    in property <string> update-label;
-    in property <bool> update-enabled;
-    in property <string> status;
     in property <string> version;
     in property <bool> prerelease;
     in property <[string]> badges;
@@ -126,20 +121,6 @@ export component WhatsNewWindow inherits Window {
             color: Midnight.ink2;
             font-size: Midnight.body;
             font-weight: Midnight.regular;
-            overflow: elide;
-        }
-
-        // The latest update failure; empty when there is none.
-        Text {
-            x: 24px;
-            y: 88px;
-            width: 472px;
-            height: 14px;
-            text: root.status;
-            color: Midnight.danger;
-            font-size: Midnight.caption;
-            font-weight: Midnight.bold;
-            vertical-alignment: center;
             overflow: elide;
         }
 
@@ -295,11 +276,11 @@ export component WhatsNewWindow inherits Window {
             vertical-alignment: center;
         }
 
-        // Footer: newer and older arrows, the position counter, the update button and Close.
+        // Footer: newer and older arrows, the position counter and Close.
         if root.has-list : NavButton {
             x: 24px;
             y: 364px;
-            chevron: "M15,6 L9,12 L15,18";
+            chevron: "M165.66 202.34a8 8 0 0 1-11.32 11.32l-80-80a8 8 0 0 1 0-11.32l80-80a8 8 0 0 1 11.32 11.32L91.31 128Z";
             active: root.newer-enabled;
             clicked => { WhatsNewBridge.newer(); }
         }
@@ -307,7 +288,7 @@ export component WhatsNewWindow inherits Window {
         if root.has-list : NavButton {
             x: 60px;
             y: 364px;
-            chevron: "M9,6 L15,12 L9,18";
+            chevron: "m181.66 133.66l-80 80a8 8 0 0 1-11.32-11.32L164.69 128L90.34 53.66a8 8 0 0 1 11.32-11.32l80 80a8 8 0 0 1 0 11.32";
             active: root.older-enabled;
             clicked => { WhatsNewBridge.older(); }
         }
@@ -324,17 +305,6 @@ export component WhatsNewWindow inherits Window {
             vertical-alignment: center;
         }
 
-        if root.update-visible : MButton {
-            x: 396px - 8px - 160px;
-            y: 364px;
-            width: 160px;
-            height: 28px;
-            kind: 0;
-            label: root.update-label;
-            enabled: root.update-enabled;
-            clicked => { WhatsNewBridge.update(); }
-        }
-
         MButton {
             x: 396px;
             y: 364px;
@@ -348,7 +318,6 @@ export component WhatsNewWindow inherits Window {
 }
 
 export global WhatsNewBridge {
-    callback update();
     callback newer();
     callback older();
 }

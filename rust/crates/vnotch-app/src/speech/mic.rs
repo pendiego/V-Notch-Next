@@ -13,7 +13,7 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::core::HSTRING;
 
-use crate::recorder::audio::{MixFormat, SampleKind, join_com, parse_format, to_stereo};
+use crate::audio_common::{MixFormat, SampleKind, join_com, parse_format, to_stereo};
 
 /// Buffer length WASAPI is asked for, in 100 ns units (200 ms).
 const BUFFER_DURATION_100NS: i64 = 2_000_000;

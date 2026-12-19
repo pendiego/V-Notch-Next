@@ -134,14 +134,11 @@ component LangField inherits Rectangle {
         y: 17px;
         width: 14px;
         height: 14px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: "M6,9 L12,15 L18,9";
-        fill: transparent;
-        stroke: Midnight.ink2;
-        stroke-width: 1.6px;
-        stroke-line-cap: round;
-        stroke-line-join: round;
+        viewbox-width: 256;
+        viewbox-height: 256;
+        commands: "m213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32";
+        fill: Midnight.ink2;
+        fill-rule: FillRule.nonzero;
     }
 
     ta := TouchArea {
@@ -366,14 +363,11 @@ export component TranslationWindow inherits Window {
                 y: 8px;
                 width: 16px;
                 height: 16px;
-                viewbox-width: 24;
-                viewbox-height: 24;
-                commands: "M17,20 V4 M17,4 L20,7 M17,4 L14,7 M7,4 V20 M7,20 L10,17 M7,20 L4,17";
-                fill: transparent;
-                stroke: Midnight.ink;
-                stroke-width: 1.6px;
-                stroke-line-cap: round;
-                stroke-line-join: round;
+                viewbox-width: 256;
+                viewbox-height: 256;
+                commands: "M117.66 170.34a8 8 0 0 1 0 11.32l-32 32a8 8 0 0 1-11.32 0l-32-32a8 8 0 0 1 11.32-11.32L72 188.69V48a8 8 0 0 1 16 0v140.69l18.34-18.35a8 8 0 0 1 11.32 0m96-96l-32-32a8 8 0 0 0-11.32 0l-32 32a8 8 0 0 0 11.32 11.32L168 67.31V208a8 8 0 0 0 16 0V67.31l18.34 18.35a8 8 0 0 0 11.32-11.32";
+                fill: Midnight.ink;
+        fill-rule: FillRule.nonzero;
             }
 
             swap-ta := TouchArea {
@@ -676,14 +670,11 @@ export component TranslationWindow inherits Window {
             y: 311px + root.dy;
             width: 14px;
             height: 14px;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: root.tone == 0 ? "M5,12.5 L10,17 L19,7" : "M12,4 L21,20 H3 Z M12,10 V14 M12,17.2 V17.4";
-            fill: transparent;
-            stroke: root.tone == 2 ? Midnight.danger : root.tone == 1 ? Midnight.warn : Midnight.ink2;
-            stroke-width: 1.6px;
-            stroke-line-cap: round;
-            stroke-line-join: round;
+            viewbox-width: 256;
+            viewbox-height: 256;
+            commands: root.tone == 0 ? "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32" : "M236.8 188.09L149.35 36.22a24.76 24.76 0 0 0-42.7 0L19.2 188.09a23.51 23.51 0 0 0 0 23.72A24.35 24.35 0 0 0 40.55 224h174.9a24.35 24.35 0 0 0 21.33-12.19a23.51 23.51 0 0 0 .02-23.72m-13.87 15.71a8.5 8.5 0 0 1-7.48 4.2H40.55a8.5 8.5 0 0 1-7.48-4.2a7.59 7.59 0 0 1 0-7.72l87.45-151.87a8.75 8.75 0 0 1 15 0l87.45 151.87a7.59 7.59 0 0 1-.04 7.72M120 144v-40a8 8 0 0 1 16 0v40a8 8 0 0 1-16 0m20 36a12 12 0 1 1-12-12a12 12 0 0 1 12 12";
+            fill: root.tone == 2 ? Midnight.danger : root.tone == 1 ? Midnight.warn : Midnight.ink2;
+            fill-rule: FillRule.nonzero;
         }
 
         Text {

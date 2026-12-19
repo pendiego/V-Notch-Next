@@ -17,6 +17,42 @@ mod rrule;
 mod tests;
 mod tz;
 
+/// The first https link in `text` that points to Teams, Zoom or Google Meet, with surrounding punctuation trimmed.
+#[must_use]
+pub fn meeting_link(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(offset) = lower[from..].find("https://") {
+        let start = from + offset;
+        let rest = &text[start..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
+            .unwrap_or(rest.len());
+        let candidate = rest[..end].trim_end_matches(['.', ',', ';', ')']);
+        if let Some(url) = accepted_meeting_url(candidate) {
+            return Some(url);
+        }
+        from = start + "https://".len();
+    }
+    None
+}
+
+/// `candidate` when its host is a supported meeting provider, keeping the original case in the path.
+fn accepted_meeting_url(candidate: &str) -> Option<String> {
+    let rest = candidate.strip_prefix("https://")?;
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..host_end];
+    if host.is_empty() || host.contains('@') || host.contains(':') {
+        return None;
+    }
+    let host = host.to_ascii_lowercase();
+    let allowed = matches!(
+        host.as_str(),
+        "meet.google.com" | "teams.microsoft.com" | "teams.live.com" | "zoom.us"
+    ) || host.ends_with(".zoom.us");
+    allowed.then(|| candidate.to_owned())
+}
+
 use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
@@ -60,6 +96,8 @@ pub struct Occurrence {
     pub all_day: bool,
     /// Event or `VTODO` task status.
     pub kind: EntryKind,
+    /// Teams, Zoom or Meet join link from the event, when it has one.
+    pub join_url: Option<String>,
 }
 
 /// The occurrences of the events in `ics` that overlap `[from, to)`, sorted by start then title. Floating times and
@@ -118,6 +156,7 @@ pub fn occurrences(ics: &str, from: Timestamp, to: Timestamp, local: &TimeZone) 
                     end: i.end,
                     all_day: e.all_day(),
                     kind: e.kind,
+                    join_url: e.join_url.clone(),
                 });
             }
         }

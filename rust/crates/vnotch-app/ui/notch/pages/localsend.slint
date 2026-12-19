@@ -119,16 +119,15 @@ component Glyph inherits Path {
     commands: d;
 }
 
-// A stroked mark on a 16 unit canvas (tick, cross).
+// A filled Phosphor mark on the 256 unit grid (tick, cross, arrow).
 component Mark inherits Path {
     in property <string> d;
-    viewbox-width: 16;
-    viewbox-height: 16;
+    viewbox-width: 256;
+    viewbox-height: 256;
     commands: d;
-    fill: transparent;
-    stroke-width: 1.8px;
-    stroke-line-cap: round;
-    stroke-line-join: round;
+    fill: root.stroke;
+    fill-rule: FillRule.nonzero;
+    stroke-width: 0px;
 }
 
 // A raised surface: a hairline edge and a faint light along the top.
@@ -223,7 +222,6 @@ component LsIconButton inherits Rectangle {
         height: 10px;
         d: root.mark;
         stroke: ta.has-hover || fs.has-focus ? Midnight.ink : Ls.ink2;
-        stroke-width: 1.6px;
     }
     fs := FocusScope {
         key-pressed(e) => {
@@ -303,9 +301,8 @@ component Tile inherits Raised {
             y: 3px;
             width: 10px;
             height: 10px;
-            d: "M3.5 8.5 L6.5 11.5 L12.5 4.5";
+            d: "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32";
             stroke: Midnight.on-accent;
-            stroke-width: 2px;
         }
     }
     Text {
@@ -726,7 +723,7 @@ export component LocalSendPage {
                 width: 12px;
                 height: 12px;
                 y: (zone.height - self.height) / 2;
-                d: "M8 3 L8 12 M4.5 8.5 L8 12 L11.5 8.5";
+                d: "m205.66 149.66l-72 72a8 8 0 0 1-11.32 0l-72-72a8 8 0 0 1 11.32-11.32L120 196.69V40a8 8 0 0 1 16 0v156.69l58.34-58.35a8 8 0 0 1 11.32 11.32";
                 stroke: Midnight.accent-ink;
             }
             Text {
@@ -771,7 +768,7 @@ export component LocalSendPage {
                 y: 4px;
                 width: 10px;
                 height: 10px;
-                d: card.tone == 1 ? "M3.5 8.5 L6.5 11.5 L12.5 4.5" : "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
+                d: card.tone == 1 ? "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32" : "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
                 stroke: card.tone == 1 ? Ls.green-ink : Ls.red-ink;
             }
         }
@@ -827,7 +824,7 @@ export component LocalSendPage {
             y: 5px;
             width: 28px;
             height: 28px;
-            mark: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5";
+            mark: "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
             clicked => {
                 LocalSendBridge.dismiss();
             }

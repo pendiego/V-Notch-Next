@@ -1,6 +1,5 @@
 //! A banner card as a display list: the AI quota alerts, one system notification, and the coding agent's ask card.
-//! The numbers are those of `widgets/banner_card.rs` and `widgets/agent_card.rs` (and `banner_layout`), laid out
-//! in DIPs from the notch's top-left corner; the card's fade, slide and scale are the overlay's transform, not items.
+//! Positions are in DIPs from the notch's top-left corner. The overlay transforms the whole card.
 
 use slint::Image;
 use vnotch_core::agents::card::{BODY_FONT, BODY_LINE, HEADER_GAP, HEADER_HEIGHT, SIDE, Tone};
@@ -12,9 +11,7 @@ use crate::draw::Color as Ink;
 use crate::slint_ui::generated::OverlayItem;
 use crate::theme;
 use crate::widgets::banner_card::{
-    NOTICE_BODY_FONT, NOTICE_INITIALS_FONT, NOTICE_LOGO_SIZE, NOTICE_TIME_FONT, NOTICE_TITLE_FONT,
     QUOTA_GLYPH, badge_tint, format_percent, quota_row_anim, quota_state, quota_track,
-    title_height,
 };
 use crate::{i18n, icon_data};
 
@@ -211,11 +208,34 @@ fn track(
     }
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::too_many_lines,
-    reason = "DIP layout fits in f32; one card's items, top to bottom"
-)]
+fn countdown(centre: (f32, f32), side: f32, remaining: f32) -> OverlayItem {
+    let width = 1.5;
+    let half = side / 2.0;
+    let r = half - width / 2.0;
+    // Two equal arcs keep the endpoints distinct even when the timer is full.
+    let angle = std::f32::consts::PI * remaining;
+    let (sin, cos) = angle.sin_cos();
+    let mid_x = half + r * sin;
+    let mid_y = half - r * cos;
+    let end_x = half + r * 2.0 * sin * cos;
+    let end_y = half - r * (cos * cos - sin * sin);
+    let path = format!(
+        "M{half} {} A{r} {r} 0 0 1 {mid_x:.3} {mid_y:.3} A{r} {r} 0 0 1 {end_x:.3} {end_y:.3}",
+        width / 2.0
+    );
+    OverlayItem {
+        x: centre.0 - half,
+        y: centre.1 - half,
+        ..items::stroke(
+            path,
+            (side, side),
+            width,
+            items::color(theme::accent(), 0.8),
+        )
+    }
+}
+
+#[allow(clippy::cast_possible_truncation, reason = "DIP layout fits in f32")]
 fn app_items(
     shape: Shape,
     app: &AppCard,
@@ -227,49 +247,44 @@ fn app_items(
     let top = layout::centered_top(
         shape.content_top,
         shape.height,
-        layout::NOTICE_BOTTOM_MARGIN,
-        nb.content_height,
+        layout::NOTICE_MARGIN,
+        nb.row_height,
     ) as f32;
     let row_height = nb.row_height as f32;
-    let mut out = Vec::new();
-    // The circular badge, level with the title: the app's logo, the reminder's notes glyph, or else the initials.
+    let mut out = Vec::with_capacity(7);
     let host = layout::NOTICE_ICON as f32;
-    let avatar = layout::NOTICE_AVATAR as f32;
-    let centre = (left + avatar / 2.0, top + host / 2.0);
+    let centre = (left + host / 2.0, top + row_height / 2.0);
+    if let Some(remaining) = view.progress.filter(|p| *p > 0.0) {
+        out.push(countdown(centre, host, remaining as f32));
+    }
     // shortcut: a reminder is told apart by its title (reminders::notice sets no app id); give AppCard a kind if
     // another app-less notice ever reuses that title.
     let reminder =
         logo.is_none() && app.app_id.is_empty() && app.title == i18n::tr("reminders.title");
-    let fill = if reminder {
-        theme::surface_2()
+    let fill = if logo.is_some() || reminder {
+        items::color(theme::surface_2(), 1.0)
     } else {
-        theme::surface_3()
+        items::color(theme::accent(), 0.2)
     };
-    out.push(items::disc(centre, avatar / 2.0, items::color(fill, 1.0)));
+    let avatar = host - 8.0;
+    out.push(items::disc(centre, avatar / 2.0, fill));
+    let glyph = 24.0;
+    let at = (centre.0 - glyph / 2.0, centre.1 - glyph / 2.0);
+    let size = (glyph, glyph);
     if let Some(image) = logo {
-        out.push(items::picture(
-            image.clone(),
-            (
-                centre.0 - NOTICE_LOGO_SIZE / 2.0,
-                centre.1 - NOTICE_LOGO_SIZE / 2.0,
-            ),
-            (NOTICE_LOGO_SIZE, NOTICE_LOGO_SIZE),
-        ));
+        out.push(items::picture(image.clone(), at, size));
     } else if reminder {
         out.push(items::icon(
             icon_data::NOTES,
-            (
-                centre.0 - NOTICE_LOGO_SIZE / 2.0,
-                centre.1 - NOTICE_LOGO_SIZE / 2.0,
-            ),
-            (NOTICE_LOGO_SIZE, NOTICE_LOGO_SIZE),
-            items::color(theme::ink_dim(), 1.0),
+            at,
+            size,
+            items::color(theme::ink(), 1.0),
         ));
     } else {
         out.push(items::text(
             centre,
             Some(avatar),
-            (NOTICE_INITIALS_FONT, items::color(theme::ink(), 1.0), true),
+            (14.0, items::color(theme::ink(), 1.0), true),
             Align::Center,
             &app.initials,
         ));
@@ -277,53 +292,56 @@ fn app_items(
     let text_x = left + (layout::NOTICE_ICON + layout::NOTICE_TEXT_GAP) as f32;
     let column_top = top + (row_height - nb.text_height as f32) / 2.0;
     let text_w = nb.text_width as f32;
-    // Title, ellipsized to leave room for the arrival time, and that time at the end of its row.
-    let title_mid = column_top + title_height() / 2.0;
+    let reserve = layout::NOTICE_TIME_RESERVE as f32;
+    let meta_size = layout::NOTICE_META_SIZE as f32;
+    let title_h = layout::NOTICE_TITLE_HEIGHT as f32;
+    let (title_top, title_width, time_mid) = if app.source.is_empty() {
+        (column_top, text_w - reserve, column_top + title_h / 2.0)
+    } else {
+        let meta_h = layout::NOTICE_META_HEIGHT as f32;
+        let mid = column_top + meta_h / 2.0;
+        out.push(items::text(
+            (text_x, mid),
+            Some(text_w - reserve),
+            (meta_size, items::color(theme::ink_dim(), 0.85), false),
+            Align::Left,
+            &app.source,
+        ));
+        (column_top + meta_h, text_w, mid)
+    };
     out.push(items::text(
-        (text_x, title_mid),
-        Some((text_w - layout::NOTICE_TIME_RESERVE as f32).max(1.0)),
-        (NOTICE_TITLE_FONT, items::color(theme::ink(), 1.0), true),
+        (text_x, title_top + title_h / 2.0),
+        Some(title_width),
+        (
+            layout::NOTICE_TITLE_SIZE as f32,
+            items::color(theme::ink(), 1.0),
+            true,
+        ),
         Align::Left,
         &app.title,
     ));
     out.push(items::text(
-        (text_x + text_w, title_mid),
-        Some(layout::NOTICE_TIME_RESERVE as f32),
-        (
-            NOTICE_TIME_FONT,
-            items::color(theme::ink_faint(), 1.0),
-            false,
-        ),
+        (text_x + text_w, time_mid),
+        Some(reserve),
+        (meta_size, items::color(theme::ink_dim(), 0.85), false),
         Align::Right,
         &i18n::tr("notification.now"),
     ));
-    if !app.body.is_empty() {
+    if nb.body_lines > 0 {
         let line_h = layout::NOTICE_BODY_LINE as f32;
-        out.push(items::wrapped(
-            (
-                text_x,
-                column_top + title_height() + layout::NOTICE_BODY_GAP as f32,
-            ),
-            (text_w, line_h * nb.body_lines as f32 + CLIP_SLACK),
-            (NOTICE_BODY_FONT, items::color(theme::ink_dim(), 1.0), false),
-            &app.body,
-        ));
-    }
-    if nb.track {
-        track(
-            &mut out,
-            (
-                left,
-                top + row_height + layout::NOTICE_TRACK_GAP as f32,
-                nb.card_width as f32,
-            ),
-            (
-                layout::NOTICE_TRACK_HEIGHT as f32,
-                view.progress.unwrap_or(0.0) as f32,
-                1.0,
-            ),
-            (theme::track(), theme::accent()),
-        );
+        out.push(OverlayItem {
+            max_lines: nb.body_lines as i32,
+            ..items::wrapped(
+                (text_x, title_top + title_h + layout::NOTICE_BODY_GAP as f32),
+                (text_w, line_h * nb.body_lines as f32),
+                (
+                    layout::NOTICE_BODY_SIZE as f32,
+                    items::color(theme::ink_dim(), 1.0),
+                    false,
+                ),
+                &app.body,
+            )
+        });
     }
     out
 }

@@ -20,8 +20,8 @@ export struct OverlayItem {
     mono: bool,
     // Text: 0 left, 1 centre, 2 right.
     align: int,
-    // Text: wrap and clip to the box instead of eliding one line.
     wrap: bool,
+    max-lines: int,
     text: string,
     path: string,
     // A stroked path's viewbox, the box it is drawn in; a filled path fits its own bounds.
@@ -87,7 +87,8 @@ component Items {
             horizontal-alignment: item.align == 1 ? center : item.align == 2 ? right : left;
             vertical-alignment: item.wrap ? top : center;
             wrap: item.wrap ? word-wrap : no-wrap;
-            overflow: item.wrap ? clip : elide;
+            max-lines: item.max-lines;
+            overflow: item.wrap && item.max-lines == 0 ? clip : elide;
         }
         if item.kind == 2: Path {
             width: parent.width;

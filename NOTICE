@@ -6,7 +6,7 @@ contributors, licensed under the Apache License, Version 2.0 (see LICENSE).
 Changes: V-Notch Next is a rewrite of the application in Rust with the Slint user interface,
 branded "V-Notch Next". It adds its own settings window, accent colour handling, installer and
 uninstaller, signed-update release pipeline, native wireless-device battery readers,
-calendar, LocalSend sending, coding-agent status hooks, screen capture and recording, and other
+calendar, LocalSend sending, coding-agent status hooks, screen capture, and other
 features, and it omits upstream features that were not carried over.
 
 The user interface uses Slint (https://slint.dev) under the Slint Royalty-free Desktop, Mobile, and

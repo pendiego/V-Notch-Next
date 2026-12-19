@@ -1,4 +1,4 @@
-//! Status for the folded pill: Steam downloads and browser downloads (shown as the download card), the shelf of
+//! Status for the folded pill: Steam, Hydra and browser downloads (shown as the download card), the shelf of
 //! dropped files (a count beside the clock), OBS recording and streaming, and a Windows VPN connection. Each source
 //! is switched on separately in the settings (all off by default; the shelf is on when files are on it) and is polled
 //! on a worker thread only while it is on. The UI thread reads the newest chips without waiting on any of them.
@@ -6,6 +6,7 @@
 mod card;
 mod downloads;
 mod glance;
+mod hydra;
 mod obs;
 mod shelf_chip;
 mod steam;
@@ -31,6 +32,8 @@ use crate::widgets::canvas::shim::{RectF, Result};
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 /// How often Steam's library and manifests are read.
 const STEAM_EVERY: Duration = Duration::from_secs(4);
+/// How often Hydra's database is read.
+const HYDRA_EVERY: Duration = Duration::from_secs(4);
 /// How often the Downloads folder is read.
 const DOWNLOADS_EVERY: Duration = Duration::from_secs(2);
 /// How often the VPN connections are listed.
@@ -44,6 +47,7 @@ const VPN_EVERY: Duration = Duration::from_secs(6);
 )]
 struct Wanted {
     steam: bool,
+    hydra: bool,
     downloads: bool,
     obs: bool,
     vpn: bool,
@@ -55,6 +59,7 @@ impl Wanted {
     fn from_settings(cfg: &NotchSettings) -> Self {
         Self {
             steam: cfg.pill_status_steam,
+            hydra: cfg.pill_status_hydra,
             downloads: cfg.pill_status_downloads,
             obs: cfg.pill_status_obs,
             vpn: cfg.pill_status_vpn,
@@ -69,6 +74,7 @@ impl Wanted {
 #[derive(Debug, Default)]
 struct Snapshot {
     steam: Option<Chip>,
+    hydra: Option<Chip>,
     downloads: Option<Chip>,
     vpn: Option<Chip>,
     recording: Option<(Instant, u64)>,
@@ -132,6 +138,9 @@ impl PillStatus {
             if !next.steam {
                 shared.steam = None;
             }
+            if !next.hydra {
+                shared.hydra = None;
+            }
             if !next.downloads {
                 shared.downloads = None;
             }
@@ -151,7 +160,7 @@ impl PillStatus {
         self.changed.swap(false, Ordering::Relaxed)
     }
 
-    /// The chips to show, most important first: recording, streaming, Steam, browser downloads, VPN.
+    /// The chips to show, most important first: recording, streaming, Steam, Hydra, browser downloads, VPN.
     #[must_use]
     pub fn chips(&self) -> Vec<Chip> {
         let Ok(shared) = self.shared.lock() else {
@@ -167,12 +176,14 @@ impl PillStatus {
             chips.push(Chip::Streaming);
         }
         chips.extend(shared.steam.iter().cloned());
+        chips.extend(shared.hydra.iter().cloned());
         chips.extend(shared.downloads.iter().cloned());
         chips.extend(shared.vpn.iter().cloned());
         chips
     }
 
-    /// The download the pill shows as its card: the first download in progress, Steam's before the browser's.
+    /// The download the pill shows as its card: the first download in progress, Steam's before Hydra's before the
+    /// browser's.
     #[must_use]
     pub fn download(&self) -> Option<Transfer> {
         self.chips().into_iter().find_map(|chip| match chip {
@@ -229,7 +240,8 @@ fn due(last: &mut Option<Instant>, every: Duration, now: Instant) -> bool {
 /// Polls the file and process sources while they are switched on.
 fn poll_worker(wanted: &Mutex<Wanted>, shared: &Mutex<Snapshot>, changed: &AtomicBool) {
     let mut watch = downloads::Watch::default();
-    let (mut steam_at, mut downloads_at, mut vpn_at) = (None, None, None);
+    let mut watch_hydra = crate::pill_status::hydra::Watch::default();
+    let (mut steam_at, mut hydra_at, mut downloads_at, mut vpn_at) = (None, None, None, None);
     loop {
         thread::sleep(CHECK_EVERY);
         let Ok(want) = wanted.lock().map(|w| w.clone()) else {
@@ -240,6 +252,12 @@ fn poll_worker(wanted: &Mutex<Wanted>, shared: &Mutex<Snapshot>, changed: &Atomi
             let found = steam::poll();
             if let Ok(mut s) = shared.lock() {
                 store(&mut s.steam, found, changed);
+            }
+        }
+        if want.hydra && due(&mut hydra_at, HYDRA_EVERY, now) {
+            let found = watch_hydra.poll(now);
+            if let Ok(mut s) = shared.lock() {
+                store(&mut s.hydra, found.map(Chip::Download), changed);
             }
         }
         if want.downloads && due(&mut downloads_at, DOWNLOADS_EVERY, now) {

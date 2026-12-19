@@ -19,8 +19,6 @@ pub enum PillContent {
     Privacy,
     /// Voice to text recording.
     Voice,
-    /// Screen recording.
-    Recording,
     /// A download with its progress.
     Download,
     /// The count of files on the shelf, next to the clock.
@@ -33,6 +31,8 @@ pub enum PillContent {
     Ai,
     /// A tray item going to a phone over LocalSend.
     Send,
+    /// A call: elapsed time and a microphone mute button.
+    Meeting,
 }
 
 impl PillContent {
@@ -45,13 +45,13 @@ impl PillContent {
         Self::Timer,
         Self::Privacy,
         Self::Voice,
-        Self::Recording,
         Self::Download,
         Self::Shelf,
         Self::Pet,
         Self::Garland,
         Self::Ai,
         Self::Send,
+        Self::Meeting,
     ];
 
     /// The key of the snapshot tool's `--pill` flag.
@@ -65,13 +65,13 @@ impl PillContent {
             Self::Timer => "timer",
             Self::Privacy => "privacy",
             Self::Voice => "voice",
-            Self::Recording => "recording",
             Self::Download => "download",
             Self::Shelf => "shelf",
             Self::Pet => "pet",
             Self::Garland => "garland",
             Self::Ai => "ai",
             Self::Send => "send",
+            Self::Meeting => "meeting",
         }
     }
 
@@ -106,11 +106,11 @@ impl PillContent {
             Self::Timer => 282.0,
             Self::Privacy => 223.0,
             Self::Voice => 269.0,
-            Self::Recording => 299.0,
             Self::Download | Self::Send => 364.0,
             Self::Pet => 217.0,
             Self::Garland => 171.4,
             Self::Ai => 340.0,
+            Self::Meeting => 200.0,
         }
     }
 }
