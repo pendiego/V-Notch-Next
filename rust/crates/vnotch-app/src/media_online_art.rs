@@ -7,17 +7,15 @@ use reqwest::blocking::Client;
 use vnotch_core::media::youtube::{extract_youtube_video_id, is_valid_video_id};
 
 const TIMEOUT: Duration = Duration::from_secs(8);
-/// Timeout for the direct thumbnail fetch of a known video id, tried before the SMTC thumbnail.
-const QUICK_TIMEOUT: Duration = Duration::from_secs(2);
+const KNOWN_VIDEO_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VNotch";
 
-/// Thumbnail bytes for a known `video_id`, with the short timeout of the priority path.
 pub fn fetch_video(video_id: &str) -> Option<Vec<u8>> {
     if !is_valid_video_id(video_id) {
         return None;
     }
-    thumbnail(&client(QUICK_TIMEOUT)?, video_id)
+    thumbnail(&client(KNOWN_VIDEO_TIMEOUT)?, video_id)
 }
 
 /// Thumbnail bytes for the track: by `video_id` when known (or found in `title`), else by searching the cleaned title.
