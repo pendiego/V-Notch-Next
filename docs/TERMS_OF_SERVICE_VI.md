@@ -3,7 +3,7 @@
 **Ngày hiệu lực:** 19 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
-**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.3.7 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
+**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.0 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
 
 > **Lưu ý:** V-Notch Next là dự án độc lập, miễn phí và mã nguồn mở. Đây không phải dịch vụ trả phí hay dịch vụ lưu trữ. Văn bản này không sửa đổi Apache-2.0 hay bất kỳ giấy phép bên thứ ba nào, không tước các quyền mà pháp luật bảo đảm và không thể từ bỏ, không cấp quyền nào đối với nội dung của bên thứ ba và không thay thế sự cho phép của bất kỳ dịch vụ trực tuyến nào. Văn bản này không cam kết bảo vệ khỏi bất kỳ khiếu nại pháp lý nào.
 

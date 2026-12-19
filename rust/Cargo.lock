@@ -6111,7 +6111,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vnotch-app"
-version = "0.3.7"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.4.3",
  "image",
@@ -6143,7 +6143,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-bench"
-version = "0.3.7"
+version = "0.4.0"
 dependencies = [
  "criterion",
  "image",
@@ -6157,7 +6157,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-core"
-version = "0.3.7"
+version = "0.4.0"
 dependencies = [
  "aes-gcm",
  "aho-corasick",
@@ -6191,7 +6191,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-ffi"
-version = "0.3.7"
+version = "0.4.0"
 dependencies = [
  "crossbeam-channel",
  "p256",
@@ -6212,7 +6212,7 @@ dependencies = [
 
 [[package]]
 name = "vnotch-uninstall"
-version = "0.3.7"
+version = "0.4.0"
 dependencies = [
  "image",
  "serde_json",
