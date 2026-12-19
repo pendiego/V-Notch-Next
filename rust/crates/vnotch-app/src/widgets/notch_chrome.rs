@@ -102,7 +102,7 @@ pub(crate) fn persist_tab_order(dragged: NotchView, target: NotchView) {
 }
 
 pub(crate) fn icon_for(view: NotchView) -> &'static str {
-    match view {
+    let icon = match view {
         NotchView::Secondary => icon_data::NAV_TRAY,
         NotchView::Timer => icon_data::NAV_TIMER,
         NotchView::AudioMixer => icon_data::NAV_AUDIO,
@@ -114,7 +114,8 @@ pub(crate) fn icon_for(view: NotchView) -> &'static str {
         NotchView::Calendar => icon_data::NAV_CALENDAR,
         NotchView::Agents => icon_data::NAV_AGENTS,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
-    }
+    };
+    crate::notch_ui::pages::svg::commands(icon)
 }
 
 /// Visible tabs in the user's order (`NavTabOrder` filtered by `VisibleNavTabs`).

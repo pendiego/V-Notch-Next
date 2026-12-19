@@ -199,11 +199,12 @@ fn sample(name: &str) -> Option<Snapshot> {
 }
 
 fn icon_of(kind: DeviceKind) -> &'static str {
-    match kind {
+    let icon = match kind {
         DeviceKind::Desktop | DeviceKind::Headless | DeviceKind::Server => icon_data::DEV_LAPTOP,
         DeviceKind::Web => icon_data::DEV_WEB,
         DeviceKind::Mobile | DeviceKind::Unknown => icon_data::DEV_PHONE,
-    }
+    };
+    super::svg::commands(icon)
 }
 
 fn with_alias(key: &str, alias: &str) -> String {
@@ -529,7 +530,7 @@ impl NotchPage for LocalSend {
     fn bind(&mut self, cx: &PageCx<'_>) {
         let bridge = cx.ui.global::<LocalSendBridge<'_>>();
         bridge.set_logo(icon_data::NAV_LOCALSEND.into());
-        bridge.set_refresh_icon(icon_data::NAV_REFRESH.into());
+        bridge.set_refresh_icon(super::svg::commands(icon_data::NAV_REFRESH).into());
         bridge.set_devices(ModelRc::from(Rc::clone(&self.devices)));
 
         let (shared, dirty, frames) = (

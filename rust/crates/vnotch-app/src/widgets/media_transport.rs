@@ -17,11 +17,10 @@ const ROW_Y: f32 = 122.25;
 const CENTERS: [f32; 3] = [138.0, 211.5, 285.0];
 /// The play/pause disc: a white circle of `DISC` diameter, inside the `PLAY_HIT` pointer box.
 const DISC: f32 = 28.0;
-/// The skip arrows' `Viewbox` side, holding a 512-unit `Canvas`.
 const ARROW_BOX: f32 = 16.0;
-const ARROW_CANVAS: f32 = 512.0;
+const ARROW_CANVAS: f32 = 256.0;
 /// Distance the skip arrows slide, in canvas units.
-const SKIP_SLIDE: f32 = 220.0;
+const SKIP_SLIDE: f32 = 110.0;
 const SKIP_MS: f64 = 250.0;
 /// The play/pause `Viewbox` (12.8 × 13) holding a 46-unit `Canvas`; the glyph `Path` sits at (0, 1).
 const GLYPH_BOX: (f32, f32) = (12.8, 13.0);

@@ -112,8 +112,8 @@ fn row_data(row: &BatteryRow) -> BatteryRowData {
         is_pc: row.kind == BatteryKind::Pc,
         fill: row.percent.map_or(-1.0, |p| f32::from(p) / 100.0),
         pct: row.percent.map_or(-1, i32::from),
-        device_icon: device_icon(row).into(),
-        level_icon: level_icon(row).into(),
+        device_icon: super::svg::commands(device_icon(row)).into(),
+        level_icon: super::svg::commands(level_icon(row)).into(),
     }
 }
 
@@ -211,7 +211,7 @@ impl NotchPage for Battery {
                 TOP
             });
             bridge.set_empty_text(i18n::tr("batteryHub.empty").into());
-            bridge.set_empty_icon(icon_data::BAT_WARNING.into());
+            bridge.set_empty_icon(super::svg::commands(icon_data::BAT_WARNING).into());
             let count = page_count(self.rows.len());
             bridge.set_mark(if count < 2 {
                 SharedString::new()
