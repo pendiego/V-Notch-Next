@@ -42,9 +42,7 @@ It is wired in with `[patch.crates-io]` in [`rust/Cargo.toml`](../rust/Cargo.tom
 
 ## Icons
 
-- **Iconoir** (MIT, Copyright (c) 2021 Luca Burgio): interface icon paths compiled into the app.
-  Full text: [licenses/Iconoir-MIT.txt](licenses/Iconoir-MIT.txt).
-- **Phosphor Icons** (MIT, Copyright (c) 2023 Phosphor Icons): the AI-tab icon paths compiled into the app.
+- **Phosphor Icons** (MIT, Copyright (c) 2023 Phosphor Icons): interface icon paths compiled into the app.
   Full text: [licenses/PhosphorIcons-MIT.txt](licenses/PhosphorIcons-MIT.txt).
 - Other interface glyphs are simple shapes drawn for this project or inherited from the upstream V-Notch project.
 - System icon glyphs and fonts (Segoe UI, Segoe Fluent Icons, Consolas) are taken from Windows at run time. No font file is
@@ -52,7 +50,7 @@ It is wired in with `[patch.crates-io]` in [`rust/Cargo.toml`](../rust/Cargo.tom
 
 ## Brand marks
 
-The OpenAI Codex, Anthropic Claude, Google Antigravity, OpenCode and LocalSend marks shown in the settings and the notch are trademarks
+The OpenAI Codex, Anthropic Claude, Google Antigravity, OpenCode, LocalSend, Steam, GitHub Copilot and Hydra Launcher marks shown in the settings and the notch are trademarks
 or logos of their owners. They are used only to identify the integration with that product (reading usage limits, sending
 files). V-Notch Next is not affiliated with, endorsed by or sponsored by any of them.
 

@@ -6,7 +6,7 @@
 
 **A native notch and Dynamic Island overlay for Windows, written in Rust.**
 
-Media, timers, audio mixer, clipboard history, screen capture, screen recording, voice typing, LocalSend, and AI usage limits folded into a pill at the top of your screen.
+Media, timers, audio mixer, clipboard history, screen capture, voice typing, LocalSend, and AI usage limits folded into a pill at the top of your screen.
 
 [![Release](https://img.shields.io/github/v/release/pendiego/V-Notch-Next?style=flat-square)](https://github.com/pendiego/V-Notch-Next/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/pendiego/V-Notch-Next/ci.yml?style=flat-square&label=build)](https://github.com/pendiego/V-Notch-Next/actions)
@@ -67,37 +67,39 @@ long as at least one remains enabled.
 | **Timer** | Countdown timer and reminders, with a completion animation and notification. |
 | **Audio mixer** | Per-application volume sliders and output / input device switching. |
 | **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space, and sensitive-content filtering. Drag files onto the notch or onto a category chip; drag chips to reorder them. |
-| **Camera** | Live camera preview inside the notch, with a selectable camera device. |
 | **Notes** | Short notes kept alongside the rest of your widgets. |
 | **Controls** | Wi-Fi, Bluetooth, and other quick system toggles. |
 | **Battery** | System battery status, plus Bluetooth devices, 2.4 GHz receivers, and cabled HID devices that report a battery level (read natively; see [wireless protocol sources](docs/wireless-protocol-sources.md)). |
 | **Calendar** | Upcoming events from configured iCal feeds. |
 | **LocalSend** | Send the clipboard or files to phones and PCs on your local network running [LocalSend](https://localsend.org). |
-| **AI Subscriptions** | Remaining allowance and reset times for your Codex and Claude Code plans (off by default). |
+| **AI Subscriptions** | Remaining allowance and reset times for your Codex, Claude Code, Antigravity, and OpenCode Go plans (off by default). |
 | **Agents** | Shows which coding-agent CLIs are running (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions are doing, on which project, and which one is active (off by default). |
 
 ### Beyond the pages
 
-- **Folded pill:** displays glanceable status (music, timer, charging, weather, privacy indicators, and active recording elapsed time) with a liquid animation. Swipe left or right to skip tracks, double-tap to play or pause, swipe down to open the clipboard, or hover the artwork to show the track title.
+- **Folded pill:** displays glanceable status (music, timer, charging, weather, privacy indicators, and active voice-dictation time) with a liquid animation. Swipe left or right to skip tracks, double-tap to play or pause, swipe down to open the clipboard, or hover the artwork to show the track title.
 - **Appearance and visibility:** includes a Dynamic Island mode and a Liquid Glass skin that blurs and refracts the desktop behind the notch, with grain, rim lighting, and a highlight that follows the pointer. Automatically hides over fullscreen games and apps, and excludes the notch window from screen capture (`WDA_EXCLUDEFROMCAPTURE`; see [screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md)).
 - **Motion:** expand, collapse, tab switches, cards, and menus follow the original V-Notch timings and easing curves; battery saver shortens them.
 - **Spotlight search (`Alt+Space`):** expands out of the notch with `Ctrl+1..9` quick selection, inline completion, pinned apps, quick actions (open, run as administrator, show in folder, copy path), offline CPU-only [live translation](docs/TRANSLATION_LITE.md), and an agent card to answer Claude Code and Codex permission requests directly from the notch.
-- **Screen capture and recording:** configurable global hotkeys for area screenshots, full-monitor screenshots, OCR text recognition, a screen colour picker, and QR code scanning, plus a built-in monitor recorder that writes H.264 MP4 files (with optional AAC system audio) via `Windows.Graphics.Capture` and Media Foundation.
+- **Screen capture:** configurable global hotkeys for area screenshots, full-monitor screenshots, OCR text recognition, a screen colour picker, and QR code scanning.
 - **Voice typing:** press a shortcut, speak, and the transcribed text is typed into the focused window. Runs locally using OpenVINO on an Intel NPU (from `storage.openvinotoolkit.org`), `whisper.cpp` with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` (from `api.nuget.org` on Vulkan 1.2+ GPUs), or topology-tuned `whisper.cpp` on CPU (from GitHub), with models from Hugging Face (Tiny to Large v3 Turbo, 30 to 570 MB) installed from Settings only after you confirm. Settings also let you pick the microphone, adjust input gain, and test its level.
-- **Settings window:** includes content presets (Minimal, Balanced, Everything), backup and transfer, accent colour customization, and per-feature privacy switches.
+- **Settings window:** includes backup and transfer, accent colour customization, and per-feature privacy switches.
 - **17 languages:** Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish, and Vietnamese.
 
 ### AI usage monitoring
 
-Turn on **Settings -> AI Subscriptions -> Track my subscriptions** (off by default) to view the limits of your Codex
-and Claude Code subscriptions in the expanded notch. It only reads usage limits; it never sends prompts or opens
-sessions.
+Turn on **Settings -> AI Subscriptions -> Track my subscriptions** (off by default) to view the limits of your Codex,
+Claude Code, Antigravity, and OpenCode Go subscriptions in the expanded notch. It only reads usage limits; it never sends prompts or
+opens a Claude Code session.
 
 - **Codex** is read from the local Codex CLI.
-- **Claude Code** is read through a status-line bridge. **Connect Claude Code** configures a `statusLine` command that
+- **Claude Code** is read from `claude -p "/usage"` every 2 minutes, falling back to a status-line bridge, then Oh My Pi. **Connect Claude Code** configures a `statusLine` command that
   launches the Rust subcommand `vnotch.exe --claude-statusline` via `powershell.exe -EncodedCommand`. PowerShell is
   used solely as the launcher so the command line does not depend on shell quoting rules; no script file is written.
   Any existing status line is preserved and chained, and **Remove Claude bridge** restores the previous configuration.
+- **Antigravity** is read from the `/usage` report of the Antigravity CLI (`agy`), every 5 minutes.
+- **OpenCode Go** is read every 2 minutes from Oh My Pi (`omp usage`) or, without it, from opencode.ai using the key
+  saved by the OpenCode CLI.
 
 > [!TIP]
 > Only quota percentages, reset times, and observation timestamps are stored. See [docs/AI_ACCOUNT_USAGE.md](docs/AI_ACCOUNT_USAGE.md)
@@ -136,7 +138,6 @@ sessions.
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_aiusage.png" alt="AI Subscriptions page"><br><sub>AI Subscriptions</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_camera.png" alt="Camera page"><br><sub>Camera</sub></td>
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_notes.png" alt="Notes page"><br><sub>Notes</sub></td>
   </tr>
 </table>
@@ -170,9 +171,9 @@ cargo clippy -p vnotch-core -p vnotch-app --all-targets
 
 | Path | Contents |
 |---|---|
-| `rust/crates/vnotch-app` | The `vnotch.exe` shell: windows, Slint UI, widgets, capture, recorder, speech, and settings UI. |
+| `rust/crates/vnotch-app` | The `vnotch.exe` shell: windows, Slint UI, widgets, capture, speech, and settings UI. |
 | `rust/crates/vnotch-core` | Platform-independent logic: settings, parsers, policies, AI usage, clipboard, and translation. |
-| `rust/crates/vnotch-ffi` | Win32 and system integration (audio, power, Bluetooth, camera, SIMD paths). |
+| `rust/crates/vnotch-ffi` | Win32 and system integration (audio, power, Bluetooth, SIMD paths). |
 | `rust/crates/vnotch-uninstall` | Uninstaller, run in-process by `vnotch.exe --uninstall`. |
 | `rust/crates/vnotch-bench` | Criterion benchmarks. |
 | `Locales/`, `Services/icons/` | Translation files (17 locales), app icon, and logo. |
