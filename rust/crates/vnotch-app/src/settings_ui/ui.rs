@@ -761,7 +761,7 @@ impl Ui {
 
     /// Commits the focused field and any previewed edit (a slider drag); returns whether the draft
     /// is fully written.
-    fn flush_pending(&mut self) -> bool {
+    pub(crate) fn flush_pending(&mut self) -> bool {
         self.blur_field();
         if self.dirty() {
             self.commit_draft();
