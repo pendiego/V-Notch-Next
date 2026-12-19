@@ -796,13 +796,32 @@ mod tests {
         fn page(&self) -> usize {
             with_session(|s| s.ui.page).expect("session")
         }
+
+        fn wheel(&mut self, delta_y: f32, times: usize) {
+            let position = Self::at(600.0, 400.0);
+            self.window
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            for _ in 0..times {
+                self.window
+                    .dispatch_event(WindowEvent::PointerScrolled {
+                        position,
+                        delta_x: 0.0,
+                        delta_y,
+                    });
+                self.pump();
+            }
+        }
     }
 
     fn rig() -> Rig {
+        rig_page("appearance")
+    }
+
+    fn rig_page(id: &str) -> Rig {
         let window = offscreen::install().expect("fresh slint platform on this thread");
         let settings = live::baseline();
         crate::i18n::init(&settings.language);
-        let page = index_of("appearance").expect("page");
+        let page = index_of(id).expect("page");
         let mut ui = Ui::new(page, settings, null_mut());
         let view = SettingsWindow::new().expect("window");
         view.set_logo(logo());
@@ -845,6 +864,47 @@ mod tests {
         rig.pump();
         assert_eq!(rig.page(), 1);
         assert_eq!(with_session(|s| s.view.get_active_section()).expect("session"), 0);
+    }
+
+    #[test]
+    fn a_short_page_keeps_the_first_section_highlighted_at_the_top() {
+        let _rig = rig_page("system");
+        let sections = with_session(|s| model::chrome(&s.ui).sections.len()).expect("session");
+        assert!(sections > 1, "the system page has sections");
+        assert_eq!(
+            with_session(|s| s.view.get_active_section()).expect("session"),
+            0,
+            "a page that fits without scrolling highlights the first section"
+        );
+    }
+
+    #[test]
+    fn scrolling_moves_the_sidebar_highlight_and_returning_to_top_resets_it() {
+        let mut rig = rig();
+        let active = || with_session(|s| s.view.get_active_section()).expect("session");
+        let content = |p: &Vec<Rgb8Pixel>| -> Vec<Rgb8Pixel> {
+            let w = WINDOW_SIZE.0 as usize;
+            (0..p.len()).filter(|i| i % w >= 240).map(|i| p[i]).collect()
+        };
+        let before = content(&rig.pixels);
+        let sections = with_session(|s| model::chrome(&s.ui).sections.len()).expect("session");
+        assert!(sections > 1, "the appearance page has sections");
+        assert_eq!(active(), 0);
+        let mut highest = 0;
+        for _ in 0..30 {
+            rig.wheel(-200.0, 1);
+            let now = active();
+            assert!(now >= highest, "scrolling down keeps the highlight moving forward");
+            highest = now;
+        }
+        assert_ne!(content(&rig.pixels), before, "the wheel scrolls the content");
+        assert_eq!(
+            highest,
+            i32::try_from(sections - 1).expect("sections fit i32"),
+            "scrolling to the bottom highlights the last section"
+        );
+        rig.wheel(120.0, 40);
+        assert_eq!(active(), 0, "scrolling back to the top highlights the first section");
     }
 
     /// Runs in its own test process with scratch APPDATA from [`auto_saved_edits_reach_disk_on_close`],
