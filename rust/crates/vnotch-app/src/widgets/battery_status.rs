@@ -55,9 +55,9 @@ const FILL_MARGIN: (f32, f32) = (0.78, 1.08);
 const FILL_CORNER: f32 = 2.71;
 const TERMINAL: (f32, f32) = (2.71, 7.22);
 const TERMINAL_CORNER: f32 = 2.26;
-/// The bolt's `Viewbox` and its outline `StrokeThickness`.
+/// The bolt's `Viewbox` and its outline `StrokeThickness` on the 256-unit icon canvas.
 const BOLT_BOX: (f32, f32) = (13.3, 17.1);
-const BOLT_STROKE: f32 = 5.5;
+const BOLT_STROKE: f32 = 5.5 * 256.0 / 24.0;
 
 const COLOR_MS: f64 = 200.0;
 const FILL_MS: f64 = 300.0;
@@ -322,7 +322,7 @@ fn draw_linked_icon(cx: &dyn Canvas, space: &NotchSpace, label_left: f32) -> Res
     let top = space.y(ROW_CENTER + 0.75) - size / 2.0;
     let left = label_left - LINKED_GAP * cx.scale() - size;
     let view = Viewbox {
-        canvas: (24.0, 24.0),
+        canvas: (256.0, 256.0),
         dest: (left, top, size, size),
     };
     cx.icon_canvas(icon_data::BLUETOOTH, &view, LINKED_ICON)

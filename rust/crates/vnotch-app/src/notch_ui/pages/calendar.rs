@@ -743,11 +743,11 @@ impl NotchPage for Calendar {
                 i18n::tr(view.message).into()
             });
             bridge.set_message_icon(
-                if view.message == "calendar.error" {
+                super::svg::commands(if view.message == "calendar.error" {
                     icon_data::BAT_WARNING
                 } else {
                     icon_data::NAV_CALENDAR
-                }
+                })
                 .into(),
             );
             bridge.set_now_text(i18n::tr("calendar.now").into());

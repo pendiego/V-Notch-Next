@@ -237,9 +237,9 @@ impl Shell {
         let pill_bridge = ui.global::<PillBridge<'_>>();
         pill_bridge.set_items(ModelRc::from(Rc::clone(&self.pill_model)));
         pill_bridge.set_status_items(ModelRc::from(Rc::clone(&self.status_model)));
-        bridge.set_pin_icon(icon_data::NAV_PIN.into());
-        bridge.set_pin_on_icon(icon_data::NAV_PIN_ON.into());
-        bridge.set_gear_icon(icon_data::NAV_SETTINGS.into());
+        bridge.set_pin_icon(pages::svg::commands(icon_data::NAV_PIN).into());
+        bridge.set_pin_on_icon(pages::svg::commands(icon_data::NAV_PIN_ON).into());
+        bridge.set_gear_icon(pages::svg::commands(icon_data::NAV_SETTINGS).into());
         bridge.set_ear_left(icon_data::EAR_LEFT.into());
         bridge.set_ear_right(icon_data::EAR_RIGHT.into());
         let request = frames.clone();

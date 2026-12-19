@@ -66,35 +66,35 @@ const TILES: [Tile; 6] = [
 /// A glyph path drawn over its whole `side` canvas (the board's `canvas_icon`): the page scales the canvas to the box.
 fn glyph_of(commands: &str, side: f32) -> ControlsGlyph {
     ControlsGlyph {
-        commands: commands.into(),
+        commands: super::svg::commands(commands).into(),
         vx: 0.0,
         vy: 0.0,
         side,
     }
 }
 
-/// The Wi-Fi fan (24 canvas).
+/// The Wi-Fi fan (256 canvas).
 fn wifi_glyph() -> ControlsGlyph {
-    glyph_of(glyph::WIFI, 24.0)
+    glyph_of(glyph::WIFI, 256.0)
 }
 
-/// Bluetooth (24 canvas).
+/// Bluetooth (256 canvas).
 fn bluetooth_glyph() -> ControlsGlyph {
-    glyph_of(icon_data::BLUETOOTH, 24.0)
+    glyph_of(icon_data::BLUETOOTH, 256.0)
 }
 
-/// The crescent (24 canvas).
+/// The crescent (256 canvas).
 fn moon_glyph() -> ControlsGlyph {
-    glyph_of(glyph::MOON, 24.0)
+    glyph_of(glyph::MOON, 256.0)
 }
 
-/// The power glyph of `power`; sleep is the crescent. All are 24 canvases.
+/// The power glyph of `power`; sleep is the crescent. All are 256 canvases.
 fn power_glyph(power: Power) -> ControlsGlyph {
     match power {
-        Power::Lock => glyph_of(glyph::LOCK, 24.0),
+        Power::Lock => glyph_of(glyph::LOCK, 256.0),
         Power::Sleep => moon_glyph(),
-        Power::Restart => glyph_of(glyph::RESTART, 24.0),
-        Power::Shutdown => glyph_of(glyph::POWER, 24.0),
+        Power::Restart => glyph_of(glyph::RESTART, 256.0),
+        Power::Shutdown => glyph_of(glyph::POWER, 256.0),
     }
 }
 
@@ -142,8 +142,8 @@ fn tile_glyph(tile: Tile, battery: &BatterySnapshot) -> ControlsGlyph {
         Tile::Wifi => wifi_glyph(),
         Tile::Bluetooth => bluetooth_glyph(),
         Tile::Dark => moon_glyph(),
-        Tile::KeepAwake => glyph_of(glyph::COFFEE, 24.0),
-        Tile::AlwaysOnTop => glyph_of(glyph::PUSH_PIN, 24.0),
+        Tile::KeepAwake => glyph_of(glyph::COFFEE, 256.0),
+        Tile::AlwaysOnTop => glyph_of(glyph::PUSH_PIN, 256.0),
         Tile::Battery => glyph_of(
             level_icon(&BatteryRow {
                 name: String::new(),
@@ -788,7 +788,10 @@ mod tests {
         assert_eq!(t.len(), 6);
         assert!(t[0].on && t[0].clickable && t[0].vpn && !t[0].list_open);
         assert!(t[1].list_open);
-        assert!(!t[3].clickable && t[3].glyph.commands == icon_data::BAT_WARNING);
+        assert!(
+            !t[3].clickable
+                && t[3].glyph.commands == crate::notch_ui::pages::svg::commands(icon_data::BAT_WARNING)
+        );
         assert!(t[4].clickable && t[5].clickable);
     }
 

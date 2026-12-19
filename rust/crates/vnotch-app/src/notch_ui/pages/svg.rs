@@ -8,6 +8,11 @@ use crate::pathdata::{self, Arc, Seg};
 /// Samples per curve when measuring bounds.
 const CURVE_STEPS: u32 = 32;
 
+/// Path commands for a Slint `Path`, without the app's `F0 `/`F1 ` fill-rule prefix.
+pub(crate) fn commands(data: &str) -> &str {
+    split_fill_rule(data).0
+}
+
 /// Splits an `F0 `/`F1 ` fill-rule prefix off path data: the commands, and whether the fill is even-odd (the default).
 pub(crate) fn split_fill_rule(data: &str) -> (&str, bool) {
     let data = data.trim_start();

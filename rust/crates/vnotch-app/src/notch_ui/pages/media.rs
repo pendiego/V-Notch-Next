@@ -1229,12 +1229,12 @@ impl NotchPage for Media {
     #[allow(clippy::too_many_lines, reason = "one hook per bridge callback")]
     fn bind(&mut self, cx: &PageCx<'_>) {
         let bridge = cx.ui.global::<MediaBridge<'_>>();
-        bridge.set_fallback_icon(icon_data::THUMBNAIL_FALLBACK.into());
-        bridge.set_prev_icon(icon_data::PREV.into());
-        bridge.set_next_icon(icon_data::NEXT.into());
-        bridge.set_pause_icon(icon_data::PAUSE.into());
-        bridge.set_play_icon(icon_data::PLAY.into());
-        bridge.set_volume_icon(icon_data::AUDIO_OUTPUT.into());
+        bridge.set_fallback_icon(super::svg::commands(icon_data::THUMBNAIL_FALLBACK).into());
+        bridge.set_prev_icon(super::svg::commands(icon_data::PREV).into());
+        bridge.set_next_icon(super::svg::commands(icon_data::NEXT).into());
+        bridge.set_pause_icon(super::svg::commands(icon_data::PAUSE).into());
+        bridge.set_play_icon(super::svg::commands(icon_data::PLAY).into());
+        bridge.set_volume_icon(super::svg::commands(icon_data::AUDIO_OUTPUT).into());
         bridge.set_cal_days(ModelRc::from(Rc::clone(&self.state.borrow().days)));
         {
             let st = self.state.borrow();

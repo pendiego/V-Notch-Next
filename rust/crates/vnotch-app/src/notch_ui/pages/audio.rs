@@ -1436,8 +1436,8 @@ impl NotchPage for Audio {
 
     fn bind(&mut self, cx: &PageCx<'_>) {
         let bridge = cx.ui.global::<AudioBridge<'_>>();
-        bridge.set_output_icon(icon_data::AUDIO_OUTPUT.into());
-        bridge.set_input_icon(icon_data::AUDIO_INPUT.into());
+        bridge.set_output_icon(super::svg::commands(icon_data::AUDIO_OUTPUT).into());
+        bridge.set_input_icon(super::svg::commands(icon_data::AUDIO_INPUT).into());
         bridge.set_system_rows(ModelRc::from(Rc::clone(&self.system_rows)));
         bridge.set_app_rows(ModelRc::from(Rc::clone(&self.app_rows)));
         bridge.set_menu_items(ModelRc::from(Rc::clone(&self.menu_items)));
