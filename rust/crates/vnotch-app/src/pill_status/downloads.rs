@@ -35,6 +35,7 @@ impl Watch {
         let (name, done_bytes) = leading_partial(&files)?;
         Some(Transfer {
             name,
+            source: vnotch_core::pill_status::TransferSource::Browser,
             done_bytes,
             total_bytes: None,
             bytes_per_sec: (rate > 0).then_some(rate),

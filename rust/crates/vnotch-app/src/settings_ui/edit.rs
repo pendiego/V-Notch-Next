@@ -271,12 +271,11 @@ pub fn is_last_visible_tab(s: &NotchSettings, token: &str) -> bool {
 }
 
 /// Supported navigation tabs and the i18n keys of their names (C# `GetNavTabDefinitions`).
-pub(super) const NAV_TABS: [(&str, &str); 12] = [
+pub(super) const NAV_TABS: [(&str, &str); 11] = [
     ("Media", "nav.media"),
     ("Secondary", "nav.clipboard"),
     ("Timer", "nav.timer"),
     ("AudioMixer", "nav.audio"),
-    ("Camera", "nav.camera"),
     ("AiUsage", "nav.aiUsage"),
     ("Controls", "nav.controls"),
     ("Notes", "nav.notes"),
@@ -323,10 +322,9 @@ mod tests {
         assert_eq!(accent_index("Teal"), 0);
     }
 
-    fn with_tabs(visible: &str, hide_camera: bool, module_controls: bool) -> NotchSettings {
+    fn with_tabs(visible: &str, module_controls: bool) -> NotchSettings {
         NotchSettings {
             visible_nav_tabs: visible.to_owned(),
-            hide_camera,
             module_controls,
             ..NotchSettings::default()
         }
@@ -334,22 +332,20 @@ mod tests {
 
     #[test]
     fn tab_checkboxes_show_what_the_notch_lists() {
-        // Camera off the visible list while HideCamera is off: the notch hides it, so the list must not claim it shows.
-        let s = with_tabs("Media,Timer", false, true);
-        assert!(!nav_tab_visible(&s, "Camera"));
+        let s = with_tabs("Media,Timer", true);
+        assert!(!nav_tab_visible(&s, "Notes"));
         assert!(nav_tab_visible(&s, "Timer"));
         // Media can be hidden like any other tab.
-        let s = with_tabs("Timer", false, true);
+        let s = with_tabs("Timer", true);
         assert!(!nav_tab_visible(&s, "Media"));
         assert!(is_last_visible_tab(&s, "Timer"), "the only tab left is locked");
-        assert!(!is_last_visible_tab(&with_tabs("Media,Timer", false, true), "Timer"));
+        assert!(!is_last_visible_tab(&with_tabs("Media,Timer", true), "Timer"));
         // A list the overrides leave empty falls back to Media, so the notch keeps a tab.
-        let s = with_tabs("Camera", true, true);
+        let s = with_tabs("Controls", false);
         assert!(nav_tab_visible(&s, "Media"));
         assert!(is_last_visible_tab(&s, "Media"));
-        // Hide camera and the Controls module override the list.
-        let s = with_tabs("Media,Camera,Controls", true, false);
-        assert!(!nav_tab_visible(&s, "Camera"));
+        // The Controls module override hides its tab.
+        let s = with_tabs("Media,Controls", false);
         assert!(!nav_tab_visible(&s, "Controls"));
     }
 

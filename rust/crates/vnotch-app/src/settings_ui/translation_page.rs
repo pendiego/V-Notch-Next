@@ -1,11 +1,11 @@
 //! The Live translation settings page: C# `PanelTranslation` (`SettingsWindow.xaml`) with
-//! `SettingsWindow.Translation.cs`, `.TranslationModels.cs` and `.TranslationAdvanced.cs`.
+//! `SettingsWindow.Translation.cs` and `.TranslationModels.cs`.
 //!
 //! Rows follow the panel: the clipboard button, languages and formatting, the offline model with its
-//! status and its download, import and removal buttons, and the advanced engine tuning. Those model
-//! actions run in the translation window, which owns the engine and shows their progress: this page
-//! asks it through `request_model`. The page lists the catalog and imported models (marking the one
-//! that suits this PC) and reads whether the selected model's files are in place.
+//! status and its download, import and removal buttons, and the fast preset. Those model actions run
+//! in the translation window, which owns the engine and shows their progress: this page asks it
+//! through `request_model`. The page lists the catalog and imported models (marking the one that
+//! suits this PC) and reads whether the selected model's files are in place.
 
 #![allow(
     clippy::unnecessary_wraps,
@@ -41,9 +41,7 @@ fn list_custom_models(_models_root: &std::path::Path) -> Vec<CustomModelEntry> {
 }
 
 use super::actions::open_url;
-use super::schema::{
-    ActionCx, Button, Choice, Hint, Notice, Num, Options, Range, Row, Store, Tone,
-};
+use super::schema::{ActionCx, Button, Choice, Hint, Notice, Options, Row, Store, Tone};
 use crate::hub::{self, Window};
 use crate::i18n::tr;
 use crate::translation::{ModelRequest, download_active, request_model};
@@ -62,10 +60,6 @@ const FALLBACK_PROCESSORS: usize = 4;
 static INSTALLED: Mutex<Option<(Instant, String, bool)>> = Mutex::new(None);
 /// Last scan of the imported models: when, and what it found.
 static CUSTOM: Mutex<Option<(Instant, Vec<CustomModelEntry>)>> = Mutex::new(None);
-
-const fn tuning(min: f64, max: f64) -> Range {
-    Range::new(min, max, 1.0, "")
-}
 
 const fn action(button: Button) -> Row {
     Row::button("", button).hint(Hint::None)
@@ -431,26 +425,6 @@ fn fast_preset(cx: &mut ActionCx<'_>) -> Option<Notice> {
     None
 }
 
-/// C# `TranslationAdvancedReset_Click`: the engine tuning fields back to their defaults.
-fn reset_advanced(cx: &mut ActionCx<'_>) -> Option<Notice> {
-    let d = NotchSettings::default();
-    let s = &mut *cx.draft;
-    s.translation_model_idle_minutes = d.translation_model_idle_minutes;
-    s.translation_cache_minutes = d.translation_cache_minutes;
-    s.translation_cache_entries = d.translation_cache_entries;
-    s.translation_gpu_layers = d.translation_gpu_layers;
-    s.translation_threads = d.translation_threads;
-    s.translation_batch_threads = d.translation_batch_threads;
-    s.translation_context_size = d.translation_context_size;
-    s.translation_batch_size = d.translation_batch_size;
-    s.translation_output_tokens = d.translation_output_tokens;
-    s.translation_temperature_percent = d.translation_temperature_percent;
-    s.translation_top_p_percent = d.translation_top_p_percent;
-    s.translation_top_k = d.translation_top_k;
-    s.translation_timeout_seconds = d.translation_timeout_seconds;
-    None
-}
-
 /// The Live translation page rows, in C# `PanelTranslation` order.
 pub const ROWS: &[Row] = &[
     Row::section("translation.title"),
@@ -511,81 +485,8 @@ pub const ROWS: &[Row] = &[
     .when(model_actions_open)
     .why_off("translation.why.busy"),
     Row::note("translation.customHint"),
-    Row::section("translation.advanced"),
-    Row::note("translation.advancedHint"),
-    Row::section("translation.advancedGroup.memory"),
-    Row::slider(
-        "translation.advanced.ModelIdleMinutes",
-        Num::Int(|s| &mut s.translation_model_idle_minutes),
-        tuning(0.0, 60.0),
-    ),
-    Row::slider(
-        "translation.advanced.CacheMinutes",
-        Num::Int(|s| &mut s.translation_cache_minutes),
-        tuning(1.0, 240.0),
-    ),
-    Row::slider(
-        "translation.advanced.CacheEntries",
-        Num::Int(|s| &mut s.translation_cache_entries),
-        tuning(0.0, 512.0),
-    ),
-    Row::section("translation.advancedGroup.performance"),
-    Row::slider(
-        "translation.advanced.GpuLayers",
-        Num::Int(|s| &mut s.translation_gpu_layers),
-        tuning(0.0, 128.0),
-    ),
-    Row::slider(
-        "translation.advanced.Threads",
-        Num::Int(|s| &mut s.translation_threads),
-        tuning(0.0, 64.0),
-    ),
-    Row::slider(
-        "translation.advanced.BatchThreads",
-        Num::Int(|s| &mut s.translation_batch_threads),
-        tuning(0.0, 64.0),
-    ),
-    Row::section("translation.advancedGroup.tokens"),
-    Row::slider(
-        "translation.advanced.ContextSize",
-        Num::Int(|s| &mut s.translation_context_size),
-        tuning(2048.0, 8192.0),
-    ),
-    Row::slider(
-        "translation.advanced.BatchSize",
-        Num::Int(|s| &mut s.translation_batch_size),
-        tuning(32.0, 512.0),
-    ),
-    Row::slider(
-        "translation.advanced.OutputTokens",
-        Num::Int(|s| &mut s.translation_output_tokens),
-        tuning(128.0, 1024.0),
-    ),
-    Row::section("translation.advancedGroup.sampling"),
-    Row::slider(
-        "translation.advanced.TemperaturePercent",
-        Num::Int(|s| &mut s.translation_temperature_percent),
-        tuning(0.0, 100.0),
-    ),
-    Row::slider(
-        "translation.advanced.TopPPercent",
-        Num::Int(|s| &mut s.translation_top_p_percent),
-        tuning(1.0, 100.0),
-    ),
-    Row::slider(
-        "translation.advanced.TopK",
-        Num::Int(|s| &mut s.translation_top_k),
-        tuning(1.0, 100.0),
-    ),
-    Row::section("translation.advancedGroup.request"),
-    Row::slider(
-        "translation.advanced.TimeoutSeconds",
-        Num::Int(|s| &mut s.translation_timeout_seconds),
-        tuning(15.0, 600.0),
-    ),
     Row::note("translation.fastHint"),
     action(Button::new("translation.fastPreset", fast_preset)),
-    action(Button::new("translation.advancedReset", reset_advanced)),
 ];
 
 #[cfg(test)]
@@ -615,21 +516,6 @@ mod tests {
             (0, 256)
         );
         assert!((1..=4).contains(&s.translation_threads));
-    }
-
-    #[test]
-    fn advanced_reset_restores_defaults_only_for_tuning() {
-        let mut s = NotchSettings {
-            translation_top_k: 3,
-            translation_target_language: "ja".to_owned(),
-            ..NotchSettings::default()
-        };
-        apply(reset_advanced, &mut s);
-        assert_eq!(
-            s.translation_top_k,
-            NotchSettings::default().translation_top_k
-        );
-        assert_eq!(s.translation_target_language, "ja");
     }
 
     #[test]

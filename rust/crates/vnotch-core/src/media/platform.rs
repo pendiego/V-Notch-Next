@@ -859,6 +859,27 @@ pub fn is_media_url(url: &str) -> bool {
     !url.is_empty() && MEDIA_URL_PATTERNS.iter().any(|p| contains_icase(url, p))
 }
 
+/// The HTTP(S) site origin of `url` (`scheme://host[:port]`, no path or query), when it has one.
+#[must_use]
+pub fn site_origin(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let (scheme, rest) = trimmed.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?.trim();
+    if authority.is_empty() || authority.contains([' ', '\t', '\r', '\n', '@']) {
+        return None;
+    }
+    let mut host_port = authority.to_ascii_lowercase();
+    let default_port = if scheme == "https" { ":443" } else { ":80" };
+    if let Some(stripped) = host_port.strip_suffix(default_port) {
+        host_port = stripped.to_owned();
+    }
+    Some(format!("{scheme}://{host_port}"))
+}
+
 /// Splits a Spotify Desktop window caption `"Artist - Track"` into `(artist, track)`.
 #[must_use]
 pub fn parse_spotify_window_title(window_title: &str) -> Option<(String, String)> {
@@ -979,5 +1000,20 @@ mod tests {
         assert!(is_pip_title("Picture-in-Picture"));
         assert!(is_known_browser_process("msedge"));
         assert!(matches_platform_title("Song - YouTube - Chrome"));
+    }
+
+    #[test]
+    fn site_origin_keeps_only_http_hosts() {
+        assert_eq!(
+            site_origin("https://www.YouTube.com:443/watch?v=1"),
+            Some("https://www.youtube.com".to_owned())
+        );
+        assert_eq!(
+            site_origin("http://kick.com/a?b=c"),
+            Some("http://kick.com".to_owned())
+        );
+        assert_eq!(site_origin("brave://settings"), None);
+        assert_eq!(site_origin("https://user@example.com/"), None);
+        assert_eq!(site_origin(""), None);
     }
 }

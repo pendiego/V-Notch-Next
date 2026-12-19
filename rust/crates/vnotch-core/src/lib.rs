@@ -22,6 +22,7 @@ pub mod json_store;
 pub mod log;
 pub mod lyrics;
 pub mod media;
+pub mod meeting;
 pub mod notes;
 pub mod notify;
 pub mod perf;
@@ -38,6 +39,5 @@ pub mod speech;
 pub mod spotlight;
 pub mod translation;
 pub mod updater;
-pub mod webcam;
 
 pub use error::{TranslationError, VnCoreError};

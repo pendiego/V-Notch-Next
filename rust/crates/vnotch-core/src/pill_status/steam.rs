@@ -289,7 +289,10 @@ mod tests {
         );
         app.bytes_to_download = 0;
         assert_eq!(download_percent(&app), None);
-        assert!(is_downloading(&app), "a running update with no total yet is still a download");
+        assert!(
+            is_downloading(&app),
+            "a running update with no total yet is still a download"
+        );
     }
 
     #[test]

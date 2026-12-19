@@ -15,7 +15,9 @@ use vnotch_core::media::progress::{ProgressEngine, ProgressSnapshot, UiProgressF
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-use super::{DisplayText, EngineSnapshot, MediaConfig, Shared, TransportAction, no_media_text, update};
+use super::{
+    DisplayText, EngineSnapshot, MediaConfig, Shared, TransportAction, no_media_text, update,
+};
 use crate::log;
 use crate::media_art::{self, DecodeOptions};
 use crate::media_display::artist_line;
@@ -173,7 +175,10 @@ impl Worker {
             .filter(|n| n.starts_with(BUS_PREFIX))
             .collect();
         self.identities.retain(|bus, _| buses.contains(bus));
-        buses.iter().filter_map(|bus| self.read_player(bus)).collect()
+        buses
+            .iter()
+            .filter_map(|bus| self.read_player(bus))
+            .collect()
     }
 
     fn read_player(&mut self, bus: &str) -> Option<Player> {
@@ -182,7 +187,10 @@ impl Worker {
             Some(known) => known.clone(),
             None => {
                 let root = self.get_all(bus, ROOT_IFACE).unwrap_or_default();
-                let known = (string(root.get("Identity")), string(root.get("DesktopEntry")));
+                let known = (
+                    string(root.get("Identity")),
+                    string(root.get("DesktopEntry")),
+                );
                 self.identities.insert(bus.to_owned(), known.clone());
                 known
             }
@@ -246,7 +254,11 @@ impl Worker {
             .iter()
             .find(|p| p.status == Status::Playing)
             .or_else(|| shown.filter(|p| !p.title.is_empty()))
-            .or_else(|| players.iter().find(|p| p.status == Status::Paused && !p.title.is_empty()))
+            .or_else(|| {
+                players
+                    .iter()
+                    .find(|p| p.status == Status::Paused && !p.title.is_empty())
+            })
     }
 
     /// Writes the chosen player into the shared state and its timeline into the progress engine.
@@ -282,9 +294,16 @@ impl Worker {
             self.lock_progress().reset();
             log::info("MEDIA", &format!("mpris player {}", player.bus));
         }
-        let art_changed = !same_bus || self.shown.as_ref().is_some_and(|s| s.art_url != player.art_url);
+        let art_changed = !same_bus
+            || self
+                .shown
+                .as_ref()
+                .is_some_and(|s| s.art_url != player.art_url);
         if new_track {
-            log::info("MEDIA", &format!("track \"{}\" by \"{}\"", track.0, track.1));
+            log::info(
+                "MEDIA",
+                &format!("track \"{}\" by \"{}\"", track.0, track.1),
+            );
         }
         self.shown = Some(Shown {
             bus: player.bus.clone(),
@@ -422,14 +441,22 @@ impl Worker {
 
     fn transport(&self, player: &Player, action: TransportAction, position_ticks: i64) {
         let ok = match action {
-            TransportAction::TogglePlayPause => self.call(&player.bus, PLAYER_IFACE, "PlayPause", &()),
+            TransportAction::TogglePlayPause => {
+                self.call(&player.bus, PLAYER_IFACE, "PlayPause", &())
+            }
             TransportAction::Next => self.call(&player.bus, PLAYER_IFACE, "Next", &()),
             TransportAction::Previous => self.call(&player.bus, PLAYER_IFACE, "Previous", &()),
             TransportAction::Seek => {
                 let target_us = position_ticks / TICKS_PER_MICROSECOND;
-                self.lock_progress().notify_user_seek(position_ticks, None, now_ticks());
+                self.lock_progress()
+                    .notify_user_seek(position_ticks, None, now_ticks());
                 match &player.track_id {
-                    Some(track) => self.call(&player.bus, PLAYER_IFACE, "SetPosition", &(track, target_us)),
+                    Some(track) => self.call(
+                        &player.bus,
+                        PLAYER_IFACE,
+                        "SetPosition",
+                        &(track, target_us),
+                    ),
                     None => self.call(
                         &player.bus,
                         PLAYER_IFACE,
@@ -503,7 +530,15 @@ fn read_art(url: &str) -> Option<Vec<u8>> {
     }
     if url.starts_with("https://") || url.starts_with("http://") {
         let out = std::process::Command::new("curl")
-            .args(["-sfL", "--max-time", "8", "--max-filesize", MAX_ART_BYTES, "--", url])
+            .args([
+                "-sfL",
+                "--max-time",
+                "8",
+                "--max-filesize",
+                MAX_ART_BYTES,
+                "--",
+                url,
+            ])
             .output()
             .ok()?;
         return out.status.success().then_some(out.stdout);
@@ -544,8 +579,11 @@ fn integer(v: Option<&OwnedValue>) -> i64 {
     };
     i64::try_from(v)
         .ok()
-        .or_else(|| u64::try_from(v).ok().map(|u| i64::try_from(u).unwrap_or(i64::MAX)))
+        .or_else(|| {
+            u64::try_from(v)
+                .ok()
+                .map(|u| i64::try_from(u).unwrap_or(i64::MAX))
+        })
         .or_else(|| i32::try_from(v).ok().map(i64::from))
         .unwrap_or(0)
 }
-

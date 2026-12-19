@@ -1,4 +1,4 @@
-//! The Devices page: active monitor, camera, visualizer speaker and battery source.
+//! The Devices page: active monitor, visualizer speaker and battery source.
 //!
 //! Enumeration runs on worker threads and publishes into one slot per device kind. The choice
 //! functions only read those slots, so opening a dropdown never waits on the operating system.
@@ -19,8 +19,6 @@ use vnotch_rust::sys::m05::power::PowerBtMonitorHost;
 #[cfg(windows)]
 use vnotch_rust::sys::m07::mixer::enumerate_devices;
 #[cfg(windows)]
-use vnotch_rust::sys::webcam::devices::{WebcamDeviceInfo, enumerate_color_devices};
-#[cfg(windows)]
 use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
@@ -31,14 +29,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 #[cfg(windows)]
 use windows_sys::core::BOOL;
 
-/// A camera as the choice list reads it; the Linux build enumerates no webcams yet.
-#[cfg(not(windows))]
-#[allow(dead_code, reason = "no webcam enumeration on this platform yet")]
-struct WebcamDeviceInfo {
-    id: String,
-    name: String,
-}
-
 use self::mapping::MonitorInfo;
 use super::schema::{Choice, Options, Row, Store};
 use super::tr_fmt;
@@ -46,7 +36,7 @@ use super::window::request_repaint;
 use crate::i18n::tr;
 use crate::log;
 
-/// The Devices page rows, in C# order: monitor, camera, visualizer speaker, battery source.
+/// The Devices page rows, in C# order: monitor, visualizer speaker, battery source.
 ///
 /// Labels and hints are the C# `Loc` keys (`label` and `label + ".hint"`).
 pub const ROWS: &[Row] = &[
@@ -55,11 +45,6 @@ pub const ROWS: &[Row] = &[
         "settings.activeMonitor",
         Store::Custom(monitor_get, monitor_set),
         Options::Dynamic(monitor_choices),
-    ),
-    Row::choice(
-        "settings.camera",
-        Store::Custom(camera_get, camera_set),
-        Options::Dynamic(camera_choices),
     ),
     Row::choice(
         "settings.visualizerAudio",
@@ -98,7 +83,6 @@ static PENDING: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 static MONITORS: Slot<MonitorInfo> = Slot::new();
-static CAMERAS: Slot<WebcamDeviceInfo> = Slot::new();
 static AUDIO: Slot<AudioDeviceInfo> = Slot::new();
 static MICS: Slot<AudioDeviceInfo> = Slot::new();
 static BATTERY: Slot<BluetoothBatteryDevice> = Slot::new();
@@ -145,7 +129,6 @@ fn worker() {
 fn enumerate_all() {
     thread::scope(|scope| {
         scope.spawn(publish_monitors);
-        scope.spawn(publish_cameras);
         scope.spawn(publish_audio);
         scope.spawn(publish_mics);
         scope.spawn(publish_battery);
@@ -156,7 +139,6 @@ fn enumerate_all() {
 #[cfg(not(windows))]
 fn enumerate_all() {
     MONITORS.publish(Vec::new());
-    CAMERAS.publish(Vec::new());
     AUDIO.publish(Vec::new());
     MICS.publish(Vec::new());
     BATTERY.publish(Vec::new());
@@ -166,18 +148,6 @@ fn enumerate_all() {
 #[cfg(windows)]
 fn publish_monitors() {
     MONITORS.publish(enumerate_monitors());
-    request_repaint();
-}
-
-#[cfg(windows)]
-fn publish_cameras() {
-    match enumerate_color_devices() {
-        Ok(cameras) => CAMERAS.publish(cameras),
-        Err(e) => {
-            log::error("SETTINGS-CAMERA", &format!("enumeration failed: {e}"));
-            CAMERAS.publish(Vec::new());
-        }
-    }
     request_repaint();
 }
 
@@ -359,43 +329,6 @@ fn keep_saved(out: &mut Vec<Choice>, saved: &str, ignore_case: bool, unavailable
     if mapping::is_missing(saved, out.iter().map(|c| c.value.as_str()), ignore_case) {
         out.push(Choice::new(saved, tr_fmt(unavailable_key, &[saved])));
     }
-}
-
-fn camera_choices(settings: &NotchSettings) -> Vec<Choice> {
-    let Some(cameras) = CAMERAS.read() else {
-        return detecting();
-    };
-    let mut out: Vec<Choice> = if cameras.is_empty() {
-        vec![Choice::new("", tr("settings.camera.none"))]
-    } else {
-        cameras
-            .iter()
-            .map(|c| Choice::new(c.id.clone(), c.name.clone()))
-            .collect()
-    };
-    keep_saved(
-        &mut out,
-        &settings.camera_device_id,
-        false,
-        "settings.visualizerAudio.unavailable",
-    );
-    out
-}
-
-/// An empty saved id is the first camera, which is what the camera feed opens; it is shown as such
-/// without being written back.
-fn camera_get(settings: &NotchSettings) -> String {
-    if !settings.camera_device_id.is_empty() {
-        return settings.camera_device_id.clone();
-    }
-    CAMERAS
-        .read()
-        .and_then(|cameras| cameras.first().map(|c| c.id.clone()))
-        .unwrap_or_default()
-}
-
-fn camera_set(settings: &mut NotchSettings, value: &str) {
-    value.clone_into(&mut settings.camera_device_id);
 }
 
 fn audio_choices(settings: &NotchSettings) -> Vec<Choice> {

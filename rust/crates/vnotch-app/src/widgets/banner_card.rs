@@ -1,19 +1,16 @@
-//! Drawing and text measurement for transient notch banners: the AI quota alerts and system notifications.
-//!
-//! Geometry comes from [`crate::banner_layout`] and animation state from [`crate::banner::View`].
-//! Coordinates are DIPs from the notch's top-left corner.
+//! Text measurement, badge colours and quota animation for notch banners.
 
 use crate::widgets::canvas::shim::Result;
 #[cfg(windows)]
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_METRICS, DWriteCreateFactory, IDWriteFactory,
 };
 #[cfg(windows)]
 use windows::core::w;
 
 use crate::banner::View;
-use crate::banner_layout::{self as layout, Measure};
+use crate::banner_layout::Measure;
 use crate::draw::Color;
 use crate::easing::{APPLE_OUT, Anim, Ease, Motion};
 #[cfg(windows)]
@@ -39,12 +36,11 @@ pub(crate) fn quota_state(remaining: f64) -> Color {
 }
 
 #[cfg(windows)]
-/// `DirectWrite` text measurer for banner wrapping (`AppNotificationBodyText` / `aiUsage.remaining`).
+/// Measures the regular-weight text that wraps in notification and quota banners.
 pub(crate) struct TextMeasure(Option<(IDWriteFactory, Fonts)>);
 
 #[cfg(windows)]
 impl TextMeasure {
-    /// Creates a measurer backed by `DirectWrite` and the bundled SF Pro font collection.
     #[must_use]
     pub fn new() -> Self {
         // SAFETY: standard COM factory creation; errors fall back to the character estimate.
@@ -69,7 +65,7 @@ impl TextMeasure {
             let format = dwrite.CreateTextFormat(
                 fonts.family(),
                 fonts.collection(),
-                DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 size as f32,
@@ -113,7 +109,7 @@ impl TextMeasure {
 }
 
 #[cfg(not(windows))]
-impl layout::Measure for TextMeasure {
+impl Measure for TextMeasure {
     fn lines(&self, _text_str: &str, _size: f64, _width: f64) -> usize {
         1
     }
@@ -175,7 +171,6 @@ pub(crate) fn format_percent(remaining: f64) -> String {
     }
 }
 
-/// Tints of the app and provider badges (live-cards.png). A name picks one, so a sender keeps its colour.
 const BADGE_TINTS: [Color; 5] = [
     Color(0xFF, 0x9F, 0x0A, 255),
     Color(0x30, 0xD1, 0x58, 255),
@@ -184,21 +179,9 @@ const BADGE_TINTS: [Color; 5] = [
     Color(0xBF, 0x5A, 0xF2, 255),
 ];
 
-/// The tint of the badge of `key` (an app id or a provider name).
 pub(crate) fn badge_tint(key: &str) -> Color {
     let slot = key.bytes().fold(0usize, |h, b| {
         h.wrapping_mul(31).wrapping_add(usize::from(b))
     });
     BADGE_TINTS[slot % BADGE_TINTS.len()]
-}
-
-pub(crate) const NOTICE_TITLE_FONT: f32 = layout::NOTICE_TITLE_SIZE as f32;
-pub(crate) const NOTICE_BODY_FONT: f32 = layout::NOTICE_BODY_SIZE as f32;
-pub(crate) const NOTICE_TIME_FONT: f32 = 10.5;
-pub(crate) const NOTICE_INITIALS_FONT: f32 = 11.5;
-pub(crate) const NOTICE_LOGO_SIZE: f32 = 16.0;
-
-/// Height of the title line with its padding (`AppNotificationTitleText`).
-pub(crate) fn title_height() -> f32 {
-    layout::line(layout::NOTICE_TITLE_SIZE) as f32 + layout::NOTICE_TITLE_PAD as f32
 }

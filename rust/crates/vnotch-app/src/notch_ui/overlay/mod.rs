@@ -19,6 +19,7 @@ mod scenes;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -134,7 +135,7 @@ pub(super) struct Overlays {
     forced_agent: Option<crate::banner::AgentCard>,
     /// The offscreen snapshot forces the debug panel on whatever the setting says.
     forced_debug: bool,
-    logo: Option<(usize, slint::Image)>,
+    logo: Option<(Weak<crate::app_icon::RgbaIcon>, slint::Image)>,
     models: Option<Models>,
     shown: Shown,
 }
@@ -231,6 +232,9 @@ impl Overlays {
     /// (when its setting is on) from the collapsed notch to the page `expanded`.
     pub(super) fn start(&mut self, cfg: &NotchSettings, metrics: &Metrics, expanded: (f64, f64)) {
         notification_feed::start(cfg.show_system_notifications);
+        notification_feed::set_favicons(
+            cfg.enable_online_artwork_lookup && !cfg.enable_local_only_mode,
+        );
         agents::apply_settings(cfg);
         self.start_greeting(metrics, expanded);
     }
@@ -258,6 +262,9 @@ impl Overlays {
         self.debug.set_enabled(cfg.enable_debug_mode);
         agents::apply_settings(cfg);
         notification_feed::set_enabled(cfg.show_system_notifications);
+        notification_feed::set_favicons(
+            cfg.enable_online_artwork_lookup && !cfg.enable_local_only_mode,
+        );
         self.notice = NoticeOptions {
             reduce_motion: self.notice.reduce_motion,
             ..notice_options(cfg)
@@ -421,8 +428,11 @@ impl Overlays {
         if gate.can_present {
             notices.extend(crate::capture::notice::take());
         }
-        let free =
-            gate.can_present && !agent_card && notices.is_empty() && !self.banners.is_active();
+        let free = gate.can_present
+            && !agent_card
+            && notices.is_empty()
+            && !self.banners.is_active()
+            && !self.banners.has_pending_notices();
         if free
             && cfg.reminders_enabled
             && let Some(text) = REMINDERS.with(|r| {
@@ -636,8 +646,7 @@ impl Overlays {
         clippy::too_many_lines,
         reason = "one arm per fixture, each building its sample card"
     )]
-    /// Forces an overlay for the offscreen snapshot tool (`VNOTCH_OVERLAY`): `quota`, `app`, `agent`, `volume`, `debug`
-    /// or `greeting:<ms>` (the greeting as it looks that long after it started). Returns whether `spec` named one.
+    /// Forces one overlay for the offscreen snapshot tool (`VNOTCH_OVERLAY`).
     pub(super) fn fixture(&mut self, rt: &mut Runtime, metrics: &Metrics, spec: &str) -> bool {
         use vnotch_core::agents::card::{Action, Rect, Tone};
         let now = self.now();
@@ -647,28 +656,18 @@ impl Overlays {
                 crate::debug_samples::quota_sample_card(geometry, &self.measure),
                 now,
             )),
-            "app" => Some(
-                self.banners.present(
-                    crate::banner::app_card(
-                        &AppNotice {
-                            app_id: "com.example.chat".to_owned(),
-                            app_name: "Messages".to_owned(),
-                            title: "Ana Souza".to_owned(),
-                            body: "Are we still on for lunch tomorrow? I booked the table at noon."
-                                .to_owned(),
-                            logo: None,
-                            action: None,
-                        },
-                        geometry,
-                        &self.measure,
-                        NoticeOptions {
-                            expanded_width: 480.0,
-                            ..self.notice
-                        },
-                    ),
-                    now,
+            "app" | "app:long" | "app:logo" | "app:reminder" => Some(self.banners.present(
+                crate::banner::app_card(
+                    &crate::debug_samples::notification(spec),
+                    geometry,
+                    &self.measure,
+                    NoticeOptions {
+                        expanded_width: 480.0,
+                        ..self.notice
+                    },
                 ),
-            ),
+                now,
+            )),
             "agent" => {
                 let shape = crate::banner::Shape {
                     width: 420.0,
@@ -819,21 +818,20 @@ impl Overlays {
 
 /// The Slint image of the card's app logo, cached in `cache` while the same logo shows.
 fn logo_for(
-    cache: &mut Option<(usize, slint::Image)>,
+    cache: &mut Option<(Weak<crate::app_icon::RgbaIcon>, slint::Image)>,
     view: &crate::banner::View<'_>,
 ) -> Option<slint::Image> {
     let crate::banner::Content::App(app) = &view.card.content else {
         return None;
     };
     let logo = app.logo.as_ref()?;
-    let key = std::sync::Arc::as_ptr(logo) as usize;
     if let Some((cached, image)) = cache
-        && *cached == key
+        && cached.as_ptr() == Arc::as_ptr(logo)
     {
         return Some(image.clone());
     }
     let image = items::logo_image(logo);
-    *cache = Some((key, image.clone()));
+    *cache = Some((Arc::downgrade(logo), image.clone()));
     Some(image)
 }
 

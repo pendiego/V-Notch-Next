@@ -1,9 +1,4 @@
-//! Measured layout of the quota banner cards, in DIPs, as WPF lays out `AiQuotaBanner`
-//! (`Controls/AiQuotaBanner.cs`).
-//!
-//! Text heights follow WPF: a single line is `size * line spacing` of the font (SF Pro Display: 1950 + 494 units
-//! over 2048), and wrapped text is measured by the caller's [`Measure`]. This module has no dependencies so its
-//! arithmetic can be tested on any host.
+//! Notification and quota banner geometry in DIPs. The caller measures wrapped text through [`Measure`].
 
 /// Line spacing of SF Pro Display (`(ascender + descender) / unitsPerEm`).
 pub const LINE_SPACING: f64 = 1_950.0 / 2_048.0 + 494.0 / 2_048.0;
@@ -128,34 +123,30 @@ pub fn centered_top(top: f64, height: f64, bottom_margin: f64, content_height: f
     top + ((height - bottom_margin - top) - content_height).max(0.0) / 2.0
 }
 
-/// Avatar and app-logo badge of a system notification card, 32 DIPs square.
-pub const NOTICE_ICON: f64 = 32.0;
-/// Avatar circle diameter.
-pub const NOTICE_AVATAR: f64 = 32.0;
-/// Gap between the avatar column and the text column.
-pub const NOTICE_TEXT_GAP: f64 = 12.0;
-/// Title font size (label role).
-pub const NOTICE_TITLE_SIZE: f64 = 11.5;
-/// Vertical padding around the title line.
-pub const NOTICE_TITLE_PAD: f64 = 3.0;
-/// Width kept for the arrival time at the end of the title row.
-pub const NOTICE_TIME_RESERVE: f64 = 34.0;
+/// Outer diameter of the icon, including the optional countdown.
+pub const NOTICE_ICON: f64 = 46.0;
+/// Gap between the icon and the text column.
+pub const NOTICE_TEXT_GAP: f64 = 14.0;
+/// Width reserved for the localized arrival time on the first row.
+pub const NOTICE_TIME_RESERVE: f64 = 78.0;
+/// Font size of the source and arrival time.
+pub const NOTICE_META_SIZE: f64 = 11.5;
+/// Source row height, including the gap before the title.
+pub const NOTICE_META_HEIGHT: f64 = 17.0;
+/// Title font size.
+pub const NOTICE_TITLE_SIZE: f64 = 15.0;
+/// Title line height.
+pub const NOTICE_TITLE_HEIGHT: f64 = 20.0;
 /// Body font size.
-pub const NOTICE_BODY_SIZE: f64 = 12.5;
+pub const NOTICE_BODY_SIZE: f64 = 13.5;
 /// Body line height.
-pub const NOTICE_BODY_LINE: f64 = 16.5;
-/// Body lines shown before the rest is cut (`MaxHeight="37"`).
+pub const NOTICE_BODY_LINE: f64 = 18.0;
+/// Maximum visible body lines.
 pub const NOTICE_BODY_MAX_LINES: usize = 2;
-/// Gap above the body.
-pub const NOTICE_BODY_GAP: f64 = 3.3;
-/// Padding below the body.
-pub const NOTICE_BODY_PAD: f64 = 3.0;
-/// Gap above the progress track.
-pub const NOTICE_TRACK_GAP: f64 = 12.0;
-/// Height of the progress track.
-pub const NOTICE_TRACK_HEIGHT: f64 = 4.0;
-/// Bottom margin of a system notification card.
-pub const NOTICE_BOTTOM_MARGIN: f64 = 15.5;
+/// Gap above a nonempty body.
+pub const NOTICE_BODY_GAP: f64 = 2.0;
+/// Vertical margin on each side of the notification row.
+pub const NOTICE_MARGIN: f64 = 14.0;
 
 /// Measured layout of a system notification card.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -166,19 +157,15 @@ pub struct NoticeBox {
     pub text_width: f64,
     /// Body lines shown, `0` without a body.
     pub body_lines: usize,
-    /// Height of the title and body block.
+    /// Height of the source, title and body block.
     pub text_height: f64,
-    /// Height of the avatar row: at least the avatar, at most the text block.
+    /// Height of the taller of the icon and the text block.
     pub row_height: f64,
-    /// Whether the progress track is shown below the row.
-    pub track: bool,
-    /// Height of the row and the track.
-    pub content_height: f64,
 }
 
 /// Lays out a system notification card `card_width` wide, with the body wrapped by `m`.
 #[must_use]
-pub fn notice_box(m: &dyn Measure, card_width: f64, body: &str, track: bool) -> NoticeBox {
+pub fn notice_box(m: &dyn Measure, card_width: f64, body: &str, has_source: bool) -> NoticeBox {
     let text_width = (card_width - NOTICE_ICON - NOTICE_TEXT_GAP).max(1.0);
     let body_lines = if body.is_empty() {
         0
@@ -186,27 +173,19 @@ pub fn notice_box(m: &dyn Measure, card_width: f64, body: &str, track: bool) -> 
         m.lines(body, NOTICE_BODY_SIZE, text_width)
             .clamp(1, NOTICE_BODY_MAX_LINES)
     };
-    let title_h = line(NOTICE_TITLE_SIZE) + NOTICE_TITLE_PAD;
+    let meta_h = if has_source { NOTICE_META_HEIGHT } else { 0.0 };
     let body_h = if body_lines == 0 {
         0.0
     } else {
-        NOTICE_BODY_GAP + body_lines as f64 * NOTICE_BODY_LINE + NOTICE_BODY_PAD
+        NOTICE_BODY_GAP + body_lines as f64 * NOTICE_BODY_LINE
     };
-    let text_height = title_h + body_h;
-    let row_height = text_height.max(NOTICE_ICON);
-    let track_height = if track {
-        NOTICE_TRACK_GAP + NOTICE_TRACK_HEIGHT
-    } else {
-        0.0
-    };
+    let text_height = meta_h + NOTICE_TITLE_HEIGHT + body_h;
     NoticeBox {
         card_width,
         text_width,
         body_lines,
         text_height,
-        row_height,
-        track,
-        content_height: row_height + track_height,
+        row_height: text_height.max(NOTICE_ICON),
     }
 }
 
@@ -222,6 +201,22 @@ mod tests {
             let per_line = (width / (size * self.0)).max(1.0) as usize;
             text.chars().count().div_ceil(per_line).max(1)
         }
+    }
+
+    #[test]
+    fn notification_row_fits_the_icon_or_up_to_two_body_lines() {
+        let measure = Chars(0.5);
+        let title = notice_box(&measure, 320.0, "", false);
+        assert_eq!(title.body_lines, 0);
+        assert_eq!(title.text_height, NOTICE_TITLE_HEIGHT);
+        assert_eq!(title.row_height, NOTICE_ICON);
+
+        let short = notice_box(&measure, 320.0, "Hello", true);
+        assert_eq!(short.body_lines, 1);
+        assert_eq!(short.row_height, short.text_height);
+        let long = notice_box(&measure, 320.0, &"message ".repeat(40), true);
+        assert_eq!(long.body_lines, 2);
+        assert_eq!(long.row_height, short.row_height + NOTICE_BODY_LINE);
     }
 
     #[test]

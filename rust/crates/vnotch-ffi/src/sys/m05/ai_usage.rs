@@ -118,6 +118,9 @@ pub struct AiUsageMonitorSettings {
     /// requests are not allowed.
     #[serde(default)]
     pub allow_omp: bool,
+    /// Skip the periodic refresh while Windows Battery Saver is on.
+    #[serde(default)]
+    pub pause_on_battery_saver: bool,
 }
 
 /// Combined AI usage snapshot serialized to C# UI (`vn_ai_usage_snapshot`).
@@ -580,9 +583,38 @@ async fn run_ai_usage_actor(inner: Arc<AiUsageInner>, cancel: Arc<ActorCancel>) 
         tokio::select! {
             () = notifier.notified() => break,
             () = wake.notified() => poll_ai_usage_if_enabled(&inner, &cancel).await,
-            _ = interval.tick() => poll_ai_usage_if_enabled(&inner, &cancel).await,
+            _ = interval.tick() => poll_ai_usage_on_tick(&inner, &cancel).await,
         }
     }
+}
+
+/// The periodic tick: skipped while Windows Battery Saver is on and the pause setting is enabled.
+async fn poll_ai_usage_on_tick(inner: &Arc<AiUsageInner>, cancel: &Arc<ActorCancel>) {
+    let pause = inner.settings.lock().pause_on_battery_saver;
+    if pause && battery_saver_on() {
+        return;
+    }
+    poll_ai_usage_if_enabled(inner, cancel).await;
+}
+
+#[cfg(windows)]
+fn battery_saver_on() -> bool {
+    let mut status = windows_sys::Win32::System::Power::SYSTEM_POWER_STATUS {
+        ACLineStatus: 0,
+        BatteryFlag: 255,
+        BatteryLifePercent: 0,
+        SystemStatusFlag: 0,
+        BatteryLifeTime: 0,
+        BatteryFullLifeTime: 0,
+    };
+    // SAFETY: `status` is valid stack memory filled by `GetSystemPowerStatus`.
+    let ok = unsafe { windows_sys::Win32::System::Power::GetSystemPowerStatus(&raw mut status) } != 0;
+    ok && (status.SystemStatusFlag & 1) != 0
+}
+
+#[cfg(not(windows))]
+fn battery_saver_on() -> bool {
+    false
 }
 
 async fn poll_ai_usage_if_enabled(inner: &Arc<AiUsageInner>, cancel: &Arc<ActorCancel>) {
@@ -1422,4 +1454,18 @@ async fn wait_rpc_id<R: AsyncBufRead + Unpin>(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AiUsageMonitorSettings;
+
+    #[test]
+    fn monitor_settings_without_pause_field_defaults_to_not_pausing() {
+        let parsed: AiUsageMonitorSettings =
+            serde_json::from_str(r#"{"enableCodex":true,"enableClaude":false,"allowOmp":true}"#)
+                .unwrap();
+        assert!(parsed.enable_codex);
+        assert!(!parsed.pause_on_battery_saver);
+    }
 }

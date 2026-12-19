@@ -141,6 +141,7 @@ fn screenshot_toast(bitmap: &Bitmap, cfg: &NotchSettings) -> Toast {
         .then(|| {
             copy_payload(&Payload {
                 png: Some(png),
+                private: true,
                 ..Payload::default()
             })
         })
@@ -233,6 +234,7 @@ fn copy_text_if(cfg: &NotchSettings, text: &str) {
     }
     let payload = Payload {
         text: Some(text.to_owned()),
+        private: true,
         ..Payload::default()
     };
     if let Err(reason) = copy_payload(&payload) {

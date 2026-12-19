@@ -45,6 +45,8 @@ export struct AiPaneData {
     logo-x: float,
     logo-y: float,
     logo-size: float,
+    // Four cards share the page: the name drops under the logo and the focal figure shrinks to fit the card.
+    narrow: bool,
     // The header button is the settings glyph (true) or the refresh glyph (false).
     opens-settings: bool,
     // The first row's number as "58%"; empty without quota rows.
@@ -55,6 +57,7 @@ export struct AiPaneData {
     row-count: int,
     status: string,
     has-button: bool,
+    status-top: length,
     status-height: length,
     button-top: length,
     footer: string,
@@ -68,10 +71,6 @@ export global AiUsageBridge {
     in property <[AiRowData]> rows;
     // Shown when no provider is.
     in property <string> empty-message;
-    in property <string> refresh-glyph;
-    in property <float> refresh-x;
-    in property <float> refresh-y;
-    in property <float> refresh-size;
     in property <string> refresh-label;
     in property <string> settings-label;
     // Entrance clock: Rust holds it false for one frame after the cards are pushed, then true, so every card and
@@ -115,26 +114,19 @@ component Line inherits Text {
     overflow: elide;
 }
 
-// The header glyph of a card: settings (four bars) or refresh (ring with an arrowhead), in a 12 DIP box.
+// The header glyph of a card: sliders (settings) or arrows-clockwise (refresh), in a 12 DIP box.
 component Glyph inherits Rectangle {
     in property <bool> settings;
     width: 12px;
     height: 12px;
-    if settings: Rectangle {
-        Rectangle { x: 1px; y: 2.5px; width: 10px; height: 1.5px; border-radius: self.height / 2; background: Midnight.ink2; }
-        Rectangle { x: 1px; y: 8px; width: 10px; height: 1.5px; border-radius: self.height / 2; background: Midnight.ink2; }
-        Rectangle { x: 3.5px; y: 1px; width: 2.5px; height: 4.5px; border-radius: self.width / 2; background: Midnight.ink2; }
-        Rectangle { x: 7px; y: 6.5px; width: 2.5px; height: 4.5px; border-radius: self.width / 2; background: Midnight.ink2; }
-    }
-    if !settings: Path {
-        width: 12px;
-        height: 12px;
-        viewbox-x: AiUsageBridge.refresh-x;
-        viewbox-y: AiUsageBridge.refresh-y;
-        viewbox-width: AiUsageBridge.refresh-size;
-        viewbox-height: AiUsageBridge.refresh-size;
-        commands: AiUsageBridge.refresh-glyph;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 256;
+        viewbox-height: 256;
+        commands: root.settings ? "M64 105V40a8 8 0 0 0-16 0v65a32 32 0 0 0 0 62v49a8 8 0 0 0 16 0v-49a32 32 0 0 0 0-62m-8 47a16 16 0 1 1 16-16a16 16 0 0 1-16 16m80-95V40a8 8 0 0 0-16 0v17a32 32 0 0 0 0 62v97a8 8 0 0 0 16 0v-97a32 32 0 0 0 0-62m-8 47a16 16 0 1 1 16-16a16 16 0 0 1-16 16m104 64a32.06 32.06 0 0 0-24-31V40a8 8 0 0 0-16 0v97a32 32 0 0 0 0 62v17a8 8 0 0 0 16 0v-17a32.06 32.06 0 0 0 24-31m-32 16a16 16 0 1 1 16-16a16 16 0 0 1-16 16" : "M224 48v48a8 8 0 0 1-8 8h-48a8 8 0 0 1 0-16h28.69l-14.63-14.63a79.56 79.56 0 0 0-56.13-23.43h-.45a79.52 79.52 0 0 0-55.89 22.77a8 8 0 0 1-11.18-11.44a96 96 0 0 1 135 .79L208 76.69V48a8 8 0 0 1 16 0m-37.59 135.29a80 80 0 0 1-112.47-.66L59.31 168H88a8 8 0 0 0 0-16H40a8 8 0 0 0-8 8v48a8 8 0 0 0 16 0v-28.69l14.63 14.63A95.43 95.43 0 0 0 130 222.06h.53a95.36 95.36 0 0 0 67.07-27.33a8 8 0 0 0-11.18-11.44Z";
         fill: Midnight.ink2;
+        fill-rule: FillRule.nonzero;
     }
 }
 
@@ -261,11 +253,12 @@ export component AiUsagePage {
                 fill: Midnight.ink;
                 fill-rule: pane.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
             }
+            // Narrow cards stack the title under the logo; setup cards move their status text down to match (Rust layout).
             title := Text {
-                x: pane.show-logo ? 36px : 14px;
-                y: 21.5px - 7.5px;
+                x: pane.narrow ? 14px : pane.show-logo ? 36px : 14px;
+                y: (pane.narrow ? 38px : 21.5px) - 7.5px;
                 height: 15px;
-                width: min(self.preferred-width, max(pane.width - self.x - 14px - 12px - 8px, 0px));
+                width: pane.narrow ? inner : min(self.preferred-width, max(pane.width - self.x - 14px - 12px - 8px, 0px));
                 vertical-alignment: center;
                 text: pane.name;
                 font-size: Midnight.label;
@@ -303,12 +296,12 @@ export component AiUsagePage {
             if pane.focal != "": FlowText {
                 x: 14px;
                 width: self.preferred-width;
-                y: 30px;
-                height: 48px;
+                y: pane.narrow ? 46px : 30px;
+                height: pane.narrow ? 32px : 48px;
                 text: pane.focal;
                 cells: pane.focal-cells;
                 progress: pane.focal-progress;
-                size: Midnight.display;
+                size: pane.narrow ? Midnight.heading : Midnight.display;
                 ink: Midnight.ink;
             }
         }
@@ -342,7 +335,7 @@ export component AiUsagePage {
             if pane.has-button: Rectangle {
                 Text {
                     x: 14px;
-                    y: 35.5px;
+                    y: pane.status-top;
                     width: inner;
                     height: pane.status-height;
                     text: pane.status;

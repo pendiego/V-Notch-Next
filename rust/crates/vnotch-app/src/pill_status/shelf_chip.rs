@@ -1,10 +1,10 @@
 //! The shelf's count: a translucent capsule with a tray icon and the number of files, between the weather glyph and
 //! the clock. It is left out when there is no room beside the clock.
 
-use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result};
+use crate::widgets::canvas::shim::{RectF, Result};
 
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
-use crate::icons::{PathPaint, PathStroke};
+use crate::icons::Viewbox;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::pill_layout::{INSET_DIP, clock_chars, mid_y, room_before_clock};
 
@@ -37,11 +37,8 @@ fn capsule() -> Color {
 fn ink() -> Color {
     crate::theme::ink()
 }
-/// A drawer tray (Iconoir `drawer`), on a 24 unit canvas.
-const TRAY: &str = "M21,14 H3 M3,8 H21 M11,17 H13 M11,11 H13 M11,5 H13 M21,2.6 V19.4 C21,19.7314 20.7314,20 20.4,20 H3.6 C3.26863,20 3,19.7314 3,19.4 V2.6 C3,2.26863 3.26863,2 3.6,2 H20.4 C20.7314,2 21,2.26863 21,2.6 Z M17.5,20 V22 M6.5,20 V22";
-/// The tray's left edge and vertical centre on its canvas.
-const TRAY_LEFT: f32 = 3.0;
-const TRAY_CENTRE_Y: f32 = 12.0;
+/// A tray, on a 256 unit canvas.
+const TRAY: &str = "M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16m0 16v104h-28.7a15.86 15.86 0 0 0-11.3 4.69L148.69 176h-41.38L88 156.69A15.86 15.86 0 0 0 76.69 152H48V48Zm0 160H48v-40h28.69L96 187.31a15.86 15.86 0 0 0 11.31 4.69h41.38a15.86 15.86 0 0 0 11.31-4.69L179.31 168H208z";
 
 /// Draws the shelf chip with `count` files in the folded pill `area` (window pixels). Nothing is drawn when the chip
 /// would touch the clock.
@@ -97,22 +94,10 @@ fn count_label(count: usize) -> String {
 
 /// The tray icon, its left edge at `left` and its centre on `mid`.
 fn draw_tray(cx: &dyn Canvas, left: f32, mid: f32) -> Result<()> {
-    let k = ICON_UNIT_DIP * cx.scale();
-    let matrix = Matrix3x2 {
-        M11: k,
-        M12: 0.0,
-        M21: 0.0,
-        M22: k,
-        M31: left - TRAY_LEFT * k,
-        M32: mid - TRAY_CENTRE_Y * k,
+    let size = ICON_UNIT_DIP * ICON_WIDTH_UNITS * cx.scale();
+    let view = Viewbox {
+        canvas: (256.0, 256.0),
+        dest: (left, mid - size / 2.0, size, size),
     };
-    let paint = PathPaint {
-        fill: None,
-        stroke: Some(PathStroke {
-            width: ICON_STROKE,
-            color: ink(),
-            round_join: true,
-        }),
-    };
-    cx.path(TRAY, matrix, &paint)
+    cx.icon_canvas(TRAY, &view, ink())
 }

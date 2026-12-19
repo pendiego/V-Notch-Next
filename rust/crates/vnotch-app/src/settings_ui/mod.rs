@@ -18,7 +18,6 @@ mod glass;
 mod hotkey;
 mod keys;
 mod pages;
-mod recording;
 mod rowtext;
 mod schema;
 mod search;

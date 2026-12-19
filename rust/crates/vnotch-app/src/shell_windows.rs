@@ -114,11 +114,10 @@ fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSetti
     ExitCode::SUCCESS
 }
 
-/// Stops the services that outlive the message loop: the hub, then a recording that is still being saved.
+/// Stops the services that outlive the message loop: the hub.
 fn shutdown_services() {
     slint_ui::runtime::stop();
     hub::shutdown();
-    recorder::shutdown();
 }
 
 /// Starts the update service, the automatic check when enabled, the coding-agent server when its settings are on, and the
@@ -126,7 +125,12 @@ fn shutdown_services() {
 fn start_updates(cfg: &NotchSettings, whats_new: bool) {
     agents::apply_settings(cfg);
     match updates::init() {
-        Ok(service) if cfg.auto_check_updates && !cfg.enable_local_only_mode => {
+        Ok(service)
+            if cfg.auto_check_updates
+                && !cfg.enable_local_only_mode
+                && !(cfg.pause_refresh_on_battery_saver
+                    && crate::power::battery_now().is_battery_saver) =>
+        {
             service.check(cfg.include_prerelease_updates);
         }
         Ok(_) => log::info("UPDATE", "automatic check disabled or blocked by local-only mode"),

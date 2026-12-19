@@ -2,7 +2,7 @@
 //! steps through them and where it opens. Plain values, so the tests run without a window.
 
 use crate::tray::{
-    CMD_CHECK_UPDATES, CMD_EXPAND, CMD_INVISIBLE, CMD_QUIT, CMD_RECORD, CMD_RESET, CMD_RESTART,
+    CMD_CHECK_UPDATES, CMD_EXPAND, CMD_INVISIBLE, CMD_QUIT, CMD_RESET, CMD_RESTART,
     CMD_SETTINGS, CMD_TOGGLE, CMD_WHATS_NEW, MenuState,
 };
 
@@ -50,7 +50,6 @@ pub fn entries(state: MenuState, tr: impl Fn(&str) -> String) -> Vec<Entry> {
         item(CMD_EXPAND, "tooltip.expand", false),
         item(CMD_TOGGLE, toggle, false),
         item(CMD_RESET, "tray.reset", false),
-        item(CMD_RECORD, "tray.recording", false),
         Entry::Separator,
         item(CMD_SETTINGS, "tray.settings", false),
         item(CMD_WHATS_NEW, "changelog.title", false),
@@ -155,7 +154,6 @@ mod tests {
                 "tooltip.expand",
                 "tray.hide",
                 "tray.reset",
-                "tray.recording",
                 "-",
                 "tray.settings",
                 "changelog.title",
@@ -194,7 +192,6 @@ mod tests {
                 CMD_EXPAND,
                 CMD_TOGGLE,
                 CMD_RESET,
-                CMD_RECORD,
                 CMD_SETTINGS,
                 CMD_WHATS_NEW,
                 CMD_CHECK_UPDATES,
@@ -209,18 +206,18 @@ mod tests {
     fn step_skips_separators_and_wraps() {
         let menu = entries(state(true, false), tr);
         assert_eq!(step(&menu, None, true), Some(0));
-        assert_eq!(step(&menu, None, false), Some(12));
+        assert_eq!(step(&menu, None, false), Some(11));
         assert_eq!(
-            step(&menu, Some(3), true),
-            Some(5),
-            "skips the separator at 4"
+            step(&menu, Some(2), true),
+            Some(4),
+            "skips the separator at 3"
         );
         assert_eq!(
-            step(&menu, Some(5), false),
-            Some(3),
-            "skips the separator at 4 going back"
+            step(&menu, Some(4), false),
+            Some(2),
+            "skips the separator at 3 going back"
         );
-        assert_eq!(step(&menu, Some(12), true), Some(0), "wraps forward");
+        assert_eq!(step(&menu, Some(11), true), Some(0), "wraps forward");
         assert_eq!(step(&[Entry::Separator], None, true), None);
         assert_eq!(step(&[], None, true), None);
     }

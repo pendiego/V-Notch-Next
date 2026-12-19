@@ -304,6 +304,11 @@ pub fn pill_rings(model: &AiModel, now: i64, weekly: bool) -> Vec<PillRing> {
             model.appearance.opencode_go_rgb,
             icon_data::BRAND_OPENCODE,
         ),
+        (
+            &model.copilot,
+            model.appearance.copilot_rgb,
+            icon_data::BRAND_COPILOT,
+        ),
     ];
     for (usage, rgb, logo) in extras {
         if matches!(
@@ -508,6 +513,7 @@ mod pill_tests {
         model.appearance.show_claude = false;
         model.antigravity = AiAccountUsage::with_state("Antigravity", AiUsageState::Disabled);
         model.opencode_go = AiAccountUsage::with_state("OpenCode Go", AiUsageState::Disabled);
+        model.copilot = AiAccountUsage::with_state("GitHub Copilot", AiUsageState::Disabled);
         assert!(pill_rings(&model, 0, false).is_empty());
         model.antigravity = AiAccountUsage::with_state("Antigravity", AiUsageState::Loading);
         assert_eq!(pill_rings(&model, 0, false).len(), 1);

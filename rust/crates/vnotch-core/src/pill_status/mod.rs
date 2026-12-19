@@ -5,16 +5,30 @@
 //! shows. Every chip is switched on separately in the settings and is off by default.
 
 pub mod downloads;
+pub mod hydra;
 pub mod obs;
 pub mod shelf;
 pub mod steam;
 pub mod websocket;
 
-/// A file download in progress, from a browser or from Steam.
+/// Where a download comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferSource {
+    /// A file downloading in the browser, seen in the Downloads folder.
+    Browser,
+    /// A Steam app update or download.
+    Steam,
+    /// A Hydra Launcher game download or extraction.
+    Hydra,
+}
+
+/// A file download in progress, from a browser, Steam or Hydra.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transfer {
     /// The file's name, or the game's name for Steam.
     pub name: String,
+    /// The application the download belongs to.
+    pub source: TransferSource,
     /// Bytes on disk so far.
     pub done_bytes: u64,
     /// Bytes the file needs in total, when the source knows them.
@@ -125,6 +139,7 @@ mod tests {
     fn a_fraction_needs_a_total() {
         let mut transfer = Transfer {
             name: "a.iso".to_owned(),
+            source: TransferSource::Browser,
             done_bytes: 2_400,
             total_bytes: Some(8_000),
             bytes_per_sec: None,

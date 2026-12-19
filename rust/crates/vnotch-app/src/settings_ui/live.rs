@@ -27,14 +27,11 @@ use crate::{i18n, log, settings};
 /// Posted to every subscribed window after the settings change; the window re-reads [`current`].
 pub const SETTINGS_CHANGED: u32 = WM_APP + 3;
 
-/// The navigation tabs the notch shows: `VisibleNavTabs` without `Camera` when `HideCamera` is set and without
-/// `Controls` when `ModuleControls` is off. A list left with no tab shows `Media`, so the notch always has one.
+/// The navigation tabs the notch shows: `VisibleNavTabs` without `Controls` when `ModuleControls` is off.
+/// A list left with no tab shows `Media`, so the notch always has one.
 #[must_use]
 pub fn visible_nav_tabs(settings: &NotchSettings) -> String {
     let mut tabs = settings.visible_nav_tabs.clone();
-    if settings.hide_camera {
-        tabs = value::csv_with_token(&tabs, "Camera", false);
-    }
     if !settings.module_controls {
         tabs = value::csv_with_token(&tabs, "Controls", false);
     }

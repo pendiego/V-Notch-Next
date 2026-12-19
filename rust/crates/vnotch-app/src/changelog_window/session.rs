@@ -135,15 +135,6 @@ fn refresh_timer() -> Timer {
 /// Connects the window's callbacks to the open page.
 fn wire(view: &WhatsNewWindow) {
     let bridge = view.global::<WhatsNewBridge<'_>>();
-    bridge.on_update(|| {
-        act(|o| {
-            if o.page.install() {
-                finish(o);
-            } else {
-                push(o);
-            }
-        });
-    });
     bridge.on_newer(|| {
         act(|o| {
             o.page.newer();
@@ -167,10 +158,6 @@ fn wire(view: &WhatsNewWindow) {
 pub(super) fn apply(view: &WhatsNewWindow, scene: &Scene) {
     view.set_heading(scene.title.as_str().into());
     view.set_subtitle(scene.subtitle.as_str().into());
-    view.set_update_visible(scene.update_visible);
-    view.set_update_label(scene.update_label.as_str().into());
-    view.set_update_enabled(scene.update_enabled);
-    view.set_status(scene.status.as_str().into());
     view.set_message(scene.message.as_str().into());
     view.set_version(scene.version.as_str().into());
     view.set_prerelease(scene.prerelease);

@@ -9,7 +9,6 @@ import { CalendarPage } from "calendar.slint";
 import { LocalSendPage } from "localsend.slint";
 import { AiUsagePage } from "ai_usage.slint";
 import { AudioPage } from "audio.slint";
-import { CameraPage } from "camera.slint";
 import { NotesPage } from "notes.slint";
 import { ClipboardPage } from "clipboard.slint";
 import { AgentSessionsPage } from "agent_sessions.slint";
@@ -50,10 +49,6 @@ export component NotchPages {
         height: root.height;
     }
     if page == "audio": AudioPage {
-        width: root.width;
-        height: root.height;
-    }
-    if page == "camera": CameraPage {
         width: root.width;
         height: root.height;
     }

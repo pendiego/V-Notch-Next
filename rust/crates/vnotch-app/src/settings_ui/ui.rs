@@ -488,8 +488,8 @@ impl Ui {
         }
     }
 
-    /// C# `UpdateNavTabVisibility`: the Camera tab mirrors `HideCamera` and the Controls tab `ModuleControls` (when shown);
-    /// the last tab shown cannot be hidden.
+    /// C# `UpdateNavTabVisibility`: the Controls tab mirrors `ModuleControls` (when shown); the last tab shown
+    /// cannot be hidden.
     fn flip_tab(&mut self, index: usize) {
         let order = edit::nav_tab_order(&self.draft);
         let Some(token) = order.get(index) else {
@@ -499,9 +499,6 @@ impl Ui {
             return;
         }
         let visible = edit::nav_tab_visible(&self.draft, token);
-        if token == "Camera" {
-            self.draft.hide_camera = visible;
-        }
         if token == "Controls" && !visible {
             // The tab is hidden while the module is off: ticking it turns the module on.
             self.draft.module_controls = true;

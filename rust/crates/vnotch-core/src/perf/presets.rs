@@ -37,7 +37,6 @@ pub struct PerfPresetState {
     /// Show media art behind notch.
     pub show_media_art_background: bool,
     /// Drop shadow toggle.
-    pub enable_shadow: bool,
     /// Whether `NotchStyle == "liquid-glass"`.
     pub is_liquid_glass: bool,
     /// Liquid Glass GPU refraction toggle.
@@ -98,7 +97,6 @@ struct PresetSpec {
     enable_subject_blur: bool,
     enable_smart_crop: bool,
     show_media_art_background: bool,
-    enable_shadow: bool,
     keep_liquid_glass: bool,
     use_gpu_refraction: bool,
     use_ultimate_gpu: bool,
@@ -116,7 +114,6 @@ const PRESETS: [PresetSpec; PERF_PRESET_COUNT] = [
         enable_subject_blur: false,
         enable_smart_crop: false,
         show_media_art_background: false,
-        enable_shadow: false,
         keep_liquid_glass: false,
         use_gpu_refraction: false,
         use_ultimate_gpu: false,
@@ -132,7 +129,6 @@ const PRESETS: [PresetSpec; PERF_PRESET_COUNT] = [
         enable_subject_blur: false,
         enable_smart_crop: false,
         show_media_art_background: true,
-        enable_shadow: false,
         keep_liquid_glass: false,
         use_gpu_refraction: false,
         use_ultimate_gpu: false,
@@ -148,7 +144,6 @@ const PRESETS: [PresetSpec; PERF_PRESET_COUNT] = [
         enable_subject_blur: true,
         enable_smart_crop: true,
         show_media_art_background: true,
-        enable_shadow: true,
         keep_liquid_glass: true,
         use_gpu_refraction: true,
         use_ultimate_gpu: false,
@@ -164,7 +159,6 @@ const PRESETS: [PresetSpec; PERF_PRESET_COUNT] = [
         enable_subject_blur: true,
         enable_smart_crop: true,
         show_media_art_background: true,
-        enable_shadow: true,
         keep_liquid_glass: true,
         use_gpu_refraction: true,
         use_ultimate_gpu: true,
@@ -217,7 +211,6 @@ const fn apply_spec(spec: PresetSpec, current: PerfPresetState) -> PerfPresetSta
         enable_subject_blur: spec.enable_subject_blur,
         enable_smart_crop: spec.enable_smart_crop,
         show_media_art_background: spec.show_media_art_background,
-        enable_shadow: spec.enable_shadow,
         is_liquid_glass,
         use_gpu_refraction,
         use_ultimate_gpu,
@@ -236,7 +229,6 @@ const fn state_equals(lhs_raw: PerfPresetState, rhs_raw: PerfPresetState) -> boo
         && lhs.enable_subject_blur == rhs.enable_subject_blur
         && lhs.enable_smart_crop == rhs.enable_smart_crop
         && lhs.show_media_art_background == rhs.show_media_art_background
-        && lhs.enable_shadow == rhs.enable_shadow
         && lhs.is_liquid_glass == rhs.is_liquid_glass
         && lhs.gpu_preference == rhs.gpu_preference
         && lhs.process_priority == rhs.process_priority;

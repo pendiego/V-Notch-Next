@@ -4,20 +4,20 @@ import { Midnight } from "../theme/midnight.slint";
 // `notch`; the window is transparent around it (a margin for the panel's shadow), and Rust clips the window to the panel
 // plus that margin.
 
-// A filled Iconoir path (24 canvas) drawn in a square box.
+// A filled Phosphor path (256 canvas) drawn in a square box.
 component GlyphIcon inherits Path {
     in property <string> d;
     in property <color> ink;
     commands: root.d;
-    viewbox-width: 24;
-    viewbox-height: 24;
+    viewbox-width: 256;
+    viewbox-height: 256;
     fill: root.ink;
 }
 
-// Iconoir paths the window draws itself.
+// Phosphor paths the window draws itself.
 global SpotlightIcons {
-    out property <string> search: "M2.25 11Q2.25 7.38 4.81 4.81Q7.38 2.25 11 2.25Q14.62 2.25 17.19 4.81Q19.75 7.38 19.75 11Q19.75 14.24 17.7 16.64L21.53 20.47Q21.75 20.69 21.75 21Q21.75 21.31 21.53 21.53Q21.31 21.75 21 21.75Q20.69 21.75 20.47 21.53L16.64 17.7Q14.24 19.75 11 19.75Q7.38 19.75 4.81 17.19Q2.25 14.62 2.25 11ZM3.75 11Q3.75 14 5.87 16.13Q8 18.25 11 18.25Q14.01 18.25 16.13 16.12Q18.25 14 18.25 11Q18.25 8 16.13 5.87Q14 3.75 11 3.75Q8 3.75 5.87 5.87Q3.75 8 3.75 11Z";
-    out property <string> pin: "M4.47 10.02Q4.25 9.8 4.25 9.48Q4.25 9.18 4.47 8.95L6.17 7.26Q6.42 7.01 6.77 7.04L10.17 7.39L14.59 2.19Q14.6 2.16 14.63 2.14Q14.85 1.92 15.16 1.92Q15.47 1.92 15.69 2.14L21.54 7.99Q21.56 8.01 21.58 8.04Q21.78 8.27 21.75 8.58Q21.73 8.89 21.49 9.09L16.28 13.51L16.64 16.9Q16.67 17.26 16.42 17.51L14.72 19.21Q14.5 19.43 14.19 19.43Q13.88 19.43 13.66 19.21L9.76 15.3L3.53 21.53Q3.31 21.75 3 21.75Q2.69 21.75 2.47 21.53Q2.25 21.31 2.25 21Q2.25 20.69 2.47 20.47L8.7 14.24Z";
+    out property <string> search: "m229.66 218.34l-50.07-50.06a88.11 88.11 0 1 0-11.31 11.31l50.06 50.07a8 8 0 0 0 11.32-11.32M40 112a72 72 0 1 1 72 72a72.08 72.08 0 0 1-72-72";
+    out property <string> pin: "m235.32 81.37l-60.69-60.68a16 16 0 0 0-22.63 0l-53.63 53.8c-10.66-3.34-35-7.37-60.4 13.14a16 16 0 0 0-1.29 23.78L85 159.71l-42.66 42.63a8 8 0 0 0 11.32 11.32L96.29 171l48.29 48.29A16 16 0 0 0 155.9 224h1.13a15.93 15.93 0 0 0 11.64-6.33c19.64-26.1 17.75-47.32 13.19-60L235.33 104a16 16 0 0 0-.01-22.63M224 92.69l-57.27 57.46a8 8 0 0 0-1.49 9.22c9.46 18.93-1.8 38.59-9.34 48.62L48 100.08c12.08-9.74 23.64-12.31 32.48-12.31A40.1 40.1 0 0 1 96.81 91a8 8 0 0 0 9.25-1.51L163.32 32L224 92.68Z";
 }
 
 // One run of a result title: the parts of the title the query matches are `hit` and drawn in the accent.
@@ -32,7 +32,7 @@ export struct SpotlightRow {
     parts: [TitlePart],
     // Second line: what the result is or where it lives.
     source: string,
-    // Iconoir path, shown until the shell icon has loaded and when there is none.
+    // Phosphor path, shown until the shell icon has loaded and when there is none.
     glyph: string,
     icon: image,
     has-icon: bool,
@@ -42,7 +42,7 @@ export struct SpotlightRow {
     pinned: bool,
 }
 
-// One row of the quick actions list: its text and the Iconoir path at its right edge.
+// One row of the quick actions list: its text and the Phosphor icon at its right edge.
 export struct ActionRow {
     label: string,
     glyph: string,

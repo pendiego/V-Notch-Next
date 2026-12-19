@@ -47,15 +47,15 @@ export component Enter inherits Rectangle {
     if root.leaving: TouchArea { }
 }
 
-// A symbol from the 16-unit grid (`src/tray_icon_data.rs`, even-odd fill).
+// A symbol from the 256-unit Phosphor grid (`src/tray_icon_data.rs`).
 export component Glyph inherits Rectangle {
     in property <string> d;
     in property <color> ink: Midnight.ink;
     Path {
         width: parent.width;
         height: parent.height;
-        viewbox-width: 16;
-        viewbox-height: 16;
+        viewbox-width: 256;
+        viewbox-height: 256;
         commands: root.d;
         fill: root.ink;
         fill-rule: FillRule.evenodd;

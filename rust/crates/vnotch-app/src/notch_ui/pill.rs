@@ -20,6 +20,7 @@ use super::pill_cx::PillCx;
 use crate::ai_feed::AiUsageFeed;
 use crate::debug_samples;
 use crate::draw::LocalTime;
+use crate::draw::{Anchor, TextOptions};
 use crate::easing::Ease;
 use crate::localsend::SendPill;
 use crate::media_art::Artwork;
@@ -31,7 +32,6 @@ use crate::theme;
 use crate::visualizer::Visualizer;
 use crate::visualizer_math::{ExitDebounce, THUMB_RADIUS, THUMB_SIZE, compact_placement};
 use crate::widgets::bluetooth_pill::BluetoothPill;
-use crate::draw::{Anchor, TextOptions};
 use crate::widgets::canvas::{Canvas, Faded};
 use crate::widgets::effects::{PillLine, pill_line_path};
 use crate::widgets::media_page::{MediaPage, draw_pin_badge};
@@ -44,10 +44,10 @@ use crate::widgets::pill_readout::{self, PillReadout};
 use crate::widgets::pill_width::PillContent;
 use crate::widgets::sensors::Sensors;
 use crate::widgets::{
-    agents_glance, idle_pill, music_pill, pill_garland, pill_pet, privacy_dot, recording_glance,
-    send_glance,
+    agents_glance, idle_pill, meeting_glance, music_pill, pill_garland, pill_pet, privacy_dot,
+    recording_glance, send_glance,
 };
-use crate::{icon_data, local_time, recorder, speech};
+use crate::{icon_data, local_time, speech};
 
 /// The countdown's text while the Timer page's timer runs, for the pill's timer row.
 static TIMER_TEXT: Mutex<Option<String>> = Mutex::new(None);
@@ -92,7 +92,12 @@ pub(crate) struct ThumbLook {
 }
 
 impl ThumbLook {
-    const REST: Self = Self { alpha: 1.0, scale: 1.0, prev_alpha: 0.0, prev_scale: 1.0 };
+    const REST: Self = Self {
+        alpha: 1.0,
+        scale: 1.0,
+        prev_alpha: 0.0,
+        prev_scale: 1.0,
+    };
 }
 
 /// `AnimateThumbnailSwitchOnly`: the old art fades out over 560 ms (cubic in) while it shrinks to 0.96 over 820 ms
@@ -120,7 +125,10 @@ impl ThumbSwitch {
     }
 
     /// Follows the artwork on show; returns the fading old image, if any, and the look at `now`.
-    #[allow(clippy::cast_possible_truncation, reason = "opacities and scales fit in f32")]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "opacities and scales fit in f32"
+    )]
     fn step(&mut self, generation: u64, image: &Image, now: f64) -> (Option<Image>, ThumbLook) {
         if self.generation.is_some_and(|g| g != generation) {
             self.prev = self.image.take();
@@ -137,10 +145,19 @@ impl ThumbSwitch {
         }
         let in_t = ((e - Self::OVERLAP_MS) / Self::IN_MS).clamp(0.0, 1.0);
         let look = ThumbLook {
-            alpha: if e < Self::OVERLAP_MS { 0.0 } else { Ease::CubicOut.apply(in_t) as f32 },
-            scale: if e < Self::OVERLAP_MS { 1.05 } else { (1.05 - 0.05 * Ease::PowerOut(5.0).apply(in_t)) as f32 },
+            alpha: if e < Self::OVERLAP_MS {
+                0.0
+            } else {
+                Ease::CubicOut.apply(in_t) as f32
+            },
+            scale: if e < Self::OVERLAP_MS {
+                1.05
+            } else {
+                (1.05 - 0.05 * Ease::PowerOut(5.0).apply(in_t)) as f32
+            },
             prev_alpha: (1.0 - Ease::CubicIn.apply((e / Self::OUT_MS).clamp(0.0, 1.0))) as f32,
-            prev_scale: (1.0 - 0.04 * Ease::SineInOut.apply((e / Self::TOTAL_MS).clamp(0.0, 1.0))) as f32,
+            prev_scale: (1.0 - 0.04 * Ease::SineInOut.apply((e / Self::TOTAL_MS).clamp(0.0, 1.0)))
+                as f32,
         };
         (self.prev.clone(), look)
     }
@@ -216,11 +233,9 @@ pub(crate) struct PillModel {
     clippy::fn_params_excessive_bools,
     reason = "three independent inputs keep the precedence readable next to its test"
 )]
-fn early_content(voice: bool, recording: bool, glance: bool) -> Option<PillContent> {
+fn early_content(voice: bool, glance: bool) -> Option<PillContent> {
     if voice {
         Some(PillContent::Voice)
-    } else if recording {
-        Some(PillContent::Recording)
     } else if glance {
         Some(PillContent::Charging)
     } else {
@@ -233,6 +248,7 @@ enum Takeover {
     Voice,
     Bluetooth,
     Sensors,
+    Meeting,
     Agents(crate::agents::glance::Glance),
     Readout,
     Send(SendPill),
@@ -245,18 +261,16 @@ enum Takeover {
     reason = "one input per takeover source is exercised directly by its test"
 )]
 fn takeover_choice(
-    active: Option<recording_glance::Glance>,
+    voice: bool,
     bluetooth: bool,
     sensors_glance: bool,
+    meeting: bool,
     readout: bool,
     agents_glance: Option<crate::agents::glance::Glance>,
     send: Option<SendPill>,
     download: Option<vnotch_core::pill_status::Transfer>,
 ) -> Option<Takeover> {
-    if active == Some(recording_glance::Glance::Screen) {
-        return None;
-    }
-    if active == Some(recording_glance::Glance::Voice) {
+    if voice {
         return Some(Takeover::Voice);
     }
     if bluetooth {
@@ -264,6 +278,9 @@ fn takeover_choice(
     }
     if sensors_glance {
         return Some(Takeover::Sensors);
+    }
+    if meeting {
+        return Some(Takeover::Meeting);
     }
     if let Some(glance) = agents_glance {
         return Some(Takeover::Agents(glance));
@@ -281,7 +298,11 @@ fn card_area_for_privacy_dot(area: RectF, dot_dip: f32, scale: f32, compact: boo
     if dot_dip <= 0.0 {
         return area;
     }
-    let shift = if compact { privacy_dot::MUSIC_RIGHT_SHIFT } else { 0.0 };
+    let shift = if compact {
+        privacy_dot::MUSIC_RIGHT_SHIFT
+    } else {
+        0.0
+    };
     let painter_inset = crate::widgets::pill_layout::INSET_DIP;
     let extra = privacy_dot::margin_reserved_dip(dot_dip) - painter_inset + shift;
     RectF {
@@ -299,7 +320,10 @@ impl PillModel {
             status: PillStatus::start(cfg),
             bluetooth: RefCell::new(BluetoothPill::new()),
             visualizer: RefCell::new(visualizer_for(cfg)),
-            media: MediaPage::new(MediaConfig::gated(cfg, &crate::settings_ui::live::baseline()), cfg.enable_blur_effects),
+            media: MediaPage::new(
+                MediaConfig::gated(cfg, &crate::settings_ui::live::baseline()),
+                cfg.enable_blur_effects,
+            ),
             ai: super::pages::ai_usage::shared_feed(),
             exit: RefCell::new(ExitDebounce::default()),
             compact_shown: Cell::new(false),
@@ -326,7 +350,10 @@ impl PillModel {
         self.visualizer
             .borrow_mut()
             .set_target_fps(crate::widgets::notch_chrome::animation_rate(cfg));
-        self.media.configure(MediaConfig::gated(cfg, &crate::settings_ui::live::baseline()));
+        self.media.configure(MediaConfig::gated(
+            cfg,
+            &crate::settings_ui::live::baseline(),
+        ));
     }
 
     /// The notch opens: the privacy dot hides, glances end.
@@ -410,13 +437,9 @@ impl PillModel {
         self.bounce.replace(false)
     }
 
-    /// Whether a recording, the music or a timer keeps the pill from idling away (`autohide`).
+    /// Whether dictation, the music or a timer keeps the pill from idling away (`autohide`).
     pub(crate) fn keeps_awake(&self) -> bool {
-        self.media_playing()
-            || timer_text().is_some()
-            || recorder::elapsed().is_some()
-            || speech::is_live()
-            || self.send().is_some()
+        self.media_playing() || timer_text().is_some() || speech::is_live() || self.send().is_some()
     }
 
     /// Whether `(x, y)` (pill DIPs) is on the compact artwork while the music pill shows.
@@ -436,7 +459,6 @@ impl PillModel {
         }
         if let Some(kind) = early_content(
             speech::is_live(),
-            recorder::elapsed().is_some(),
             self.bluetooth.borrow().is_visible() || self.sensors.glance_visible(),
         ) {
             return kind;
@@ -466,6 +488,9 @@ impl PillModel {
             return PillContent::Download;
         }
         let cfg = crate::settings_ui::live::current();
+        if cfg.pill_meeting && meeting_glance::active() {
+            return PillContent::Meeting;
+        }
         let characterless = !cfg.pill_pet && !cfg.pill_garland;
         if characterless && self.ai_pill_on(&cfg) {
             return PillContent::Ai;
@@ -496,7 +521,7 @@ impl PillModel {
     }
 
     fn pill_yields(&self) -> bool {
-        recorder::elapsed().is_some() || self.compact_shown.get()
+        self.compact_shown.get()
     }
 
     fn download(&self) -> Option<vnotch_core::pill_status::Transfer> {
@@ -611,25 +636,23 @@ impl PillModel {
         changed
     }
 
-    /// Whether the folded pill needs frames at the display's rate (fades, glances, a recording).
+    /// Whether the folded pill needs frames at the display's rate (fades, glances).
     fn wants_smooth(&self, now_ms: f64) -> bool {
         self.sensors.wants_frames()
             || self.sensors.glance_visible()
-            || recorder::is_recording()
             || self.bluetooth.borrow().wants_frames(now_ms)
             || self.exit.borrow().is_armed()
             || self.switch.borrow().active(now_ms)
     }
 
     fn weather_on(&self) -> bool {
-        recorder::elapsed().is_none()
-            && !self.compact_shown.get()
+        !self.compact_shown.get()
             && crate::settings_ui::live::current().pill_show_weather
             && self.status.chips().is_empty()
     }
 
-    fn charge_row(&self, recording: bool) -> Option<idle_pill::Charge> {
-        if recording || self.compact_shown.get() {
+    fn charge_row(&self) -> Option<idle_pill::Charge> {
+        if self.compact_shown.get() {
             return None;
         }
         idle_pill::charge_for(
@@ -639,7 +662,7 @@ impl PillModel {
     }
 
     fn music_clock(&self) -> bool {
-        self.compact_shown.get() && recorder::elapsed().is_none()
+        self.compact_shown.get()
     }
 
     fn music_playing(&self) -> bool {
@@ -745,7 +768,6 @@ impl PillModel {
         if self.takeover(scene)? {
             return Ok(());
         }
-        let recording = recorder::elapsed().is_some();
         let weather_on = self.weather_on();
         let pet = self.content() == PillContent::Pet;
         if self.content() == PillContent::Garland {
@@ -761,21 +783,16 @@ impl PillModel {
             None
         };
         self.privacy_dot(scene, temp_left)?;
-        let recording_drawn = recording_glance::draw(cx, area)?;
-        let charge = self.charge_row(recording);
+        let charge = self.charge_row();
         *thumb = self.compact(scene)?;
         if pet {
             let pointer = (input.pointer.0 * input.scale, input.pointer.1 * input.scale);
             pill_pet::draw_face(cx, area, time, pointer)?;
-        } else if !recording_drawn || self.music_clock() {
+        } else {
             self.draw_clock(scene, charge.as_ref())?;
         }
         self.pill_line(scene)?;
-        if !self.compact_shown.get()
-            && !recording_drawn
-            && !self.status.draw_first(cx, area)?
-            && weather_on
-        {
+        if !self.compact_shown.get() && !self.status.draw_first(cx, area)? && weather_on {
             if pet {
                 pill_pet::draw_weather(
                     cx,
@@ -819,9 +836,15 @@ impl PillModel {
             recording_glance::active(),
             self.bluetooth.borrow().is_visible(),
             self.sensors.glance_visible(),
-            matches!(content, PillContent::Timer | PillContent::Sensors | PillContent::Ai),
+            content == PillContent::Meeting,
+            matches!(
+                content,
+                PillContent::Timer | PillContent::Sensors | PillContent::Ai
+            ),
             crate::agents::glance::current(),
-            (content == PillContent::Send).then(|| self.send()).flatten(),
+            (content == PillContent::Send)
+                .then(|| self.send())
+                .flatten(),
             self.download(),
         ) else {
             return Ok(false);
@@ -834,6 +857,9 @@ impl PillModel {
                 self.bluetooth.borrow().draw(cx, area, scene.now)?;
             }
             Takeover::Sensors => self.sensors.draw_glance(cx, area)?,
+            Takeover::Meeting => {
+                meeting_glance::draw_meeting_glance(cx, area, self.voice_still(scene.input))?;
+            }
             Takeover::Agents(glance) => agents_glance::draw(cx, area, &glance)?,
             Takeover::Readout => self.readout_row(scene)?,
             Takeover::Send(send) => self.takeover_card(scene, area, |cx, card| {
@@ -970,7 +996,10 @@ impl PillModel {
                 self.media.pill_pin_reveal(),
             )?;
             let image = self.image(&art);
-            let (prev, mut look) = self.switch.borrow_mut().step(art.generation, &image, scene.now);
+            let (prev, mut look) = self
+                .switch
+                .borrow_mut()
+                .step(art.generation, &image, scene.now);
             look.alpha *= fx.thumb_alpha;
             look.prev_alpha *= fx.thumb_alpha;
             if prev.is_some() && look.prev_alpha >= 1.0 {
@@ -985,7 +1014,11 @@ impl PillModel {
             });
         } else {
             // Browser tabs often have no artwork: keep the slot filled so the pill does not look half empty.
-            faded.rounded_rect((at.0, at.1, size, size), THUMB_RADIUS * s * fx.thumb_scale, theme::track())?;
+            faded.rounded_rect(
+                (at.0, at.1, size, size),
+                THUMB_RADIUS * s * fx.thumb_scale,
+                theme::track(),
+            )?;
             let glyph = size * 0.55;
             let inset = (size - glyph) / 2.0;
             faded.icon(
@@ -1036,7 +1069,11 @@ impl PillModel {
             faded.text_with(
                 &block,
                 at,
-                TextOptions { anchor: Anchor::Center, italic: false, max_width: Some(width) },
+                TextOptions {
+                    anchor: Anchor::Center,
+                    italic: false,
+                    max_width: Some(width),
+                },
             )?;
         }
         Ok(())
@@ -1124,12 +1161,14 @@ mod tests {
         assert_eq!(over_music(PillContent::Ai, true, false), PillContent::Music);
         assert_eq!(over_music(PillContent::Ai, true, true), PillContent::Ai);
         assert_eq!(over_music(PillContent::Ai, false, false), PillContent::Ai);
-        assert_eq!(over_music(PillContent::Idle, true, true), PillContent::Music);
+        assert_eq!(
+            over_music(PillContent::Idle, true, true),
+            PillContent::Music
+        );
     }
 
     #[test]
-    fn a_screen_recording_outranks_every_takeover_row() {
-        use recording_glance::Glance;
+    fn voice_dictation_outranks_every_takeover_row() {
         let glance = crate::agents::glance::Glance {
             status: vnotch_core::agents::board::Status::Working,
             active: 2,
@@ -1140,28 +1179,17 @@ mod tests {
         };
         let download = vnotch_core::pill_status::Transfer {
             name: "file.iso".to_owned(),
+            source: vnotch_core::pill_status::TransferSource::Browser,
             done_bytes: 1,
             total_bytes: Some(2),
             bytes_per_sec: None,
         };
         assert_eq!(
             takeover_choice(
-                Some(Glance::Screen),
                 true,
                 true,
                 true,
-                Some(glance),
-                Some(send.clone()),
-                Some(download.clone())
-            ),
-            None,
-            "no glance, readout, send or download may cover a screen recording"
-        );
-        assert_eq!(
-            takeover_choice(
-                Some(Glance::Voice),
-                true,
-                true,
+                false,
                 true,
                 Some(glance),
                 Some(send.clone()),
@@ -1171,9 +1199,10 @@ mod tests {
         );
         assert_eq!(
             takeover_choice(
-                None,
+                false,
                 true,
                 true,
+                false,
                 true,
                 Some(glance),
                 Some(send.clone()),
@@ -1183,9 +1212,10 @@ mod tests {
         );
         assert_eq!(
             takeover_choice(
-                None,
+                false,
                 false,
                 true,
+                false,
                 true,
                 Some(glance),
                 Some(send.clone()),
@@ -1195,7 +1225,8 @@ mod tests {
         );
         assert_eq!(
             takeover_choice(
-                None,
+                false,
+                false,
                 false,
                 false,
                 true,
@@ -1207,7 +1238,8 @@ mod tests {
         );
         assert_eq!(
             takeover_choice(
-                None,
+                false,
+                false,
                 false,
                 false,
                 true,
@@ -1219,7 +1251,8 @@ mod tests {
         );
         assert_eq!(
             takeover_choice(
-                None,
+                false,
+                false,
                 false,
                 false,
                 false,
@@ -1230,19 +1263,29 @@ mod tests {
             Some(Takeover::Send(send))
         );
         assert_eq!(
-            takeover_choice(None, false, false, false, None, None, Some(download.clone())),
+            takeover_choice(
+                false,
+                false,
+                false,
+                false,
+                false,
+                None,
+                None,
+                Some(download.clone())
+            ),
             Some(Takeover::Download(download))
         );
-        assert_eq!(takeover_choice(None, false, false, false, None, None, None), None);
+        assert_eq!(
+            takeover_choice(false, false, false, false, false, None, None, None),
+            None
+        );
     }
 
     #[test]
-    fn recording_content_outranks_a_charging_or_bluetooth_glance() {
-        assert_eq!(early_content(false, true, true), Some(PillContent::Recording));
-        assert_eq!(early_content(true, true, true), Some(PillContent::Voice));
-        assert_eq!(early_content(false, false, true), Some(PillContent::Charging));
-        assert_eq!(early_content(false, true, false), Some(PillContent::Recording));
-        assert_eq!(early_content(false, false, false), None);
+    fn voice_content_outranks_a_charging_or_bluetooth_glance() {
+        assert_eq!(early_content(true, true), Some(PillContent::Voice));
+        assert_eq!(early_content(false, true), Some(PillContent::Charging));
+        assert_eq!(early_content(false, false), None);
     }
 
     #[test]
@@ -1271,7 +1314,10 @@ mod tests {
                 (content_right - wanted).abs() < 0.001,
                 "card right {content_right} must clear the dot at {wanted}"
             );
-            assert!(content_right > area.left + INSET_DIP, "card keeps usable width");
+            assert!(
+                content_right > area.left + INSET_DIP,
+                "card keeps usable width"
+            );
         }
         assert!(
             card_area_for_privacy_dot(area, 0.0, 1.0, false).right == area.right,

@@ -1,5 +1,5 @@
 {
-  "schemaCurrentVersion": 15,
+  "schemaCurrentVersion": 16,
   "cases": [
     {
       "name": "v0-full-chain",
@@ -15,7 +15,7 @@
         "SpotifyCanvasConsentVersion": 1
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "NotchStyle": "default",
         "HoverZoneMargin": 60,
@@ -27,7 +27,6 @@
         "ReopenLastViewOnExpand": false,
         "EnableWeather": false,
         "ManualCity": "",
-        "EnableSpotlight": true,
         "EnableLocalOnlyMode": false,
         "EnableSpotifyCanvas": false,
         "AllowOnlineCanvas": false,
@@ -46,7 +45,7 @@
         "Width": 200
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "NotchStyle": "liquid-glass",
         "MediaBlurBrightnessBoost": 1.4,
@@ -62,7 +61,7 @@
         "Width": 250
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "MediaBlurBrightnessBoost": 1.4,
         "DynamicIslandWidth": 280
@@ -77,7 +76,7 @@
         "MediaBlurBrightnessBoost": 1.75
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "MediaBlurBrightnessBoost": 1.75,
         "DynamicIslandWidth": 250
@@ -91,7 +90,7 @@
         "DynamicIslandWidth": 240
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "DynamicIslandWidth": 240,
         "EnableBlurEffects": true,
@@ -106,7 +105,7 @@
         "AnimationFps": 120
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "DynamicIslandHeight": 40,
         "AnimationFps": 120
@@ -119,7 +118,7 @@
         "SettingsVersion": 6
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "ReopenLastViewOnExpand": false
       }
@@ -131,7 +130,7 @@
         "SettingsVersion": 7
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "EnableWeather": false,
         "ManualCity": ""
@@ -146,7 +145,7 @@
         "ManualCity": "Tokyo"
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "EnableWeather": true,
         "ManualCity": "Tokyo"
@@ -160,7 +159,7 @@
         "PaxSenixApiKey": "secret-should-be-removed"
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "HasPaxSenixExtensionRemoved": true
       }
@@ -173,7 +172,7 @@
         "AnimationFps": 5
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "AnimationFps": 30
       }
@@ -186,9 +185,8 @@
         "AnimationFps": 144
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
-        "EnableSpotlight": true,
         "AnimationFps": 144
       }
     },
@@ -196,13 +194,11 @@
       "name": "v12-adds-privacy-and-update-flags",
       "startVersion": 12,
       "input": {
-        "SettingsVersion": 12,
-        "EnableSpotlight": false
+        "SettingsVersion": 12
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
-        "EnableSpotlight": false,
         "EnableLocalOnlyMode": false,
         "AutoCheckUpdates": true,
         "EnableOnlineArtworkLookup": true,
@@ -223,7 +219,7 @@
         "SpotifyCanvasConsentVersion": 1
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "EnableSpotifyCanvas": false,
         "AllowOnlineCanvas": false,
@@ -239,7 +235,7 @@
         "VisibleNavTabs": "Media,AIUSAGE"
       },
       "expected": {
-        "SettingsVersion": 15,
+        "SettingsVersion": 16,
         "Migrated": true,
         "NavTabOrder": "Media,Timer,Camera,AiUsage",
         "VisibleNavTabs": "Media,AIUSAGE"
@@ -262,6 +258,21 @@
         "AllowOnlineCanvas": true,
         "SpotifyCanvasConsentVersion": 1,
         "PreservesUnknownExtensionData": true
+      }
+    },
+    {
+      "name": "v15-collapses-clipboard-capture-to-mode",
+      "startVersion": 15,
+      "input": {
+        "SettingsVersion": 15,
+        "ClipboardCaptureText": true,
+        "ClipboardCaptureImages": false,
+        "ClipboardCaptureFiles": true
+      },
+      "expected": {
+        "SettingsVersion": 16,
+        "Migrated": true,
+        "ClipboardCaptureMode": "text"
       }
     }
   ]

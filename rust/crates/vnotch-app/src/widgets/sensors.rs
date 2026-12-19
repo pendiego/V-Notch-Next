@@ -36,6 +36,7 @@ fn weather_settings(cfg: &NotchSettings) -> WeatherSettings {
         local_only: cfg.enable_local_only_mode,
         allow_online: cfg.allow_online_weather,
         city: cfg.manual_city.clone(),
+        pause_on_saver: cfg.pause_refresh_on_battery_saver,
     }
 }
 
@@ -135,9 +136,22 @@ impl Sensors {
     /// Periodic work: re-reads the battery once a second.
     pub fn tick(&self) {
         let now = now_ms();
+        self.update_meeting(now);
         if now - self.battery_polled_ms.get() >= BATTERY_POLL_MS {
             self.poll_battery(now);
         }
+    }
+
+    fn update_meeting(&self, now: f64) {
+        let state = self.privacy_state();
+        let consumers: &[String] = state
+            .as_ref()
+            .filter(|s| s.microphone_in_use)
+            .map_or(&[], |s| s.microphone_consumers.as_slice());
+        let in_call = consumers.iter().any(|c| vnotch_core::meeting::is_call_app(c))
+            || (consumers.iter().any(|c| vnotch_core::meeting::is_browser(c))
+                && crate::calendar_feed::join_now(crate::local_time::now_unix_sec()));
+        crate::widgets::meeting_glance::update(in_call, now);
     }
 
     fn poll_battery(&self, now: f64) {

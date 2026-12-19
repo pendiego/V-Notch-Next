@@ -262,7 +262,6 @@ component DictationStrip {
         background: Midnight.danger-soft;
     }
     press-shield := TouchArea { }
-    // The dictation microphone: the Iconoir `microphone` path on the 24 unit canvas.
     Path {
         x: 6px;
         y: 4.5px;
@@ -270,12 +269,10 @@ component DictationStrip {
         height: 18px;
         viewbox-x: 0;
         viewbox-y: 0;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: "M12,2 H12 A3 3 0 0 1 15,5 V11 A3 3 0 0 1 12,14 H12 A3 3 0 0 1 9,11 V5 A3 3 0 0 1 12,2 Z M5,10 V11 C5,14.866 8.13401,18 12,18 V18 V18 C15.866,18 19,14.866 19,11 V10 M12,18 V22 M12,22 H9 M12,22 H15";
-        stroke: Midnight.danger;
-        stroke-width: 1.2px;
-        fill: transparent;
+        viewbox-width: 256;
+        viewbox-height: 256;
+        commands: "M128 176a48.05 48.05 0 0 0 48-48V64a48 48 0 0 0-96 0v64a48.05 48.05 0 0 0 48 48M96 64a32 32 0 0 1 64 0v64a32 32 0 0 1-64 0Zm40 143.6V240a8 8 0 0 1-16 0v-32.4A80.11 80.11 0 0 1 48 128a8 8 0 0 1 16 0a64 64 0 0 0 128 0a8 8 0 0 1 16 0a80.11 80.11 0 0 1-72 79.6";
+        fill: Midnight.danger;
     }
     for i in [0, 1, 2, 3, 4]: Rectangle {
         property <float> level: i == 2 ? NotchBridge.dictation-l0 : (i == 1 || i == 3) ? NotchBridge.dictation-l1 : NotchBridge.dictation-l2;
@@ -314,13 +311,12 @@ component DictationStrip {
             y: (parent.height - 8px) / 2;
             width: 8px;
             height: 8px;
-            viewbox-x: 6.76;
-            viewbox-y: 6.76;
-            viewbox-width: 10.49;
-            viewbox-height: 10.49;
-            commands: "M6.75827,17.2426 L12.0009,12 M17.2435,6.75736 L12.0009,12 M12.0009,12 L6.75827,6.75736 M12.0009,12 L17.2435,17.2426";
-            stroke: Midnight.ink2;
-            stroke-width: 1.2px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 256;
+            viewbox-height: 256;
+            commands: "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
+            fill: Midnight.ink2;
         }
     }
     if !NotchBridge.dictation-busy: DictationButton {

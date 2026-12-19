@@ -268,16 +268,13 @@ export component GroupsPanel inherits Surface {
                 y: 5px;
                 width: 10px;
                 height: 8px;
-                viewbox-x: 5;
-                viewbox-y: 6.4;
-                viewbox-width: 14;
-                viewbox-height: 11.2;
-                commands: "M5,13 L9,17 L19,7";
-                stroke: Midnight.on-accent;
-                stroke-width: 2px;
-                stroke-line-cap: round;
-                stroke-line-join: round;
-                fill: transparent;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 256;
+                viewbox-height: 256;
+                commands: "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32";
+                fill: Midnight.on-accent;
+        fill-rule: FillRule.nonzero;
             }
         }
         Text {
@@ -485,16 +482,13 @@ export component StatusToast inherits Rectangle {
         height: 16px;
         viewbox-x: 0;
         viewbox-y: 0;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.tone == 3 ? "M5,13 L9,17 L19,7"
-            : root.tone == 4 ? "M20.0429,21 H3.95705 C2.41902,21 1.45658,19.3364 2.22324,18.0031 L10.2662,4.01533 C11.0352,2.67792 12.9648,2.67791 13.7338,4.01532 L21.7768,18.0031 C22.5434,19.3364 21.581,21 20.0429,21 Z M12,9 V13 M12,17.01 L12.01,16.9989"
-            : "M6.75827,17.2426 L12.0009,12 M17.2435,6.75736 L12.0009,12 M12.0009,12 L6.75827,6.75736 M12.0009,12 L17.2435,17.2426";
-        stroke: root.tone == 3 ? Midnight.ok : root.tone == 4 ? Midnight.warn : Midnight.danger;
-        stroke-width: root.tone == 4 ? 1.6px : 2px;
-        stroke-line-cap: round;
-        stroke-line-join: round;
-        fill: transparent;
+        viewbox-width: 256;
+        viewbox-height: 256;
+        commands: root.tone == 3 ? "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32"
+            : root.tone == 4 ? "M236.8 188.09L149.35 36.22a24.76 24.76 0 0 0-42.7 0L19.2 188.09a23.51 23.51 0 0 0 0 23.72A24.35 24.35 0 0 0 40.55 224h174.9a24.35 24.35 0 0 0 21.33-12.19a23.51 23.51 0 0 0 .02-23.72m-13.87 15.71a8.5 8.5 0 0 1-7.48 4.2H40.55a8.5 8.5 0 0 1-7.48-4.2a7.59 7.59 0 0 1 0-7.72l87.45-151.87a8.75 8.75 0 0 1 15 0l87.45 151.87a7.59 7.59 0 0 1-.04 7.72M120 144v-40a8 8 0 0 1 16 0v40a8 8 0 0 1-16 0m20 36a12 12 0 1 1-12-12a12 12 0 0 1 12 12"
+            : "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
+        fill: root.tone == 3 ? Midnight.ok : root.tone == 4 ? Midnight.warn : Midnight.danger;
+        fill-rule: FillRule.nonzero;
     }
     Text {
         x: 14px + root.lead;

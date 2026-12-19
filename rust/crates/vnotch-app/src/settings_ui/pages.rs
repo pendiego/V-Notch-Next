@@ -10,7 +10,6 @@
 use vnotch_core::lyrics::provider::normalize_provider_order;
 use vnotch_core::settings::model::NotchSettings;
 
-use super::edit::{NAV_TABS, nav_tab_visible};
 use super::schema::{
     ActionCx, Button, Choice, Confirm, Control, Hint, Notice, Num, Options, OrderList, Page, Range,
     Row, Store, TextKind, Tone,
@@ -123,7 +122,7 @@ fn spotlight(s: &NotchSettings) -> bool {
     s.spotlight_enabled
 }
 fn any_capture(s: &NotchSettings) -> bool {
-    s.clipboard_capture_text || s.clipboard_capture_images || s.clipboard_capture_files
+    s.clipboard_capture_mode != "off"
 }
 /// The applied value, not the draft: discovery starts only after Apply.
 fn localsend_applied(_: &NotchSettings) -> bool {
@@ -140,100 +139,11 @@ const SKINS: &[(&str, &str)] = &[
     ("liquidglass", "settings.skin.liquidglass"),
 ];
 
-const LAYOUT_PRESETS: [(&str, &str); 4] = [
-    ("minimal", "settings.layoutPreset.minimal"),
-    ("balanced", "settings.layoutPreset.balanced"),
-    ("full", "settings.layoutPreset.full"),
-    ("custom", "settings.layoutPreset.custom"),
-];
-
-/// What a content preset decides: the tabs (Media always stays), the home widget and what the folded pill shows.
-struct Content {
-    tabs: String,
-    widget: String,
-    weather: bool,
-    sensors: bool,
-    chips: [bool; 4],
-}
-
-fn content_of(s: &NotchSettings) -> Content {
-    let mut tokens: Vec<_> = NAV_TABS
-        .iter()
-        .map(|(t, _)| *t)
-        .filter(|t| nav_tab_visible(s, t))
-        .collect();
-    tokens.sort_unstable();
-    Content {
-        tabs: tokens.join(","),
-        widget: s.expanded_widget.clone(),
-        weather: s.pill_show_weather,
-        sensors: s.pill_show_sensors,
-        chips: [
-            s.pill_status_steam,
-            s.pill_status_downloads,
-            s.pill_status_obs,
-            s.pill_status_vpn,
-        ],
-    }
-}
-
-fn set_content(s: &mut NotchSettings, tabs: &str, widget: &str, pill: (bool, bool, bool)) {
-    tabs.clone_into(&mut s.visible_nav_tabs);
-    s.hide_camera = false;
-    s.module_controls = true;
-    widget.clone_into(&mut s.expanded_widget);
-    (s.pill_show_weather, s.pill_show_sensors) = (pill.0, pill.1);
-    (
-        s.pill_status_steam,
-        s.pill_status_downloads,
-        s.pill_status_obs,
-        s.pill_status_vpn,
-    ) = (pill.2, pill.2, pill.2, pill.2);
-}
-
-/// Applies a content preset to `s`; "custom" leaves the settings as they are.
-fn apply_layout_preset(s: &mut NotchSettings, id: &str) {
-    const ALL: &str =
-        "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend";
-    match id {
-        "minimal" => set_content(s, "Media,Secondary,Timer", "clock", (false, false, false)),
-        "balanced" => set_content(s, ALL, "clock", (true, false, false)),
-        "full" => set_content(s, ALL, "clock", (true, true, true)),
-        _ => {}
-    }
-}
-
-/// The preset whose content `s` shows, or "custom" after any hand edit.
-fn layout_preset(s: &NotchSettings) -> String {
-    let now = content_of(s);
-    for id in ["minimal", "balanced", "full"] {
-        let mut probe = s.clone();
-        apply_layout_preset(&mut probe, id);
-        let want = content_of(&probe);
-        if want.tabs == now.tabs
-            && want.weather == now.weather
-            && want.sensors == now.sensors
-            && want.chips == now.chips
-            && want.widget == now.widget
-        {
-            return id.to_owned();
-        }
-    }
-    "custom".to_owned()
-}
-
 /// Colour themes by id; names are proper nouns, so they are not translated.
 fn theme_options(_: &NotchSettings) -> Vec<Choice> {
     crate::theme::PALETTES
         .iter()
         .map(|p| Choice::new(p.id, p.name))
-        .collect()
-}
-
-fn layout_preset_options(_: &NotchSettings) -> Vec<Choice> {
-    LAYOUT_PRESETS
-        .iter()
-        .map(|(id, key)| Choice::new(*id, tr(key)))
         .collect()
 }
 
@@ -276,16 +186,6 @@ pub(super) fn hotkey_hint(label: &str, id: i32, gesture: &str) -> String {
     format!("{base} {}", tr("settings.hotkey.refused"))
         .trim()
         .to_owned()
-}
-
-macro_rules! glass_slider {
-    ($label:literal, $field:ident, $range:expr) => {
-        Row::slider($label, Num::Float(|s| &mut s.liquid_glass.$field), $range)
-            .hint(Hint::None)
-            .shown(glass::is_glass)
-            .then(glass::tuned)
-            .child()
-    };
 }
 
 // ---- Appearance -------------------------------------------------------------------------------
@@ -337,7 +237,9 @@ fn reset_defaults(cx: &mut ActionCx<'_>) -> Option<Notice> {
     let mut defaults = NotchSettings::default();
     glass::ensure_custom(&mut defaults);
     defaults.settings_version = cx.draft.settings_version;
-    defaults.last_run_version.clone_from(&cx.draft.last_run_version);
+    defaults
+        .last_run_version
+        .clone_from(&cx.draft.last_run_version);
     defaults.has_seen_cpp26_notice = cx.draft.has_seen_cpp26_notice;
     defaults.auto_start = cx.draft.auto_start;
     *cx.draft = defaults;
@@ -347,18 +249,10 @@ fn reset_defaults(cx: &mut ActionCx<'_>) -> Option<Notice> {
 /// C# `ResetTabOrderButton_Click`: default order, every tab visible.
 fn reset_tabs(cx: &mut ActionCx<'_>) -> Option<Notice> {
     const DEFAULT_NAV_TABS: &str =
-        "Media,Secondary,Timer,AudioMixer,Camera,AiUsage,Controls,Notes,Battery,LocalSend";
+        "Media,Secondary,Timer,AudioMixer,AiUsage,Controls,Notes,Battery,LocalSend";
     DEFAULT_NAV_TABS.clone_into(&mut cx.draft.nav_tab_order);
     DEFAULT_NAV_TABS.clone_into(&mut cx.draft.visible_nav_tabs);
-    cx.draft.hide_camera = false;
     None
-}
-
-/// The Camera tab shows only while `HideCamera` is off and `VisibleNavTabs` lists it: the "Hide camera" row keeps
-/// both in step, as the tab list's own Camera checkbox does.
-fn sync_camera_tab(s: &mut NotchSettings) {
-    s.visible_nav_tabs =
-        super::value::csv_with_token(&s.visible_nav_tabs, "Camera", !s.hide_camera);
 }
 
 /// The Controls tab shows only while `ModuleControls` is on and `VisibleNavTabs` lists it: the "Controls module" row
@@ -388,11 +282,6 @@ const APPEARANCE: &[Row] = &[
         Options::Dynamic(theme_options),
     ),
     Row::custom("settings.accentColor", Control::Accent),
-    Row::choice(
-        "settings.layoutPreset",
-        Store::Custom(layout_preset, apply_layout_preset),
-        Options::Dynamic(layout_preset_options),
-    ),
     Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line).when(liquid_pill),
     Row::toggle("settings.dynamicIslandMode", |s| {
         &mut s.enable_dynamic_island_mode
@@ -462,7 +351,6 @@ const APPEARANCE: &[Row] = &[
     )
     .hint(Hint::None)
     .shown(glass::is_glass),
-    Row::warning("settings.glass.advancedWarning").shown(glass::is_glass),
     Row::toggle_with(
         "settings.glass.ultimateGpu",
         |s| &mut s.liquid_glass.use_ultimate_gpu,
@@ -474,66 +362,6 @@ const APPEARANCE: &[Row] = &[
     Row::warning("settings.glass.ultimateGpu.warning")
         .shown(ultimate)
         .child(),
-    glass_slider!(
-        "settings.glass.blur",
-        blur_amount,
-        glass_percent(0.0, 100.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.refraction",
-        refraction,
-        glass_percent(0.0, 150.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.edgeBend",
-        edge_bend,
-        glass_percent(0.0, 1000.0, 10.0)
-    ),
-    glass_slider!(
-        "settings.glass.chrom",
-        chromatic_aberration,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.edgeHighlight",
-        edge_highlight,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.specular",
-        specular,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.fresnel",
-        fresnel,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.distortion",
-        distortion,
-        glass_percent(0.0, 100.0, 2.0)
-    ),
-    glass_slider!(
-        "settings.glass.zRadius",
-        z_radius,
-        glass_percent(5.0, 60.0, 1.0)
-    ),
-    glass_slider!(
-        "settings.glass.opacity",
-        opacity,
-        glass_percent(0.0, 100.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.saturation",
-        saturation,
-        glass_percent(-100.0, 100.0, 5.0)
-    ),
-    glass_slider!(
-        "settings.glass.brightness",
-        brightness,
-        glass_percent(-50.0, 50.0, 5.0)
-    ),
     Row::section("settings.secPill"),
     Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather)
         .when(weather_feed)
@@ -541,6 +369,9 @@ const APPEARANCE: &[Row] = &[
     Row::toggle("settings.pillShowSensors", |s| &mut s.pill_show_sensors)
         .when(no_character)
         .why_off("settings.why.character"),
+    Row::toggle("settings.pillMeeting", |s| &mut s.pill_meeting)
+        .when(|s| s.enable_privacy_indicators)
+        .why_off("settings.why.privacy"),
     Row::toggle_with(
         "settings.pillPet",
         |s| &mut s.pill_pet,
@@ -583,6 +414,7 @@ const APPEARANCE: &[Row] = &[
         .child(),
     Row::section("settings.secPillStatus"),
     Row::toggle("settings.pillStatusSteam", |s| &mut s.pill_status_steam),
+    Row::toggle("settings.pillStatusHydra", |s| &mut s.pill_status_hydra),
     Row::toggle("settings.pillStatusDownloads", |s| {
         &mut s.pill_status_downloads
     }),
@@ -618,16 +450,6 @@ const APPEARANCE: &[Row] = &[
         .when(blur)
         .child(),
     Row::toggle("settings.enableSmartCrop", |s| &mut s.enable_smart_crop),
-];
-
-const RECORDING_FPS: &[(&str, &str)] = &[
-    ("30", "settings.recording.fps.30"),
-    ("60", "settings.recording.fps.60"),
-];
-const RECORDING_QUALITY: &[(&str, &str)] = &[
-    ("low", "settings.recording.quality.low"),
-    ("medium", "settings.recording.quality.medium"),
-    ("high", "settings.recording.quality.high"),
 ];
 
 // ---- Behavior -----------------------------------------------------------------------------------
@@ -691,7 +513,6 @@ const BEHAVIOR: &[Row] = &[
     .when(auto_dismiss)
     .child(),
     Row::section("settings.secModules"),
-    Row::toggle("settings.hideCamera", |s| &mut s.hide_camera).then(sync_camera_tab),
     Row::toggle("settings.moduleControls", |s| &mut s.module_controls).then(sync_controls_tab),
     hotkey_row!(
         "settings.clipboardHotkey",
@@ -729,7 +550,9 @@ const BEHAVIOR: &[Row] = &[
         Num::Int(|s| &mut s.calendar_refresh_minutes),
         whole(5.0, 240.0, 5.0),
     ),
-    Row::toggle("settings.calendar.hideTitles", |s| &mut s.calendar_hide_titles),
+    Row::toggle("settings.calendar.hideTitles", |s| {
+        &mut s.calendar_hide_titles
+    }),
     Row::section("settings.capture"),
     Row::note("settings.capture.hint"),
     Row::toggle("settings.capture.saveToDisk", |s| {
@@ -787,33 +610,6 @@ const BEHAVIOR: &[Row] = &[
         |s| &mut s.capture_ocr_language,
         TextKind::Plain,
     ),
-    Row::section("settings.recording.section"),
-    Row::choice(
-        "settings.recording.fps",
-        Store::Int(|s| &mut s.recording_fps),
-        Options::Fixed(RECORDING_FPS),
-    ),
-    Row::choice(
-        "settings.recording.quality",
-        Store::Str(|s| &mut s.recording_quality),
-        Options::Fixed(RECORDING_QUALITY),
-    ),
-    Row::toggle("settings.recording.sound", |s| &mut s.recording_sound),
-    Row::choice(
-        "settings.recording.monitor",
-        Store::Str(|s| &mut s.recording_monitor),
-        Options::Dynamic(super::recording::monitor_choices),
-    ),
-    Row::text(
-        "settings.recording.dir",
-        |s| &mut s.recording_dir,
-        TextKind::Plain,
-    ),
-    hotkey_row!(
-        "settings.recording.hotkey",
-        recording_hotkey,
-        crate::notch::hotkey::RECORDING_ID
-    ),
 ];
 
 // ---- System -------------------------------------------------------------------------------------
@@ -868,6 +664,12 @@ const PRIVACY: &[Row] = &[
     Row::toggle("settings.privacy.localOnly", |s| {
         &mut s.enable_local_only_mode
     }),
+    Row::toggle("settings.privacy.pauseOnSaver", |s| {
+        &mut s.pause_refresh_on_battery_saver
+    })
+    .hint(Hint::Key("settings.privacy.pauseOnSaver.hint"))
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::section("settings.privacy.section.network")
         .badge_if("settings.privacy.localOnly.badge", local_only),
     Row::toggle("settings.privacy.onlineLyrics", |s| {
@@ -915,18 +717,21 @@ const PRIVACY: &[Row] = &[
 
 // ---- File tray ----------------------------------------------------------------------------------
 
+const CAPTURE_MODES: &[(&str, &str)] = &[
+    ("off", "settings.trayCaptureMode.off"),
+    ("text", "settings.trayCaptureMode.text"),
+    ("media", "settings.trayCaptureMode.media"),
+    ("all", "settings.trayCaptureMode.all"),
+];
+
 const FILE_TRAY: &[Row] = &[
     Row::section("settings.trayAdvanced"),
     Row::note("settings.trayAdvanced.hint"),
-    Row::toggle("settings.trayCaptureText", |s| {
-        &mut s.clipboard_capture_text
-    }),
-    Row::toggle("settings.trayCaptureImages", |s| {
-        &mut s.clipboard_capture_images
-    }),
-    Row::toggle("settings.trayCaptureFiles", |s| {
-        &mut s.clipboard_capture_files
-    }),
+    Row::choice(
+        "settings.trayCaptureMode",
+        Store::Str(|s| &mut s.clipboard_capture_mode),
+        Options::Fixed(CAPTURE_MODES),
+    ),
     Row::toggle("settings.trayDeleteSensitive", |s| {
         &mut s.clipboard_auto_delete_sensitive
     }),
@@ -1079,15 +884,6 @@ const ADVANCED: &[Row] = &[
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
         .when(lyrics)
         .child(),
-    Row::toggle_with(
-        "settings.enableSpotifyCanvas",
-        |s| &mut s.enable_spotify_canvas,
-        Some(set_canvas),
-        Some(CANVAS_CONFIRM),
-    )
-    .badge(EXPERIMENTAL)
-    .when(canvas_available)
-    .why_off("settings.why.lyrics"),
     Row::slider(
         "settings.spotifyCanvasBrightness",
         Num::Float(|s| &mut s.spotify_canvas_brightness),
@@ -1349,30 +1145,48 @@ pub fn index_of(id: &str) -> Option<usize> {
     PAGES.iter().position(|page| page.id == id)
 }
 
-/// Outline icon of the sidebar page `id`: a stroked SVG path, fitted to the 16-DIP slot.
+/// Icon of the sidebar page `id`: a Phosphor path on the 256-unit grid, fitted to the 16-DIP slot.
 pub(super) fn icon(id: &str) -> &'static str {
     match id {
         "appearance" => {
-            "M12,18 C15.3137,18 18,15.3137 18,12 C18,8.68629 15.3137,6 12,6 C8.68629,6 6,8.68629 6,12 C6,15.3137 8.68629,18 12,18 Z M22,12 L23,12 M12,2 V1 M12,23 V22 M20,20 L19,19 M20,4 L19,5 M4,20 L5,19 M4,4 L5,5 M1,12 L2,12"
+            "M120 40V16a8 8 0 0 1 16 0v24a8 8 0 0 1-16 0m72 88a64 64 0 1 1-64-64a64.07 64.07 0 0 1 64 64m-16 0a48 48 0 1 0-48 48a48.05 48.05 0 0 0 48-48M58.34 69.66a8 8 0 0 0 11.32-11.32l-16-16a8 8 0 0 0-11.32 11.32Zm0 116.68l-16 16a8 8 0 0 0 11.32 11.32l16-16a8 8 0 0 0-11.32-11.32M192 72a8 8 0 0 0 5.66-2.34l16-16a8 8 0 0 0-11.32-11.32l-16 16A8 8 0 0 0 192 72m5.66 114.34a8 8 0 0 0-11.32 11.32l16 16a8 8 0 0 0 11.32-11.32ZM48 128a8 8 0 0 0-8-8H16a8 8 0 0 0 0 16h24a8 8 0 0 0 8-8m80 80a8 8 0 0 0-8 8v24a8 8 0 0 0 16 0v-24a8 8 0 0 0-8-8m112-88h-24a8 8 0 0 0 0 16h24a8 8 0 0 0 0-16"
         }
-        "behavior" => "M17,13 C17.5523,13 18,12.5523 18,12 C18,11.4477 17.5523,11 17,11 C16.4477,11 16,11.4477 16,12 C16,12.5523 16.4477,13 17,13 Z M17,17 H7 C4.23858,17 2,14.7614 2,12 C2,9.23858 4.23858,7 7,7 H17 C19.7614,7 22,9.23858 22,12 C22,14.7614 19.7614,17 17,17 Z",
-        "devices" => "M2,21 L17,21 M21,21 L22,21 M2,16.4 V3.6 C2,3.26863 2.26863,3 2.6,3 H21.4 C21.7314,3 22,3.26863 22,3.6 V16.4 C22,16.7314 21.7314,17 21.4,17 H2.6 C2.26863,17 2,16.7314 2,16.4 Z",
+        "behavior" => {
+            "M176 56H80a72 72 0 0 0 0 144h96a72 72 0 0 0 0-144m0 128H80a56 56 0 0 1 0-112h96a56 56 0 0 1 0 112M80 88a40 40 0 1 0 40 40a40 40 0 0 0-40-40m0 64a24 24 0 1 1 24-24a24 24 0 0 1-24 24"
+        }
+        "devices" => {
+            "M208 40H48a24 24 0 0 0-24 24v112a24 24 0 0 0 24 24h160a24 24 0 0 0 24-24V64a24 24 0 0 0-24-24m8 136a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8V64a8 8 0 0 1 8-8h160a8 8 0 0 1 8 8Zm-48 48a8 8 0 0 1-8 8H96a8 8 0 0 1 0-16h64a8 8 0 0 1 8 8"
+        }
         "system" => {
-            "M8,15.4 V8.6 C8,8.26863 8.26863,8 8.6,8 H15.4 C15.7314,8 16,8.26863 16,8.6 V15.4 C16,15.7314 15.7314,16 15.4,16 H8.6 C8.26863,16 8,15.7314 8,15.4 Z M20,4.6 V19.4 C20,19.7314 19.7314,20 19.4,20 H4.6 C4.26863,20 4,19.7314 4,19.4 V4.6 C4,4.26863 4.26863,4 4.6,4 H19.4 C19.7314,4 20,4.26863 20,4.6 Z M17,4 V2 M12,4 V2 M7,4 V2 M7,20 V22 M12,20 V22 M17,20 V22 M20,17 H22 M20,12 H22 M20,7 H22 M4,17 H2 M4,12 H2 M4,7 H2"
+            "M152 96h-48a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8h48a8 8 0 0 0 8-8v-48a8 8 0 0 0-8-8m-8 48h-32v-32h32Zm88 0h-16v-32h16a8 8 0 0 0 0-16h-16V56a16 16 0 0 0-16-16h-40V24a8 8 0 0 0-16 0v16h-32V24a8 8 0 0 0-16 0v16H56a16 16 0 0 0-16 16v40H24a8 8 0 0 0 0 16h16v32H24a8 8 0 0 0 0 16h16v40a16 16 0 0 0 16 16h40v16a8 8 0 0 0 16 0v-16h32v16a8 8 0 0 0 16 0v-16h40a16 16 0 0 0 16-16v-40h16a8 8 0 0 0 0-16m-32 56H56V56h144z"
         }
-        "privacy" => "M5,18 L3.13036,4.91253 C3.05646,4.39524 3.39389,3.91247 3.90398,3.79912 L11.5661,2.09641 C11.8519,2.03291 12.1481,2.03291 12.4339,2.09641 L20.096,3.79912 C20.6061,3.91247 20.9435,4.39524 20.8696,4.91252 L19,18 C18.9293,18.495 18.5,21.5 12,21.5 C5.5,21.5 5.07071,18.495 5,18 Z",
-        "aiusage" => "M12,3 L13.8,9.2 L20,11 L13.8,12.8 L12,19 L10.2,12.8 L4,11 L10.2,9.2 Z",
+        "privacy" => {
+            "M208 40H48a16 16 0 0 0-16 16v56c0 52.72 25.52 84.67 46.93 102.19c23.06 18.86 46 25.26 47 25.53a8 8 0 0 0 4.2 0c1-.27 23.91-6.67 47-25.53C198.48 196.67 224 164.72 224 112V56a16 16 0 0 0-16-16m0 72c0 37.07-13.66 67.16-40.6 89.42a129.3 129.3 0 0 1-39.4 22.2a128.3 128.3 0 0 1-38.92-21.81C61.82 179.51 48 149.3 48 112V56h160ZM82.34 141.66a8 8 0 0 1 11.32-11.32L112 148.69l50.34-50.35a8 8 0 0 1 11.32 11.32l-56 56a8 8 0 0 1-11.32 0Z"
+        }
+        "aiusage" => {
+            "M197.58 129.06L146 110l-19-51.62a15.92 15.92 0 0 0-29.88 0L78 110l-51.62 19a15.92 15.92 0 0 0 0 29.88L78 178l19 51.62a15.92 15.92 0 0 0 29.88 0L146 178l51.62-19a15.92 15.92 0 0 0 0-29.88ZM137 164.22a8 8 0 0 0-4.74 4.74L112 223.85L91.78 169a8 8 0 0 0-4.78-4.78L32.15 144L87 123.78a8 8 0 0 0 4.78-4.78L112 64.15L132.22 119a8 8 0 0 0 4.74 4.74L191.85 144ZM144 40a8 8 0 0 1 8-8h16V16a8 8 0 0 1 16 0v16h16a8 8 0 0 1 0 16h-16v16a8 8 0 0 1-16 0V48h-16a8 8 0 0 1-8-8m104 48a8 8 0 0 1-8 8h-8v8a8 8 0 0 1-16 0v-8h-8a8 8 0 0 1 0-16h8v-8a8 8 0 0 1 16 0v8h8a8 8 0 0 1 8 8"
+        }
         "translation" => {
-            "M2,5 H9 M16,5 H13.5 M9,5 L13.5,5 M9,5 V3 M13.5,5 C12.6795,7.73513 10.9612,10.3206 9,12.5929 M4,17.5 C5.58541,16.1411 7.376,14.4744 9,12.5929 M9,12.5929 C8,11.5 6.4,9.3 6,8.5 M9,12.5929 L12,15.5 M13.5,21 L14.6429,18 M21.5,21 L20.3571,18 M14.6429,18 L17.5,10.5 L20.3571,18 M14.6429,18 H20.3571"
+            "m247.15 212.42l-56-112a8 8 0 0 0-14.31 0l-21.71 43.43A88 88 0 0 1 108 126.93A103.65 103.65 0 0 0 135.69 64H160a8 8 0 0 0 0-16h-56V32a8 8 0 0 0-16 0v16H32a8 8 0 0 0 0 16h87.63A87.76 87.76 0 0 1 96 116.35a87.7 87.7 0 0 1-19-31a8 8 0 1 0-15.08 5.34A103.6 103.6 0 0 0 84 127a87.55 87.55 0 0 1-52 17a8 8 0 0 0 0 16a103.46 103.46 0 0 0 64-22.08a104.2 104.2 0 0 0 51.44 21.31l-26.6 53.19a8 8 0 0 0 14.31 7.16L148.94 192h70.11l13.79 27.58A8 8 0 0 0 240 224a8 8 0 0 0 7.15-11.58M156.94 176L184 121.89L211.05 176Z"
         }
-        "speech" => "M12,2 H12 A3 3 0 0 1 15,5 V11 A3 3 0 0 1 12,14 H12 A3 3 0 0 1 9,11 V5 A3 3 0 0 1 12,2 Z M5,10 V11 C5,14.866 8.13401,18 12,18 V18 V18 C15.866,18 19,14.866 19,11 V10 M12,18 V22 M12,22 H9 M12,22 H15",
-        "filetray" => "M21,14 H3 M3,8 H21 M11,17 H13 M11,11 H13 M11,5 H13 M21,2.6 V19.4 C21,19.7314 20.7314,20 20.4,20 H3.6 C3.26863,20 3,19.7314 3,19.4 V2.6 C3,2.26863 3.26863,2 3.6,2 H20.4 C20.7314,2 21,2.26863 21,2.6 Z M17.5,20 V22 M6.5,20 V22",
-        "advanced" => "M13,17 H20 M5,7 L10,12 L5,17",
-        "performance" => "M12,4 L12,8 M4,8 L6.5,10.5 M17.5,10.5 L20,8 M3,17 H6 M12,17 L13,11 M18,17 H21 M8.5,20.001 H4 C2.74418,18.3295 2,16.2516 2,14 C2,8.47715 6.47715,4 12,4 C17.5228,4 22,8.47715 22,14 C22,16.2516 21.2558,18.3295 20,20.001 L15.5,20 M12,23 C13.6569,23 15,21.6569 15,20 C15,18.3431 13.6569,17 12,17 C10.3431,17 9,18.3431 9,20 C9,21.6569 10.3431,23 12,23 Z",
+        "speech" => {
+            "M128 176a48.05 48.05 0 0 0 48-48V64a48 48 0 0 0-96 0v64a48.05 48.05 0 0 0 48 48M96 64a32 32 0 0 1 64 0v64a32 32 0 0 1-64 0Zm40 143.6V240a8 8 0 0 1-16 0v-32.4A80.11 80.11 0 0 1 48 128a8 8 0 0 1 16 0a64 64 0 0 0 128 0a8 8 0 0 1 16 0a80.11 80.11 0 0 1-72 79.6"
+        }
+        "filetray" => {
+            "M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16m0 16v104h-28.7a15.86 15.86 0 0 0-11.3 4.69L148.69 176h-41.38L88 156.69A15.86 15.86 0 0 0 76.69 152H48V48Zm0 160H48v-40h28.69L96 187.31a15.86 15.86 0 0 0 11.31 4.69h41.38a15.86 15.86 0 0 0 11.31-4.69L179.31 168H208z"
+        }
+        "advanced" => {
+            "m117.31 134l-72 64a8 8 0 1 1-10.63-12L100 128L34.69 70a8 8 0 1 1 10.63-12l72 64a8 8 0 0 1 0 12ZM216 184h-96a8 8 0 0 0 0 16h96a8 8 0 0 0 0-16"
+        }
+        "performance" => {
+            "M207.06 72.67A111.24 111.24 0 0 0 128 40h-.4C66.07 40.21 16 91 16 153.13V176a16 16 0 0 0 16 16h192a16 16 0 0 0 16-16v-24a111.25 111.25 0 0 0-32.94-79.33M224 176H119.71l54.76-75.3a8 8 0 0 0-12.94-9.42L99.92 176H32v-22.87c0-3.08.15-6.12.43-9.13H56a8 8 0 0 0 0-16H35.27c10.32-38.86 44-68.24 84.73-71.66V80a8 8 0 0 0 16 0V56.33A96.14 96.14 0 0 1 221 128h-21a8 8 0 0 0 0 16h23.67c.21 2.65.33 5.31.33 8Z"
+        }
         "updates" => {
-            "M21.1679,8 C19.6247,4.46819 16.1006,2 11.9999,2 C6.81459,2 2.55104,5.94668 2.04932,11 M17,8 H21.4 C21.7314,8 22,7.73137 22,7.4 V3 M2.88146,16 C4.42458,19.5318 7.94874,22 12.0494,22 C17.2347,22 21.4983,18.0533 22,13 M7.04932,16 H2.64932 C2.31795,16 2.04932,16.2686 2.04932,16.6 V21"
+            "M224 48v48a8 8 0 0 1-8 8h-48a8 8 0 0 1 0-16h28.69l-14.63-14.63a79.56 79.56 0 0 0-56.13-23.43h-.45a79.52 79.52 0 0 0-55.89 22.77a8 8 0 0 1-11.18-11.44a96 96 0 0 1 135 .79L208 76.69V48a8 8 0 0 1 16 0m-37.59 135.29a80 80 0 0 1-112.47-.66L59.31 168H88a8 8 0 0 0 0-16H40a8 8 0 0 0-8 8v48a8 8 0 0 0 16 0v-28.69l14.63 14.63A95.43 95.43 0 0 0 130 222.06h.53a95.36 95.36 0 0 0 67.07-27.33a8 8 0 0 0-11.18-11.44Z"
         }
-        _ => "M4,21.4 V2.6 C4,2.26863 4.26863,2 4.6,2 H16.2515 C16.4106,2 16.5632,2.06321 16.6757,2.17574 L19.8243,5.32426 C19.9368,5.43679 20,5.5894 20,5.74853 V21.4 C20,21.7314 19.7314,22 19.4,22 H4.6 C4.26863,22 4,21.7314 4,21.4 Z M8,10 L16,10 M8,18 L16,18 M8,14 L12,14 M16,2 V5.4 C16,5.73137 16.2686,6 16.6,6 H20",
+        _ => {
+            "m213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66M160 51.31L188.69 80H160ZM200 216H56V40h88v48a8 8 0 0 0 8 8h48zm-32-80a8 8 0 0 1-8 8H96a8 8 0 0 1 0-16h64a8 8 0 0 1 8 8m0 32a8 8 0 0 1-8 8H96a8 8 0 0 1 0-16h64a8 8 0 0 1 8 8"
+        }
     }
 }
 
@@ -1454,26 +1268,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn content_presets_round_trip_and_leave_the_rest_alone() {
-        let mut s = NotchSettings {
-            accent_color: "Teal".to_owned(),
-            ..NotchSettings::default()
-        };
-        for id in ["minimal", "balanced", "full"] {
-            apply_layout_preset(&mut s, id);
-            assert_eq!(layout_preset(&s), id);
-            assert_eq!(s.accent_color, "Teal");
-        }
-        apply_layout_preset(&mut s, "minimal");
-        assert!(nav_tab_visible(&s, "Media") && nav_tab_visible(&s, "Timer"));
-        assert!(!nav_tab_visible(&s, "Camera") && !nav_tab_visible(&s, "Controls"));
-        s.pill_status_vpn = true;
-        assert_eq!(layout_preset(&s), "custom");
-        apply_layout_preset(&mut s, "custom");
-        assert!(s.pill_status_vpn, "custom changes nothing");
-    }
-
     fn row(label: &str) -> &'static Row {
         PAGES
             .iter()
@@ -1549,38 +1343,5 @@ mod tests {
         assert!(!(row("settings.clockPageStyle").enabled.expect("gated"))(
             &s
         ));
-    }
-
-    #[test]
-    fn hide_camera_row_brings_the_camera_tab_back() {
-        use crate::settings_ui::edit::{nav_tab_visible, set_toggle};
-        let mut s = NotchSettings::default();
-        set_toggle(row("settings.hideCamera"), &mut s, true);
-        assert!(!nav_tab_visible(&s, "Camera"));
-        set_toggle(row("settings.hideCamera"), &mut s, false);
-        assert!(nav_tab_visible(&s, "Camera"));
-        // The tab list's own checkbox hid Camera; unticking "Hide camera" must not leave it hidden.
-        s.hide_camera = true;
-        s.visible_nav_tabs = "Media,Timer".to_owned();
-        set_toggle(row("settings.hideCamera"), &mut s, false);
-        assert!(nav_tab_visible(&s, "Camera"));
-    }
-
-    #[test]
-    fn reset_order_shows_every_tab_even_after_hide_camera() {
-        use crate::settings_ui::edit::nav_tab_visible;
-        let mut s = NotchSettings {
-            hide_camera: true,
-            visible_nav_tabs: "Media".to_owned(),
-            ..NotchSettings::default()
-        };
-        // `reset_tabs` is the "Reset Order" button; run it on a draft the way the action does.
-        let mut cx = ActionCx {
-            hwnd: std::ptr::null_mut(),
-            draft: &mut s,
-        };
-        let notice = reset_tabs(&mut cx);
-        assert!(notice.is_none());
-        assert!(nav_tab_visible(&s, "Camera") && nav_tab_visible(&s, "Notes"));
     }
 }

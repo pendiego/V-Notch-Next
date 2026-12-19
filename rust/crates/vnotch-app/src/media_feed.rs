@@ -13,17 +13,17 @@ use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use serde_json::json;
+use vnotch_core::media::platform::MediaPlatform;
 #[cfg(windows)]
 use vnotch_core::media::platform::classify_app_id;
-use vnotch_core::media::platform::MediaPlatform;
 use vnotch_core::media::progress::UiProgressFrame;
 use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::events::EventQueue;
 #[cfg(windows)]
-use vnotch_rust::sys::m10::smtc::{SmtcDirtyFlags, WinRtSmtcAdapter};
-#[cfg(windows)]
 pub use vnotch_rust::sys::m10::smtc::TransportAction;
+#[cfg(windows)]
+use vnotch_rust::sys::m10::smtc::{SmtcDirtyFlags, WinRtSmtcAdapter};
 #[cfg(windows)]
 use vnotch_rust::sys::m10::{
     BrowserTabAction, MediaEngineHost, MediaEvent, acquire_media_event_session,
@@ -40,15 +40,16 @@ use windows_sys::Win32::System::Threading::{
 pub use vnotch_rust::sys::m10::MediaSnapshot as EngineSnapshot;
 
 use crate::log;
+use crate::media_art::Artwork;
 #[cfg(windows)]
 use crate::media_art::{self, DecodeOptions};
-use crate::media_art::Artwork;
-use crate::media_online_art;
 #[cfg(windows)]
 use crate::media_display::{DisplayUpdate, TrackText, TrackTracker, artist_line};
+use crate::media_favicon;
 #[cfg(windows)]
 use crate::media_lyrics::LyricsCoordinator;
 use crate::media_lyrics::{LyricsConfig, LyricsState};
+use crate::media_online_art;
 #[cfg(windows)]
 use crate::ticks::TICKS_PER_SECOND;
 
@@ -482,6 +483,8 @@ struct ArtRequest {
     online: bool,
     title: String,
     artist: String,
+    /// The active browser tab's site origin, when URL inspection found one.
+    browser_origin: String,
 }
 
 /// State of the event thread.
@@ -644,6 +647,7 @@ impl Worker {
                 && matches!(platform, MediaPlatform::YouTube | MediaPlatform::Browser),
             title: s.track.clone(),
             artist: s.artist.clone(),
+            browser_origin: s.browser_origin.clone(),
             decode: DecodeOptions {
                 keep_framing: platform == MediaPlatform::SoundCloud,
                 smart_crop: self.config.smart_crop,
@@ -814,6 +818,7 @@ fn connect_art() -> Result<(tokio::runtime::Runtime, WinRtSmtcAdapter), String> 
 /// The art thread: reads thumbnails through its own SMTC connection.
 #[cfg(windows)]
 fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
+    let _com = ArtCom::init();
     let (runtime, adapter) = match connect_art() {
         Ok(connected) => connected,
         Err(e) => {
@@ -869,7 +874,12 @@ fn read_art(
             &request.title,
             &request.artist,
         )) {
-            Ok(Some(bytes)) => return decode_logged(&bytes, request.decode),
+            Ok(Some(bytes)) => {
+                if let Some(art) = browser_icon_art(request, &bytes) {
+                    return Some(art);
+                }
+                return decode_logged(&bytes, request.decode);
+            }
             Ok(None) => {}
             Err(e) => log::error("MEDIA", &format!("artwork failed: {e:?}")),
         }
@@ -909,8 +919,57 @@ fn online_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
         .as_ref()
         .map(|s| s.youtube_video_id.clone())
         .unwrap_or_default();
-    let bytes = media_online_art::fetch(&video_id, &request.title, &request.artist)?;
+    if let Some(bytes) = media_online_art::fetch(&video_id, &request.title, &request.artist) {
+        return decode_logged(&bytes, request.decode);
+    }
+    favicon_art(request)
+}
+
+/// A browser track whose SMTC thumbnail is just the browser's own icon gets the site's favicon instead.
+#[cfg(windows)]
+fn browser_icon_art(request: &ArtRequest, smtc: &[u8]) -> Option<Artwork> {
+    if !request.online
+        || request.browser_origin.is_empty()
+        || !media_favicon::matches_browser_icon(smtc, &request.source_app_id)
+    {
+        return None;
+    }
+    favicon_art(request)
+}
+
+/// The site favicon of the active browser tab, when the network lookup is allowed.
+#[cfg(windows)]
+fn favicon_art(request: &ArtRequest) -> Option<Artwork> {
+    if !request.online || request.browser_origin.is_empty() {
+        return None;
+    }
+    let bytes = media_favicon::fetch(&request.browser_origin)?;
     decode_logged(&bytes, request.decode)
+}
+
+/// Initializes COM on the artwork worker thread for shell icon extraction.
+#[cfg(windows)]
+struct ArtCom {
+    active: bool,
+}
+
+#[cfg(windows)]
+impl ArtCom {
+    fn init() -> Self {
+        // SAFETY: initializes COM for this worker thread only; balanced by Drop.
+        let hr = unsafe { windows_sys::Win32::System::Com::CoInitializeEx(std::ptr::null(), 0x2) };
+        Self { active: hr >= 0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ArtCom {
+    fn drop(&mut self) {
+        if self.active {
+            // SAFETY: balances the successful CoInitializeEx above on this thread.
+            unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -944,6 +1003,7 @@ pub struct EngineSnapshot {
     pub artist: String,
     pub album: String,
     pub youtube_video_id: String,
+    pub browser_origin: String,
     pub playback_rate: f64,
     pub is_playing: bool,
     pub is_seek_enabled: bool,
@@ -1045,7 +1105,8 @@ mod gated_tests {
         NotchSettings {
             enable_spotify_canvas: true,
             allow_online_canvas: true,
-            spotify_canvas_consent_version: vnotch_core::settings::normalize::SPOTIFY_CANVAS_CONSENT_VERSION,
+            spotify_canvas_consent_version:
+                vnotch_core::settings::normalize::SPOTIFY_CANVAS_CONSENT_VERSION,
             enable_spotify_lyrics: true,
             enable_online_lyrics: true,
             ..NotchSettings::default()

@@ -71,7 +71,6 @@ pub const fn tab_key(view: NotchView) -> &'static str {
         NotchView::Secondary => "nav.clipboard",
         NotchView::Timer => "nav.timer",
         NotchView::AudioMixer => "nav.audio",
-        NotchView::Camera => "nav.camera",
         NotchView::AiUsage => "nav.aiUsage",
         NotchView::Notes => "nav.notes",
         NotchView::Controls => "nav.controls",
@@ -303,9 +302,9 @@ mod tests {
 
     #[test]
     fn moves_the_key_to_the_target_index() {
-        let order = keys(&["Media", "Timer", "Secondary", "Camera"]);
-        let moved = moved_order(&order, "Media", "Camera");
+        let order = keys(&["Media", "Timer", "Secondary", "Notes"]);
+        let moved = moved_order(&order, "Media", "Notes");
         // C# `CommitFinalTabOrder`: remove the dragged key, then insert at the target's pre-removal index.
-        assert_eq!(moved, keys(&["Timer", "Secondary", "Camera", "Media"]));
+        assert_eq!(moved, keys(&["Timer", "Secondary", "Notes", "Media"]));
     }
 }

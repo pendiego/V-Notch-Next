@@ -230,6 +230,9 @@ mod tests {
             crate::icon_data::BRAND_CLAUDE,
             crate::icon_data::BRAND_ANTIGRAVITY,
             crate::icon_data::BRAND_OPENCODE,
+            crate::icon_data::BRAND_COPILOT,
+            crate::icon_data::BRAND_STEAM,
+            crate::icon_data::BRAND_HYDRA,
         ] {
             let (commands, _) = split_fill_rule(logo);
             assert!(bounds(commands).is_some(), "{commands:.20}");

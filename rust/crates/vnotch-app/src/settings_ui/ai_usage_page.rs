@@ -387,6 +387,7 @@ fn line_text(line: Line, usage: &AiAccountUsage) -> String {
         Line::Account => account_text(usage),
         Line::Detected => i18n::tr("aiUsage.statusDetected"),
         Line::Missing => i18n::tr("aiUsage.statusMissing"),
+        Line::Key("aiUsage.state.SignedOut") => tr_fmt("aiUsage.state.SignedOut", &[&usage.provider]),
         Line::Key(key) => i18n::tr(key),
     }
 }
@@ -443,7 +444,8 @@ fn can_refresh(settings: &NotchSettings) -> bool {
     monitoring(settings)
         && (settings.track_codex_usage
             || settings.track_claude_usage
-            || settings.track_opencode_go_usage)
+            || settings.track_opencode_go_usage
+            || settings.track_copilot_usage)
 }
 
 fn custom_palette(settings: &NotchSettings) -> bool {
@@ -703,6 +705,10 @@ pub const ROWS: &[Row] = &[
         .child(),
     Row::toggle("OpenCode Go", |s| &mut s.track_opencode_go_usage)
         .hint(Hint::Key("aiUsage.opencodeGoHint"))
+        .when(monitoring)
+        .child(),
+    Row::toggle("GitHub Copilot", |s| &mut s.track_copilot_usage)
+        .hint(Hint::Key("aiUsage.copilotHint"))
         .when(monitoring)
         .child(),
     action(Button::new("aiUsage.install", connect_claude))

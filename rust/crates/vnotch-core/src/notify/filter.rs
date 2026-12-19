@@ -41,6 +41,8 @@ pub struct Accepted {
     pub title: String,
     /// Body text; empty when there is nothing beyond the title.
     pub body: String,
+    /// Site origin of a browser notification, when its attribution line names one.
+    pub site: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -133,6 +135,10 @@ fn content_key(accepted: &Accepted) -> String {
 
 fn format_toast(toast: &RawToast) -> Option<Accepted> {
     let app_name = display_app_name(&toast.app_name, &toast.app_id);
+    let raw_lines: Vec<String> = std::iter::once(toast.title.clone())
+        .chain(toast.body.lines().map(str::to_owned))
+        .collect();
+    let site = crate::notify::site::browser_site(&toast.app_id, &raw_lines);
     let mut title = collapse_ws(&toast.title);
     let mut lines = body_lines(&toast.body);
     strip_app_prefix(&mut title, &app_name);
@@ -153,6 +159,7 @@ fn format_toast(toast: &RawToast) -> Option<Accepted> {
         app_name,
         title,
         body,
+        site,
     })
 }
 
@@ -289,6 +296,19 @@ mod tests {
                 .evaluate(&toast(3, "app.test", "  \t  ", "\r\n"), NOW)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn browser_attribution_survives_multiline_body() {
+        let mut filter = ToastFilter::default();
+        let browser = toast(
+            5,
+            "Brave.Brave.ABCDEF",
+            "Maria",
+            "Oi\nsegunda linha\nweb.whatsapp.com",
+        );
+        let out = filter.evaluate(&browser, NOW).expect("accepted");
+        assert_eq!(out.site.as_deref(), Some("https://web.whatsapp.com"));
     }
 
     #[test]

@@ -439,3 +439,41 @@ fn sub_daily_and_huge_series_are_bounded() {
     );
     assert!(wide.len() <= super::MAX_PER_SERIES);
 }
+
+
+#[test]
+fn meeting_link_accepts_supported_hosts_only() {
+    use super::meeting_link;
+    assert_eq!(
+        meeting_link("Join https://meet.google.com/abc-defg-hij.").as_deref(),
+        Some("https://meet.google.com/abc-defg-hij")
+    );
+    assert_eq!(
+        meeting_link("https://us02web.zoom.us/j/12345?pwd=x").as_deref(),
+        Some("https://us02web.zoom.us/j/12345?pwd=x")
+    );
+    assert!(meeting_link("https://teams.microsoft.com/l/meetup-join/1").is_some());
+    assert!(meeting_link("https://evil.example/meet.google.com").is_none());
+    assert!(meeting_link("http://meet.google.com/abc").is_none());
+    assert!(meeting_link("javascript:alert(1)").is_none());
+    assert!(meeting_link("https://zoom.us.evil.example/j/1").is_none());
+}
+
+#[test]
+fn event_with_google_conference_gets_join_url() {
+    let body = ev("UID:m1\r\nSUMMARY:Call\r\nDTSTART:20261214T090000Z\r\nDTEND:20261214T093000Z\r\nX-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij\r\n");
+    let o = today(&body);
+    assert_eq!(o.len(), 1);
+    assert_eq!(
+        o[0].join_url.as_deref(),
+        Some("https://meet.google.com/abc-defg-hij")
+    );
+}
+
+#[test]
+fn event_without_meeting_link_has_none() {
+    let body = ev("UID:m2\r\nSUMMARY:Call\r\nDTSTART:20261214T090000Z\r\nDTEND:20261214T093000Z\r\nDESCRIPTION:https://example.com/call\r\n");
+    let o = today(&body);
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].join_url, None);
+}

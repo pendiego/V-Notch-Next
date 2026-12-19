@@ -17,7 +17,9 @@ use vnotch_core::calendar::{EntryKind, Occurrence};
 use vnotch_core::platform::shell_state::NotchView;
 
 use super::{NotchPage, PageCx};
-use crate::calendar_feed::{CalendarFeed, Event, FeedState, Snapshot, config_key};
+use crate::calendar_feed::{
+    CalendarFeed, Event, FeedState, Snapshot, config_key, JOIN_LEAD_SECS,
+};
 use crate::draw::{month_abbreviation, weekday_abbreviation};
 use crate::notch_ui::bridge::{FrameRequest, Wake};
 use crate::slint_ui::generated::{CalendarBridge, CalendarCellData, CalendarRowData};
@@ -195,6 +197,9 @@ fn row_data(event: &Event, now: Timestamp, tz: &TimeZone, look: Look) -> Calenda
         badge: badge.into(),
         is_task,
         done,
+        join: occ.join_url.is_some()
+            && now.as_second() >= occ.start.as_second() - JOIN_LEAD_SECS
+            && now < occ.end,
     }
 }
 
@@ -253,6 +258,7 @@ fn month_cells(
 #[derive(Clone, PartialEq)]
 struct View {
     rows: Vec<CalendarRowData>,
+    join_urls: Vec<String>,
     cells: Vec<CalendarCellData>,
     month_title: String,
     can_go_today: bool,
@@ -346,6 +352,7 @@ fn build(snap: &Snapshot, nav: NavState, now: Timestamp, look: Look) -> (View, u
 
     let mut y = TOP;
     let mut rows = Vec::new();
+    let mut join_urls = Vec::new();
     for &(day, k) in &pages[current] {
         let Some((date, list)) = days.get(day) else {
             continue;
@@ -374,6 +381,7 @@ fn build(snap: &Snapshot, nav: NavState, now: Timestamp, look: Look) -> (View, u
                     badge: SharedString::new(),
                     is_task: false,
                     done: false,
+                    join: false,
                 }
             }
             Some(k) => {
@@ -381,22 +389,35 @@ fn build(snap: &Snapshot, nav: NavState, now: Timestamp, look: Look) -> (View, u
                 y += EVENT_H;
                 let mut row = row_data(event, now, &tz, look);
                 row.y = y - EVENT_H;
+                join_urls.push(
+                    event
+                        .occ
+                        .join_url
+                        .clone()
+                        .filter(|_| row.join)
+                        .unwrap_or_default(),
+                );
                 row
             }
         };
         if row.kind == 1 && row.all_day {
             row.time = i18n::tr("calendar.allDay").into();
         }
+        if row.kind == 0 {
+            join_urls.push(String::new());
+        }
         rows.push(row);
     }
     let message = match snap.state {
         FeedState::NoSources => "calendar.noSources",
         FeedState::Error => "calendar.error",
+        FeedState::Offline => "calendar.offline",
         FeedState::Ok if days.is_empty() => "calendar.empty",
         _ => "",
     };
     let view = View {
         rows,
+        join_urls,
         cells: month_cells(viewed_first, today, selected, &busy),
         month_title,
         can_go_today,
@@ -432,6 +453,7 @@ fn sample(kind: &str) -> Option<Snapshot> {
                 end: at(day, from + len)?,
                 all_day: false,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source,
         })
@@ -447,6 +469,7 @@ fn sample(kind: &str) -> Option<Snapshot> {
                 end: ts,
                 all_day: false,
                 kind: EntryKind::Task,
+                join_url: None,
             },
             source,
         })
@@ -461,6 +484,7 @@ fn sample(kind: &str) -> Option<Snapshot> {
                 end: at(day + 1, 0)?,
                 all_day: true,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source,
         })
@@ -529,6 +553,8 @@ pub(crate) struct Calendar {
     count: Rc<Cell<usize>>,
     shown: Option<View>,
     sample: Option<Snapshot>,
+    /// Join links of the shown rows, by row index.
+    join_urls: Rc<RefCell<Vec<String>>>,
 }
 
 impl Default for Calendar {
@@ -544,6 +570,7 @@ impl Default for Calendar {
             count: Rc::new(Cell::new(1)),
             shown: None,
             sample,
+            join_urls: Rc::new(RefCell::new(Vec::new())),
         }
     }
 }
@@ -647,6 +674,17 @@ impl NotchPage for Calendar {
             feed.set_month(None);
             frames.request();
         });
+        let urls = Rc::clone(&self.join_urls);
+        bridge.on_join_clicked(move |index| {
+            let url = usize::try_from(index)
+                .ok()
+                .and_then(|i| urls.borrow().get(i).cloned())
+                .unwrap_or_default();
+            if !url.is_empty() {
+                crate::settings_ui::open_url(&url);
+            }
+        });
+        bridge.set_join_label(i18n::tr("calendar.join").into());
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
@@ -666,6 +704,13 @@ impl NotchPage for Calendar {
             self.feed.nudge();
         }
         let snap = self.sample.clone().unwrap_or_else(|| self.feed.snapshot());
+        crate::calendar_feed::set_join_windows(
+            snap.events
+                .iter()
+                .filter(|event| event.occ.join_url.is_some())
+                .map(|event| (event.occ.start.as_second() - JOIN_LEAD_SECS, event.occ.end.as_second()))
+                .collect(),
+        );
         let (view, current, count) = build(
             &snap,
             self.nav.get(),
@@ -678,6 +723,7 @@ impl NotchPage for Calendar {
         self.current.set(current);
         self.count.set(count);
         if self.shown.as_ref() != Some(&view) {
+            *self.join_urls.borrow_mut() = view.join_urls.clone();
             let bridge = cx.ui.global::<CalendarBridge<'_>>();
             bridge.set_rows(ModelRc::new(VecModel::from(view.rows.clone())));
             bridge.set_cells(ModelRc::new(VecModel::from(view.cells.clone())));
@@ -733,6 +779,7 @@ mod tests {
                 end: at,
                 all_day: false,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source: 0,
         };
@@ -841,6 +888,7 @@ mod tests {
                 end: "2026-12-17T00:00:00Z".parse().unwrap(),
                 all_day: true,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source: 0,
         };
@@ -853,6 +901,7 @@ mod tests {
                 end: "2026-12-18T10:00:00Z".parse().unwrap(),
                 all_day: false,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source: 0,
         };
@@ -911,6 +960,7 @@ mod tests {
             end: "2026-12-17T00:00:00Z".parse().unwrap(),
             all_day: true,
             kind: EntryKind::Event,
+                join_url: None,
         };
         let days = local_days(&occ, &tz);
         assert_eq!(
@@ -956,6 +1006,7 @@ mod tests {
                 end: "2026-12-14T09:45:00Z".parse().unwrap(),
                 all_day: false,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source: 0,
         };
@@ -975,6 +1026,7 @@ mod tests {
                 end: "2026-12-14T12:30:00Z".parse().unwrap(),
                 all_day: false,
                 kind: EntryKind::Event,
+                join_url: None,
             },
             source: 0,
         };
@@ -991,6 +1043,7 @@ mod tests {
                 end: "2026-12-14T09:30:00Z".parse().unwrap(),
                 all_day: false,
                 kind: EntryKind::Task,
+                join_url: None,
             },
             source: 1,
         };
@@ -1010,6 +1063,7 @@ mod tests {
                 end: "2026-12-14T09:30:00Z".parse().unwrap(),
                 all_day: false,
                 kind: EntryKind::CompletedTask,
+                join_url: None,
             },
             source: 1,
         };

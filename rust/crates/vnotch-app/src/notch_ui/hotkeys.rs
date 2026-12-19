@@ -1,6 +1,6 @@
 //! The global shortcuts on the Slint notch's window: the registrations and ids of the legacy notch
-//! ([`crate::notch::hotkey`]) — Invisible mode, Notes, and the settings' Clipboard, screen capture, plain-text paste,
-//! screen recording and Spotlight shortcuts. `host.rs` routes `WM_HOTKEY` to [`crate::notch::hotkey::action`].
+//! ([`crate::notch::hotkey`]) — Invisible mode, Notes, and the settings' Clipboard, screen capture, plain-text paste
+//! and Spotlight shortcuts. `host.rs` routes `WM_HOTKEY` to [`crate::notch::hotkey::action`].
 
 use vnotch_core::settings::model::NotchSettings;
 use windows_sys::Win32::Foundation::HWND;

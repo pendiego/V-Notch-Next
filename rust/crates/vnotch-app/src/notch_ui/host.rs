@@ -53,7 +53,7 @@ use crate::settings_ui::{self, live};
 use crate::slint_ui::generated::{NotchBridge, NotchWindow};
 use crate::slint_ui::native;
 use crate::tray::{
-    CMD_CHECK_UPDATES, CMD_EXPAND, CMD_HIDE_FULLSCREEN, CMD_INVISIBLE, CMD_QUIT, CMD_RECORD,
+    CMD_CHECK_UPDATES, CMD_EXPAND, CMD_HIDE_FULLSCREEN, CMD_INVISIBLE, CMD_QUIT,
     CMD_RESET, CMD_RESTART, CMD_SETTINGS, CMD_TOGGLE, CMD_WHATS_NEW, MenuState, TRAY_MSG, Tray,
 };
 use crate::wide::wide;
@@ -986,19 +986,24 @@ impl Host {
         }
         let (p, expanded) = self.page_point(w);
         if !expanded {
-            // A press on the folded pill makes the volume wheel pause. The recording Stop button and the artwork press
-            // keep the pill folded.
+            // A press on the folded pill makes the volume wheel pause. The voice Stop, meeting mic and artwork
+            // controls keep the pill folded.
             self.shell.borrow().suppress_compact_wheel();
             let rect = self.rect.get();
             let local = ((w.0 - rect.x) as f32, (w.1 - rect.y) as f32);
             let size = (rect.w as f32, rect.h as f32);
             let gestures = live::current().enable_gesture_controls;
-            let (stopped, keeps) = {
+            let (stopped, muted_toggled, keeps) = {
                 let shell = self.shell.borrow();
                 let stopped = Shell::click_recording(local, size);
-                (stopped, shell.artwork_keeps_folded(local, size, gestures))
+                let muted_toggled = Shell::click_meeting(local, size);
+                (
+                    stopped,
+                    muted_toggled,
+                    shell.artwork_keeps_folded(local, size, gestures),
+                )
             };
-            if stopped {
+            if stopped || muted_toggled {
                 self.pacer.request();
             } else if !keeps {
                 self.set_expanded(true);
@@ -1386,7 +1391,7 @@ impl Host {
         let cfg = live::current();
         let now = Self::ticks();
         let frozen = self.capture_protected(now);
-        // Greeting, banner, timer completion, music, a recording and a running timer keep it from idling.
+        // Greeting, banner, timer completion, music, dictation and a running timer keep it from idling.
         let empty = !frozen
             && !self.pointer_in_reveal_zone()
             && self.shell.borrow().is_resting()
@@ -1445,7 +1450,6 @@ impl Host {
             Action::Clipboard => self.toggle_view(NotchView::Secondary),
             Action::Invisible => commands::toggle_invisible(),
             Action::PlainPaste => crate::clipboard_feed::paste_plain_clipboard(),
-            Action::Recording => crate::recorder::toggle(&live::current()),
             Action::Speech => crate::speech::toggle(&live::current()),
             Action::SpeechPtt => crate::speech::push_to_talk(&live::current()),
             Action::Notes => self.toggle_view(NotchView::Notes),
@@ -1569,7 +1573,6 @@ impl Host {
             CMD_RESTART => settings_ui::restart_application(),
             CMD_INVISIBLE => commands::toggle_invisible(),
             CMD_HIDE_FULLSCREEN => commands::toggle_hide_fullscreen(),
-            CMD_RECORD => crate::recorder::toggle(&live::current()),
             CMD_TOGGLE => {
                 self.visible.set(!self.visible.get());
                 self.apply_visibility();

@@ -9,7 +9,7 @@ use vnotch_core::ai_usage::{
 use vnotch_core::settings::model::NotchSettings;
 
 use crate::ai_feed::{AiAppearance, AiModel};
-use crate::banner::{Card, Geometry, quota_card};
+use crate::banner::{AppNotice, Card, Geometry, quota_card};
 use crate::banner_layout::Measure;
 use crate::local_time::now_unix_sec;
 
@@ -55,8 +55,49 @@ pub fn ai_model() -> AiModel {
         claude: account("Claude", Some("team 5x"), [2.0, 33.0], [14_880, 2 * 86_400]),
         antigravity: account("Antigravity", None, [0.0, 12.0], [3 * 3600, 5 * 86_400]),
         opencode_go: account("OpenCode Go", None, [8.0, 21.0], [4 * 3600, 4 * 86_400]),
+        copilot: account(
+            "GitHub Copilot",
+            None,
+            [26.0, 42.0],
+            [12 * 86_400, 28 * 86_400],
+        ),
         claude_setup: ClaudeBridgeSetupStatus::default(),
         appearance: AiAppearance::from_settings(&NotchSettings::default()),
+    }
+}
+
+pub(crate) fn notification(spec: &str) -> AppNotice {
+    let (app_name, title, body, logo) = match spec {
+        "app:reminder" => return crate::reminders::notice("Enviar a apresentação".to_owned()),
+        "app:long" => (
+            "Mensagens da equipe de produto e comunicação",
+            "Ana Souza no canal de planejamento da equipe",
+            "A reunião mudou para quinta, às 14h.\nVocê consegue revisar os últimos slides antes de apresentarmos o projeto?",
+            None,
+        ),
+        "app:logo" => (
+            vnotch_core::branding::DISPLAY_NAME,
+            "Captura de tela salva",
+            "",
+            std::env::current_exe()
+                .ok()
+                .and_then(|path| crate::app_icon::extract(path.to_str()?))
+                .map(std::sync::Arc::new),
+        ),
+        _ => (
+            "Messages",
+            "Ana Souza",
+            "Are we still on for lunch tomorrow? I booked the table at noon.",
+            None,
+        ),
+    };
+    AppNotice {
+        app_id: "com.example.chat".to_owned(),
+        app_name: app_name.to_owned(),
+        title: title.to_owned(),
+        body: body.to_owned(),
+        logo,
+        action: None,
     }
 }
 
@@ -142,10 +183,18 @@ pub fn pill_time(now: crate::draw::LocalTime) -> crate::draw::LocalTime {
 pub const PILL_SHELF_COUNT: usize = 3;
 
 /// The download the download sample shows: an Ubuntu image 30% in, at 14 MB/s, as on the reference sheet.
+/// `VNOTCH_PILL_DOWNLOAD=steam|hydra` swaps it for a Steam or Hydra game download.
 #[must_use]
 pub fn pill_transfer() -> vnotch_core::pill_status::Transfer {
-    vnotch_core::pill_status::Transfer {
-        name: "ubuntu-24.04-desktop-amd64.iso".to_owned(),
+    use vnotch_core::pill_status::{Transfer, TransferSource};
+    let (name, source) = match std::env::var("VNOTCH_PILL_DOWNLOAD").as_deref() {
+        Ok("steam") => ("Counter-Strike 2", TransferSource::Steam),
+        Ok("hydra") => ("Cyberpunk 2077", TransferSource::Hydra),
+        _ => ("ubuntu-24.04-desktop-amd64.iso", TransferSource::Browser),
+    };
+    Transfer {
+        name: name.to_owned(),
+        source,
         done_bytes: 2_400_000_000,
         total_bytes: Some(8_000_000_000),
         bytes_per_sec: Some(14_000_000),

@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::ptr;
 
-#[cfg(windows)]
-use vnotch_core::pill_status::steam;
 use vnotch_core::pill_status::Chip;
 #[cfg(windows)]
 use vnotch_core::pill_status::Transfer;
+#[cfg(windows)]
+use vnotch_core::pill_status::steam;
 #[cfg(windows)]
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
@@ -88,12 +88,14 @@ fn downloading_in(library: &Path) -> Option<Chip> {
                     rate
                 })
                 .filter(|&rate| rate > 0);
-            if previous.is_none_or(|(id, bytes, _)| id != app.app_id || app.bytes_downloaded != bytes)
+            if previous
+                .is_none_or(|(id, bytes, _)| id != app.app_id || app.bytes_downloaded != bytes)
             {
                 *previous = Some((app.app_id, app.bytes_downloaded, now));
             }
             Some(Chip::Download(Transfer {
                 name: app.name.clone(),
+                source: vnotch_core::pill_status::TransferSource::Steam,
                 done_bytes: app.bytes_downloaded,
                 total_bytes: measured.then_some(app.bytes_to_download),
                 bytes_per_sec,

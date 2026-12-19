@@ -5,11 +5,15 @@
 //! banner the toasts accepted since the last tick, with their logos decoded and cropped.
 
 #[cfg(windows)]
+use std::collections::HashMap;
+#[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(windows)]
 use std::thread;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use vnotch_core::notify::{Pixels, crop_bounds};
@@ -26,11 +30,40 @@ use crate::log;
 static MONITOR: OnceLock<NotificationMonitor> = OnceLock::new();
 #[cfg(windows)]
 static STATUS_LOGGED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static FAVICONS: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static FAVICON_CACHE: OnceLock<Mutex<HashMap<String, Favicon>>> = OnceLock::new();
+#[cfg(windows)]
+static HELD: OnceLock<Mutex<Vec<HeldToast>>> = OnceLock::new();
+/// Longest a toast waits for its site's favicon before showing the browser logo.
+#[cfg(windows)]
+const HOLD_LIMIT: Duration = Duration::from_millis(2500);
+
+#[cfg(windows)]
+#[derive(Clone)]
+enum Favicon {
+    Pending,
+    Ready(Option<Vec<u8>>),
+}
+
+#[cfg(windows)]
+struct HeldToast {
+    toast: MonitoredToast,
+    origin: String,
+    started: Instant,
+}
 
 /// Starts the toast listener once; it polls while `enabled`.
 #[cfg(windows)]
 pub fn start(enabled: bool) {
     MONITOR.get_or_init(|| NotificationMonitor::start(enabled));
+}
+
+/// Turns the browser-notification favicon lookup on or off.
+#[cfg(windows)]
+pub fn set_favicons(enabled: bool) {
+    FAVICONS.store(enabled, Ordering::Relaxed);
 }
 
 #[cfg(windows)]
@@ -42,12 +75,11 @@ pub fn set_enabled(enabled: bool) {
 }
 
 #[cfg(windows)]
-/// The system notifications accepted since the last call, oldest first, followed by the recorder's notices. The
-/// listener's first failure is logged once.
+/// The voice-typing notices, then the system notifications accepted since the last call. The listener's first
+/// failure is logged once.
 #[must_use]
 pub fn take() -> Vec<AppNotice> {
-    let mut notices = crate::recorder::take_notices();
-    notices.extend(crate::speech::take_notices());
+    let mut notices = crate::speech::take_notices();
     let Some(monitor) = MONITOR.get() else {
         return notices;
     };
@@ -60,8 +92,51 @@ pub fn take() -> Vec<AppNotice> {
             &format!("system notifications unavailable: {status}"),
         );
     }
-    notices.extend(monitor.take_pending().into_iter().map(to_notice));
+    notices.extend(take_toasts(monitor.take_pending()));
     notices
+}
+
+#[cfg(windows)]
+fn take_toasts(toasts: Vec<MonitoredToast>) -> Vec<AppNotice> {
+    let mut notices = Vec::new();
+    let held = HELD.get_or_init(|| Mutex::new(Vec::new()));
+    for mut toast in toasts {
+        if !FAVICONS.load(Ordering::Relaxed) {
+            notices.push(to_notice(toast));
+            continue;
+        }
+        let Some(origin) = toast.accepted.site.take() else {
+            notices.push(to_notice(toast));
+            continue;
+        };
+        let state = cache()
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&origin).cloned());
+        if let Some(Favicon::Ready(bytes)) = state {
+            notices.push(to_notice_with(toast, cached_logo(bytes)));
+            continue;
+        }
+        if state.is_none() {
+            start_fetch(&origin);
+        }
+        if let Ok(mut queue) = held.lock() {
+            queue.push(HeldToast {
+                toast,
+                origin,
+                started: Instant::now(),
+            });
+        }
+    }
+    if let Ok(mut queue) = held.lock() {
+        drain_held(&mut queue, &mut notices);
+    }
+    notices
+}
+
+#[cfg(windows)]
+fn cache() -> &'static Mutex<HashMap<String, Favicon>> {
+    FAVICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 #[cfg(windows)]
@@ -77,10 +152,13 @@ pub fn activate(app_id: String) {
 
 #[cfg(windows)]
 fn to_notice(toast: MonitoredToast) -> AppNotice {
-    let logo = toast
-        .logo
-        .as_deref()
-        .and_then(decode_logo)
+    to_notice_with(toast, None)
+}
+
+#[cfg(windows)]
+fn to_notice_with(toast: MonitoredToast, favicon: Option<RgbaIcon>) -> AppNotice {
+    let logo = favicon
+        .or_else(|| toast.logo.as_deref().and_then(decode_logo))
         .or_else(|| exe_icon(&toast.app_id))
         .map(Arc::new);
     AppNotice {
@@ -91,6 +169,59 @@ fn to_notice(toast: MonitoredToast) -> AppNotice {
         logo,
         action: None,
     }
+}
+
+#[cfg(windows)]
+fn cached_logo(bytes: Option<Vec<u8>>) -> Option<RgbaIcon> {
+    bytes.as_deref().and_then(decode_logo)
+}
+
+#[cfg(windows)]
+fn start_fetch(origin: &str) {
+    if let Ok(mut map) = cache().lock() {
+        map.insert(origin.to_owned(), Favicon::Pending);
+    }
+    let origin = origin.to_owned();
+    thread::spawn(move || {
+        let result = match crate::media_favicon::fetch_outcome(&origin) {
+            crate::media_favicon::FetchOutcome::Found(bytes) if decode_logo(&bytes).is_some() => {
+                Favicon::Ready(Some(bytes))
+            }
+            crate::media_favicon::FetchOutcome::Found(_)
+            | crate::media_favicon::FetchOutcome::Missing => Favicon::Ready(None),
+            crate::media_favicon::FetchOutcome::Retry => {
+                if let Ok(mut map) = cache().lock() {
+                    map.remove(&origin);
+                }
+                return;
+            }
+        };
+        if let Ok(mut map) = cache().lock() {
+            map.insert(origin, result);
+        }
+    });
+}
+
+#[cfg(windows)]
+fn drain_held(queue: &mut Vec<HeldToast>, notices: &mut Vec<AppNotice>) {
+    let now = Instant::now();
+    let mut still = Vec::new();
+    for held in queue.drain(..) {
+        let state = cache()
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&held.origin).cloned());
+        match state {
+            Some(Favicon::Ready(bytes)) => {
+                notices.push(to_notice_with(held.toast, cached_logo(bytes)));
+            }
+            Some(Favicon::Pending) if now.duration_since(held.started) < HOLD_LIMIT => {
+                still.push(held);
+            }
+            Some(Favicon::Pending) | None => notices.push(to_notice(held.toast)),
+        }
+    }
+    *queue = still;
 }
 
 #[cfg(windows)]
@@ -147,7 +278,7 @@ fn crop(icon: RgbaIcon) -> RgbaIcon {
     }
 }
 
-/// System notifications need the Windows toast listener; on this platform only the recorder's notices arrive.
+/// System notifications need the Windows toast listener; on this platform only the voice-typing notices arrive.
 #[cfg(not(windows))]
 pub fn start(_enabled: bool) {}
 
@@ -155,13 +286,15 @@ pub fn start(_enabled: bool) {}
 #[cfg(not(windows))]
 pub fn set_enabled(_enabled: bool) {}
 
-/// The recorder's notices, since no toast listener runs on this platform.
+#[cfg(not(windows))]
+/// Turns the browser-notification favicon lookup on or off.
+pub fn set_favicons(_enabled: bool) {}
+
+/// The voice-typing notices, since no toast listener runs on this platform.
 #[cfg(not(windows))]
 #[must_use]
 pub fn take() -> Vec<AppNotice> {
-    let mut notices = crate::recorder::take_notices();
-    notices.extend(crate::speech::take_notices());
-    notices
+    crate::speech::take_notices()
 }
 
 /// No app activation on this platform.

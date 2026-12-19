@@ -52,10 +52,11 @@ impl Config {
     fn now() -> Self {
         let cfg: std::sync::Arc<NotchSettings> = live::current();
         Self {
-            kinds: CaptureKinds {
-                text: cfg.clipboard_capture_text,
-                images: cfg.clipboard_capture_images,
-                files: cfg.clipboard_capture_files,
+            kinds: match cfg.clipboard_capture_mode.as_str() {
+                "off" => CaptureKinds { text: false, images: false, files: false },
+                "text" => CaptureKinds { text: true, images: false, files: false },
+                "media" => CaptureKinds { text: false, images: true, files: true },
+                _ => CaptureKinds { text: true, images: true, files: true },
             },
             settle: Duration::from_millis(cfg.clipboard_capture_delay.max(0) as u64)
                 .min(MAX_SETTLE),

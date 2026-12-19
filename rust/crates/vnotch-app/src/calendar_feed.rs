@@ -9,7 +9,7 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
@@ -22,11 +22,33 @@ use vnotch_core::settings::model::NotchSettings;
 
 use crate::log;
 
+/// Join windows `[start - JOIN_LEAD_SECS, end)` of the shown calendar events that carry a meeting link.
+static JOIN_WINDOWS: OnceLock<Mutex<Vec<(i64, i64)>>> = OnceLock::new();
+
+/// Replaces the join windows from the latest calendar snapshot.
+pub fn set_join_windows(windows: Vec<(i64, i64)>) {
+    *JOIN_WINDOWS.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner()) =
+        windows;
+}
+
+/// Whether a calendar event with a join link runs at `unix_sec` inside its join window.
+#[must_use]
+pub fn join_now(unix_sec: i64) -> bool {
+    JOIN_WINDOWS
+        .get_or_init(|| Mutex::new(Vec::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|&(start, end)| unix_sec >= start && unix_sec < end)
+}
+
 /// Longest a feed download or `.ics` file may be.
 const MAX_BODY: u64 = 20 * 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 /// How soon a refresh that left nothing to show is tried again.
 const RETRY: Duration = Duration::from_secs(60);
+/// How long before an event its meeting Join button becomes active.
+pub const JOIN_LEAD_SECS: i64 = 600;
 
 /// One event of one source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +70,8 @@ pub enum FeedState {
     Ok,
     /// Every read failed and nothing is cached.
     Error,
+    /// Local-only mode is on and nothing is cached.
+    Offline,
 }
 
 /// The newest result of the worker.
@@ -266,9 +290,10 @@ fn merge(per_source: Vec<Vec<Occurrence>>) -> Vec<Event> {
 /// What identifies the settings the feed read; a change means a read is due now.
 pub fn config_key(cfg: &NotchSettings) -> String {
     format!(
-        "{}\u{1}{}",
+        "{}\u{1}{}\u{1}{}",
         cfg.calendar_sources.as_deref().unwrap_or_default(),
-        cfg.calendar_days
+        cfg.calendar_days,
+        cfg.enable_local_only_mode
     )
 }
 
@@ -518,6 +543,19 @@ fn run(
             month,
             &TimeZone::system(),
         );
+        if cfg.enable_local_only_mode {
+            let cached = pass(client.as_ref(), &sources, &spans, false);
+            let state = if cached.loaded {
+                FeedState::Ok
+            } else {
+                FeedState::Offline
+            };
+            publish(shared, on_publish, cached.events, state);
+            last_key = Some(key);
+            last_month = month;
+            next_at = Instant::now() + Duration::from_secs(3600);
+            continue;
+        }
         if !changed && month_changed && now < next_at {
             let cached = pass(client.as_ref(), &sources, &spans, false);
             if cached.loaded {
@@ -539,6 +577,17 @@ fn run(
                 publish(shared, on_publish, Vec::new(), FeedState::Loading);
             }
         }
+        let every = Duration::from_secs(
+            u64::try_from(cfg.calendar_refresh_minutes.clamp(5, 240)).unwrap_or(900) * 60,
+        );
+        if !changed
+            && cfg.pause_refresh_on_battery_saver
+            && crate::power::battery_now().is_battery_saver
+        {
+            last_month = month;
+            next_at = Instant::now() + every;
+            continue;
+        }
         let fresh = pass(client.as_ref(), &sources, &spans, true);
         let state = if fresh.events.is_empty() && fresh.failed > 0 {
             FeedState::Error
@@ -548,9 +597,6 @@ fn run(
         publish(shared, on_publish, fresh.events, state);
         last_key = Some(key);
         last_month = month;
-        let every = Duration::from_secs(
-            u64::try_from(cfg.calendar_refresh_minutes.clamp(5, 240)).unwrap_or(900) * 60,
-        );
         next_at = Instant::now()
             + if fresh.failed > 0 {
                 every.min(RETRY)
@@ -574,6 +620,7 @@ mod tests {
             end: at,
             all_day: false,
             kind: vnotch_core::calendar::EntryKind::Event,
+            join_url: None,
         }
     }
 
