@@ -73,22 +73,18 @@ fn glyph_of(commands: &str, side: f32) -> ControlsGlyph {
     }
 }
 
-/// The Wi-Fi fan (256 canvas).
 fn wifi_glyph() -> ControlsGlyph {
     glyph_of(glyph::WIFI, 256.0)
 }
 
-/// Bluetooth (256 canvas).
 fn bluetooth_glyph() -> ControlsGlyph {
     glyph_of(icon_data::BLUETOOTH, 256.0)
 }
 
-/// The crescent (256 canvas).
 fn moon_glyph() -> ControlsGlyph {
     glyph_of(glyph::MOON, 256.0)
 }
 
-/// The power glyph of `power`; sleep is the crescent. All are 256 canvases.
 fn power_glyph(power: Power) -> ControlsGlyph {
     match power {
         Power::Lock => glyph_of(glyph::LOCK, 256.0),

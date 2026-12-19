@@ -55,7 +55,6 @@ const FILL_MARGIN: (f32, f32) = (0.78, 1.08);
 const FILL_CORNER: f32 = 2.71;
 const TERMINAL: (f32, f32) = (2.71, 7.22);
 const TERMINAL_CORNER: f32 = 2.26;
-/// The bolt's `Viewbox` and its outline `StrokeThickness` on the 256-unit icon canvas.
 const BOLT_BOX: (f32, f32) = (13.3, 17.1);
 const BOLT_STROKE: f32 = 5.5 * 256.0 / 24.0;
 
@@ -397,8 +396,8 @@ pub(super) fn stroke_rounded_rect(
     cx.stroke_rounded_rect(rect, radius, (width, color))
 }
 
-/// `ChargingBolt`: a `Viewbox` over a grid holding the bolt outlined in black (5.5-DIP round-joined
-/// stroke) and, stretched uniformly into the same grid, the white bolt; `scale` is `ChargingBoltScale`.
+/// `ChargingBolt`: a `Viewbox` over a grid holding the bolt outlined in black (round-joined stroke) and,
+/// stretched uniformly into the same grid, the white bolt; `scale` is `ChargingBoltScale`.
 fn draw_bolt(cx: &dyn Canvas, space: &NotchSpace, center: (f32, f32), scale: f32) -> Result<()> {
     let Some((gx, gy, gx1, gy1)) = cx.path_bounds(icon_data::CHARGING_BOLT) else {
         return Ok(());
