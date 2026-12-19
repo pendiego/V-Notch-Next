@@ -93,6 +93,7 @@ fn open_and_load() -> (Option<Mutex<SettingsFile>>, NotchSettings, String) {
             }
             let mut settings = loaded.settings;
             normalize_settings(&mut settings);
+            crate::speech::reconcile_model(&mut settings);
             (
                 Some(Mutex::new(file)),
                 settings,
