@@ -105,9 +105,9 @@ component SysmonRate inherits Rectangle {
     }
 }
 
-// CPU and RAM over their bars, then the download and upload rates; 130 DIPs wide, 89 high, centred vertically.
+// CPU and RAM over their bars, then the download and upload rates stacked; 130 DIPs wide, 91 high, centred vertically.
 component SysmonView inherits Rectangle {
-    property <length> top: (root.height - 89px) / 2;
+    property <length> top: max(0px, (root.height - 91px) / 2);
     SysmonBlock {
         y: root.top;
         width: root.width;
@@ -116,22 +116,21 @@ component SysmonView inherits Rectangle {
         fill: MediaSlotBridge.sysmon.cpu-fill;
     }
     SysmonBlock {
-        y: root.top + 38px;
+        y: root.top + 33px;
         width: root.width;
         label: "RAM";
         value: MediaSlotBridge.sysmon.ram;
         fill: MediaSlotBridge.sysmon.ram-fill;
     }
     SysmonRate {
-        y: root.top + 76px;
-        width: root.width / 2;
+        y: root.top + 64px;
+        width: root.width;
         arrow: "M12 21l-7-7h4V3h6v11h4z";
         value: MediaSlotBridge.sysmon.down;
     }
     SysmonRate {
-        x: root.width / 2;
-        y: root.top + 76px;
-        width: root.width / 2;
+        y: root.top + 78px;
+        width: root.width;
         arrow: "M12 3l7 7h-4v11H9V10H5z";
         value: MediaSlotBridge.sysmon.up;
     }
