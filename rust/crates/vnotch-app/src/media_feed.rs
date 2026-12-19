@@ -854,6 +854,9 @@ fn read_art(
     shared: &Shared,
     request: &ArtRequest,
 ) -> Option<Artwork> {
+    if let Some(art) = known_video_art(shared, request) {
+        return Some(art);
+    }
     for attempt in 0..ART_ATTEMPTS {
         if attempt > 0 {
             thread::sleep(ART_RETRY);
@@ -872,6 +875,28 @@ fn read_art(
         }
     }
     online_art(shared, request)
+}
+
+/// The `YouTube` thumbnail of a browser track whose video id the engine already resolved, preferred over an SMTC
+/// thumbnail that can be just the browser's own icon (Brave reports its logo for some YouTube videos).
+#[cfg(windows)]
+fn known_video_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
+    if !request.online {
+        return None;
+    }
+    let video_id = {
+        let guard = shared.lock().ok()?;
+        let snapshot = guard.snapshot.as_ref()?;
+        if snapshot.track != request.title || snapshot.artist != request.artist {
+            return None;
+        }
+        snapshot.youtube_video_id.clone()
+    };
+    if !vnotch_core::media::youtube::is_valid_video_id(&video_id) {
+        return None;
+    }
+    let bytes = media_online_art::fetch(&video_id, "", "")?;
+    decode_logged(&bytes, request.decode)
 }
 
 /// The `YouTube` thumbnail of a browser track that has no SMTC cover; the video id is the engine's when it found one.
