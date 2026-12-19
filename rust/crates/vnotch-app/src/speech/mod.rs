@@ -125,6 +125,21 @@ pub fn model_state(id: &str) -> InstallState {
     install::state(vnotch_core::speech::model(id))
 }
 
+/// Points the selection at an installed model when the stored one is missing but another model is on disk.
+#[cfg(windows)]
+pub fn reconcile_model(settings: &mut NotchSettings) {
+    if matches!(model_state(&settings.speech_to_text_model), InstallState::Installed) {
+        return;
+    }
+    let Some(model) = vnotch_core::speech::MODELS
+        .iter()
+        .find(|m| matches!(model_state(m.id), InstallState::Installed))
+    else {
+        return;
+    };
+    model.id.clone_into(&mut settings.speech_to_text_model);
+}
+
 /// Bytes model `id` takes on disk for the detected backend (what installing it downloads, engine apart).
 #[must_use]
 #[cfg(windows)]
@@ -429,6 +444,8 @@ mod stub {
         InstallState::Missing
     }
 
+    pub const fn reconcile_model(_settings: &mut NotchSettings) {}
+
     /// The model's catalog size.
     #[must_use]
     pub fn model_size(id: &str) -> u64 {
@@ -480,5 +497,6 @@ mod stub {
 #[cfg(not(windows))]
 pub use stub::{
     apply_settings, cancel, cancel_install, hotkey_gesture, install_state, is_listening,
-    model_size, model_state, remove, start_install_model, stop, take_notices, toggle,
+    model_size, model_state, reconcile_model, remove, start_install_model, stop, take_notices,
+    toggle,
 };
