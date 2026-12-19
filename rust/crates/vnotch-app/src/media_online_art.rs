@@ -7,21 +7,39 @@ use reqwest::blocking::Client;
 use vnotch_core::media::youtube::{extract_youtube_video_id, is_valid_video_id};
 
 const TIMEOUT: Duration = Duration::from_secs(8);
+/// Timeout for the direct thumbnail fetch of a known video id, tried before the SMTC thumbnail.
+const QUICK_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) VNotch";
 
+/// Thumbnail bytes for a known `video_id`, with the short timeout of the priority path.
+pub fn fetch_video(video_id: &str) -> Option<Vec<u8>> {
+    if !is_valid_video_id(video_id) {
+        return None;
+    }
+    thumbnail(&client(QUICK_TIMEOUT)?, video_id)
+}
+
 /// Thumbnail bytes for the track: by `video_id` when known (or found in `title`), else by searching the cleaned title.
 pub fn fetch(video_id: &str, title: &str, artist: &str) -> Option<Vec<u8>> {
-    let client = Client::builder()
-        .timeout(TIMEOUT)
-        .user_agent(USER_AGENT)
-        .build()
-        .ok()?;
+    let client = client(TIMEOUT)?;
     let id = if is_valid_video_id(video_id) {
         video_id.to_owned()
     } else {
         extract_youtube_video_id(title).or_else(|| search_video_id(&client, title, artist))?
     };
+    thumbnail(&client, &id)
+}
+
+fn client(timeout: Duration) -> Option<Client> {
+    Client::builder()
+        .timeout(timeout)
+        .user_agent(USER_AGENT)
+        .build()
+        .ok()
+}
+
+fn thumbnail(client: &Client, id: &str) -> Option<Vec<u8>> {
     let url = format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg");
     let response = client.get(url).send().ok()?.error_for_status().ok()?;
     if response.content_length().is_some_and(|n| n > MAX_BYTES) {

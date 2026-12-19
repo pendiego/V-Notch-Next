@@ -892,10 +892,7 @@ fn known_video_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
         }
         snapshot.youtube_video_id.clone()
     };
-    if !vnotch_core::media::youtube::is_valid_video_id(&video_id) {
-        return None;
-    }
-    let bytes = media_online_art::fetch(&video_id, "", "")?;
+    let bytes = media_online_art::fetch_video(&video_id)?;
     decode_logged(&bytes, request.decode)
 }
 
