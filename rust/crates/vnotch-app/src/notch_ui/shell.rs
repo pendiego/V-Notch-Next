@@ -1133,6 +1133,7 @@ impl Shell {
         bridge.set_nav_slot(layout.slot);
         bridge.set_nav_pitch(layout.pitch);
         bridge.set_nav_icon(layout.icon);
+        bridge.set_nav_compact(layout.slot < nav::SLOT - 0.05);
         let active = self
             .tabs
             .iter()
