@@ -190,15 +190,7 @@ impl Sensors {
     /// The privacy state for the dot.
     #[must_use]
     pub fn privacy_state(&self) -> Option<PrivacyIndicatorState> {
-        // The Sensors and Meeting samples also carry the microphone and camera dots: a call always has the microphone open.
-        if matches!(
-            crate::debug_samples::pill_sample(),
-            Some(
-                super::pill_width::PillContent::Privacy
-                    | super::pill_width::PillContent::Sensors
-                    | super::pill_width::PillContent::Meeting
-            )
-        ) {
+        if crate::debug_samples::pill_sample_carries_privacy_dots() {
             let in_use = PrivacyIndicatorState {
                 microphone_in_use: true,
                 camera_in_use: true,

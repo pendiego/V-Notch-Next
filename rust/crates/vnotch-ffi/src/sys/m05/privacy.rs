@@ -1,4 +1,10 @@
-//! Win32 privacy sources: Core Audio capture sessions (microphone), Media Foundation sensor activity (camera), ConsentStore (camera, screen capture, location), Toolhelp32/NtQueryInformationProcess and recorder polling.
+//! Win32 privacy sources: Core Audio capture sessions (microphone), Media Foundation sensor activity (camera), `ConsentStore` (camera, screen capture, location), `Toolhelp32`/`NtQueryInformationProcess` and recorder polling.
+
+#![allow(
+    clippy::inline_always,
+    clippy::ref_as_ptr,
+    reason = "the #[implement] macro generates COM vtable glue with these shapes"
+)]
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -587,7 +593,10 @@ fn lookup_winrt_package_display(family: &str) -> Option<String> {
     None
 }
 
-/// Process IDs with an active `CoreAudio` capture session on any active capture endpoint.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one flat COM walk over every capture endpoint and session"
+)]
 fn active_capture_pids() -> Vec<u32> {
     let Some(_com) = ComScope::enter() else {
         return Vec::new();
@@ -640,7 +649,6 @@ fn active_capture_pids() -> Vec<u32> {
     pids
 }
 
-/// Full image path of a running process, if it can be opened.
 fn process_image_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
@@ -696,8 +704,6 @@ impl Drop for ComScope {
     }
 }
 
-/// Media Foundation camera sensor activity. The thread keeps the monitor alive; the shared list holds the
-/// device PIDs streaming from any camera, and each activity report replaces it.
 struct CameraActivity {
     streaming: Arc<Mutex<Vec<u32>>>,
     stop: Option<crossbeam_channel::Sender<()>>,
@@ -705,7 +711,6 @@ struct CameraActivity {
 }
 
 impl CameraActivity {
-    /// Starts the monitor thread. If the thread cannot start, no camera activity is reported.
     fn start(wake: Arc<Notify>) -> Self {
         let streaming = Arc::new(Mutex::new(Vec::new()));
         let (stop, stop_rx) = crossbeam_channel::bounded::<()>(0);
@@ -721,7 +726,6 @@ impl CameraActivity {
         }
     }
 
-    /// Process IDs currently streaming from a camera.
     fn streaming_pids(&self) -> Vec<u32> {
         self.streaming.lock().clone()
     }
@@ -729,7 +733,6 @@ impl CameraActivity {
 
 impl Drop for CameraActivity {
     fn drop(&mut self) {
-        // Dropping the sender disconnects the channel, so the worker leaves `recv` and stops the monitor.
         drop(self.stop.take());
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -749,25 +752,29 @@ fn run_camera_monitor(
     if unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }.is_err() {
         return;
     }
-    // SAFETY: The sink implements `IMFSensorActivitiesReportCallback` and outlives the monitor in this scope.
     let sink: IMFSensorActivitiesReportCallback = ActivitySink {
         streaming: Arc::clone(streaming),
         wake: Arc::clone(wake),
     }
     .into();
-    if let Ok(monitor) = unsafe { MFCreateSensorActivityMonitor(&sink) }
-        && unsafe { monitor.Start() }.is_ok()
-    {
-        let _ = stop.recv();
-        let _ = unsafe { monitor.Stop() };
-        if let Ok(shutdown) = monitor.cast::<IMFShutdown>() {
-            let _ = unsafe { shutdown.Shutdown() };
+    // SAFETY: The sink outlives the monitor in this scope.
+    let monitor = unsafe { MFCreateSensorActivityMonitor(&sink) };
+    if let Ok(monitor) = monitor {
+        // SAFETY: Starts the live sensor activity monitor.
+        if unsafe { monitor.Start() }.is_ok() {
+            let _ = stop.recv();
+            // SAFETY: Stops the sensor activity monitor started above before this thread exits.
+            let _ = unsafe { monitor.Stop() };
+            if let Ok(shutdown) = monitor.cast::<IMFShutdown>() {
+                // SAFETY: `shutdown` is the live monitor's `IMFShutdown` interface.
+                let _ = unsafe { shutdown.Shutdown() };
+            }
         }
     }
+    // SAFETY: Balanced with the `MFStartup` above.
     let _ = unsafe { MFShutdown() };
 }
 
-/// Receives camera activity reports; each report is the full state, so the streaming PID list is replaced.
 #[implement(IMFSensorActivitiesReportCallback)]
 struct ActivitySink {
     streaming: Arc<Mutex<Vec<u32>>>,
@@ -820,7 +827,7 @@ pub struct PrivacyStateSnapshot {
     pub screen_apps: Vec<String>,
     /// Active location consumer names (`ConsentStore\location`).
     pub location_apps: Vec<String>,
-    /// Whether an app other than V-Notch has a microphone open (an active Core Audio capture session).
+    /// Whether an app other than V-Notch has a microphone open (an active Core Audio capture session, audio daemons and Windows services excluded).
     pub mic_signal_active: bool,
     /// Whether any active screen/window recorder (OBS, Bandicam, `FFmpeg`, `ConsentStore`) was detected.
     pub screen_recording_active: bool,
@@ -1259,9 +1266,9 @@ struct PrivacyInner {
 
 #[derive(Default)]
 struct CollectedCapabilities {
-    camera_apps: Vec<String>,
-    screen_apps: Vec<String>,
-    location_apps: Vec<String>,
+    camera: Vec<String>,
+    screen: Vec<String>,
+    location: Vec<String>,
 }
 
 impl PrivacyInner {
@@ -1275,40 +1282,19 @@ impl PrivacyInner {
         let mut collected = self.collect_capability_apps(reg_changed, now_ms);
         let procs = take_process_snapshot();
         let rec = poll_screen_recorders_with_procs(&procs, &mut self.obs_log.lock());
-        append_recorder_names(&mut collected.screen_apps, rec);
-
-        let own_pid = std::process::id();
-        let mic_apps = consumer_names(&active_capture_pids(), &procs, |p| {
-            p.pid == own_pid
-                || is_ignored_mic_exe(
-                    &process_image_path(p.pid).unwrap_or_else(|| p.exe_name.clone()),
-                )
-        });
-        let camera_live = self
-            .camera
-            .lock()
-            .as_ref()
-            .map(CameraActivity::streaming_pids)
-            .unwrap_or_default();
-        for name in consumer_names(&camera_live, &procs, |_| false) {
-            if !collected
-                .camera_apps
-                .iter()
-                .any(|n| n.eq_ignore_ascii_case(&name))
-            {
-                collected.camera_apps.push(name);
-            }
-        }
+        append_recorder_names(&mut collected.screen, rec);
+        self.append_live_camera_apps(&mut collected.camera, &procs);
+        let mic_apps = Self::live_mic_apps(&procs);
         let mic_signal_active = !mic_apps.is_empty();
-        let screen_recording_active = !collected.screen_apps.is_empty() || rec.any_active();
-        let location_in_use = !collected.location_apps.is_empty();
+        let screen_recording_active = !collected.screen.is_empty() || rec.any_active();
+        let location_in_use = !collected.location.is_empty();
 
         let snap = PrivacyStateSnapshot {
             is_enabled: true,
-            camera_apps: collected.camera_apps,
+            camera_apps: collected.camera,
             mic_apps,
-            screen_apps: collected.screen_apps,
-            location_apps: collected.location_apps,
+            screen_apps: collected.screen,
+            location_apps: collected.location,
             mic_signal_active,
             screen_recording_active,
             location_in_use,
@@ -1321,12 +1307,34 @@ impl PrivacyInner {
         snap
     }
 
+    fn live_mic_apps(procs: &[ProcessSnapshotItem]) -> Vec<String> {
+        let own_pid = std::process::id();
+        consumer_names(&active_capture_pids(), procs, |p| {
+            p.pid == own_pid
+                || is_ignored_mic_exe(
+                    &process_image_path(p.pid).unwrap_or_else(|| p.exe_name.clone()),
+                )
+        })
+    }
+
+    fn append_live_camera_apps(&self, apps: &mut Vec<String>, procs: &[ProcessSnapshotItem]) {
+        let pids = match self.camera.lock().as_ref() {
+            Some(camera) => camera.streaming_pids(),
+            None => Vec::new(),
+        };
+        for name in consumer_names(&pids, procs, |_| false) {
+            if !apps.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+                apps.push(name);
+            }
+        }
+    }
+
     fn collect_capability_apps(&self, reg_changed: bool, now_ms: i64) -> CollectedCapabilities {
         let now_sec = now_ms / 1_000;
         let utc_now_ticks = utc_now_dotnet_ticks();
         let mut cache = self.usage_cache.lock();
         let Ok(slots) = cache.get_snapshot(reg_changed, now_ms, |cap_name| {
-            // Core Audio sessions are the microphone source: Windows 11 26H2 no longer updates ConsentStore.
+            // Core Audio sessions are the microphone source: Windows 11 25H2/26H2 (builds 26200/26300) no longer updates ConsentStore.
             if cap_name == "microphone" {
                 return Ok(Vec::new());
             }
@@ -1339,16 +1347,16 @@ impl PrivacyInner {
         }) else {
             return CollectedCapabilities::default();
         };
-        let camera_apps = merge_capability_names(&slots[1]);
+        let camera = merge_capability_names(&slots[1]);
         let mut screen_combined = Vec::with_capacity(slots[2].len() + slots[3].len());
         screen_combined.extend_from_slice(&slots[2]);
         screen_combined.extend_from_slice(&slots[3]);
-        let screen_apps = merge_capability_names(&screen_combined);
-        let location_apps = merge_capability_names(&slots[4]);
+        let screen = merge_capability_names(&screen_combined);
+        let location = merge_capability_names(&slots[4]);
         CollectedCapabilities {
-            camera_apps,
-            screen_apps,
-            location_apps,
+            camera,
+            screen,
+            location,
         }
     }
 }
@@ -1659,7 +1667,6 @@ fn strip_exe_suffix(name: &str) -> &str {
     }
 }
 
-/// Executable names of `pids` from the process snapshot, one per name; unknown and `skip`ped processes are left out.
 fn consumer_names(
     pids: &[u32],
     procs: &[ProcessSnapshotItem],

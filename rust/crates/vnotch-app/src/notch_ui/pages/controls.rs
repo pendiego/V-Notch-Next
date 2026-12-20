@@ -672,7 +672,7 @@ fn push(
 struct Fixture {
     list: Option<List>,
     armed: bool,
-    /// No displays, no VPN and no error: the empty states.
+    /// No displays and no VPN: the empty states.
     bare: bool,
 }
 
@@ -725,7 +725,6 @@ impl Fixture {
                 down: 1_572_864.0,
                 up: 122_880.0,
             },
-            error: None,
             battery_presence: crate::power::Presence::Present,
             ..Snapshot::default()
         }

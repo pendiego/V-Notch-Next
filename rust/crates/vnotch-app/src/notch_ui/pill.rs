@@ -814,7 +814,6 @@ impl PillModel {
         }
     }
 
-    /// Paints a takeover inside the room the privacy dot leaves, then the dot.
     fn beside_privacy_dot(
         &self,
         scene: &Scene<'_>,
