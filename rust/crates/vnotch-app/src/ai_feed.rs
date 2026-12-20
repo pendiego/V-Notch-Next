@@ -364,7 +364,7 @@ fn compose(
     appearance: AiAppearance,
     reports: (
         Option<&AiUsageCombinedSnapshot>,
-        Option<&[AntigravityGroup]>,
+        Option<&AgyReport>,
         Option<&AiAccountUsage>,
     ),
     setup: ClaudeBridgeSetupStatus,
@@ -383,9 +383,11 @@ fn compose(
         last.and_then(|s| s.claude.clone()),
     );
     let antigravity = match agy {
-        Some(groups) if policy.antigravity_polled() => {
-            antigravity_usage(groups, appearance.antigravity_claude_group, now_unix_sec())
-        }
+        Some(report) if policy.antigravity_polled() => antigravity_usage(
+            &report.groups,
+            appearance.antigravity_claude_group,
+            report.reported_at_unix_sec,
+        ),
         _ => AiAccountUsage::with_state("Antigravity", policy.antigravity_static_state()),
     };
     let opencode_go = provider_usage(
@@ -411,13 +413,19 @@ fn compose(
     }
 }
 
+/// The last Antigravity report and when it was read, so old data can show as stale.
+#[cfg(windows)]
+struct AgyReport {
+    groups: Vec<AntigravityGroup>,
+    reported_at_unix_sec: i64,
+}
+
 #[cfg(windows)]
 struct State {
     policy: Policy,
     appearance: AiAppearance,
     last: Option<AiUsageCombinedSnapshot>,
-    /// The groups of the last Antigravity report; `None` before the first one.
-    agy: Option<Vec<AntigravityGroup>>,
+    agy: Option<AgyReport>,
     /// The last GitHub Copilot report; `None` before the first one.
     copilot: Option<AiAccountUsage>,
     setup: ClaudeBridgeSetupStatus,
@@ -444,7 +452,11 @@ impl Core {
         let model = compose(
             &state.policy,
             state.appearance.clone(),
-            (state.last.as_ref(), state.agy.as_deref(), state.copilot.as_ref()),
+            (
+                state.last.as_ref(),
+                state.agy.as_ref(),
+                state.copilot.as_ref(),
+            ),
             state.setup,
         );
         if let Ok(mut slot) = self.model.lock() {
@@ -550,9 +562,13 @@ fn spawn_agy_worker(core: Arc<Core>) {
                 } else if forced || due {
                     last_poll = Some(Instant::now());
                     let groups = run_agy_usage();
+                    let reported_at = now_unix_sec();
                     if let Ok(mut state) = core.state.lock() {
                         if !groups.is_empty() || state.agy.is_none() {
-                            state.agy = Some(groups);
+                            state.agy = Some(AgyReport {
+                                groups,
+                                reported_at_unix_sec: reported_at,
+                            });
                         }
                         core.publish(&state);
                     }

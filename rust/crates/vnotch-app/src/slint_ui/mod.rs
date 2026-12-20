@@ -30,6 +30,17 @@ where
     push_palette(ui, crate::theme::palette(), crate::theme::accent(), false);
 }
 
+pub(crate) fn sync_notch_look<C: slint::ComponentHandle>(ui: &C)
+where
+    for<'a> generated::Midnight<'a>: slint::Global<'a, C>,
+{
+    let look = crate::theme::look();
+    let m = ui.global::<generated::Midnight<'_>>();
+    m.set_text_scale(look.text_scale);
+    m.set_radius_scale(look.radius_scale);
+    m.set_card_outline(look.card_outline);
+}
+
 /// Like [`sync_theme`] for the settings window: `draft.settings_window_theme` picks dark (the active theme), light
 /// (the light palette with the accent darkened to read on white) or the Windows apps setting.
 pub(crate) fn sync_settings_theme<C: slint::ComponentHandle>(

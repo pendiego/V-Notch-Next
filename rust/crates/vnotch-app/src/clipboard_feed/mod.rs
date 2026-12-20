@@ -197,7 +197,7 @@ fn open_store(shared: &Shared, root: Option<PathBuf>) {
         log::error("CLIPBOARD", "LOCALAPPDATA unset; history disabled");
         return;
     };
-    let policy = capture::policy_from(&live::current());
+    let policy = capture::policy_from(&live::baseline());
     match ClipboardStoreHost::open(root.clone(), policy, false, 0) {
         Ok(host) => {
             let _ = shared.store.set(host);

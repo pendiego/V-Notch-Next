@@ -214,12 +214,12 @@ impl Row {
         }
     }
 
-    /// Whether the row moves at `now`: a morph runs or waits for its throttle, or a layer scrolls.
+    /// Whether the row moves at `now`: a morph runs or waits for its throttle, or the active layer scrolls.
     #[must_use]
     pub fn animating(&self, now: f64) -> bool {
         self.pending.is_some()
-            || self.layers.iter().any(|l| {
-                l.scroll.is_some()
+            || self.layers.iter().enumerate().any(|(i, l)| {
+                (i == self.active && l.scroll.is_some())
                     || now < l.opacity.start + l.opacity.duration
                     || now < l.slide.start + l.slide.duration
             })
@@ -361,6 +361,16 @@ mod tests {
         assert_eq!(row.text(), "B");
         row.tick(194.0, 400.0);
         assert_eq!(row.text(), "C");
+    }
+
+    #[test]
+    fn outgoing_scroll_does_not_keep_a_short_text_animating() {
+        let mut row = Row::new("", 0.0);
+        row.transition("Long", 300.0, 194.0, 0.0);
+        assert!(row.animating(5000.0));
+        row.transition("Short", 50.0, 194.0, 10_000.0);
+        assert!(row.animating(10_100.0));
+        assert!(!row.animating(10_700.0));
     }
 
     #[test]

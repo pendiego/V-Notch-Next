@@ -396,6 +396,11 @@ impl PillModel {
         self.compact_shown.get() && self.content() == PillContent::Music
     }
 
+    /// Whether the folded pill draws the meeting glance now, not a view over it.
+    pub(crate) fn meeting_shown(&self) -> bool {
+        self.content() == PillContent::Meeting
+    }
+
     /// The artwork the pill's thumbnail shows, decoded; `None` without artwork.
     pub(crate) fn thumb_image(&self) -> Option<Image> {
         self.media.pill_art().map(|art| self.image(&art))
@@ -444,7 +449,7 @@ impl PillModel {
 
     /// Whether `(x, y)` (pill DIPs) is on the compact artwork while the music pill shows.
     pub(crate) fn thumb_at(&self, x: f32, y: f32, size: (f32, f32)) -> bool {
-        if !self.compact_shown.get() {
+        if !self.music_shown() {
             return false;
         }
         let place = compact_placement(size.1 - self.grow_h.get());
@@ -1049,7 +1054,12 @@ impl PillModel {
             let label = crate::i18n::tr("clipboard.copied");
             let label = label.trim_start_matches(['✓', ' ']);
             let faded = Faded::new(cx, fx.text_alpha);
-            let block = crate::widgets::canvas::text(label, 11.0, theme::ink(), &faded);
+            let block = crate::widgets::canvas::text(
+                label,
+                crate::widgets::pill_layout::font_dip(11.0),
+                theme::ink(),
+                &faded,
+            );
             let at = (
                 area.left + (place.thumb_left + fx.text_dx) * s,
                 area.top + (place.thumb_top + THUMB_SIZE / 2.0 + 2.0) * s,
@@ -1059,7 +1069,12 @@ impl PillModel {
         if fx.info > 0.01 {
             let title = self.title();
             let faded = Faded::new(cx, fx.info);
-            let block = crate::widgets::canvas::text(&title, 10.5, theme::ink(), &faded);
+            let block = crate::widgets::canvas::text(
+                &title,
+                crate::widgets::pill_layout::font_dip(10.5),
+                theme::ink(),
+                &faded,
+            );
             // Below the artwork's row: 14 DIPs of margin, the 2 of the canvas and the line's half height.
             let at = (
                 (area.left + area.right) / 2.0,

@@ -9,6 +9,7 @@ use vnotch_core::power::battery::BatterySnapshot;
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, Faded, text};
+use super::pill_layout::font_dip;
 use crate::draw::{Anchor, Color};
 use crate::easing::Ease;
 use crate::i18n;
@@ -153,18 +154,18 @@ fn draw_texts(
     let mut right = icon_left;
     if let Some(watts) = &glance.watts {
         right -= 6.0 * s;
-        let block = text(watts, WATT_FONT_DIP, watt_ink(), cx);
+        let block = text(watts, font_dip(WATT_FONT_DIP), watt_ink(), cx);
         cx.text_anchored(&block, (right, cy), Anchor::Right)?;
         right -= cx.text_width(&block)? + 5.0 * s;
     } else {
         right -= 5.0 * s;
     }
-    let block = text(&glance.percent, FONT_DIP, theme::ink(), cx);
+    let block = text(&glance.percent, font_dip(FONT_DIP), theme::ink(), cx);
     cx.text_anchored(&block, (right, cy), Anchor::Right)?;
     right -= cx.text_width(&block)? + 6.0 * s;
     let left = area.left + MARGIN_LEFT * s;
     let status = i18n::tr(glance.status_key);
-    let block = text(&status, FONT_DIP, theme::ink(), cx);
+    let block = text(&status, font_dip(FONT_DIP), theme::ink(), cx);
     let clip = RectF {
         right: right.max(left),
         left,

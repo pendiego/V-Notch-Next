@@ -6,7 +6,7 @@ use crate::widgets::canvas::shim::{RectF, Result};
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::icons::Viewbox;
 use crate::widgets::canvas::Canvas;
-use crate::widgets::pill_layout::{INSET_DIP, clock_chars, mid_y, room_before_clock};
+use crate::widgets::pill_layout::{INSET_DIP, clock_chars, font_dip, mid_y, room_before_clock};
 
 /// Side of the weather glyph slot, in DIPs; the chip starts after it.
 const GLYPH_SLOT_DIP: f32 = 18.0;
@@ -49,10 +49,11 @@ pub fn draw(cx: &dyn Canvas, area: RectF, count: usize) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
     let label = count_label(count);
+    let size = font_dip(COUNT_DIP) * s;
     let text = FitText {
         text: &label,
-        size: COUNT_DIP * s,
-        line_height: COUNT_DIP * 1.3 * s,
+        size,
+        line_height: size * 1.3,
         weight: Weight::PillText,
         color: ink(),
         centered: false,

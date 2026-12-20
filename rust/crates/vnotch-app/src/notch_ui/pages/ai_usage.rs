@@ -363,7 +363,7 @@ fn geometry(pane: &PaneLayout, width: f32) -> Geo {
             width - 2.0 * INSET,
         );
         geo.status_top = STATUS_TOP + if pane.narrow { NARROW_HEADER } else { 0.0 };
-        geo.status_height = lines * STATUS_LINE;
+        geo.status_height = lines * STATUS_LINE * crate::theme::look().text_scale;
         geo.button_top = geo.status_top + geo.status_height + (BUTTON_TOP - STATUS_TOP);
         geo.height = geo.button_top + BUTTON_HEIGHT + BUTTON_BOTTOM_PAD;
         return geo;
@@ -511,7 +511,20 @@ mod tests {
 
     #[test]
     fn the_sample_models_show_the_asked_providers() {
-        assert_eq!(ai_page::layout(&sample_model("ai"), 0).len(), 4);
+        let all = ai_page::layout(&sample_model("ai"), 0);
+        let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Codex",
+                "Claude",
+                "Antigravity",
+                "OpenCode Go",
+                "GitHub Copilot"
+            ]
+        );
+        assert!(all.iter().all(|p| p.width > 0.0));
+        assert!(all.windows(2).all(|w| w[0].left + w[0].width < w[1].left));
         assert_eq!(ai_page::layout(&sample_model("two"), 0).len(), 2);
         assert_eq!(ai_page::layout(&sample_model("one"), 0).len(), 1);
         assert!(ai_page::layout(&sample_model("empty"), 0).is_empty());

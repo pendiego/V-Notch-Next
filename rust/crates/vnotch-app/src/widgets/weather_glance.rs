@@ -17,8 +17,8 @@ const CLOUD: &str = "M160 40a88.09 88.09 0 0 0-78.71 48.67A64 64 0 1 0 72 216h88
 pub(crate) const GLYPH_SHIFT_DIP: f32 = 1.1;
 /// How far the temperature sits right of the content edge, in DIPs: the reference sets the figure a touch further out.
 const TEMP_SHIFT_DIP: f32 = 1.0;
-/// How far the glyph sits above the centre line, in DIPs.
-const GLYPH_RISE_DIP: f32 = 1.0;
+/// How far the glyph sits below the centre line, in DIPs: its ink centre on the digits' centre beside it.
+const GLYPH_DROP_DIP: f32 = 0.75;
 const MOON: &str = "M233.54 142.23a8 8 0 0 0-8-2a88.08 88.08 0 0 1-109.8-109.8a8 8 0 0 0-10-10a104.84 104.84 0 0 0-52.91 37A104 104 0 0 0 136 224a103.1 103.1 0 0 0 62.52-20.88a104.84 104.84 0 0 0 37-52.91a8 8 0 0 0-1.98-7.98m-44.64 48.11A88 88 0 0 1 65.66 67.11a89 89 0 0 1 31.4-26A106 106 0 0 0 96 56a104.11 104.11 0 0 0 104 104a106 106 0 0 0 14.92-1.06a89 89 0 0 1-26.02 31.4";
 fn cloud_ink() -> Color {
     crate::theme::ink()
@@ -61,7 +61,7 @@ pub(crate) fn draw_glyph(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecas
         dest: (
             left,
             mid_y(area) - size / 2.0 + (128.0 - glyph_center(sky)) / 256.0 * size
-                - GLYPH_RISE_DIP * s,
+                + GLYPH_DROP_DIP * s,
             size,
             size,
         ),
@@ -170,7 +170,7 @@ pub(crate) fn draw_glyph_skeleton(cx: &dyn Canvas, area: RectF) -> Result<()> {
     let size = GLYPH_DIP * s;
     let center = (
         left_edge(area, s) - GLYPH_SHIFT_DIP * s + size / 2.0,
-        mid_y(area) - GLYPH_RISE_DIP * s,
+        mid_y(area) + GLYPH_DROP_DIP * s,
     );
     Faded::new(cx, skeleton_pulse()).circle(center, size * 0.36, skeleton_ink())
 }

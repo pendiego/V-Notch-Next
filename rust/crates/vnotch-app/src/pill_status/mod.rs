@@ -134,6 +134,9 @@ impl PillStatus {
         if let Ok(mut wanted) = self.wanted.lock() {
             *wanted = next.clone();
         }
+        if !next.steam {
+            steam::reset();
+        }
         if let Ok(mut shared) = self.shared.lock() {
             if !next.steam {
                 shared.steam = None;
@@ -250,25 +253,35 @@ fn poll_worker(wanted: &Mutex<Wanted>, shared: &Mutex<Snapshot>, changed: &Atomi
         let now = Instant::now();
         if want.steam && due(&mut steam_at, STEAM_EVERY, now) {
             let found = steam::poll();
-            if let Ok(mut s) = shared.lock() {
+            if let Ok(mut s) = shared.lock()
+                && wanted.lock().is_ok_and(|w| w.steam)
+            {
                 store(&mut s.steam, found, changed);
             }
+        } else if !want.steam {
+            steam::reset();
         }
         if want.hydra && due(&mut hydra_at, HYDRA_EVERY, now) {
             let found = watch_hydra.poll(now);
-            if let Ok(mut s) = shared.lock() {
+            if let Ok(mut s) = shared.lock()
+                && wanted.lock().is_ok_and(|w| w.hydra)
+            {
                 store(&mut s.hydra, found.map(Chip::Download), changed);
             }
         }
         if want.downloads && due(&mut downloads_at, DOWNLOADS_EVERY, now) {
             let found = downloads::user_downloads().and_then(|dir| watch.poll(&dir, now));
-            if let Ok(mut s) = shared.lock() {
+            if let Ok(mut s) = shared.lock()
+                && wanted.lock().is_ok_and(|w| w.downloads)
+            {
                 store(&mut s.downloads, found.map(Chip::Download), changed);
             }
         }
         if want.vpn && due(&mut vpn_at, VPN_EVERY, now) {
             let found = vpn::active_connection().map(|name| Chip::Vpn { name });
-            if let Ok(mut s) = shared.lock() {
+            if let Ok(mut s) = shared.lock()
+                && wanted.lock().is_ok_and(|w| w.vpn)
+            {
                 store(&mut s.vpn, found, changed);
             }
         }

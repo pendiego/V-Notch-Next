@@ -83,7 +83,7 @@ pub enum Command {
     /// Join the network named `ssid`.
     ConnectWifi(String),
     /// Join `ssid` with `password` using a temporary profile.
-    ConnectNew(String, Secret),
+    ConnectNew(String, Secret, wlan::Auth),
     /// Leave the current Wi-Fi network.
     DisconnectWifi,
     /// Set the monitor `key` to `percent` of its brightness range.
@@ -322,13 +322,7 @@ impl Worker {
                 Err(message) => self.report("controls.error.pin", Err(message)),
             },
             Command::ConnectWifi(ssid) => self.report("controls.error.wifi", netsh::connect(&ssid)),
-            Command::ConnectNew(ssid, secret) => {
-                let auth = self
-                    .snap
-                    .networks
-                    .iter()
-                    .find(|network| network.name == ssid)
-                    .map_or(wlan::Auth::Unsupported, |network| network.auth);
+            Command::ConnectNew(ssid, secret, auth) => {
                 match wlan::connect_new(&ssid, secret.expose(), auth) {
                     Err(message) if message == "controls.error.wifiEnterprise" => {
                         self.report("controls.error.wifiEnterprise", Err(message));

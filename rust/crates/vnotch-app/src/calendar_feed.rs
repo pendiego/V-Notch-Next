@@ -1,14 +1,16 @@
 //! Calendar events read from iCal feeds (`https`/`webcal` links and local `.ics` files).
 //!
-//! A worker thread reads the sources named in the settings while the Calendar page is shown, parses them with
-//! [`vnotch_core::calendar::occurrences`] and publishes the merged events. A feed link is a secret address, so it is
-//! never logged or written down: logs name the host or the source's index, and the cache files are keyed by a hash.
+//! A worker thread reads the sources named in the settings while the Calendar page is shown (or a browser call needs
+//! the meeting glance), parses them with [`vnotch_core::calendar::occurrences`] and publishes the merged events and
+//! their join windows. A feed link is a secret address, so it is never logged or written down: logs name the host or
+//! the source's index, and the cache files are keyed by a hash.
 
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
@@ -22,7 +24,6 @@ use vnotch_core::settings::model::NotchSettings;
 
 use crate::log;
 
-/// Join windows `[start - JOIN_LEAD_SECS, end)` of the shown calendar events that carry a meeting link.
 static JOIN_WINDOWS: OnceLock<Mutex<Vec<(i64, i64)>>> = OnceLock::new();
 
 /// Replaces the join windows from the latest calendar snapshot.
@@ -166,6 +167,56 @@ impl CalendarFeed {
     }
 }
 
+static SHARED: OnceLock<CalendarFeed> = OnceLock::new();
+static PAGE_SHOWN: AtomicBool = AtomicBool::new(false);
+static CALL_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The process-wide feed. Paused until the Calendar page is shown or a browser call needs it.
+#[must_use]
+pub fn shared() -> CalendarFeed {
+    SHARED
+        .get_or_init(|| {
+            let feed = CalendarFeed::start(false);
+            feed.set_wanted(
+                PAGE_SHOWN.load(Ordering::Relaxed) || CALL_ACTIVE.load(Ordering::Relaxed),
+            );
+            feed
+        })
+        .clone()
+}
+
+pub fn set_page_shown(shown: bool) {
+    if PAGE_SHOWN.swap(shown, Ordering::Relaxed) != shown {
+        update_shared();
+    }
+}
+
+/// A browser is using the microphone, so meeting detection needs the feed's join windows kept fresh.
+pub fn set_call_active(active: bool) {
+    if CALL_ACTIVE.swap(active, Ordering::Relaxed) != active {
+        update_shared();
+    }
+}
+
+fn update_shared() {
+    if let Some(feed) = SHARED.get() {
+        feed.set_wanted(PAGE_SHOWN.load(Ordering::Relaxed) || CALL_ACTIVE.load(Ordering::Relaxed));
+    }
+}
+
+fn join_windows(events: &[Event]) -> Vec<(i64, i64)> {
+    events
+        .iter()
+        .filter(|event| event.occ.join_url.is_some())
+        .map(|event| {
+            (
+                event.occ.start.as_second() - JOIN_LEAD_SECS,
+                event.occ.end.as_second(),
+            )
+        })
+        .collect()
+}
+
 /// Where one source's events are read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
@@ -229,7 +280,7 @@ fn label(index: usize, source: &Source) -> String {
 }
 
 /// The window to list: local midnight today up to `days` calendar days later.
-fn window(now: Timestamp, days: i32, tz: &TimeZone) -> (Timestamp, Timestamp) {
+pub(crate) fn window(now: Timestamp, days: i32, tz: &TimeZone) -> (Timestamp, Timestamp) {
     let days = days.clamp(1, 14);
     let start = now.to_zoned(tz.clone()).start_of_day().ok();
     let end = start
@@ -485,6 +536,7 @@ fn publish(
     events: Vec<Event>,
     state: FeedState,
 ) {
+    let windows = join_windows(&events);
     let next = Snapshot { events, state };
     let updated = if let Ok(mut current) = shared.lock()
         && *current != next
@@ -494,6 +546,9 @@ fn publish(
     } else {
         false
     };
+    if updated {
+        set_join_windows(windows);
+    }
     if updated
         && let Ok(slot) = on_publish.lock()
         && let Some(cb) = slot.as_ref()
@@ -727,6 +782,24 @@ mod tests {
         assert_eq!(read_local(&dir.join("b.ics")).unwrap(), ["B"]);
         assert!(read_local(&dir.join("missing.ics")).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn join_windows_start_at_the_lead_time_of_linked_events() {
+        let mut linked = occ("call", 10_000);
+        linked.join_url = Some("https://meet.example/abc".into());
+        let plain = occ("plain", 10_000);
+        let events = vec![
+            Event {
+                occ: linked,
+                source: 0,
+            },
+            Event {
+                occ: plain,
+                source: 0,
+            },
+        ];
+        assert_eq!(join_windows(&events), [(10_000 - JOIN_LEAD_SECS, 10_000)]);
     }
 
     #[test]

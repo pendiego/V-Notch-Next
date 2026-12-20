@@ -264,11 +264,21 @@ pub struct Placed {
     pub height: f64,
 }
 
-/// Places `rows` (button counts per row) under `body_lines` text lines, starting at `top`, in a card `width` wide.
+/// Places `rows` (button counts per row) under `body_lines` text lines, starting at `top`, in a card `width` wide,
+/// with its text rows scaled by `text_scale`.
 #[must_use]
-pub fn place(width: f64, top: f64, body_lines: usize, rows: &[usize]) -> Placed {
+pub fn place(
+    width: f64,
+    top: f64,
+    body_lines: usize,
+    rows: &[usize],
+    text_scale: f64,
+) -> Placed {
     let inner = width - 2.0 * SIDE;
-    let mut y = top + HEADER_HEIGHT + HEADER_GAP + count(body_lines) * BODY_LINE + SECTION_GAP;
+    let header = HEADER_HEIGHT * text_scale;
+    let body_line = BODY_LINE * text_scale;
+    let row_height = ROW_HEIGHT * text_scale;
+    let mut y = top + header + HEADER_GAP + count(body_lines) * body_line + SECTION_GAP;
     let mut placed = Vec::with_capacity(rows.len());
     for &buttons in rows {
         let n = count(buttons).max(1.0);
@@ -278,11 +288,11 @@ pub fn place(width: f64, top: f64, body_lines: usize, rows: &[usize]) -> Placed 
                 x: SIDE + count(i) * (w + COLUMN_GAP),
                 y,
                 w,
-                h: ROW_HEIGHT,
+                h: row_height,
             })
             .collect();
         placed.push(row);
-        y += ROW_HEIGHT + ROW_GAP;
+        y += row_height + ROW_GAP;
     }
     let content_bottom = if rows.is_empty() { y } else { y - ROW_GAP };
     Placed {
@@ -291,15 +301,15 @@ pub fn place(width: f64, top: f64, body_lines: usize, rows: &[usize]) -> Placed 
     }
 }
 
-/// Number of characters that fit in `width` DIPs at the body font size.
+/// Number of characters that fit in `width` DIPs at the body font size scaled by `text_scale`.
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "a text width over a glyph width is a small positive count"
 )]
-pub fn chars_in(width: f64) -> usize {
-    let per_char = BODY_FONT * CHAR_EM;
+pub fn chars_in(width: f64, text_scale: f64) -> usize {
+    let per_char = BODY_FONT * text_scale * CHAR_EM;
     (width / per_char).floor().max(1.0) as usize
 }
 
@@ -436,7 +446,7 @@ mod tests {
 
     #[test]
     fn place_stacks_rows_under_body() {
-        let placed = place(380.0, 10.0, 2, &[2, 1]);
+        let placed = place(380.0, 10.0, 2, &[2, 1], 1.0);
         let first = placed.rows[0][0];
         assert!((first.x - SIDE).abs() < 1e-9);
         assert!((first.y - (10.0 + 16.0 + 4.0 + 32.0 + 8.0)).abs() < 1e-9);

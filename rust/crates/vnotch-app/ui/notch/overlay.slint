@@ -83,7 +83,7 @@ component Items {
             color: item.color;
             font-size: item.size;
             font-weight: item.bold ? Midnight.bold : Midnight.regular;
-            font-family: item.mono ? "Consolas" : Midnight.font;
+            font-family: item.mono ? Midnight.mono : Midnight.font;
             horizontal-alignment: item.align == 1 ? center : item.align == 2 ? right : left;
             vertical-alignment: item.wrap ? top : center;
             wrap: item.wrap ? word-wrap : no-wrap;
@@ -112,6 +112,7 @@ component Items {
             width: parent.width;
             height: parent.height;
             source: item.image;
+            image-fit: contain;
         }
     }
 }

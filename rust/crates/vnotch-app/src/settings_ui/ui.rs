@@ -138,6 +138,7 @@ pub struct Ui {
     pub selected: Vec<(Entry, usize)>,
     /// Open confirmation dialog.
     pub confirm: Option<Pending>,
+    close_refused: bool,
     /// The restart-required banner is shown.
     pub restart_banner: bool,
     /// Last performance-preset state of the store.
@@ -166,6 +167,7 @@ impl Ui {
             notices: Vec::new(),
             selected: Vec::new(),
             confirm: None,
+            close_refused: false,
             restart_banner: false,
             presets,
             recommended: -1,
@@ -324,7 +326,11 @@ impl Ui {
         {
             self.restart_banner = true;
         }
-        self.apply()
+        let saved = self.apply();
+        if saved && !self.dirty() {
+            self.close_refused = false;
+        }
+        saved
     }
 
     /// Takes the live settings after another window changed them.
@@ -740,17 +746,29 @@ impl Ui {
         self.request_close()
     }
 
+    fn close_ready(&mut self) -> bool {
+        if self.flush_pending() {
+            self.close_refused = false;
+            return true;
+        }
+        if self.close_refused {
+            return true;
+        }
+        self.close_refused = true;
+        false
+    }
+
     fn quit(&mut self) -> Reaction {
-        if !self.flush_pending() {
+        if !self.close_ready() {
             return Reaction::Redraw;
         }
         crate::notch::request_quit();
         Reaction::Redraw
     }
 
-    /// Closes the window after committing input still being edited. A failed write keeps it open.
+    /// Closes the window after committing input still being edited. A failed write refuses once, then closes.
     pub fn request_close(&mut self) -> Reaction {
-        if !self.flush_pending() {
+        if !self.close_ready() {
             return Reaction::Redraw;
         }
         Reaction::Close
@@ -866,5 +884,22 @@ mod tests {
     fn closing_always_closes() {
         let mut ui = Ui::new(0, live::baseline(), std::ptr::null_mut());
         assert_eq!(ui.request_close(), Reaction::Close);
+    }
+
+    #[test]
+    fn a_second_close_attempt_closes_even_when_the_draft_cannot_be_saved() {
+        let mut ui = Ui::new(0, live::baseline(), std::ptr::null_mut());
+        ui.draft.manual_city = "Scripted city".to_owned();
+        assert!(ui.dirty());
+        assert_eq!(
+            ui.request_close(),
+            Reaction::Redraw,
+            "the first attempt refuses once"
+        );
+        assert_eq!(
+            ui.request_close(),
+            Reaction::Close,
+            "a permanent failure must not trap the window"
+        );
     }
 }

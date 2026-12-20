@@ -11,7 +11,7 @@ use vnotch_core::power::weather::WeatherForecast;
 
 use super::ai_stat_widget::PillRing;
 use super::canvas::{Canvas, text};
-use super::pill_layout::{INSET_DIP, mid_y, right_edge};
+use super::pill_layout::{INSET_DIP, font_dip, mid_y, right_edge};
 use super::pill_width::PillContent;
 use super::privacy_dot::margin_reserved_dip;
 use super::weather_glance::{self, GLYPH_DIP};
@@ -173,7 +173,7 @@ type Row<'a> = Vec<(Piece<'a>, f32)>;
 fn row_text<'a>(value: &'a str, dip: f32, color: Color, cx: &dyn Canvas) -> FitText<'a> {
     FitText {
         weight: Weight::PillText,
-        ..text(value, dip, color, cx)
+        ..text(value, font_dip(dip), color, cx)
     }
 }
 
@@ -499,36 +499,59 @@ fn fraction(percent: f64) -> f32 {
 /// The AI usage row: the weather, the clock, one ring (with its percentage when the setting is on) per provider, and
 /// the temperature, in one line centred in the pill.
 fn draw_ai(cx: &dyn Canvas, area: RectF, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
+    let room = (area.right - area.left) - 2.0 * INSET_DIP * cx.scale();
     let labels: Vec<String> = feed
         .rings
         .iter()
         .map(|r| r.percent.map_or_else(|| "\u{2014}".to_owned(), percent))
         .collect();
     let temp = feed.weather.as_ref().map(temp_label);
+    let fits = [(feed.ring_percent, true), (false, true), (false, false)];
+    let mut row = Vec::new();
+    let mut weather = false;
+    for (i, &(percents, with_weather)) in fits.iter().enumerate() {
+        weather = with_weather;
+        let shown_temp = temp.as_deref().filter(|_| weather);
+        row = ai_row(cx, feed, &labels, percents, shown_temp, dot_dip);
+        if i + 1 == fits.len() || extent(cx, &row)? <= room {
+            break;
+        }
+    }
+    let start = f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0;
+    let last = draw_line(cx, area, &row, start)?;
+    Ok((weather && temp.is_some()).then_some(last))
+}
+
+fn ai_row<'a>(
+    cx: &dyn Canvas,
+    feed: &'a Feed,
+    labels: &'a [String],
+    percents: bool,
+    temp: Option<&'a str>,
+    dot_dip: f32,
+) -> Row<'a> {
     let mut row: Row<'_> = Vec::with_capacity(12);
-    if let Some(forecast) = &feed.weather {
+    if let Some(forecast) = feed.weather.as_ref().filter(|_| temp.is_some()) {
         row.push((Piece::Glyph(forecast), GLYPH_GAP));
     }
     row.push((
         Piece::Text(row_text(&feed.clock, ROW_DIP, ink(), cx)),
         CLOCK_GAP,
     ));
-    for (ring, label) in feed.rings.iter().zip(&labels) {
-        if feed.ring_percent {
+    for (ring, label) in feed.rings.iter().zip(labels) {
+        if percents {
             row.push((Piece::Usage(ring), ICON_GAP));
             row.push((readout(cx, label), USAGE_GAP));
         } else {
             row.push((Piece::Usage(ring), USAGE_GAP));
         }
     }
-    if let (Some(label), Some(last)) = (&temp, row.last_mut()) {
+    if let (Some(label), Some(last)) = (temp, row.last_mut()) {
         // The privacy dot sits left of the temperature: leave its room in the gap before it.
         last.1 = TEMP_GAP.max(dot_dip + DOT_SLACK);
         row.push((Piece::Text(row_text(label, ROW_DIP, ink(), cx)), 0.0));
     }
-    let start = f32::midpoint(area.left, area.right) - extent(cx, &row)? / 2.0;
-    let last = draw_line(cx, area, &row, start)?;
-    Ok(temp.is_some().then_some(last))
+    row
 }
 
 /// The readout strings of one sensors row.
@@ -603,7 +626,7 @@ fn draw_timer(cx: &dyn Canvas, area: RectF, feed: &Feed) -> Result<Option<f32>> 
         row.push((
             Piece::Text(FitText {
                 weight: Weight::Regular,
-                ..text(label, LABEL_DIP, orange_label(), cx)
+                ..text(label, font_dip(LABEL_DIP), orange_label(), cx)
             }),
             RING_GAP,
         ));

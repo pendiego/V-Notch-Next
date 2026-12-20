@@ -6,7 +6,7 @@ use vnotch_core::power::battery::BatterySnapshot;
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::Canvas;
-use super::pill_layout::{PRIMARY_DIP, mid_y};
+use super::pill_layout::{PRIMARY_DIP, font_dip, mid_y};
 use crate::draw::{Anchor, Color, FitText, Weight};
 use crate::theme;
 use crate::widgets::pill_width::PillContent;
@@ -72,6 +72,7 @@ pub(crate) fn figure<'a>(
     color: Color,
     cx: &dyn Canvas,
 ) -> FitText<'a> {
+    let size_dip = font_dip(size_dip);
     FitText {
         text,
         size: size_dip * cx.scale(),

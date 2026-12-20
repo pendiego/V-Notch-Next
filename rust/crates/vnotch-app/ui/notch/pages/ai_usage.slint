@@ -107,8 +107,8 @@ component Reveal inherits Rectangle {
 // Text vertically centred on `cy`, in a 14 DIP line (the caption line box).
 component Line inherits Text {
     in property <length> cy;
-    y: cy - 7px;
-    height: 14px;
+    y: cy - self.height / 2;
+    height: max(14px, self.font-size * 1.45);
     vertical-alignment: center;
     font-size: Midnight.caption;
     overflow: elide;
@@ -154,8 +154,8 @@ component Row inherits Rectangle {
     percent := FlowText {
         x: 14px + root.inner-width - self.preferred-width;
         width: self.preferred-width;
-        y: root.data.top + 7px - 7px;
-        height: 14px;
+        y: root.data.top + 7px - self.height / 2;
+        height: max(14px, Midnight.caption * 1.45);
         text: root.data.percent;
         cells: root.data.percent-cells;
         progress: root.data.percent-progress;
@@ -233,7 +233,9 @@ export component AiUsagePage {
         width: pane.width;
         height: pane.height;
         border-radius: Midnight.r-lg;
-        background: Midnight.s1;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
         property <length> inner: pane.width - 28px;
         Reveal {
             go: AiUsageBridge.go;
@@ -256,8 +258,8 @@ export component AiUsagePage {
             // Narrow cards stack the title under the logo; setup cards move their status text down to match (Rust layout).
             title := Text {
                 x: pane.narrow ? 14px : pane.show-logo ? 36px : 14px;
-                y: (pane.narrow ? 38px : 21.5px) - 7.5px;
-                height: 15px;
+                y: (pane.narrow ? 38px : 21.5px) - self.height / 2;
+                height: max(15px, self.font-size * 1.45);
                 width: pane.narrow ? inner : min(self.preferred-width, max(pane.width - self.x - 14px - 12px - 8px, 0px));
                 vertical-alignment: center;
                 text: pane.name;
@@ -293,16 +295,30 @@ export component AiUsagePage {
             pane: index;
             section: 0;
             distance: 0px;
-            if pane.focal != "": FlowText {
+            if pane.focal != "": Rectangle {
                 x: 14px;
-                width: self.preferred-width;
-                y: pane.narrow ? 46px : 30px;
-                height: pane.narrow ? 32px : 48px;
-                text: pane.focal;
-                cells: pane.focal-cells;
-                progress: pane.focal-progress;
-                size: pane.narrow ? Midnight.heading : Midnight.display;
-                ink: Midnight.ink;
+                width: inner;
+                y: (pane.narrow ? 62px : 54px) - self.height / 2;
+                height: max(pane.narrow ? 32px : 48px, self.base * 1.45);
+                property <length> base: pane.narrow ? Midnight.heading : Midnight.display;
+                focal-ref := Text {
+                    visible: false;
+                    text: pane.focal;
+                    font-size: parent.base;
+                    font-weight: Midnight.bold;
+                }
+                property <float> fit: min(1, self.width / max(focal-ref.preferred-width, 1px));
+                FlowText {
+                    x: 0px;
+                    y: 0px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: pane.focal;
+                    cells: pane.focal-cells;
+                    progress: pane.focal-progress;
+                    size: parent.base * parent.fit;
+                    ink: Midnight.ink;
+                }
             }
         }
         for r in AiUsageBridge.rows: Rectangle {

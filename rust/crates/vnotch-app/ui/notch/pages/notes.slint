@@ -386,9 +386,9 @@ export component NotesPage inherits FocusScope {
             }
             Text {
                 x: 12px;
-                y: n.preview == "" ? 0px : 6px;
+                y: n.preview == "" ? 0px : 14px - self.height / 2;
                 width: parent.width - 24px - stamp.width - 8px;
-                height: n.preview == "" ? 40px : 16px;
+                height: n.preview == "" ? 40px : max(16px, self.font-size * 1.45);
                 text: n.title == "" ? NotesBridge.t-untitled : n.title;
                 font-size: Midnight.label;
                 font-weight: Midnight.bold;
@@ -398,9 +398,9 @@ export component NotesPage inherits FocusScope {
             }
             if n.preview != "": Text {
                 x: 12px;
-                y: 22px;
+                y: 29px - self.height / 2;
                 width: 216px;
-                height: 14px;
+                height: max(14px, self.font-size * 1.45);
                 text: n.preview;
                 font-size: Midnight.caption;
                 color: Midnight.ink3;
@@ -410,9 +410,9 @@ export component NotesPage inherits FocusScope {
         }
         if NotesBridge.reminders.length > 0: Text {
             x: 12px;
-            y: parent.top + parent.reminders-top;
+            y: parent.top + parent.reminders-top - (self.height - 16px) / 2;
             width: parent.width - 24px;
-            height: 16px;
+            height: max(16px, self.font-size * 1.45);
             text: NotesBridge.t-reminders;
             font-size: Midnight.caption;
             font-weight: Midnight.bold;
@@ -512,8 +512,10 @@ export component NotesPage inherits FocusScope {
         y: 84px;
         width: 308px;
         height: 220px;
-        background: Midnight.s1;
+        background: Midnight.notch-card;
         border-radius: Midnight.r-md;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
         clip: true;
 
         if NotesBridge.has-note: Text {
@@ -565,9 +567,9 @@ export component NotesPage inherits FocusScope {
                 }
             }
             if NotesBridge.has-note && NotesBridge.body == "" && !editor.has-focus: Text {
-                y: 0px;
+                y: parent.line / 2 - self.height / 2;
                 width: parent.width;
-                height: parent.line;
+                height: max(parent.line, self.font-size * 1.45);
                 text: NotesBridge.t-body-hint;
                 font-size: Midnight.body;
                 color: Midnight.ink3;

@@ -1,6 +1,6 @@
 # Privacy Policy - V-Notch Next
 
-**Effective date:** December 19, 2026
+**Effective date:** December 20, 2026
 
 **Scope:** the current source tree of V-Notch Next (version 0.2.3 plus later changes in the repository). Feature availability depends on the build you installed.
 
@@ -98,7 +98,7 @@ When **Privacy indicators** is on (default on), V-Notch Next reads the Windows `
 When **System notifications** is on (default on), V-Notch Next uses the Windows notification listener (Windows asks for your consent) to show the app name, title, body and logo of toast notifications as a banner. For a browser notification, the sender's attribution line (for example `web.whatsapp.com`) is read; when `enable_online_artwork_lookup` is on and local-only mode is off, V-Notch Next fetches that site's `/favicon.ico` (2-second timeout, 1 MiB cap) and uses it in place of the browser's logo. Memory only.
 
 ### 3.11 Steam, downloads, OBS (optional pill chips, default off)
-Steam download progress is read from the Steam install location and library manifests (read-only). Browser download progress is derived from the growth of partial files in your `Downloads` folder (never written). OBS status is read from OBS over `127.0.0.1` (section 8).
+Steam download progress is read from the Steam install location and library manifests (read-only), and from the bytes-written counter Windows keeps for the running `steam.exe` process (a count only; no file contents or memory of Steam are read). Browser download progress is derived from the growth of partial files in your `Downloads` folder (never written). OBS status is read from OBS over `127.0.0.1` (section 8).
 
 ### 3.12 Files dropped on the pill
 Files you drop on the folded notch ("shelf") are kept as a list of paths in memory only.

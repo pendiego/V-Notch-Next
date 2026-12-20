@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 pub use dto::DeviceInfo;
 use vnotch_core::agents::endpoint::token_hex;
+use vnotch_core::clipboard::model::DEFAULT_MAX_IMPORT_ITEMS;
 
 use socket2::{Domain, Protocol, SockRef, Socket, Type};
 
@@ -289,8 +290,7 @@ impl Discovery {
     /// The address a phone opens (the QR code) to make this PC and the phone list each other; "" without a LAN.
     #[must_use]
     pub fn pair_url(&self) -> String {
-        self.lans
-            .first()
+        pair_ip(&self.lans, default_route_ip())
             .map_or_else(String::new, |ip| format!("http://{ip}:{}/", self.me.port))
     }
 
@@ -338,10 +338,23 @@ fn lan_ips() -> Vec<Ipv4Addr> {
     ips
 }
 
+fn pair_ip(lans: &[Ipv4Addr], preferred: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
+    preferred.filter(|ip| lans.contains(ip)).or_else(|| lans.first().copied())
+}
+
 /// The IPv4 address the route to the multicast group leaves from; connecting a UDP socket sends nothing.
 fn route_ip() -> Option<Ipv4Addr> {
+    route_ip_to(SocketAddr::from((GROUP, PORT)))
+}
+
+fn default_route_ip() -> Option<Ipv4Addr> {
+    route_ip_to(SocketAddr::from((Ipv4Addr::new(1, 1, 1, 1), 80)))
+}
+
+/// The local IPv4 address the route to `target` leaves from; connecting a UDP socket sends nothing.
+fn route_ip_to(target: SocketAddr) -> Option<Ipv4Addr> {
     let probe = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    probe.connect((GROUP, PORT)).ok()?;
+    probe.connect(target).ok()?;
     match probe.local_addr().ok()?.ip() {
         IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() => {
             Some(ip)
@@ -446,8 +459,12 @@ pub enum Item {
 /// What a send carries: the exported files (a folder's files one by one), or `text` when nothing was exported.
 #[must_use]
 pub fn items(exports: &[String], text: Option<&str>) -> Vec<Item> {
+    let limit = usize::try_from(DEFAULT_MAX_IMPORT_ITEMS).unwrap_or(512);
     let mut out = Vec::new();
     for export in exports {
+        if out.len() >= limit {
+            break;
+        }
         let path = Path::new(export);
         let Ok(meta) = fs::metadata(path) else {
             continue;
@@ -456,7 +473,7 @@ pub fn items(exports: &[String], text: Option<&str>) -> Vec<Item> {
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         if meta.is_dir() {
-            walk(path, &name, &mut out);
+            walk(path, &name, &mut out, limit);
         } else {
             out.push(Item::File {
                 path: path.to_path_buf(),
@@ -473,19 +490,24 @@ pub fn items(exports: &[String], text: Option<&str>) -> Vec<Item> {
     out
 }
 
-/// The files under `dir`, named `prefix/relative/path`; unreadable entries and links are skipped.
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<Item>) {
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<Item>, limit: usize) {
+    if out.len() >= limit {
+        return;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
+        if out.len() >= limit {
+            return;
+        }
         let Ok(kind) = entry.file_type() else {
             continue;
         };
         let name = format!("{prefix}/{}", entry.file_name().to_string_lossy());
         let path = entry.path();
         if kind.is_dir() {
-            walk(&path, &name, out);
+            walk(&path, &name, out, limit);
         } else if kind.is_file()
             && let Ok(meta) = entry.metadata()
         {
@@ -619,6 +641,29 @@ mod tests {
         assert!(current(&mut slot, start + PILL_HOLD).is_none());
         let mut slot = done(SendState::Progress(40));
         assert!(current(&mut slot, start + PILL_HOLD * 10).is_some());
+    }
+
+    #[test]
+    fn pairing_uses_the_default_route_land_address_when_it_is_one() {
+        let lans = [Ipv4Addr::new(10, 0, 0, 5), Ipv4Addr::new(192, 168, 1, 20)];
+        assert_eq!(pair_ip(&lans, Some(Ipv4Addr::new(192, 168, 1, 20))), Some(lans[1]));
+        assert_eq!(pair_ip(&lans, Some(Ipv4Addr::new(172, 16, 0, 1))), Some(lans[0]));
+        assert_eq!(pair_ip(&lans, None), Some(lans[0]));
+        assert_eq!(pair_ip(&[], Some(lans[1])), None);
+    }
+
+    #[test]
+    fn a_folder_walk_stops_at_the_item_limit() {
+        let dir = std::env::temp_dir().join(format!("vnotch-ls-cap-{}", std::process::id()));
+        let sub = dir.join("Many");
+        fs::create_dir_all(&sub).expect("dir");
+        for i in 0..5 {
+            fs::write(sub.join(format!("f{i}.txt")), b"x").expect("write");
+        }
+        let mut out = Vec::new();
+        walk(&sub, "Many", &mut out, 3);
+        assert_eq!(out.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

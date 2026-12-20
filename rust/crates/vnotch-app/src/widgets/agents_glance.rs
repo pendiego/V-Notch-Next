@@ -6,7 +6,7 @@ use crate::widgets::canvas::shim::{RectF, Result};
 use vnotch_core::agents::board::Status;
 
 use super::canvas::{Canvas, text};
-use super::pill_layout::{GAP_DIP, SECONDARY_DIP, left_edge, mid_y, right_edge};
+use super::pill_layout::{GAP_DIP, SECONDARY_DIP, font_dip, left_edge, mid_y, right_edge};
 use crate::agents::glance::Glance;
 use crate::draw::{Anchor, Color};
 use crate::i18n;
@@ -36,7 +36,7 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, glance: &Glance) -> Result<()> 
     let left = left_edge(area, s);
     cx.circle((left + DOT_DIP * s, mid), DOT_DIP * s, dot)?;
     let label = i18n::tr(key);
-    let block = text(&label, SECONDARY_DIP, theme::ink(), cx);
+    let block = text(&label, font_dip(SECONDARY_DIP), theme::ink(), cx);
     cx.text_anchored(
         &block,
         (left + (DOT_DIP * 2.0 + GAP_DIP) * s, mid),
@@ -44,7 +44,7 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, glance: &Glance) -> Result<()> 
     )?;
     if glance.active > 1 {
         let digits = glance.active.to_string();
-        let count = text(&digits, SECONDARY_DIP, theme::ink_dim(), cx);
+        let count = text(&digits, font_dip(SECONDARY_DIP), theme::ink_dim(), cx);
         let right = right_edge(area, s);
         cx.text_anchored(&count, (right, mid), Anchor::Right)?;
     }

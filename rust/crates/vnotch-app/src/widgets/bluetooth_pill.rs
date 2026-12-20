@@ -3,6 +3,7 @@
 use crate::widgets::canvas::shim::{RectF, Result};
 
 use super::canvas::{Canvas, Faded};
+use super::pill_layout::font_dip;
 use crate::bluetooth_feed::{
     BluetoothBannerEvent, BluetoothDeviceInfo, BluetoothNotifier, NotchFlags, icon_path,
 };
@@ -240,10 +241,11 @@ fn draw_icon(
 }
 
 fn label<'a>(text: &'a str, color: Color, cx: &dyn Canvas) -> FitText<'a> {
+    let size = font_dip(FONT_DIP) * cx.scale();
     FitText {
         text,
-        size: FONT_DIP * cx.scale(),
-        line_height: FONT_DIP * 1.3 * cx.scale(),
+        size,
+        line_height: size * 1.3,
         weight: Weight::Bold,
         color,
         centered: false,

@@ -9,9 +9,10 @@ use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, LazyLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vnotch_core::agents::ask::Decision;
 use vnotch_core::agents::endpoint::{ENDPOINT_FILE, Endpoint, TOKEN_BYTES, token_hex};
@@ -157,7 +158,7 @@ fn handle(stream: &mut TcpStream, config: &Config) -> Result<Vec<u8>, u16> {
         crate::notch::wake();
         return Ok(response(204, ""));
     }
-    Ok(response(200, &ask(envelope, config.ask_timeout)))
+    Ok(response(200, &ask(stream, envelope, config.ask_timeout)))
 }
 
 fn status_of(error: HeadError) -> u16 {
@@ -169,24 +170,55 @@ fn status_of(error: HeadError) -> u16 {
 }
 
 /// Registers the request, wakes the notch, and waits for the answer or the timeout.
-fn ask(envelope: Envelope, timeout: Duration) -> String {
+fn ask(stream: &TcpStream, envelope: Envelope, timeout: Duration) -> String {
     let decision = if ASK_ENABLED.load(Ordering::Relaxed) {
-        await_decision(envelope, timeout)
+        await_decision(stream, envelope, timeout)
     } else {
         Decision::Fallback
     };
     serde_json::to_string(&decision).unwrap_or_else(|_| r#"{"kind":"fallback"}"#.to_owned())
 }
 
-fn await_decision(envelope: Envelope, timeout: Duration) -> Decision {
+fn peer_closed(stream: &TcpStream) -> bool {
+    let mut byte = [0u8; 1];
+    match stream.peek(&mut byte) {
+        Ok(0) => true,
+        Ok(_) => false,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) =>
+        {
+            false
+        }
+        Err(_) => true,
+    }
+}
+
+fn await_decision(stream: &TcpStream, envelope: Envelope, timeout: Duration) -> Decision {
     let (id, rx) = hub::open_ask(envelope, super::now_ms());
     crate::notch::wake();
-    if let Ok(decision) = rx.recv_timeout(timeout) {
-        decision
-    } else {
-        hub::close_ask(id);
-        Decision::Fallback
+    let step = Duration::from_millis(50);
+    let _ = stream.set_read_timeout(Some(step));
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(remaining.min(step)) {
+            Ok(decision) => return decision,
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => break,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if peer_closed(stream) {
+            break;
+        }
     }
+    hub::close_ask(id);
+    Decision::Fallback
 }
 
 #[cfg(test)]
@@ -260,5 +292,35 @@ mod tests {
         assert!(reply.ends_with(r#"{"kind":"fallback"}"#), "{reply}");
         assert!(started.elapsed() >= Duration::from_millis(150));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_closed_hook_connection_falls_back_before_the_timeout() {
+        set_ask_enabled(true);
+        let port = test_server("t", Duration::from_secs(10));
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+        let body = r#"{"agent":"codex","event":"PermissionRequest","session_id":"srv-eof","cwd":"C:/p/x","tool":"Bash","detail":"ls"}"#;
+        let request = format!(
+            "POST /v1/ask HTTP/1.1\r\n{TOKEN_HEADER}: t\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).expect("write");
+        let started = std::time::Instant::now();
+        while hub::id_of_session("srv-eof").is_none() {
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "ask not registered"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stream.shutdown(std::net::Shutdown::Both).expect("shutdown");
+        let dropped = std::time::Instant::now();
+        while hub::id_of_session("srv-eof").is_some() {
+            assert!(
+                dropped.elapsed() < Duration::from_secs(5),
+                "ask stayed after disconnect"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }

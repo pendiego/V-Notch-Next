@@ -221,6 +221,9 @@ fn reset_appearance(cx: &mut ActionCx<'_>) -> Option<Notice> {
     s.pill_radius_percent = d.pill_radius_percent;
     s.pill_show_line = d.pill_show_line;
     s.notch_style = d.notch_style;
+    s.notch_roundness = d.notch_roundness;
+    s.notch_text_size = d.notch_text_size;
+    s.notch_card_style = d.notch_card_style;
     None
 }
 
@@ -269,6 +272,23 @@ pub(super) const WINDOW_THEMES: &[(&str, &str)] = &[
     ("system", "settings.windowTheme.system"),
 ];
 
+const ROUNDNESS_OPTIONS: &[(&str, &str)] = &[
+    ("square", "settings.notchRoundness.square"),
+    ("default", "settings.notchRoundness.default"),
+    ("round", "settings.notchRoundness.round"),
+];
+
+const TEXT_SIZE_OPTIONS: &[(&str, &str)] = &[
+    ("small", "settings.notchTextSize.small"),
+    ("default", "settings.notchTextSize.default"),
+    ("large", "settings.notchTextSize.large"),
+];
+
+const CARD_STYLE_OPTIONS: &[(&str, &str)] = &[
+    ("filled", "settings.notchCardStyle.filled"),
+    ("outlined", "settings.notchCardStyle.outlined"),
+];
+
 const APPEARANCE: &[Row] = &[
     Row::section("settings.appearance"),
     Row::choice(
@@ -282,6 +302,21 @@ const APPEARANCE: &[Row] = &[
         Options::Dynamic(theme_options),
     ),
     Row::custom("settings.accentColor", Control::Accent),
+    Row::choice(
+        "settings.notchRoundness",
+        Store::Str(|s| &mut s.notch_roundness),
+        Options::Fixed(ROUNDNESS_OPTIONS),
+    ),
+    Row::choice(
+        "settings.notchTextSize",
+        Store::Str(|s| &mut s.notch_text_size),
+        Options::Fixed(TEXT_SIZE_OPTIONS),
+    ),
+    Row::choice(
+        "settings.notchCardStyle",
+        Store::Str(|s| &mut s.notch_card_style),
+        Options::Fixed(CARD_STYLE_OPTIONS),
+    ),
     Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line).when(liquid_pill),
     Row::toggle("settings.dynamicIslandMode", |s| {
         &mut s.enable_dynamic_island_mode
@@ -1226,6 +1261,9 @@ mod tests {
             pill_radius_percent: 20,
             pill_show_line: false,
             notch_style: "liquidglass".to_owned(),
+            notch_roundness: "round".to_owned(),
+            notch_text_size: "large".to_owned(),
+            notch_card_style: "outlined".to_owned(),
             enable_weather: true,
             ..NotchSettings::default()
         };
@@ -1250,6 +1288,9 @@ mod tests {
             )
         );
         assert!(!s.enable_dynamic_island_mode && s.notch_style == d.notch_style);
+        assert_eq!(s.notch_roundness, d.notch_roundness);
+        assert_eq!(s.notch_text_size, d.notch_text_size);
+        assert_eq!(s.notch_card_style, d.notch_card_style);
         assert_eq!(s.theme, "midnight");
         assert!(s.enable_weather, "settings outside the look stay");
     }

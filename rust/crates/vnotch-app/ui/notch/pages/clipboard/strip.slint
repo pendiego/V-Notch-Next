@@ -16,6 +16,12 @@ component HeaderButton inherits Rectangle {
     y: 48px;
     width: 28px;
     height: 28px;
+    border-radius: Midnight.notch-control-radius;
+    background: ta.has-hover ? Midnight.s2 : transparent;
+    animate background {
+        duration: ClipboardBridge.dur(Midnight.dur-fast);
+        easing: Midnight.ease-out;
+    }
     Glyph {
         x: 6px;
         y: 6px;
@@ -63,20 +69,24 @@ export component Header inherits Rectangle {
         x: 20px;
         y: 48px;
         height: 28px;
+        width: min(self.preferred-width, root.actions-right - 84px - self.x - 12px - count.width);
+        overflow: elide;
         text: ClipboardBridge.t.section-title;
-        font-size: Midnight.label;
+        font-size: Midnight.notch-title;
         font-weight: Midnight.bold;
-        color: Midnight.ink2;
+        color: Midnight.ink;
         vertical-alignment: center;
     }
-    Text {
-        x: 20px + title.preferred-width + 12px;
+    count := Text {
+        x: title.x + title.width + 12px;
+        width: min(self.preferred-width, 96px);
+        overflow: elide;
         y: 48px;
         height: 28px;
         text: ClipboardBridge.items-text;
-        font-size: Midnight.caption;
+        font-size: Midnight.notch-meta;
         font-weight: Midnight.regular;
-        color: Midnight.ink3;
+        color: Midnight.ink2;
         vertical-alignment: center;
     }
     if root.can-clear: MButton {
@@ -84,6 +94,7 @@ export component Header inherits Rectangle {
         y: 48px;
         width: 64px;
         height: 28px;
+        radius: Midnight.notch-control-radius;
         kind: 2;
         label: ClipboardBridge.t.clear;
         clicked => {
@@ -95,7 +106,7 @@ export component Header inherits Rectangle {
         y: 48px;
         width: 200px;
         height: 28px;
-        border-radius: Midnight.r-md;
+        border-radius: Midnight.notch-control-radius;
         background: Midnight.s2;
         border-width: Midnight.bw;
         border-color: search.has-focus ? Midnight.accent : Midnight.accent.with-alpha(0);
@@ -114,7 +125,7 @@ export component Header inherits Rectangle {
             width: 13px;
             height: 13px;
             d: ClipboardBridge.icons.search;
-            ink: Midnight.ink3;
+            ink: Midnight.ink2;
         }
         search := ClipField {
             x: 30px;
@@ -267,7 +278,7 @@ export component ChipRow inherits Rectangle {
                     width: parent.width;
                     height: parent.height;
                     text: chip.label + " " + chip.count;
-                    font-size: Midnight.small;
+                    font-size: Midnight.notch-text;
                     font-weight: chip.selected ? Midnight.bold : Midnight.regular;
                     color: chip.selected ? Midnight.accent-ink : (hov ? Midnight.ink : Midnight.ink2);
                     animate color {
@@ -340,7 +351,7 @@ export component ChipRow inherits Rectangle {
             width: parent.width;
             height: parent.height;
             text: ClipboardBridge.chips[ClipboardBridge.chip-ghost-chip].label + " " + ClipboardBridge.chips[ClipboardBridge.chip-ghost-chip].count;
-            font-size: Midnight.small;
+            font-size: Midnight.notch-text;
             color: Midnight.ink;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -367,7 +378,7 @@ component Preview inherits Rectangle {
     property <length> mx: self.width / 2;
     property <length> my: self.height / 2;
     clip: true;
-    border-radius: Midnight.r-sm;
+    border-radius: Midnight.notch-control-radius;
     background: Midnight.s2;
     // The body fades with the old blur of a sensitive card.
     Rectangle {
@@ -379,7 +390,7 @@ component Preview inherits Rectangle {
                 width: w;
                 height: 5px;
                 border-radius: self.height / 2;
-                background: Midnight.ink3;
+                background: Midnight.track;
             }
         }
         if root.card.kind == 4: Text {
@@ -388,8 +399,8 @@ component Preview inherits Rectangle {
             width: root.width - 16px;
             height: 50px;
             text: root.card.excerpt;
-            font-family: "Consolas";
-            font-size: Midnight.caption;
+            font-family: Midnight.mono;
+            font-size: Midnight.notch-meta;
             font-weight: Midnight.regular;
             color: Midnight.ink2;
             vertical-alignment: top;
@@ -409,7 +420,7 @@ component Preview inherits Rectangle {
             width: 22px;
             height: 22px;
             d: ClipboardBridge.icons.lock;
-            ink: Midnight.ink3;
+            ink: Midnight.ink2;
         }
         if root.card.kind == 1 && !root.card.has-thumb: Glyph {
             x: root.mx - 11px;
@@ -417,7 +428,7 @@ component Preview inherits Rectangle {
             width: 22px;
             height: 22px;
             d: ClipboardBridge.icons.images;
-            ink: Midnight.ink3;
+            ink: Midnight.ink2;
         }
         if root.card.kind == 1 && root.card.has-thumb: Image {
             width: root.width;
@@ -438,14 +449,14 @@ component Preview inherits Rectangle {
             y: root.my - 21px;
             width: 34px;
             height: 42px;
-            border-radius: Midnight.r-xs;
+            border-radius: Midnight.notch-control-radius;
             background: root.card.tint;
             T {
-                y: 21px - 7px + 4px;
+                y: 21px - 7px + 4px - (self.height - 14px) / 2;
                 width: parent.width;
-                height: 14px;
+                height: max(14px, self.font-size * 1.45);
                 text: root.card.ext;
-                font-size: Midnight.caption;
+                font-size: Midnight.notch-meta;
                 color: Midnight.ink;
                 horizontal-alignment: center;
                 overflow: clip;
@@ -465,8 +476,7 @@ component Preview inherits Rectangle {
                 y: root.my - 13px;
                 width: 42px;
                 height: 31px;
-                // ds-allow: measured drag-ghost geometry
-                border-radius: 7px;
+                border-radius: Midnight.r-xs;
                 background: root.card.tint;
             }
             Rectangle {
@@ -474,8 +484,7 @@ component Preview inherits Rectangle {
                 y: root.my - 9.5px;
                 width: 35px;
                 height: 24px;
-                // ds-allow: inner radius of the drag-ghost card
-                border-radius: 4.5px;
+                border-radius: Midnight.r-2xs;
                 background: Midnight.s2;
             }
         }
@@ -491,7 +500,7 @@ component Preview inherits Rectangle {
             width: parent.width;
             height: parent.height;
             text: root.card.badge;
-            font-size: Midnight.caption;
+            font-size: Midnight.notch-meta;
             font-weight: Midnight.regular;
             color: Midnight.ink2;
             horizontal-alignment: center;
@@ -539,14 +548,10 @@ component Card inherits Rectangle {
     }
     width: 136px;
     height: 144px;
-    border-radius: Midnight.r-md;
-    background: Midnight.s1;
+    border-radius: Midnight.notch-card-radius;
+    background: Midnight.notch-card;
     border-width: Midnight.bw;
-    border-color: card.selected ? Midnight.accent : (hov ? Midnight.hair-strong : Midnight.hair-strong.with-alpha(0));
-    animate border-color {
-        duration: ClipboardBridge.dur(Midnight.dur-base);
-        easing: Midnight.ease-out;
-    }
+    border-color: Midnight.notch-card-edge;
     // Press: the card shrinks to 0.95 in 120 ms and settles back in 180 ms (`AnimateCardPress`).
     transform-scale: ta.pressed && ta.has-hover && !ta.dragged && ta.target == 0 ? 0.95 : 1.0;
     animate transform-scale {
@@ -569,9 +574,8 @@ component Card inherits Rectangle {
         card: root.card;
         opacity: root.content;
     }
-    // The hover and selection washes of the original (`HoverFeedback` #0CFFFFFF, `SelectedFeedback` #18FFFFFF).
     Rectangle {
-        border-radius: Midnight.r-md;
+        border-radius: Midnight.notch-card-radius;
         background: Midnight.ink.with-alpha(0.05);
         opacity: root.hov ? 1.0 : 0.0;
         animate opacity {
@@ -580,8 +584,8 @@ component Card inherits Rectangle {
         }
     }
     Rectangle {
-        border-radius: Midnight.r-md;
-        background: Midnight.ink.with-alpha(0.09);
+        border-radius: Midnight.notch-card-radius;
+        background: Midnight.accent-soft;
         opacity: root.card.selected ? 1.0 : 0.0;
         animate opacity {
             duration: ClipboardBridge.dur(Midnight.dur-base);
@@ -590,12 +594,12 @@ component Card inherits Rectangle {
     }
     Text {
         x: 12px;
-        y: 102px;
+        y: 102px - (self.height - 16px) / 2;
         width: 112px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         text: root.card.label;
         opacity: root.content;
-        font-size: Midnight.label;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.bold;
         color: Midnight.ink;
         horizontal-alignment: center;
@@ -604,14 +608,14 @@ component Card inherits Rectangle {
     }
     Text {
         x: 12px;
-        y: 120px;
+        y: 120px - (self.height - 14px) / 2;
         width: 112px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: root.card.subtitle;
         opacity: root.content;
-        font-size: Midnight.caption;
+        font-size: Midnight.notch-meta;
         font-weight: Midnight.regular;
-        color: Midnight.ink3;
+        color: Midnight.ink2;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -639,8 +643,7 @@ component Card inherits Rectangle {
         y: 7px;
         width: 46px;
         height: 26px;
-        // ds-allow: measured actions-pill geometry
-        border-radius: 7px;
+        border-radius: Midnight.notch-control-radius;
         background: Midnight.notch.with-alpha(0.9);
         border-width: Midnight.bw;
         border-color: Midnight.hair-strong;
@@ -664,14 +667,14 @@ component Card inherits Rectangle {
     // The copied mark of the original: a scrim and a badge that pops from 0.70 and leaves in 240 ms (ease-in).
     copied-layer := Rectangle {
         background: Midnight.notch.with-alpha(0.21);
-        border-radius: Midnight.r-md;
+        border-radius: Midnight.notch-card-radius;
         opacity: 0.0;
         copied-badge := Rectangle {
             width: copied-t.preferred-width + 28px;
             height: 32px;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            border-radius: Midnight.r-sm;
+            border-radius: Midnight.notch-control-radius;
             background: Midnight.notch.with-alpha(0.9);
             border-width: Midnight.bw;
             border-color: Midnight.hair-strong;
@@ -680,7 +683,7 @@ component Card inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 text: ClipboardBridge.t.copied;
-                font-size: Midnight.label;
+                font-size: Midnight.notch-text;
                 font-weight: Midnight.bold;
                 color: Midnight.ink;
                 horizontal-alignment: center;
@@ -815,9 +818,9 @@ export component Strip inherits Rectangle {
             y: (parent.height - parent.stack) / 2 + 32px;
             width: 112px;
             text: ClipboardBridge.t.drop-tile;
-            font-size: Midnight.caption;
+            font-size: Midnight.notch-meta;
             font-weight: Midnight.regular;
-            color: Midnight.ink3;
+            color: Midnight.ink2;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -862,9 +865,9 @@ export component Strip inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: ClipboardBridge.no-results;
-        font-size: Midnight.title;
+        font-size: Midnight.notch-title;
         font-weight: Midnight.bold;
-        color: Midnight.ink2;
+        color: Midnight.ink;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -873,7 +876,7 @@ export component Strip inherits Rectangle {
         y: 10px;
         height: 144px;
         text: ClipboardBridge.t.empty;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
         color: Midnight.ink2;
         vertical-alignment: center;

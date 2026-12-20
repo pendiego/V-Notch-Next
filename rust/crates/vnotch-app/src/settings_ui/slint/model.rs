@@ -2,6 +2,7 @@
 //! Slint types, so the layout rules and texts are unit-testable. The session bridge turns these into
 //! Slint properties.
 
+use vnotch_core::settings::look::{CardStyle, Roundness, TextSize};
 use vnotch_core::settings::model::NotchSettings;
 
 use super::super::edit::{self, NAV_TABS};
@@ -68,7 +69,10 @@ pub struct Item {
     pub separator_after: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub const PREVIEW_PALETTE: i32 = 0;
+pub const PREVIEW_LOOK: i32 = 1;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Preview {
     pub bg: Rgba,
     pub side: Rgba,
@@ -76,6 +80,10 @@ pub struct Preview {
     pub accent: Rgba,
     pub ink: Rgba,
     pub muted: Rgba,
+    pub kind: i32,
+    pub radius: f32,
+    pub text: f32,
+    pub outline: bool,
 }
 
 pub type Rgba = (u8, u8, u8, u8);
@@ -339,8 +347,9 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
         Control::Choice(..) => {
             let choices = edit::options(row, &ui.draft);
             view.selected = edit::selected_index(&choices, &edit::choice_value(row, scratch));
+            let ids: Vec<String> = choices.iter().map(|c| c.value.clone()).collect();
             view.options = choices.into_iter().map(|c| c.label).collect();
-            if let Some(previews) = option_previews(row.label) {
+            if let Some(previews) = option_previews(ui, row.label, &ids) {
                 view.kind = Kind::Themes;
                 view.previews = previews;
             }
@@ -422,7 +431,8 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
     view
 }
 
-fn option_previews(label: &str) -> Option<Vec<Preview>> {
+fn option_previews(ui: &Ui, label: &str, ids: &[String]) -> Option<Vec<Preview>> {
+    let active = crate::theme::by_id(&ui.draft.theme);
     match label {
         "settings.theme" => Some(crate::theme::PALETTES.iter().map(preview).collect()),
         "settings.windowTheme" => {
@@ -430,6 +440,21 @@ fn option_previews(label: &str) -> Option<Vec<Preview>> {
             system.win_sidebar = crate::theme::PALETTES[0].win_bg;
             Some([&crate::theme::PALETTES[0], &crate::theme::LIGHT, &system].map(preview).to_vec())
         }
+        "settings.notchRoundness" => Some(
+            ids.iter()
+                .map(|id| look_preview(active, Roundness::parse(id).scale(), 1.0, false))
+                .collect(),
+        ),
+        "settings.notchTextSize" => Some(
+            ids.iter()
+                .map(|id| look_preview(active, 1.0, TextSize::parse(id).scale(), false))
+                .collect(),
+        ),
+        "settings.notchCardStyle" => Some(
+            ids.iter()
+                .map(|id| look_preview(active, 1.0, 1.0, CardStyle::parse(id).outlined()))
+                .collect(),
+        ),
         _ => None,
     }
 }
@@ -443,6 +468,31 @@ fn preview(p: &crate::theme::Palette) -> Preview {
         accent: c(p.accent),
         ink: c(p.ink),
         muted: c(p.ink3),
+        kind: PREVIEW_PALETTE,
+        radius: 1.0,
+        text: 1.0,
+        outline: false,
+    }
+}
+
+fn look_preview(
+    p: &crate::theme::Palette,
+    radius: f32,
+    text: f32,
+    outline: bool,
+) -> Preview {
+    let c = |c: crate::draw::Color| (c.0, c.1, c.2, c.3);
+    Preview {
+        bg: c(p.win_bg),
+        side: c(p.hair_strong),
+        surface: c(p.s1),
+        accent: c(p.accent),
+        ink: c(p.ink),
+        muted: c(p.ink3),
+        kind: PREVIEW_LOOK,
+        radius,
+        text,
+        outline,
     }
 }
 
@@ -606,13 +656,37 @@ mod tests {
             .map(|b| &b.row)
             .filter(|r| r.kind == Kind::Themes)
             .collect();
-        // The window look (dark, light, system) comes first, then the colour theme.
-        assert_eq!(themes.len(), 2);
+        assert_eq!(themes.len(), 5);
         for r in &themes {
             assert_eq!(r.previews.len(), r.options.len());
         }
         assert_eq!(themes[0].options.len(), 3);
         assert_eq!(themes[1].options.len(), crate::theme::PALETTES.len());
+    }
+
+    #[test]
+    fn look_rows_produce_look_previews_for_each_option() {
+        let ui = ui_on("appearance");
+        let rows: Vec<_> = blocks(&ui)
+            .into_iter()
+            .map(|b| b.row)
+            .filter(|r| r.kind == Kind::Themes && r.previews.first().is_some_and(|p| p.kind == PREVIEW_LOOK))
+            .collect();
+        assert_eq!(rows.len(), 3);
+        let radii: Vec<f32> = rows[0].previews.iter().map(|p| p.radius).collect();
+        let texts: Vec<f32> = rows[1].previews.iter().map(|p| p.text).collect();
+        let outlines: Vec<bool> = rows[2].previews.iter().map(|p| p.outline).collect();
+        assert_eq!(radii, vec![0.4, 1.0, 1.5]);
+        assert_eq!(texts, vec![0.92, 1.0, 1.12]);
+        assert_eq!(outlines, vec![false, true]);
+        assert!(rows.iter().flat_map(|r| &r.previews).all(|p| p.kind == PREVIEW_LOOK));
+        let palette_kinds: Vec<i32> = blocks(&ui)
+            .iter()
+            .filter(|b| b.row.kind == Kind::Themes)
+            .flat_map(|b| b.row.previews.iter().map(|p| p.kind))
+            .filter(|k| *k == PREVIEW_PALETTE)
+            .collect();
+        assert_eq!(palette_kinds.len(), 3 + crate::theme::PALETTES.len());
     }
 
     #[test]

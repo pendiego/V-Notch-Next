@@ -8,7 +8,7 @@ use super::canvas::shim::{RectF, Result};
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, text};
-use super::pill_layout::PRIMARY_DIP;
+use super::pill_layout::{PRIMARY_DIP, font_dip};
 use super::pill_width::PillContent;
 use crate::draw::{Anchor, Color, FitText, Weight};
 use crate::speech::{Live, LivePhase};
@@ -208,7 +208,7 @@ impl<'c> Frame<'c> {
     fn block<'a>(&self, label: &Label<'a>) -> FitText<'a> {
         FitText {
             weight: Weight::PillText,
-            ..text(label.text, label.size, label.color, self.cx)
+            ..text(label.text, font_dip(label.size), label.color, self.cx)
         }
     }
 

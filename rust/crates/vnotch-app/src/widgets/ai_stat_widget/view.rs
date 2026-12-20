@@ -19,6 +19,7 @@ use crate::easing::{APPLE_OUT, Anim, Motion};
 use crate::i18n;
 use crate::notch_ui::pages::svg::{glyph_view, split_fill_rule};
 use crate::slint_ui::generated::{FlowCell, StatAllowance, StatBar, StatData, StatLogo, StatText};
+use crate::theme;
 use crate::widgets::system_monitor_widget::Presence;
 use vnotch_core::ai_usage::AiUsageState;
 
@@ -210,11 +211,14 @@ impl AiStat {
         now_ms: f64,
     ) -> StatData {
         let model: &AiModel = input.model;
-        let m = Metrics {
-            compact: input.compact,
-            bar: model.appearance.bar_height,
-        };
         let expanded = expands(accounts, model);
+        let m = Metrics::new(
+            input.compact,
+            model.appearance.bar_height,
+            theme::look().text_scale,
+            accounts.len(),
+            expanded,
+        );
         let mut build = Build {
             stat: self,
             read: Read {
@@ -450,7 +454,7 @@ impl Build<'_> {
 
     /// The summary line: the plan and window (or the status) on the left, the weekly percent on the right.
     fn summary(&mut self, account: &Account<'_>, top: f32, opacity: f32) {
-        let center = top + Metrics::summary_line() / 2.0;
+        let center = top + self.m.summary_line() / 2.0;
         let size = self.m.summary_size();
         let line = summary_text(account, &self.read);
         let left = Label {

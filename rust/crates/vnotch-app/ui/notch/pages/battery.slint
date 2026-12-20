@@ -26,6 +26,8 @@ export global BatteryBridge {
     // Few rows share one wide column, centred from `first-top`.
     in property <bool> wide;
     in property <length> first-top: 44px;
+    in property <length> wide-height;
+    in property <length> wide-pitch;
     // The device lists have not answered yet: placeholder rows shimmer where the rows will be.
     in property <bool> loading;
     // A device list is still on its first read: a caption says the page is looking, whether or not rows show yet.
@@ -46,6 +48,29 @@ component Glyph inherits Path {
     commands: d;
 }
 
+component Badge inherits Rectangle {
+    in property <string> icon;
+    in property <int> tone;
+    in property <bool> is-pc;
+    in property <length> glyph: 14px;
+    in property <length> size: 26px;
+    property <color> ink: root.tone == 1 ? Midnight.ok : root.tone == 2 ? Midnight.danger : root.is-pc ? Midnight.ink : Midnight.ink2;
+    animate ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+    width: root.size;
+    height: root.size;
+    border-radius: self.height / 2;
+    background: root.tone == 1 ? Midnight.ok-soft : root.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+    animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+    Glyph {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.glyph;
+        height: self.width;
+        d: root.icon;
+        fill: root.ink;
+    }
+}
+
 // A placeholder shape (designs.here `Skeleton`): a well that a soft band of light crosses. Every bone takes the band
 // from the same `sweep` (window x), so it reads as one light passing over the page, not each bone on its own.
 component Bone inherits Rectangle {
@@ -60,154 +85,68 @@ component Bone inherits Rectangle {
     }
 }
 
-// A row's skeleton, on the geometry of `Row`: the badge, the name, the percentage and the bar.
 component BoneRow {
     in property <length> col-width;
     in property <length> name-width;
     in property <length> sweep;
-    Bone { x: 0px; y: 2px; width: 28px; height: 28px; sweep: root.sweep; }
-    Bone { x: 38px; y: 6px; width: root.name-width; height: 9px; sweep: root.sweep; }
-    Bone { x: root.col-width - 30px; y: 6px; width: 30px; height: 9px; sweep: root.sweep; }
-    Bone { x: 38px; y: 24px; width: root.col-width - 38px; height: 4px; sweep: root.sweep; }
+    width: root.col-width;
+    height: BatteryBridge.wide-height;
+    Rectangle {
+        width: root.col-width;
+        border-radius: Midnight.notch-card-radius;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
+    }
+    Bone { x: Midnight.sp-8; width: 26px; height: self.width; sweep: root.sweep; }
+    Bone { x: root.text-left; y: 8px; width: root.name-width; height: 9px; sweep: root.sweep; }
+    Bone { x: root.col-width - Midnight.sp-8 - 30px; y: 8px; width: 30px; height: 9px; sweep: root.sweep; }
+    Bone { x: root.text-left; y: root.height - 10px; width: root.col-width - root.text-left - Midnight.sp-8; height: Midnight.notch-track; sweep: root.sweep; }
+    property <length> text-left: Midnight.sp-8 + 26px + Midnight.sp-10;
 }
 
-// Board `battery_row`: a 28 DIP badge, name, state word, level glyph and percentage on one line, a 4 DIP bar below.
 component Row {
     in property <BatteryRowData> data;
     in property <length> col-width;
-    property <length> text-left: 38px;
-    property <length> text-width: col-width - text-left;
-    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+    property <length> row-height: 36px;
+    property <length> text-left: 44px;
+    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink2;
     animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
 
+    width: root.col-width;
+    height: root.row-height;
     Rectangle {
-        x: 0px;
-        y: 2px;
-        width: 28px;
-        height: 28px;
-        border-radius: Midnight.r-md;
-        background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
-        animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+        width: root.col-width;
+        height: root.row-height;
+        border-radius: Midnight.notch-card-radius;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
     }
-    Glyph {
-        x: 6px;
-        y: 8px;
-        width: 16px;
-        height: 16px;
-        d: data.device-icon;
-        fill: (data.tone == 1 || data.tone == 2) ? root.tone-ink : data.is-pc ? Midnight.ink : Midnight.ink2;
+    Badge {
+        x: Midnight.sp-8;
+        y: (root.height - self.height) / 2;
+        icon: data.device-icon;
+        tone: data.tone;
+        is-pc: data.is-pc;
     }
 
-    name := Text {
-        x: text-left;
-        y: 2px;
-        height: 18px;
-        width: min(self.preferred-width, text-width - 88px);
-        text: data.name;
-        font-size: Midnight.body;
-        font-weight: Midnight.regular;
-        color: data.is-pc ? Midnight.ink : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
-        overflow: elide;
-        vertical-alignment: top;
-    }
     percent := MFlowPercent {
-        x: col-width - 48px;
-        y: 2px;
+        x: col-width - Midnight.sp-8 - 48px;
+        y: 4px;
         width: 48px;
         height: 18px;
         value: data.pct;
         fallback: data.percent;
-        size: Midnight.label;
+        size: Midnight.notch-text;
         weight: Midnight.bold;
         ink: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
         align: right;
     }
-    property <length> glyph-left: percent.x + percent.width - percent.total - 8px - 16px;
+    property <length> glyph-left: percent.x + percent.width - percent.total - Midnight.sp-6 - 16px;
     Glyph {
-        x: glyph-left;
-        y: 2px;
-        width: 16px;
-        height: 16px;
-        d: data.level-icon;
-        fill: root.tone-ink;
-    }
-    // The state word, left out when it would not fit before the level glyph.
-    if data.state != "": Text {
-        property <length> at: name.x + name.width + 8px;
-        x: at;
-        y: 3px;
-        height: 18px;
-        width: self.preferred-width;
-        text: data.state;
-        font-size: Midnight.label;
-        font-weight: Midnight.bold;
-        color: root.tone-ink;
-        vertical-alignment: top;
-        visible: at + self.preferred-width + 8px <= glyph-left;
-    }
-
-    MProgress {
-        x: text-left;
-        y: 24px;
-        width: text-width;
-        value: max(0, data.fill);
-        animated: true;
-        fill: data.fill < 0 ? transparent : data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
-    }
-}
-
-// The wide layout's row (one to three devices share the page): a card with the badge, name, state, level and bar. A
-// lone device gets the hero card, with its percentage set large.
-component WideRow {
-    in property <BatteryRowData> data;
-    in property <bool> hero;
-    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
-    animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
-    property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
-    property <length> pad: hero ? Midnight.sp-16 : Midnight.sp-8;
-    property <length> badge: hero ? 44px : 26px;
-    property <length> text-left: pad + badge + Midnight.sp-10;
-
-    height: hero ? 84px : 38px;
-    Rectangle {
-        border-radius: root.hero ? Midnight.r-md : Midnight.r-ctl;
-        background: Midnight.s1;
-        border-width: Midnight.bw;
-        border-color: Midnight.hair;
-    }
-    Rectangle {
-        x: root.pad;
-        y: root.hero ? root.pad - 2px : 6px;
-        width: root.badge;
-        height: root.badge;
-        border-radius: self.height / 2;
-        background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
-        animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
-    }
-    Glyph {
-        x: root.pad + (root.badge - self.width) / 2;
-        y: (root.hero ? root.pad - 2px : 6px) + (root.badge - self.height) / 2;
-        width: root.hero ? 22px : 14px;
-        height: self.width;
-        d: data.device-icon;
-        fill: (data.tone == 1 || data.tone == 2) ? root.tone-ink : data.is-pc ? Midnight.ink : Midnight.ink2;
-    }
-    percent := MFlowPercent {
-        x: root.width - root.pad - self.width;
-        y: root.hero ? Midnight.sp-10 : 5px;
-        width: root.hero ? 140px : 48px;
-        height: root.hero ? 44px : 18px;
-        value: data.pct;
-        fallback: data.percent;
-        size: root.hero ? Midnight.display : Midnight.label;
-        weight: Midnight.bold;
-        ink: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
-        align: right;
-    }
-    property <length> glyph-left: percent.x + percent.width - percent.total - Midnight.sp-8 - 16px;
-    if !root.hero: Glyph {
-        x: glyph-left;
-        y: 6px;
+        x: root.glyph-left;
+        y: 5px;
         width: 16px;
         height: 16px;
         d: data.level-icon;
@@ -215,33 +154,120 @@ component WideRow {
     }
     name := Text {
         x: root.text-left;
-        y: root.hero ? (data.state != "" ? 20px : 27px) : 5px;
-        height: 18px;
+        y: 4px;
+        height: max(18px, self.font-size * 1.45);
+        width: min(self.preferred-width, root.glyph-left - root.text-left - Midnight.sp-8);
+        text: data.name;
+        font-size: Midnight.notch-text;
+        font-weight: Midnight.regular;
+        color: data.tone == 3 ? Midnight.ink2 : Midnight.ink;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    // The state word, left out when it would not fit before the level glyph.
+    if data.state != "": Text {
+        property <length> at: name.x + name.width + Midnight.sp-8;
+        x: at;
+        y: 5px;
+        height: max(16px, self.font-size * 1.45);
+        width: self.preferred-width;
+        text: data.state;
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.bold;
+        color: root.tone-ink;
+        vertical-alignment: top;
+        visible: at + self.preferred-width + Midnight.sp-8 <= root.glyph-left;
+    }
+
+    MProgress {
+        x: root.text-left;
+        y: 26px;
+        width: root.col-width - root.text-left - Midnight.sp-8;
+        height: Midnight.notch-track;
+        value: max(0, data.fill);
+        animated: true;
+        fill: data.fill < 0 ? transparent : data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
+    }
+}
+
+component WideRow {
+    in property <BatteryRowData> data;
+    in property <bool> hero;
+    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink2;
+    animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+    property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
+    property <length> pad: hero ? Midnight.sp-16 : Midnight.sp-8;
+    property <length> badge: hero ? 44px : 26px;
+    property <length> text-left: pad + badge + Midnight.sp-10;
+    property <length> content-height: 24px + Midnight.notch-track;
+    property <length> line-top: (root.height - root.content-height) / 2;
+
+    height: BatteryBridge.wide-height;
+    Rectangle {
+        border-radius: Midnight.notch-card-radius;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
+    }
+    Badge {
+        x: root.pad;
+        y: root.hero ? root.pad - 2px : (root.height - self.height) / 2;
+        size: root.badge;
+        glyph: root.hero ? 22px : 14px;
+        icon: data.device-icon;
+        tone: data.tone;
+        is-pc: data.is-pc;
+    }
+    percent := MFlowPercent {
+        x: root.width - root.pad - self.width;
+        y: root.hero ? Midnight.sp-10 : root.line-top;
+        width: root.hero ? 140px : 48px;
+        height: root.hero ? 44px : 18px;
+        value: data.pct;
+        fallback: data.percent;
+        size: root.hero ? Midnight.display : Midnight.notch-text;
+        weight: Midnight.bold;
+        ink: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
+        align: right;
+    }
+    property <length> glyph-left: percent.x + percent.width - percent.total - Midnight.sp-8 - 16px;
+    if !root.hero: Glyph {
+        x: root.glyph-left;
+        y: root.line-top + 1px;
+        width: 16px;
+        height: 16px;
+        d: data.level-icon;
+        fill: root.tone-ink;
+    }
+    name := Text {
+        x: root.text-left;
+        y: (root.hero ? (data.state != "" ? 20px : 27px) : root.line-top) - (self.height - 18px) / 2;
+        height: max(18px, self.font-size * 1.45);
         width: min(self.preferred-width, (root.hero ? (percent.x + percent.width - percent.total) - Midnight.sp-12 : glyph-left - Midnight.sp-12 - (state.preferred-width > 0px ? state.preferred-width + Midnight.sp-8 : 0px)) - root.text-left);
         text: data.name;
-        font-size: root.hero ? Midnight.title-sm : Midnight.body;
-        font-weight: root.hero ? Midnight.semibold : Midnight.regular;
-        color: data.is-pc ? Midnight.ink : data.tone == 3 ? Midnight.ink3 : Midnight.ink2;
+        font-size: root.hero ? Midnight.notch-title : Midnight.notch-text;
+        font-weight: root.hero ? Midnight.bold : Midnight.regular;
+        color: data.tone == 3 ? Midnight.ink2 : Midnight.ink;
         overflow: elide;
         vertical-alignment: top;
     }
     state := Text {
         x: root.hero ? root.text-left : name.x + name.width + Midnight.sp-8;
-        y: root.hero ? 40px : 6px;
-        height: 16px;
+        y: root.hero ? 40px : root.line-top + 1px;
+        height: max(16px, self.font-size * 1.45);
         width: min(self.preferred-width, (root.hero ? (percent.x + percent.width - percent.total) - Midnight.sp-12 : glyph-left - Midnight.sp-8) - self.x);
         text: data.state;
         overflow: elide;
-        font-size: Midnight.label;
+        font-size: Midnight.notch-meta;
         font-weight: Midnight.bold;
         color: root.tone-ink;
         vertical-alignment: top;
     }
     MProgress {
         x: root.hero ? root.pad : root.text-left;
-        y: root.hero ? root.height - root.pad - 2px : 28px;
+        y: root.hero ? root.height - root.pad - 2px : root.line-top + 23px;
         width: root.hero ? root.width - 2 * root.pad : root.width - root.text-left - root.pad;
-        height: root.hero ? 6px : 4px;
+        height: Midnight.notch-track;
         value: max(0, data.fill);
         animated: true;
         fill: data.fill < 0 ? transparent : root.bar-ink;
@@ -271,9 +297,9 @@ export component BatteryPage {
         for r[i] in BatteryBridge.rows: MReveal {
             order: i;
             x: 24px;
-            y: BatteryBridge.first-top + i * 42px;
+            y: BatteryBridge.first-top + i * BatteryBridge.wide-pitch;
             width: 432px;
-            height: BatteryBridge.rows.length == 1 ? 84px : 38px;
+            height: BatteryBridge.wide-height;
             WideRow {
                 width: 100%;
                 data: r;
@@ -284,13 +310,13 @@ export component BatteryPage {
     if !BatteryBridge.wide: Rectangle {
         for r[i] in BatteryBridge.rows: MReveal {
             order: mod(i, 3);
-            x: i < 3 ? Midnight.pad : 248px;
-            y: BatteryBridge.first-top + mod(i, 3) * 42px;
-            width: 212px;
-            height: 32px;
+            x: i < 3 ? 24px : 248px;
+            y: BatteryBridge.first-top + mod(i, 3) * 40px;
+            width: 208px;
+            height: 36px;
             Row {
                 data: r;
-                col-width: 212px;
+                col-width: 208px;
             }
         }
     }
@@ -301,7 +327,7 @@ export component BatteryPage {
     if BatteryBridge.loading && BatteryBridge.rows.length == 0: Rectangle {
         for w[i] in [150px, 210px, 120px]: BoneRow {
             x: 24px;
-            y: BatteryBridge.first-top + i * 42px;
+            y: BatteryBridge.first-top + i * BatteryBridge.wide-pitch;
             col-width: 432px;
             name-width: w;
             sweep: root.sweep;
@@ -327,9 +353,9 @@ export component BatteryPage {
     if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Text {
         y: 142px;
         width: root.width;
-        height: 18px;
+        height: max(18px, self.font-size * 1.45);
         text: BatteryBridge.empty-text;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
         color: Midnight.ink2;
         horizontal-alignment: center;
@@ -339,22 +365,22 @@ export component BatteryPage {
         x: 36px;
         y: 164px;
         width: 240px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: BatteryBridge.searching-text;
-        font-size: Midnight.caption;
+        font-size: Midnight.notch-meta;
         font-weight: Midnight.regular;
-        color: Midnight.ink3;
+        color: Midnight.ink2;
         vertical-alignment: top;
     }
     if BatteryBridge.mark != "": Text {
         x: root.width - 120px;
         y: 166px;
         width: 100px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: BatteryBridge.mark;
-        font-size: Midnight.caption;
+        font-size: Midnight.notch-meta;
         font-weight: Midnight.regular;
-        color: Midnight.ink3;
+        color: Midnight.ink2;
         horizontal-alignment: right;
         vertical-alignment: top;
     }

@@ -358,7 +358,7 @@ impl Overlays {
         self.expanded = rt.is_expanded();
         self.debug
             .set_enabled(input.cfg.enable_debug_mode || self.forced_debug);
-        self.volume.tick(now, &self.source);
+        self.volume.tick(now);
         let step = self.banner_step(rt, input, now);
         apply_step(rt, step);
         rt.set_banner_offset(self.banners.shell_offset(now));
@@ -705,6 +705,7 @@ impl Overlays {
                 Some(self.banners.present(
                     crate::banner::Card {
                         shape,
+                        look: crate::theme::look(),
                         content: crate::banner::Content::Agent(card),
                         action: None,
                         dismiss_ms: 0,
@@ -777,7 +778,7 @@ impl Overlays {
     /// capture result opens), an agent card's button answers its request.
     pub(super) fn release(&mut self, rt: &mut Runtime, point: (f64, f64), local: (f64, f64)) {
         let now = self.now();
-        let hit = self.banners.agent_hit(local);
+        let hit = self.banners.agent_click(point, local);
         let step = self.banners.pointer_up(point, now);
         let step = if let Some((id, action)) = hit {
             if agents::press(id, action) {

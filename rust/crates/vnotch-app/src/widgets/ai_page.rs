@@ -146,28 +146,37 @@ struct Spot {
     top: f32,
 }
 
+fn pane_frames(count: usize) -> Vec<(f32, f32)> {
+    match count {
+        0 => Vec::new(),
+        1 => vec![(PANE_LEFT_ONE, PANE_WIDTH_ONE)],
+        2 => PANE_LEFTS_TWO
+            .iter()
+            .map(|&left| (left, PANE_WIDTH_TWO))
+            .collect(),
+        3 => PANE_LEFTS_THREE
+            .iter()
+            .map(|&left| (left, PANE_WIDTH_THREE))
+            .collect(),
+        4 => PANE_LEFTS_FOUR
+            .iter()
+            .map(|&left| (left, PANE_WIDTH_FOUR))
+            .collect(),
+        n => {
+            let right = PANE_LEFTS_FOUR[3] + PANE_WIDTH_FOUR;
+            let gap = 10.0;
+            let width = (right - PANE_LEFT_ONE - gap * (n - 1) as f32) / n as f32;
+            (0..n)
+                .map(|i| (PANE_LEFT_ONE + i as f32 * (width + gap), width))
+                .collect()
+        }
+    }
+}
+
 /// The panes of the page for `model` at `now` (.NET ticks), one per shown provider.
 pub(crate) fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
     let shown = shown_providers(model);
-    let frames: &[(f32, f32)] = match shown.len() {
-        1 => &[(PANE_LEFT_ONE, PANE_WIDTH_ONE)],
-        2 => &[
-            (PANE_LEFTS_TWO[0], PANE_WIDTH_TWO),
-            (PANE_LEFTS_TWO[1], PANE_WIDTH_TWO),
-        ],
-        3 => &[
-            (PANE_LEFTS_THREE[0], PANE_WIDTH_THREE),
-            (PANE_LEFTS_THREE[1], PANE_WIDTH_THREE),
-            (PANE_LEFTS_THREE[2], PANE_WIDTH_THREE),
-        ],
-        4 => &[
-            (PANE_LEFTS_FOUR[0], PANE_WIDTH_FOUR),
-            (PANE_LEFTS_FOUR[1], PANE_WIDTH_FOUR),
-            (PANE_LEFTS_FOUR[2], PANE_WIDTH_FOUR),
-            (PANE_LEFTS_FOUR[3], PANE_WIDTH_FOUR),
-        ],
-        _ => &[],
-    };
+    let frames = pane_frames(shown.len());
     let ctx = Ctx {
         appearance: &model.appearance,
         setup: &model.claude_setup,
@@ -177,7 +186,7 @@ pub(crate) fn layout(model: &AiModel, now: i64) -> Vec<PaneLayout> {
     };
     shown
         .iter()
-        .zip(frames)
+        .zip(&frames)
         .map(|(&(usage, rgb, logo), &(left, width))| {
             let slot = Slot {
                 usage,
@@ -358,7 +367,7 @@ fn quota_body(pane: &mut PaneLayout, source: &QuotaSource<'_>, ctx: &Ctx<'_>) {
 /// The status text and the action button of a pane without quota rows.
 fn empty_body(pane: &mut PaneLayout, status: String, left: f32, width: f32) {
     let lines = wrapped_lines(&status, width);
-    let button_top = BODY_TOP + lines * STATUS_LINE + BUTTON_GAP;
+    let button_top = BODY_TOP + lines * STATUS_LINE * crate::theme::look().text_scale + BUTTON_GAP;
     pane.button = Some(Rect {
         left,
         top: button_top,
@@ -567,7 +576,8 @@ fn capitalized(text: &str) -> String {
 
 /// Lines a status text wraps to at `width`, estimated from its length (at least one).
 pub(crate) fn wrapped_lines(status: &str, width: f32) -> f32 {
-    let per_line = (width / (STATUS_SIZE * CHARS_PER_EM)).max(1.0);
+    let size = STATUS_SIZE * crate::theme::look().text_scale;
+    let per_line = (width / (size * CHARS_PER_EM)).max(1.0);
     (status.chars().count() as f32 / per_line).ceil().max(1.0)
 }
 

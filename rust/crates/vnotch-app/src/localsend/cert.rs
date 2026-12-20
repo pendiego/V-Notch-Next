@@ -71,17 +71,17 @@ fn create(dir: &Path) {
     }
     // Written beside the final name and renamed once the fingerprint is known, so a reader never sees half a record.
     let pfx = dir.join("localsend-client.pfx.tmp");
+    let pfx_arg = ps_path(&pfx);
     // The certificate is created in the user's store only to export it, then removed again.
     let script = format!(
         "$ErrorActionPreference='Stop';\
          $c=New-SelfSignedCertificate -Subject 'CN=LocalSend User' -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 \
          -KeyExportPolicy Exportable -CertStoreLocation Cert:\\CurrentUser\\My -NotAfter (Get-Date).AddYears(10);\
          try{{$p=ConvertTo-SecureString -String '{PFX_PASSWORD}' -AsPlainText -Force;\
-         Export-PfxCertificate -Cert $c -FilePath '{}' -Password $p|Out-Null;\
+         Export-PfxCertificate -Cert $c -FilePath '{pfx_arg}' -Password $p|Out-Null;\
          $h=[Security.Cryptography.SHA256]::Create().ComputeHash($c.RawData);\
          [BitConverter]::ToString($h).Replace('-','').ToLower()}}\
-         finally{{Remove-Item (\"Cert:\\CurrentUser\\My\\\" + $c.Thumbprint) -Force}}",
-        pfx.display()
+         finally{{Remove-Item (\"Cert:\\CurrentUser\\My\\\" + $c.Thumbprint) -Force}}"
     );
     let out = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -113,6 +113,12 @@ fn create(dir: &Path) {
 #[cfg(not(windows))]
 fn create(_: &Path) {}
 
+/// A path inside a PowerShell single-quoted string: a quote is doubled.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn ps_path(path: &Path) -> String {
+    path.display().to_string().replace('\'', "''")
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -142,5 +148,14 @@ mod tests {
         });
         assert_eq!(made.load(Ordering::SeqCst), 1);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_quote_in_the_profile_path_is_doubled_for_powershell() {
+        let path = Path::new(r"C:\Users\O'Brien\AppData\Local\V-Notch\localsend-client.pfx");
+        assert_eq!(
+            ps_path(path),
+            r"C:\Users\O''Brien\AppData\Local\V-Notch\localsend-client.pfx"
+        );
     }
 }

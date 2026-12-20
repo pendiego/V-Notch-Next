@@ -32,20 +32,20 @@ const LOADING_POLL: Duration = Duration::from_millis(100);
 /// Where the first row starts (board `ROW_Y[0]`, under the nav row), and the bottom of the content area.
 const TOP: f32 = 44.0;
 const CONTENT_BOTTOM: f32 = 180.0;
-/// One row's height and the pitch between rows.
-const ROW_H: f32 = 38.0;
-/// The height of the hero card a lone device gets.
-const HERO_H: f32 = 84.0;
-const ROW_PITCH: f32 = 42.0;
+const ROW_GAP: f32 = 4.0;
+
+fn wide_height(count: usize) -> f32 {
+    match count {
+        1 => 84.0,
+        2 => 52.0,
+        _ => 38.0,
+    }
+}
 
 /// The first row's top for a short list: the rows centred in the content area, as a single wide column.
 #[allow(clippy::cast_precision_loss, reason = "at most three rows")]
 fn centred_top(count: usize) -> f32 {
-    let block = if count == 1 {
-        HERO_H
-    } else {
-        count.saturating_sub(1) as f32 * ROW_PITCH + ROW_H
-    };
+    let block = count as f32 * wide_height(count) + count.saturating_sub(1) as f32 * ROW_GAP;
     TOP + ((CONTENT_BOTTOM - TOP) - block).max(0.0) / 2.0
 }
 
@@ -200,6 +200,9 @@ impl NotchPage for Battery {
             bridge.set_loading(self.loading);
             bridge.set_searching(self.searching);
             bridge.set_searching_text(i18n::tr("batteryHub.searching").into());
+            let row_height = wide_height(if self.loading { 3 } else { self.rows.len() });
+            bridge.set_wide_height(row_height);
+            bridge.set_wide_pitch(row_height + ROW_GAP);
             bridge.set_first_top(if self.loading {
                 centred_top(3)
             } else if wide && self.searching && self.rows.len() == PER_COLUMN {
@@ -350,6 +353,7 @@ mod tests {
     #[test]
     fn a_short_list_is_centred_in_the_content_area() {
         assert!((centred_top(3) - 51.0).abs() < f32::EPSILON);
+        assert!((centred_top(2) - 58.0).abs() < f32::EPSILON);
         assert!((centred_top(1) - (44.0 + (136.0 - 84.0) / 2.0)).abs() < f32::EPSILON);
     }
 }

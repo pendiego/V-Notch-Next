@@ -273,9 +273,16 @@ struct View {
     reason = "one pass: group by day, paginate, lay out the shown page"
 )]
 /// Cuts the snapshot into pages and returns page `nav.page` (or the first page that still has something to come).
-fn build(snap: &Snapshot, nav: NavState, now: Timestamp, look: Look) -> (View, usize, usize) {
+fn build(
+    snap: &Snapshot,
+    nav: NavState,
+    now: Timestamp,
+    days: i32,
+    look: Look,
+) -> (View, usize, usize) {
     let tz = TimeZone::system();
     let today = now.to_zoned(tz.clone()).date();
+    let (_, window_end) = crate::calendar_feed::window(now, days, &tz);
     let tomorrow = today.checked_add(Span::new().days(1)).unwrap_or(today);
     let viewed_first = nav
         .month
@@ -295,7 +302,11 @@ fn build(snap: &Snapshot, nav: NavState, now: Timestamp, look: Look) -> (View, u
                 .start_of_day()
                 .map_or(now, |z| z.timestamp());
             let mut days: Vec<(Date, Vec<&Event>)> = Vec::new();
-            for event in snap.events.iter().filter(|e| e.occ.end > midnight) {
+            for event in snap
+                .events
+                .iter()
+                .filter(|e| e.occ.end > midnight && e.occ.start < window_end)
+            {
                 let date = day_of(event, today, &tz);
                 match days.last_mut() {
                     Some((day, list)) if *day == date => list.push(event),
@@ -563,7 +574,7 @@ impl Default for Calendar {
             .ok()
             .and_then(|kind| sample(&kind));
         Self {
-            feed: CalendarFeed::start(false),
+            feed: crate::calendar_feed::shared(),
             key: String::new(),
             nav: Rc::new(Cell::new(NavState::default())),
             current: Rc::new(Cell::new(0)),
@@ -688,11 +699,11 @@ impl NotchPage for Calendar {
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
-        self.feed.set_wanted(shown && self.sample.is_none());
+        crate::calendar_feed::set_page_shown(shown && self.sample.is_none());
         if shown {
             self.nav.set(NavState::default());
-            self.feed.set_month(None);
         }
+        self.feed.set_month(None);
     }
 
     #[allow(clippy::too_many_lines, reason = "one push of every bridge property")]
@@ -704,17 +715,11 @@ impl NotchPage for Calendar {
             self.feed.nudge();
         }
         let snap = self.sample.clone().unwrap_or_else(|| self.feed.snapshot());
-        crate::calendar_feed::set_join_windows(
-            snap.events
-                .iter()
-                .filter(|event| event.occ.join_url.is_some())
-                .map(|event| (event.occ.start.as_second() - JOIN_LEAD_SECS, event.occ.end.as_second()))
-                .collect(),
-        );
         let (view, current, count) = build(
             &snap,
             self.nav.get(),
             Timestamp::now(),
+            cfg.calendar_days,
             Look {
                 h24: cfg.pill_clock_24h,
                 hide_titles: cfg.calendar_hide_titles,
@@ -924,6 +929,7 @@ mod tests {
                 page: None,
             },
             now,
+            7,
             look,
         );
         assert!(view.can_go_today);
@@ -942,11 +948,60 @@ mod tests {
                 page: None,
             },
             now,
+            7,
             look,
         );
         assert!(empty_view.can_go_today);
         assert!(empty_view.rows.is_empty());
         assert_eq!(empty_view.message, "calendar.empty");
+    }
+
+    #[test]
+    fn upcoming_list_stops_at_the_day_window() {
+        let tz = TimeZone::system();
+        let now = Timestamp::now();
+        let (_, window_end) = crate::calendar_feed::window(now, 1, &tz);
+        let event = |title: &str, start: Timestamp, end: Timestamp| Event {
+            occ: Occurrence {
+                uid: title.into(),
+                title: title.into(),
+                location: String::new(),
+                start,
+                end,
+                all_day: false,
+                kind: EntryKind::Event,
+                join_url: None,
+            },
+            source: 0,
+        };
+        let snap = Snapshot {
+            events: vec![
+                event(
+                    "Inside",
+                    now,
+                    Timestamp::from_second(now.as_second() + 3600).unwrap(),
+                ),
+                event(
+                    "Browsed month",
+                    Timestamp::from_second(window_end.as_second() + 3600).unwrap(),
+                    Timestamp::from_second(window_end.as_second() + 7200).unwrap(),
+                ),
+            ],
+            state: FeedState::Ok,
+        };
+        let (view, _, _) = build(
+            &snap,
+            NavState::default(),
+            now,
+            1,
+            Look {
+                h24: true,
+                hide_titles: false,
+            },
+        );
+        let titles: Vec<&str> = view.rows.iter().map(|row| row.title.as_str()).collect();
+        assert!(titles.contains(&"Inside"));
+        assert!(!titles.contains(&"Browsed month"));
     }
 
     #[test]

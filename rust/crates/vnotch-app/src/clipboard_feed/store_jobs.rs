@@ -309,9 +309,7 @@ fn handle_write(ctx: &Ctx<'_>, job: Job) {
             import(ctx, *capture, mode);
         }
         Job::ImportDrop { payload, category } => import_drop(ctx, *payload, category),
-        Job::Release(paths) => {
-            let _ = ctx.host.export_batch(EXPORT_RELEASE, &[], &paths);
-        }
+        Job::Release(paths) => release(ctx.host, &paths),
         Job::TrimCaches => {
             let _ = ctx.host.update_abi(abi(OP_TRIM_CACHES, EntryId::default()));
         }

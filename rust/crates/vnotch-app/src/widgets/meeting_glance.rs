@@ -178,9 +178,10 @@ pub fn draw_meeting_glance(cx: &dyn Canvas, area: RectF, _still: bool) -> Result
     }
     let elapsed = format_elapsed(elapsed_ms());
     let ink: Color = theme::ink();
+    let size = super::pill_layout::font_dip(super::pill_layout::PRIMARY_DIP);
     let block = FitText {
         weight: Weight::PillText,
-        ..text(&elapsed, super::pill_layout::PRIMARY_DIP, ink, cx)
+        ..text(&elapsed, size, ink, cx)
     };
     let max_room = width - TEXT_X - 12.70;
     if cx.text_width(&block).is_ok_and(|w| w / scale <= max_room) {
@@ -189,7 +190,7 @@ pub fn draw_meeting_glance(cx: &dyn Canvas, area: RectF, _still: bool) -> Result
         let short = format_elapsed(elapsed_ms() % 3_600_000);
         let block = FitText {
             weight: Weight::PillText,
-            ..text(&short, super::pill_layout::PRIMARY_DIP, ink, cx)
+            ..text(&short, size, ink, cx)
         };
         cx.text_anchored(&block, at((TEXT_X, mid)), Anchor::Left)?;
     }

@@ -252,11 +252,10 @@ fn start_send(phone: &Phone, items: Vec<localsend::Item>, label: String) {
     }
 }
 
-/// Sends the clipboard's files, or else its text.
 fn send_clipboard(phone: &Phone) {
     if let Some(files) = crate::clipboard_win32::current_files().filter(|f| !f.is_empty()) {
         let paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
-        start_send(phone, localsend::items(&files, None), files_label(&paths));
+        send_paths_off_thread(phone.clone(), paths);
     } else if let Some(text) = crate::clipboard_win32::plain_text().filter(|t| !t.is_empty()) {
         start_send(
             phone,
@@ -269,11 +268,20 @@ fn send_clipboard(phone: &Phone) {
 }
 
 fn send_paths(phone: &Phone, paths: &[PathBuf]) {
-    start_send(
-        phone,
-        localsend::items_from_paths(paths),
-        files_label(paths),
-    );
+    let exports: Vec<String> = paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    start_send(phone, localsend::items(&exports, None), files_label(paths));
+}
+
+fn send_paths_off_thread(phone: Phone, paths: Vec<PathBuf>) {
+    let spawned = std::thread::Builder::new()
+        .name("localsend-send".to_owned())
+        .spawn(move || send_paths(&phone, &paths));
+    if let Err(e) = spawned {
+        crate::log::error("LOCALSEND", &e.to_string());
+    }
 }
 
 /// Asks for files on a thread of its own, so the notch keeps ticking, and sends them to `phone`.
@@ -283,7 +291,11 @@ fn choose_files(phone: Phone) {
         .spawn(move || {
             let paths = pick_files(&i18n::tr("localsend.chooseTitle"));
             if !paths.is_empty() {
-                send_paths(&phone, &paths);
+                start_send(
+                    &phone,
+                    localsend::items_from_paths(&paths),
+                    files_label(&paths),
+                );
             }
         });
     if let Err(e) = spawned {
@@ -628,7 +640,7 @@ impl NotchPage for LocalSend {
             let drops: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
             let phone = self.shared.borrow().phones.iter().find(|p| p.id == id).cloned();
             match phone {
-                Some(phone) => send_paths(&phone, &drops),
+                Some(phone) => send_paths_off_thread(phone, drops),
                 None => set_notice(i18n::tr("localsend.pickDevice")),
             }
             self.dirty.set(true);

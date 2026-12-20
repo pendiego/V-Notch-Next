@@ -131,27 +131,6 @@ component Glyph {
     }
 }
 
-// A rounded rectangle with a one-DIP border drawn inside its bounds, over whatever is behind it.
-component Bordered {
-    in property <color> fill;
-    in property <length> radius;
-    Rectangle {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
-        border-radius: root.radius - Midnight.bw;
-        background: root.fill;
-    }
-    Rectangle {
-        width: parent.width;
-        height: parent.height;
-        border-radius: root.radius;
-        border-width: Midnight.bw;
-        border-color: Midnight.hair;
-    }
-}
-
 // The device field at the right of a row (board `Field/Device`), centred on the row.
 component Pill {
     in property <AudioRowData> rd;
@@ -160,7 +139,7 @@ component Pill {
     width: 172px;
     height: 28px;
     Rectangle {
-        border-radius: Midnight.r-sm;
+        border-radius: Midnight.notch-control-radius;
         background: rd.pill-hovered && rd.pill-interactive ? Midnight.s3 : Midnight.s2;
     }
     if rd.kind < 2: FitPath {
@@ -187,7 +166,8 @@ component Pill {
         width: 118px;
         height: 20px;
         text: rd.pill-label;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
+        font-weight: Midnight.regular;
         color: rd.pill-interactive ? Midnight.ink : Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
@@ -213,8 +193,8 @@ component RowView {
     in property <AudioRowData> rd;
     // Page y of the panel's top; the row sits at `rd.y` in page coordinates.
     in property <length> origin;
-    property <length> bar: 4px * (1 + 0.75 * rd.hover);
-    property <length> knob: 7px * (1 + 0.18 * rd.hover);
+    property <length> bar: Midnight.notch-track * (1 + 0.75 * rd.hover);
+    property <length> knob: Midnight.notch-knob * 0.5 * (1 + 0.18 * rd.hover);
     x: 0;
     y: rd.y - origin;
     width: 620px;
@@ -254,7 +234,8 @@ component RowView {
             width: rd.label-max;
             height: 20px;
             text: rd.label;
-            font-size: Midnight.body;
+            font-size: Midnight.notch-text;
+            font-weight: Midnight.regular;
             color: Midnight.ink;
             overflow: elide;
             vertical-alignment: center;
@@ -272,7 +253,7 @@ glyph: rd.muted ? "M53.92 34.62a8 8 0 1 0-11.84 10.76L73.55 80H32a16 16 0 0 0-16
             y: -bar / 2;
             width: 160px;
             height: bar;
-            border-radius: bar / 2;
+            border-radius: self.height / 2;
             background: Midnight.track;
         }
         Rectangle {
@@ -280,7 +261,7 @@ glyph: rd.muted ? "M53.92 34.62a8 8 0 1 0-11.84 10.76L73.55 80H32a16 16 0 0 0-16
             y: -bar / 2;
             width: rd.fill-w;
             height: bar;
-            border-radius: bar / 2;
+            border-radius: self.height / 2;
             background: Midnight.accent;
         }
         Rectangle {
@@ -298,7 +279,8 @@ glyph: rd.muted ? "M53.92 34.62a8 8 0 1 0-11.84 10.76L73.55 80H32a16 16 0 0 0-16
             height: 20px;
             value: rd.pct;
             fallback: rd.percent;
-            size: Midnight.body;
+            size: Midnight.notch-text;
+            weight: Midnight.bold;
             ink: Midnight.ink;
             align: right;
         }
@@ -346,11 +328,11 @@ component Header {
     }
     Text {
         x: 36px;
-        y: -10px;
+        y: -10px - (self.height - 20px) / 2;
         width: 200px;
-        height: 20px;
+        height: max(20px, self.font-size * 1.45);
         text: data.title;
-        font-size: Midnight.title;
+        font-size: Midnight.notch-title;
         font-weight: Midnight.bold;
         color: Midnight.ink;
         vertical-alignment: center;
@@ -362,8 +344,9 @@ component Header {
         width: 120px;
         height: 20px;
         text: data.device;
-        font-size: Midnight.caption;
-        color: Midnight.ink3;
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
         opacity: data.open;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -375,8 +358,9 @@ component Header {
         width: 120px;
         height: 20px;
         text: data.volume;
-        font-size: Midnight.caption;
-        color: Midnight.ink3;
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
         opacity: data.open;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -399,7 +383,7 @@ component Loading {
     measure := Text {
         visible: false;
         text: label;
-        font-size: Midnight.ui;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.bold;
     }
     property <length> text-w: measure.preferred-width;
@@ -442,7 +426,7 @@ component Loading {
             width: text-w;
             height: 20px;
             text: label;
-            font-size: Midnight.ui;
+            font-size: Midnight.notch-text;
             font-weight: Midnight.bold;
             color: Midnight.ink.with-alpha((105 + 140 * parent.t) / 255);
             vertical-alignment: center;
@@ -474,13 +458,15 @@ component Menu {
         border-radius: 9px + spread;
         background: Colors.black.with-alpha(0.5 / 6 * (1 - (5 - step) / 6));
     }
-    Bordered {
+    Rectangle {
         x: 428px;
         y: y0;
         width: 172px;
         height: menu-h;
-        fill: Midnight.s2;
-        radius: Midnight.r-md;
+        border-radius: Midnight.notch-card-radius;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
     }
     for item[i] in items: Rectangle {
         x: 428px;
@@ -492,16 +478,17 @@ component Menu {
             y: 1px;
             width: 162px;
             height: 30px;
-            border-radius: Midnight.r-xs;
-            background: Midnight.s3;
+            border-radius: Midnight.notch-control-radius;
+            background: Midnight.accent-soft;
         }
         Text {
             x: 13px;
             width: 126px;
             height: 32px;
             text: item.name;
-            font-size: Midnight.body;
-            color: Midnight.ink;
+            font-size: Midnight.notch-text;
+            font-weight: Midnight.regular;
+            color: item.current || item.hovered ? Midnight.accent-ink : Midnight.ink;
             overflow: elide;
             vertical-alignment: center;
         }

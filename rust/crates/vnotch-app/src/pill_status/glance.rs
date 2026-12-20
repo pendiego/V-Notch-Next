@@ -10,7 +10,7 @@ use crate::icons::Viewbox;
 use crate::theme;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::pill_layout::{
-    GAP_DIP, SECONDARY_DIP, clock_chars, left_edge, mid_y, room_before_clock,
+    GAP_DIP, SECONDARY_DIP, clock_chars, font_dip, left_edge, mid_y, room_before_clock,
 };
 
 /// Side of the icon glyph, in DIPs.
@@ -53,10 +53,11 @@ pub fn draw(cx: &dyn Canvas, area: RectF, chip: &Chip) -> Result<()> {
         Chip::Vpn { .. } => icon(cx, LOCK, glyph_x, mid)?,
     }
     let text = label(chip);
+    let size = font_dip(SECONDARY_DIP) * s;
     let block = FitText {
         text: &text,
-        size: SECONDARY_DIP * s,
-        line_height: SECONDARY_DIP * 1.3 * s,
+        size,
+        line_height: size * 1.3,
         weight: Weight::Bold,
         color: INK,
         centered: false,

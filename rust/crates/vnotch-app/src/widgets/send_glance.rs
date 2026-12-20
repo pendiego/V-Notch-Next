@@ -9,7 +9,7 @@
 use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result, Vector2};
 
 use super::canvas::Canvas;
-use super::pill_layout::{INSET_DIP, mid_y};
+use super::pill_layout::{INSET_DIP, font_dip, mid_y};
 use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
 use crate::localsend::{SendPill, SendState};
 use crate::{i18n, icon_data, theme};
@@ -258,7 +258,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
 }
 
 fn caption(text: &str, s: f32) -> FitText<'_> {
-    line(text, CAPTION_DIP * s, theme::ink_dim())
+    line(text, font_dip(CAPTION_DIP) * s, theme::ink_dim())
 }
 
 fn line(text: &str, size: f32, color: Color) -> FitText<'_> {
@@ -274,7 +274,7 @@ fn line(text: &str, size: f32, color: Color) -> FitText<'_> {
 
 /// Body text from `origin`, elided to `room` pixels.
 fn body(cx: &dyn Canvas, value: &str, origin: (f32, f32), room: f32) -> Result<()> {
-    let block = line(value, BODY_DIP * cx.scale(), theme::ink());
+    let block = line(value, font_dip(BODY_DIP) * cx.scale(), theme::ink());
     text(cx, &block, origin, (Anchor::Left, Some(room.max(0.0)))).map(|_| ())
 }
 

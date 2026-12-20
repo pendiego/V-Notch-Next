@@ -22,7 +22,7 @@ use vnotch_core::platform::{
 use crate::app_icon::RgbaIcon;
 use crate::banner_layout::{self as layout, Measure, NoticeBox, QuotaBox};
 use crate::easing::{self, Anim, Ease, Motion};
-use crate::{ai_feed, i18n};
+use crate::{ai_feed, i18n, theme};
 
 /// `NotificationFeedbackMs`.
 const FEEDBACK_MS: f64 = 90.0;
@@ -223,6 +223,7 @@ pub struct Card {
     pub content: Content,
     /// Notch shape.
     pub shape: Shape,
+    pub look: theme::Look,
     /// Dismiss time when the card auto-dismisses.
     pub dismiss_ms: i32,
     /// The card leaves on its own after `dismiss_ms`.
@@ -690,6 +691,7 @@ impl Banners {
             }
             let reshaped = c.card.shape != card.shape;
             c.card.shape = card.shape;
+            c.card.look = theme::look();
             c.card.content = Content::Agent(card);
             if !reshaped {
                 return Some(Step::Idle);
@@ -707,6 +709,7 @@ impl Banners {
     fn agent_card(card: AgentCard) -> Card {
         Card {
             shape: card.shape,
+            look: theme::look(),
             content: Content::Agent(card),
             action: None,
             dismiss_ms: 0,
@@ -737,6 +740,23 @@ impl Banners {
             .map(|b| (card.ask_id, b.action))
     }
 
+    /// The button an agent card press answers: only when the press and release hit the same button and the
+    /// pointer never dragged. `point` is the release in window DIPs, `local` the same point from the card's corner.
+    #[must_use]
+    pub fn agent_click(&self, point: (f64, f64), local: (f64, f64)) -> Option<(u64, Action)> {
+        let c = self.current.as_ref().filter(|c| !c.exiting)?;
+        let pointer = c.pointer?;
+        if pointer.drag.is_dragging {
+            return None;
+        }
+        let press_local = (
+            local.0 - (point.0 - pointer.origin.0),
+            local.1 - (point.1 - pointer.origin.1),
+        );
+        let released = self.agent_hit(local)?;
+        (self.agent_hit(press_local) == Some(released)).then_some(released)
+    }
+
     /// Leaves the agent ask card once its request is answered. Returns the outline step.
     pub fn close_agent(&mut self, now_ms: f64) -> Step {
         if self.agent_card_showing() {
@@ -757,6 +777,7 @@ impl Banners {
                 .resets_at_unix_sec
                 .is_none_or(|reset| reset > reset_after)
         });
+        dedupe_alerts(&mut self.pending_alerts);
         if self.pending_alerts.is_empty() {
             return Step::Idle;
         }
@@ -1078,27 +1099,37 @@ fn eq_ignore_case(a: &str, b: &str) -> bool {
 /// arrival order of each provider.
 #[must_use]
 pub fn quota_card(alerts: &[AiQuotaAlert], geometry: Geometry, measure: &dyn Measure) -> Card {
+    let look = theme::look();
     let rows = quota_rows(alerts);
     let context = i18n::tr("aiUsage.remaining");
     let width = QUOTA_MIN_WIDTH.max(geometry.collapsed_width);
     let headers: Vec<bool> = rows.iter().map(|r| r.header).collect();
-    let layout = layout::quota_box(measure, width, &headers, &context);
+    let layout = layout::quota_box(
+        measure,
+        width,
+        &headers,
+        &context,
+        f64::from(look.text_scale),
+    );
     let content_top = if geometry.dynamic_island {
         8.0
     } else {
         (geometry.collapsed_height - 6.0).max(14.0)
     };
+    let height = layout::quota_height(geometry.collapsed_height, content_top, &layout);
+    let radius = if geometry.dynamic_island {
+        QUOTA_ISLAND_RADIUS
+    } else {
+        geometry.radius_collapsed
+    };
     Card {
         shape: Shape {
             width,
-            height: layout::quota_height(geometry.collapsed_height, content_top, &layout),
-            radius: if geometry.dynamic_island {
-                QUOTA_ISLAND_RADIUS
-            } else {
-                geometry.radius_collapsed
-            },
+            height,
+            radius: (radius * f64::from(look.radius_scale)).min(height / 2.0),
             content_top,
         },
+        look,
         content: Content::Quota(QuotaCard {
             rows,
             context,
@@ -1121,6 +1152,17 @@ pub fn app_card(
     measure: &dyn Measure,
     options: NoticeOptions,
 ) -> Card {
+    app_card_with_look(notice, geometry, measure, options, theme::look())
+}
+
+#[must_use]
+pub(crate) fn app_card_with_look(
+    notice: &AppNotice,
+    geometry: Geometry,
+    measure: &dyn Measure,
+    options: NoticeOptions,
+    look: theme::Look,
+) -> Card {
     let label = app_label(&notice.app_name);
     let title = notice.title.trim();
     let title = if title.is_empty() { &label } else { title };
@@ -1129,7 +1171,13 @@ pub fn app_card(
     let metrics = app_metrics(title, body, &geometry, options);
     let content_top = layout::NOTICE_MARGIN;
     let card_width = (metrics.width - layout::CARD_INSET).max(220.0);
-    let notice_box = layout::notice_box(measure, card_width, body, has_source);
+    let notice_box = layout::notice_box(
+        measure,
+        card_width,
+        body,
+        has_source,
+        f64::from(look.text_scale),
+    );
     let height = geometry
         .collapsed_height
         .max(notice_box.row_height + 2.0 * layout::NOTICE_MARGIN);
@@ -1148,9 +1196,10 @@ pub fn app_card(
         shape: Shape {
             width: metrics.width,
             height,
-            radius: metrics.corner_radius,
+            radius: (metrics.corner_radius * f64::from(look.radius_scale)).min(height / 2.0),
             content_top,
         },
+        look,
         dismiss_ms: metrics.dismiss_ms,
         auto_dismiss: options.auto_dismiss,
         morph_ms: f64::from(metrics.morph_ms),
@@ -1210,6 +1259,16 @@ fn quota_rows(alerts: &[AiQuotaAlert]) -> Vec<QuotaRow> {
 }
 
 fn quota_row(alert: &AiQuotaAlert, header: bool) -> QuotaRow {
+    QuotaRow {
+        provider: alert.provider.clone(),
+        header,
+        label: quota_label(alert),
+        remaining: (100.0 - alert.window.used_percent).clamp(0.0, 100.0),
+        critical: alert.threshold_percent == 20,
+    }
+}
+
+fn quota_label(alert: &AiQuotaAlert) -> String {
     let mut label = ai_feed::window_label(&alert.window);
     if let Some(bucket) = alert
         .window
@@ -1220,12 +1279,22 @@ fn quota_row(alert: &AiQuotaAlert, header: bool) -> QuotaRow {
         label.push_str(" \u{b7} ");
         label.push_str(bucket);
     }
-    QuotaRow {
-        provider: alert.provider.clone(),
-        header,
-        label,
-        remaining: (100.0 - alert.window.used_percent).clamp(0.0, 100.0),
-        critical: alert.threshold_percent == 20,
+    label
+}
+
+fn dedupe_alerts(alerts: &mut Vec<AiQuotaAlert>) {
+    let mut i = 0;
+    while i < alerts.len() {
+        let provider = alerts[i].provider.clone();
+        let label = quota_label(&alerts[i]);
+        let superseded = alerts[i + 1..]
+            .iter()
+            .any(|later| eq_ignore_case(&later.provider, &provider) && quota_label(later) == label);
+        if superseded {
+            alerts.remove(i);
+        } else {
+            i += 1;
+        }
     }
 }
 
@@ -1550,6 +1619,83 @@ mod tests {
         assert!(
             banners.is_interactive(),
             "a click or right click is not a dismiss"
+        );
+    }
+
+    #[test]
+    fn an_agent_button_answers_only_when_press_and_release_hit_the_same_button_without_a_drag() {
+        let mut banners = Banners::default();
+        step(&mut banners, Some(card(5)), 0.0);
+        assert!(banners.pointer_down((20.0, 60.0), 0.0));
+        assert_eq!(
+            banners.agent_click((20.0, 60.0), (20.0, 60.0)),
+            Some((5, Action::Allow))
+        );
+        banners.pointer_up((20.0, 60.0), 10.0);
+
+        assert!(banners.pointer_down((20.0, 60.0), 20.0));
+        banners.pointer_move((200.0, 60.0), 30.0);
+        assert_eq!(
+            banners.agent_click((200.0, 60.0), (200.0, 60.0)),
+            None,
+            "releasing over another button does not answer it"
+        );
+        banners.pointer_up((200.0, 60.0), 40.0);
+
+        assert!(banners.pointer_down((200.0, 60.0), 50.0));
+        banners.pointer_move((300.0, 60.0), 60.0);
+        assert_eq!(
+            banners.agent_click((300.0, 60.0), (300.0, 60.0)),
+            None,
+            "a drag never answers a button"
+        );
+    }
+
+    #[test]
+    fn waiting_quota_alerts_keep_only_the_newest_per_provider_and_window() {
+        let alert = |provider: &str, used_percent: f64, threshold_percent: i32| AiQuotaAlert {
+            provider: provider.to_owned(),
+            window: vnotch_core::ai_usage::AiQuotaWindow {
+                label_key: "aiUsage.fiveHour".to_owned(),
+                used_percent,
+                duration_minutes: Some(300),
+                resets_at_unix_sec: None,
+                bucket: None,
+            },
+            threshold_percent,
+        };
+        let mut banners = Banners::default();
+        let measure = OneLine;
+        banners.step(Frame {
+            now_ms: 0.0,
+            now_unix_sec: 0,
+            gate: Gate {
+                can_present: true,
+                closed: true,
+            },
+            alerts: vec![
+                alert("Codex", 49.0, 50),
+                alert("Claude", 49.0, 50),
+                alert("Codex", 81.0, 20),
+            ],
+            notices: Vec::new(),
+            agent: None,
+            geometry: geometry(),
+            measure: &measure,
+        });
+        let view = banners.visible(0.0).expect("quota card on screen");
+        let Content::Quota(card) = &view.card.content else {
+            panic!("expected quota card");
+        };
+        assert_eq!(card.rows.len(), 2);
+        let codex = card
+            .rows
+            .iter()
+            .find(|r| r.provider == "Codex")
+            .expect("codex row");
+        assert!(
+            (codex.remaining - 19.0).abs() < 1e-6,
+            "keeps the newest alert"
         );
     }
 }

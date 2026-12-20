@@ -276,6 +276,7 @@ struct Inner {
     last_brightness: Cell<Option<(i32, i32)>>,
     /// The Wi-Fi row whose password field is open, or `-1`.
     password_row: Cell<i32>,
+    password_target: RefCell<Option<(String, crate::controls::wlan::Auth)>>,
     /// The typed password; never logged or pushed into a snapshot.
     password: RefCell<String>,
 }
@@ -307,6 +308,7 @@ impl Inner {
         self.confirm.borrow_mut().disarm();
         self.last_brightness.set(None);
         self.password_row.set(-1);
+        self.password_target.replace(None);
         crate::controls::wipe_string(&mut self.password.borrow_mut());
         self.apply(false);
         self.frames.request();
@@ -378,6 +380,11 @@ impl Inner {
         else {
             return;
         };
+        if self.password_row.get() != index {
+            self.password_row.set(-1);
+            self.password_target.replace(None);
+            crate::controls::wipe_string(&mut self.password.borrow_mut());
+        }
         if snap.ssid.as_deref() == Some(network.name.as_str()) {
             self.feed.send(Command::DisconnectWifi);
         } else if network.saved {
@@ -389,10 +396,13 @@ impl Inner {
             self.feed.send(Command::ConnectNew(
                 network.name.clone(),
                 Secret::new(String::new()),
+                network.auth,
             ));
         } else {
             self.password.replace(String::new());
             self.password_row.set(index);
+            self.password_target
+                .replace(Some((network.name.clone(), network.auth)));
         }
         self.frames.request();
     }
@@ -404,19 +414,15 @@ impl Inner {
         password.push_str(text);
     }
 
-    /// Sends the password for the open row and closes the field.
     fn accept_password(&self) {
-        let row = self.password_row.get();
+        let target = self.password_target.replace(None);
         let mut password = self.password.borrow_mut();
-        if let Some(network) = usize::try_from(row)
-            .ok()
-            .and_then(|index| self.snapshot().networks.get(index).cloned())
+        if let Some((ssid, auth)) = target
             && !password.is_empty()
         {
             let secret = Secret::new(password.clone());
             crate::controls::wipe_string(&mut password);
-            self.feed
-                .send(Command::ConnectNew(network.name, secret));
+            self.feed.send(Command::ConnectNew(ssid, secret, auth));
         } else {
             crate::controls::wipe_string(&mut password);
         }
@@ -428,6 +434,7 @@ impl Inner {
     /// Closes the password field and wipes the typed text.
     fn cancel_password(&self) {
         self.password_row.set(-1);
+        self.password_target.replace(None);
         crate::controls::wipe_string(&mut self.password.borrow_mut());
         self.frames.request();
     }
@@ -507,6 +514,7 @@ impl NotchPage for Controls {
             last_sync: Cell::new(None),
             last_brightness: Cell::new(None),
             password_row: Cell::new(-1),
+            password_target: RefCell::new(None),
             password: RefCell::new(String::new()),
         });
         if fixture().is_some_and(|f| f.armed) {
@@ -561,6 +569,15 @@ impl NotchPage for Controls {
         inner.confirm.borrow_mut().expire(now_ms());
         let armed = inner.confirm.borrow().pending(now_ms());
         let accent = theme::accent();
+        let snap = inner.snapshot();
+        if let Some((ssid, _)) = inner.password_target.borrow().as_ref()
+            && let Some(index) = snap
+                .networks
+                .iter()
+                .position(|network| network.name == *ssid)
+        {
+            inner.password_row.set(i32::try_from(index).unwrap_or(-1));
+        }
         let key = Key {
             version: inner.feed.version(),
             list: inner.list.get(),
@@ -575,13 +592,7 @@ impl NotchPage for Controls {
             password_row: inner.password_row.get(),
         };
         if self.pushed != Some(key) {
-            push(
-                cx,
-                &inner.snapshot(),
-                &self.battery,
-                key,
-                &inner.password.borrow(),
-            );
+            push(cx, &snap, &self.battery, key, &inner.password.borrow());
             self.pushed = Some(key);
         }
         Wake::After(POLL)

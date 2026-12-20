@@ -32,6 +32,10 @@ pub struct AppManifest {
     pub bytes_downloaded: u64,
     /// Bytes the current update needs in total.
     pub bytes_to_download: u64,
+    /// Bytes of the current update already written to the staging folder.
+    pub bytes_staged: u64,
+    /// Bytes the current update writes to the staging folder in total.
+    pub bytes_to_stage: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -177,6 +181,8 @@ pub fn manifest(acf: &str) -> Option<AppManifest> {
         state_flags: u32::try_from(number("StateFlags").unwrap_or(0)).unwrap_or(0),
         bytes_downloaded: number("BytesDownloaded").unwrap_or(0),
         bytes_to_download: number("BytesToDownload").unwrap_or(0),
+        bytes_staged: number("BytesStaged").unwrap_or(0),
+        bytes_to_stage: number("BytesToStage").unwrap_or(0),
     })
 }
 
@@ -195,6 +201,27 @@ pub fn download_percent(app: &AppManifest) -> Option<u8> {
     }
     let percent = (app.bytes_downloaded.saturating_mul(100) / app.bytes_to_download).min(100);
     u8::try_from(percent).ok()
+}
+
+/// Downloaded bytes, from the manifest or from `written`, the bytes Steam wrote to disk since the update started.
+/// Steam rewrites the manifest's counters only every so often, but it writes each staged byte once, so the write
+/// count, scaled from staged to downloaded bytes, tracks the download live. Capped at the update's total when known.
+#[must_use]
+pub fn downloaded_bytes(app: &AppManifest, written: u64) -> u64 {
+    let staged = written.max(app.bytes_staged);
+    let from_writes = if app.bytes_to_stage == 0 {
+        staged
+    } else {
+        let scaled = u128::from(staged.min(app.bytes_to_stage)) * u128::from(app.bytes_to_download)
+            / u128::from(app.bytes_to_stage);
+        u64::try_from(scaled).unwrap_or(u64::MAX)
+    };
+    let done = app.bytes_downloaded.max(from_writes);
+    if app.bytes_to_download == 0 {
+        done
+    } else {
+        done.min(app.bytes_to_download)
+    }
 }
 
 #[cfg(test)]
@@ -299,6 +326,25 @@ mod tests {
     fn a_manifest_without_app_state_is_ignored() {
         assert!(manifest(r#""Other" { "appid" "1" }"#).is_none());
         assert!(manifest("\"AppState\" {").is_none(), "unclosed block");
+    }
+
+    #[test]
+    fn writes_scale_from_staged_to_downloaded_bytes_and_stop_at_the_total() {
+        let mut app = manifest(ACF).unwrap();
+        app.bytes_downloaded = 0;
+        app.bytes_to_stage = 8_000_000_000;
+        assert_eq!(downloaded_bytes(&app, 2_000_000_000), 1_000_000_000);
+        assert_eq!(
+            downloaded_bytes(&app, 20_000_000_000),
+            4_000_000_000,
+            "stray writes never pass the total"
+        );
+        app.bytes_downloaded = 3_000_000_000;
+        assert_eq!(
+            downloaded_bytes(&app, 0),
+            3_000_000_000,
+            "the manifest wins when it is ahead"
+        );
     }
 
     #[test]

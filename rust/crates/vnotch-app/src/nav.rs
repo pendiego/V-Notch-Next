@@ -285,6 +285,16 @@ impl Reorder {
         Some((press.index, press.target))
     }
 
+    /// Drops a press that was cancelled: the icon and the others return to rest at once.
+    pub fn cancel(&mut self) {
+        self.press = None;
+        for offset in &mut self.offsets {
+            *offset = Motion::at(0.0);
+        }
+        self.lift = Motion::at(0.0);
+        self.lifted = 0;
+    }
+
     /// Horizontal offset in DIPs, vertical offset in DIPs, and scale of the icon in slot `index` at `now`.
     #[must_use]
     pub fn visual(&self, index: usize, now: f64) -> (f64, f64, f64) {
@@ -374,6 +384,20 @@ mod tests {
         assert!(reorder.dragging());
         assert!(reorder.animating(200.0));
         assert!(reorder.release(300.0, 9, layout.pitch).is_some());
+    }
+
+    #[test]
+    fn cancel_resets_a_dragged_tab_and_its_lift() {
+        let layout = Layout::normal();
+        let mut reorder = Reorder::new();
+        let start = LEFT + 2.0 * layout.pitch;
+        reorder.press(2, start, 0.0);
+        assert!(reorder.move_to(start + 10.0, 200.0, 9, layout.pitch));
+        reorder.cancel();
+        assert!(!reorder.dragging());
+        assert!(!reorder.animating(200.0));
+        assert_eq!(reorder.visual(2, 200.0), (0.0, 0.0, 1.0));
+        assert!(reorder.release(300.0, 9, layout.pitch).is_none());
     }
 
     #[test]

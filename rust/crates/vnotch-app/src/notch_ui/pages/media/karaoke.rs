@@ -6,7 +6,7 @@ use vnotch_core::foundation::math::{KARAOKE_SOFT_HEAD, karaoke_soft_alpha};
 
 use super::measure::Measure;
 
-const SIZE: f32 = 12.5;
+const SIZE: f32 = 12.0;
 /// Rows the column holds (114 DIP of 18.5 DIP lines); a longer line stays plain text.
 const MAX_ROWS: usize = 6;
 
@@ -43,6 +43,7 @@ pub(super) fn layout(
     if words.is_empty() || !valid {
         return Vec::new();
     }
+    let size = SIZE * crate::theme::look().text_scale;
     // Greedy wrap at spaces and at word-span starts (so text without spaces, like CJK, still breaks):
     // `bounds` holds the byte range of each row.
     let mut cuts: Vec<usize> = text
@@ -62,7 +63,7 @@ pub(super) fn layout(
         let token = &text[token_start..token_end];
         let visible_end = token_start + token.trim_end().len();
         if row_end > row_start
-            && measure.width(&text[row_start..visible_end], SIZE, true) > max_w
+            && measure.width(&text[row_start..visible_end], size, true) > max_w
         {
             bounds.push((row_start, row_end));
             row_start = token_start;
@@ -72,7 +73,7 @@ pub(super) fn layout(
     }
     bounds.push((row_start, row_end));
     // A row still wider than the column (one unbreakable word) would overflow and lose its start: plain text.
-    if bounds.iter().any(|&(a, b)| measure.width(&text[a..b], SIZE, true) > max_w) {
+    if bounds.iter().any(|&(a, b)| measure.width(&text[a..b], size, true) > max_w) {
         return Vec::new();
     }
     if bounds.len() > MAX_ROWS {
@@ -86,8 +87,8 @@ pub(super) fn layout(
                 .filter_map(|&(start, end, wa, wb)| {
                     let (wa, wb) = (wa.max(a), wb.min(b));
                     (wb > wa).then(|| Span {
-                        x0: measure.width(&text[a..wa], SIZE, true),
-                        x1: measure.width(&text[a..wb], SIZE, true),
+                        x0: measure.width(&text[a..wa], size, true),
+                        x1: measure.width(&text[a..wb], size, true),
                         start,
                         end,
                     })

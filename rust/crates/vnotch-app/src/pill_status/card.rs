@@ -11,7 +11,7 @@ use crate::icon_data;
 use crate::icons::Viewbox;
 use crate::theme;
 use crate::widgets::canvas::Canvas;
-use crate::widgets::pill_layout::{INSET_DIP, mid_y};
+use crate::widgets::pill_layout::{INSET_DIP, font_dip, mid_y};
 
 /// Diameter of the arrow chip, in DIPs.
 const CHIP_DIP: f32 = 24.0;
@@ -78,10 +78,11 @@ pub fn draw(cx: &dyn Canvas, area: RectF, transfer: &Transfer) -> Result<()> {
 
 /// Caption text right-aligned at `right`. Returns its width so the name and bar can keep clear of it.
 fn draw_caption(cx: &dyn Canvas, right: f32, y: f32, line: &str) -> Result<f32> {
+    let size = font_dip(SIZE_DIP) * cx.scale();
     let caption = FitText {
         text: line,
-        size: SIZE_DIP * cx.scale(),
-        line_height: SIZE_DIP * 1.3 * cx.scale(),
+        size,
+        line_height: size * 1.3,
         weight: Weight::Regular,
         color: theme::ink_dim(),
         centered: false,
@@ -98,10 +99,11 @@ fn draw_caption(cx: &dyn Canvas, right: f32, y: f32, line: &str) -> Result<f32> 
 
 /// The file name, left-aligned at `origin` and cut short to `room` pixels.
 fn draw_name(cx: &dyn Canvas, origin: (f32, f32), room: f32, name: &str) -> Result<()> {
+    let size = font_dip(NAME_DIP) * cx.scale();
     let name = FitText {
         text: name,
-        size: NAME_DIP * cx.scale(),
-        line_height: NAME_DIP * 1.3 * cx.scale(),
+        size,
+        line_height: size * 1.3,
         weight: Weight::Regular,
         color: theme::ink(),
         centered: false,

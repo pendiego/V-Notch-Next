@@ -163,18 +163,26 @@ pub trait SetupInstallHost {
         install_dir: &Path,
     ) -> Result<(), VnCoreError>;
 
-    /// Initializes `settings.json` with `language` when absent.
+    /// Initializes `settings.json` with `language` and `start_with_windows` when absent.
     ///
     /// # Errors
     /// Returns [`VnCoreError`] if initialization fails.
-    fn save_settings(&mut self, language: &str) -> Result<(), VnCoreError>;
+    fn save_settings(
+        &mut self,
+        language: &str,
+        start_with_windows: bool,
+    ) -> Result<(), VnCoreError>;
 }
 
-/// Creates `settings_path` with `language` and `CURRENT_SETTINGS_VERSION` only if absent.
+/// Creates `settings_path` with `language`, `start_with_windows` and `CURRENT_SETTINGS_VERSION` only if absent.
 ///
 /// # Errors
 /// Returns [`VnCoreError`] if serialization or file creation fails.
-pub fn initialize_settings_file(settings_path: &Path, language: &str) -> Result<(), VnCoreError> {
+pub fn initialize_settings_file(
+    settings_path: &Path,
+    language: &str,
+    start_with_windows: bool,
+) -> Result<(), VnCoreError> {
     if settings_path.exists() {
         return Ok(());
     }
@@ -186,6 +194,7 @@ pub fn initialize_settings_file(settings_path: &Path, language: &str) -> Result<
     let settings = NotchSettings {
         language: language.to_owned(),
         settings_version: CURRENT_SETTINGS_VERSION,
+        auto_start: start_with_windows,
         ..NotchSettings::default()
     };
     let json =
@@ -558,7 +567,8 @@ fn run_post_commit_steps(ctx: &mut InstallContext<'_>, total: u32) -> Result<(),
         "setup.install.savingPreferences",
         total,
     );
-    ctx.host.save_settings(&ctx.options.language)?;
+    ctx.host
+        .save_settings(&ctx.options.language, ctx.options.start_with_windows)?;
     emit_ctx_step(ctx, SetupStage::Done, "setup.install.complete", total);
     Ok(())
 }
@@ -743,10 +753,27 @@ mod tests {
             Ok(())
         }
 
-        fn save_settings(&mut self, language: &str) -> Result<(), VnCoreError> {
+        fn save_settings(
+            &mut self,
+            language: &str,
+            start_with_windows: bool,
+        ) -> Result<(), VnCoreError> {
             self.trace.push(format!("settings:{language}"));
-            initialize_settings_file(&self.settings_path, language)
+            initialize_settings_file(&self.settings_path, language, start_with_windows)
         }
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn initial_settings_keep_start_with_windows_off() {
+        let base = std::env::temp_dir().join(format!("vnotch-inst-set-{}", std::process::id()));
+        let path = base.join("settings.json");
+        initialize_settings_file(&path, "en", false).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let settings: NotchSettings = serde_json::from_str(&text).unwrap();
+        assert!(!settings.auto_start);
+        assert_eq!(settings.language, "en");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -6,9 +6,7 @@
 
 /// Page y (DIPs from the notch's top) of the scroll viewport's top edge.
 pub const VIEWPORT_TOP: f32 = 44.0;
-/// Height of a section header row (its title is centred in it).
-pub const HEADER_HEIGHT: f32 = 44.0;
-/// From a header's top to its first row.
+/// From a header's top to its first row; its title is centred in this block.
 pub const HEADER_BLOCK: f32 = 36.0;
 /// Space above the Applications header.
 pub const SECTION_GAP: f32 = 12.0;
@@ -55,7 +53,7 @@ impl Sections {
     /// Content y of the System header's center.
     #[must_use]
     pub const fn system_header() -> f32 {
-        HEADER_HEIGHT / 2.0
+        HEADER_BLOCK / 2.0
     }
 
     /// Content y of the System rows panel's top.
@@ -73,7 +71,7 @@ impl Sections {
     /// Content y of the Applications header's center.
     #[must_use]
     pub fn apps_header(&self) -> f32 {
-        self.apps_header_top() + HEADER_HEIGHT / 2.0
+        self.apps_header_top() + HEADER_BLOCK / 2.0
     }
 
     /// Content y of the Applications rows panel's top.
@@ -173,7 +171,7 @@ impl Viewport {
     }
 }
 
-/// A slider track `width` DIPs wide whose 14-DIP thumb is centred on the value, as on the board.
+/// A slider track whose 14-DIP thumb travels inside it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Track {
     /// Left edge.
@@ -182,11 +180,13 @@ pub struct Track {
     pub width: f32,
 }
 
+const THUMB_RADIUS: f32 = 7.0;
+
 impl Track {
     /// Horizontal center of the thumb at `ratio`.
     #[must_use]
     pub fn thumb_center(self, ratio: f32) -> f32 {
-        self.left + ratio.clamp(0.0, 1.0) * self.width
+        self.left + THUMB_RADIUS + ratio.clamp(0.0, 1.0) * (self.width - 2.0 * THUMB_RADIUS)
     }
 
     /// Width of the filled part at `ratio` (it reaches the thumb's center).
@@ -198,7 +198,8 @@ impl Track {
     /// The ratio a press or drag at `x` sets.
     #[must_use]
     pub fn ratio_at(self, x: f32) -> f32 {
-        ((x - self.left) / self.width.max(1.0)).clamp(0.0, 1.0)
+        ((x - self.left - THUMB_RADIUS) / (self.width - 2.0 * THUMB_RADIUS).max(1.0))
+            .clamp(0.0, 1.0)
     }
 }
 
@@ -258,10 +259,10 @@ mod tests {
     fn rows_sit_below_the_nav_row_with_its_gap() {
         let s = open(4);
         let page = |content_y: f32| VIEWPORT_TOP + content_y;
-        assert!((page(Sections::system_header()) - 66.0).abs() < 0.1);
+        assert!((page(Sections::system_header()) - 62.0).abs() < 0.1);
         assert!((page(row_center(Sections::system_rows_top(), 0)) - 98.0).abs() < 0.1);
         assert!((page(row_center(Sections::system_rows_top(), 1)) - 134.0).abs() < 0.1);
-        assert!((page(s.apps_header()) - 186.0).abs() < 0.5);
+        assert!((page(s.apps_header()) - 182.0).abs() < 0.5);
         assert!((page(row_center(s.app_rows_top(), 0)) - 218.0).abs() < 0.5);
     }
 
@@ -304,8 +305,9 @@ mod tests {
             left: 212.0,
             width: 160.0,
         };
-        assert!((track.thumb_center(0.0) - 212.0).abs() < 1e-3);
-        assert!((track.thumb_center(0.64) - (212.0 + 102.4)).abs() < 1e-3);
+        assert!((track.thumb_center(0.0) - (212.0 + THUMB_RADIUS)).abs() < 1e-3);
+        assert!((track.thumb_center(1.0) - (372.0 - THUMB_RADIUS)).abs() < 1e-3);
+        assert!((track.thumb_center(0.64) - (212.0 + THUMB_RADIUS + 0.64 * 146.0)).abs() < 1e-3);
         for ratio in [0.0, 0.25, 0.5, 0.94, 1.0] {
             assert!((track.ratio_at(track.thumb_center(ratio)) - ratio).abs() < 1e-5);
         }

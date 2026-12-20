@@ -70,6 +70,8 @@ window padding `pad` (20px), `top` (44px) for the window top inset.
 | `r-lg` | 18 | windows, popovers |
 | `r-pill` / `self.height / 2` | full | chips, segmented, toggles, knobs |
 
+Every radius token except `r-pill` multiplies its px by `radius-scale` (see Customization).
+
 ## Borders
 
 `bw` 1px for every hairline and focus ring (focus colour = `accent`); `bw-strong` 1.5px for a selected card edge.
@@ -81,6 +83,7 @@ One family, `font` (Segoe UI); `mono` (Consolas) for code and digits.
 | Token | px | Role |
 |---|---|---|
 | `display` | 40 | hero numbers (timer, clock) |
+| `hero` | 31 | weather temperature |
 | `heading` | 24 | window/page titles |
 | `title-lg` / `title` / `title-sm` | 16 / 15 / 14 | section and card titles |
 | `body-lg` / `body` | 13 / 12.5 | running text, field text |
@@ -91,6 +94,49 @@ One family, `font` (Segoe UI); `mono` (Consolas) for code and digits.
 
 Weights: `regular` 400, `medium` 500, `semibold` 600, `bold` 700. Titles and button text are `bold`; body is
 `regular`; selected chips/segments switch `regular` → `bold`.
+
+Every type size token multiplies its px by `text-scale` (see Customization).
+
+## Customization
+
+Three in-out scalars on `Midnight` let the user adjust the notch look in Settings > Appearance:
+`text-scale` (default 1), `radius-scale` (default 1), and `card-outline` (default `false`). Only the
+notch window pushes non-default values (`slint_ui::sync_notch_look`); the other windows keep the defaults.
+Rust that measures or paints notch text (media rows, lyrics, banners, the folded pill, the AI gauge) multiplies its sizes by
+`theme::look()`. The option values:
+
+- **Roundness**: square `0.4`, default `1`, round `1.5` (`radius-scale`).
+- **Text size**: small `0.92`, default `1`, large `1.12` (`text-scale`).
+- **Card style**: filled (`card-outline` false), outlined (`card-outline` true).
+
+Every type token scales with `text-scale`, every radius except pills scales with `radius-scale`, and
+`r-pill` and the `self.height / 2` rule stay unchanged. Notch cards use the semantic card triple:
+`background: Midnight.notch-card`, `border-width: Midnight.bw`, `border-color: Midnight.notch-card-edge`.
+`notch-card` is `s1` when filled or `transparent` when outlined; `notch-card-edge` is `transparent`
+when filled or `hair-strong` when outlined. A fixed-height text box must grow with the font (for
+example `height: max(<old>, self.font-size * 1.45)`) so larger text does not clip.
+
+## Expanded notch
+
+Use `notch-title` for section headings (14, bold), `notch-text` for rows and actions (12), and
+`notch-meta` for supporting text (11). Use `ink` for names and values, `ink2` for readable details.
+Reserve `ink3` for disabled content and placeholders.
+
+Use the `notch-card` / `notch-card-edge` card triple with `notch-card-radius` (14) for cards, and
+`s2` with `notch-control-radius` (8) for fields and actions. Filters stay pill-shaped. Sliders share
+`notch-track` (4) and `notch-knob` (14) with the component kit. Keep the pointer target larger than
+the visible track.
+
+Lists (Agents page) are one grouped `s1` card, not a box per row: rows separated by `hair` lines
+inset from the text column, no line after the last row. A row leads with a `notch-tile` (28) icon
+tile (`s2`, `notch-control-radius`; `accent-soft` with an `accent-ink` glyph when selected). Status
+and tags are `notch-badge` (20) pills: solid dot and text on the matching `-soft` wash; a neutral
+state uses `s2` with `ink2`; an off state drops the wash and uses `ink3`.
+
+Page margins are symmetric: the Media page's cover starts 20 DIP from the left edge and every widget
+in its slot (calendar, clocks, weather, system monitor, AI usage) uses the same 120×92 box ending
+20 DIP from the right edge. Big text in a fixed card (digital and word clocks) scales down to fit
+the card less `sp-14` on each side instead of touching its edges.
 
 ## Controls
 

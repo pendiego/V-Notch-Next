@@ -30,12 +30,12 @@ fn now_ms() -> f64 {
     now_ticks() as f64 / 10_000.0
 }
 
-fn weather_settings(cfg: &NotchSettings) -> WeatherSettings {
+fn weather_settings(cfg: &NotchSettings, city: String) -> WeatherSettings {
     WeatherSettings {
         enabled: cfg.enable_weather,
         local_only: cfg.enable_local_only_mode,
         allow_online: cfg.allow_online_weather,
-        city: cfg.manual_city.clone(),
+        city,
         pause_on_saver: cfg.pause_refresh_on_battery_saver,
     }
 }
@@ -86,7 +86,8 @@ impl Sensors {
             battery_device_id: RefCell::new(cfg.battery_device_id.clone()),
             show_battery: Cell::new(cfg.show_battery_indicator),
             weather: RefCell::new(
-                wants_weather(cfg).then(|| WeatherFeed::start(weather_settings(cfg))),
+                wants_weather(cfg)
+                    .then(|| WeatherFeed::start(weather_settings(cfg, cfg.manual_city.clone()))),
             ),
         };
         sensors.poll_battery(now_ms());
@@ -109,8 +110,18 @@ impl Sensors {
         }
         let mut weather = self.weather.borrow_mut();
         match (wants_weather(cfg), weather.as_ref()) {
-            (true, Some(feed)) => feed.set_settings(weather_settings(cfg)),
-            (true, None) => *weather = Some(WeatherFeed::start(weather_settings(cfg))),
+            (true, Some(feed)) => {
+                feed.set_settings(weather_settings(
+                    cfg,
+                    crate::settings_ui::live::baseline().manual_city,
+                ));
+            }
+            (true, None) => {
+                *weather = Some(WeatherFeed::start(weather_settings(
+                    cfg,
+                    crate::settings_ui::live::baseline().manual_city,
+                )));
+            }
             (false, _) => *weather = None,
         }
     }
@@ -153,9 +164,14 @@ impl Sensors {
             .as_ref()
             .filter(|s| s.microphone_in_use)
             .map_or(&[], |s| s.microphone_consumers.as_slice());
-        let in_call = consumers.iter().any(|c| vnotch_core::meeting::is_call_app(c))
-            || (consumers.iter().any(|c| vnotch_core::meeting::is_browser(c))
-                && crate::calendar_feed::join_now(crate::local_time::now_unix_sec()));
+        let browser_call = consumers
+            .iter()
+            .any(|c| vnotch_core::meeting::is_browser(c));
+        crate::calendar_feed::set_call_active(browser_call);
+        let in_call = consumers
+            .iter()
+            .any(|c| vnotch_core::meeting::is_call_app(c))
+            || (browser_call && crate::calendar_feed::join_now(crate::local_time::now_unix_sec()));
         crate::widgets::meeting_glance::update(in_call, now);
     }
 

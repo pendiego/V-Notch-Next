@@ -14,18 +14,7 @@ use crate::i18n;
 
 /// Side of the widget square, in DIPs.
 pub(super) const SQUARE: f32 = 92.0;
-/// Centre of the widget square on the page: the 130 DIP slot's middle (x 339..469), at the content top (44).
-pub(super) const WIDGET_CENTER: (f32, f32) = (404.0, 90.0);
-/// The widget square, `(left, top, side)`.
-pub(super) const WIDGET_BOX: (f32, f32, f32) = (
-    WIDGET_CENTER.0 - SQUARE / 2.0,
-    WIDGET_CENTER.1 - SQUARE / 2.0,
-    SQUARE,
-);
-/// The calendar and digital clock card, `(left, top, width, height)`.
-pub(super) const CALENDAR_CARD: (f32, f32, f32, f32) = (339.0, 44.0, 130.0, 92.0);
-/// Left edge and width of the system monitor and AI usage column (the card's own edges).
-pub(super) const STAT_COLUMN: (f32, f32) = (CALENDAR_CARD.0, CALENDAR_CARD.2);
+pub(super) const SLOT_CARD: (f32, f32, f32, f32) = (340.0, 44.0, 120.0, 92.0);
 
 /// The widget in the Media page's slot: the C# `ExpandedWidget` setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,18 +61,8 @@ impl Slot {
         }
     }
 
-    /// The widget's pointer box `(left, top, width, height)`; `None` when nothing is shown. `clock_face` is the face
-    /// a plain `clock` slot follows.
-    pub(super) fn area(self, clock_face: Self) -> Option<(f32, f32, f32, f32)> {
-        match self {
-            Self::Hidden => None,
-            Self::Calendar | Self::DigitalClock => Some(CALENDAR_CARD),
-            Self::Clock if clock_face == Self::DigitalClock => Some(CALENDAR_CARD),
-            Self::SysMon | Self::AiUsage => {
-                Some((STAT_COLUMN.0, WIDGET_BOX.1, STAT_COLUMN.1, SQUARE))
-            }
-            _ => Some((WIDGET_BOX.0, WIDGET_BOX.1, SQUARE, SQUARE)),
-        }
+    pub(super) fn area(self) -> Option<(f32, f32, f32, f32)> {
+        (self != Self::Hidden).then_some(SLOT_CARD)
     }
 
     /// Whether a rounded card sits behind the widget (the system monitor and AI usage keep the panel's black).
