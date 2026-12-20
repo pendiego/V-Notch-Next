@@ -6,11 +6,12 @@
 
 mod palettes;
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 pub use palettes::{PALETTES, Palette};
 
 use crate::draw::Color;
+use vnotch_core::settings::look::{CardStyle, Roundness, TextSize};
 
 /// Index into [`PALETTES`] of the active theme.
 static THEME: AtomicUsize = AtomicUsize::new(0);
@@ -127,6 +128,49 @@ pub fn danger() -> Color {
     palette().danger
 }
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Look {
+    pub text_scale: f32,
+    pub radius_scale: f32,
+    pub card_outline: bool,
+}
+
+impl Look {
+    pub const DEFAULT: Self = Self {
+        text_scale: 1.0,
+        radius_scale: 1.0,
+        card_outline: false,
+    };
+
+    #[must_use]
+    pub fn from_settings(settings: &vnotch_core::settings::model::NotchSettings) -> Self {
+        Self {
+            text_scale: TextSize::parse(&settings.notch_text_size).scale(),
+            radius_scale: Roundness::parse(&settings.notch_roundness).scale(),
+            card_outline: CardStyle::parse(&settings.notch_card_style).outlined(),
+        }
+    }
+}
+
+static TEXT_SCALE: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+static RADIUS_SCALE: AtomicU32 = AtomicU32::new(1.0_f32.to_bits());
+static CARD_OUTLINE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_look(look: Look) {
+    TEXT_SCALE.store(look.text_scale.to_bits(), Ordering::Relaxed);
+    RADIUS_SCALE.store(look.radius_scale.to_bits(), Ordering::Relaxed);
+    CARD_OUTLINE.store(look.card_outline, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn look() -> Look {
+    Look {
+        text_scale: f32::from_bits(TEXT_SCALE.load(Ordering::Relaxed)),
+        radius_scale: f32::from_bits(RADIUS_SCALE.load(Ordering::Relaxed)),
+        card_outline: CARD_OUTLINE.load(Ordering::Relaxed),
+    }
+}
+
 /// The user's accent swatch packed as `0xRRGGBB`; `NO_SWATCH` while the theme's own accent applies.
 static ACCENT_SWATCH: AtomicU32 = AtomicU32::new(NO_SWATCH);
 const NO_SWATCH: u32 = u32::MAX;
@@ -152,6 +196,38 @@ pub fn set_accent(rgb: Option<(u8, u8, u8)>) {
 pub const WAVE: Color = Color(0xB0, 0x4A, 0x6A, 255);
 /// Stroke width of the pill's bottom line in DIPs.
 pub const PILL_LINE_STROKE: f32 = 2.0;
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+    use vnotch_core::settings::model::NotchSettings;
+
+    #[test]
+    fn settings_map_to_look_scales_and_card_style() {
+        let defaults = Look::from_settings(&NotchSettings::default());
+        assert_eq!(defaults, Look::DEFAULT);
+
+        let look = Look::from_settings(&NotchSettings {
+            notch_roundness: "round".to_owned(),
+            notch_text_size: "large".to_owned(),
+            notch_card_style: "outlined".to_owned(),
+            ..NotchSettings::default()
+        });
+        assert!((look.text_scale - 1.12).abs() < f32::EPSILON);
+        assert!((look.radius_scale - 1.5).abs() < f32::EPSILON);
+        assert!(look.card_outline);
+
+        let look = Look::from_settings(&NotchSettings {
+            notch_roundness: "square".to_owned(),
+            notch_text_size: "small".to_owned(),
+            notch_card_style: "filled".to_owned(),
+            ..NotchSettings::default()
+        });
+        assert!((look.text_scale - 0.92).abs() < f32::EPSILON);
+        assert!((look.radius_scale - 0.4).abs() < f32::EPSILON);
+        assert!(!look.card_outline);
+    }
+}
 
 #[cfg(test)]
 mod light_tests {

@@ -1,6 +1,6 @@
 # Chính Sách Bảo Mật - V-Notch Next
 
-**Ngày hiệu lực:** 19 tháng 12, 2026
+**Ngày hiệu lực:** 20 tháng 12, 2026
 
 **Phạm vi:** cây mã nguồn hiện tại của V-Notch Next (phiên bản 0.2.3 cùng các thay đổi về sau trong kho mã). Tính năng khả dụng phụ thuộc vào bản bạn đã cài đặt.
 
@@ -96,7 +96,7 @@ Khi **Privacy indicators** bật (mặc định bật), V-Notch Next đọc các
 Khi **System notifications** bật (mặc định bật), V-Notch Next dùng trình lắng nghe thông báo của Windows (Windows hỏi sự đồng ý của bạn) để hiển thị tên ứng dụng, tiêu đề, nội dung và logo của thông báo toast dưới dạng biểu ngữ. Với thông báo của trình duyệt, dòng ghi nguồn (ví dụ `web.whatsapp.com`) được đọc; khi `enable_online_artwork_lookup` bật và chế độ chỉ cục bộ tắt, V-Notch Next tải `/favicon.ico` của trang đó (thời gian chờ 2 giây, giới hạn 1 MiB) và dùng thay cho logo của trình duyệt. Chỉ trong bộ nhớ.
 
 ### 3.11 Steam, tải xuống, OBS (chip pill tùy chọn, mặc định tắt)
-Tiến độ tải Steam được đọc từ vị trí cài đặt Steam và các manifest thư viện (chỉ đọc). Tiến độ tải của trình duyệt được suy ra từ sự tăng kích thước của các tệp một phần trong thư mục `Downloads` của bạn (không bao giờ ghi vào). Trạng thái OBS được đọc từ OBS qua `127.0.0.1` (mục 8).
+Tiến độ tải Steam được đọc từ vị trí cài đặt Steam và các manifest thư viện (chỉ đọc), và từ bộ đếm số byte đã ghi mà Windows lưu cho tiến trình `steam.exe` đang chạy (chỉ là một con số; không đọc nội dung tệp hay bộ nhớ của Steam). Tiến độ tải của trình duyệt được suy ra từ sự tăng kích thước của các tệp một phần trong thư mục `Downloads` của bạn (không bao giờ ghi vào). Trạng thái OBS được đọc từ OBS qua `127.0.0.1` (mục 8).
 
 ### 3.12 Tệp thả lên pill
 Các tệp bạn thả lên notch đang thu gọn ("shelf") được giữ dưới dạng danh sách đường dẫn chỉ trong bộ nhớ.

@@ -72,15 +72,23 @@ pub struct QuotaBox {
     pub content_height: f64,
 }
 
-/// Lays out a quota card for a notch `base_width` wide. `headers[i]` tells whether row `i` starts a provider.
+/// Lays out a quota card for a notch `base_width` wide.
+/// `headers[i]` tells whether row `i` starts a provider.
 #[must_use]
-pub fn quota_box(m: &dyn Measure, base_width: f64, headers: &[bool], context: &str) -> QuotaBox {
+pub fn quota_box(
+    m: &dyn Measure,
+    base_width: f64,
+    headers: &[bool],
+    context: &str,
+    text_scale: f64,
+) -> QuotaBox {
     let card_width = (base_width - CARD_INSET).max(1.0);
     let context_width = (card_width - QUOTA_VALUE_COLUMN - QUOTA_CONTEXT_RIGHT).max(1.0);
-    let context_lines = m.lines(context, QUOTA_CONTEXT_SIZE, context_width).max(1);
-    let text_height = line(QUOTA_LABEL_SIZE)
+    let context_size = QUOTA_CONTEXT_SIZE * text_scale;
+    let context_lines = m.lines(context, context_size, context_width).max(1);
+    let text_height = line(QUOTA_LABEL_SIZE * text_scale)
         + QUOTA_CONTEXT_GAP
-        + context_lines as f64 * line(QUOTA_CONTEXT_SIZE);
+        + context_lines as f64 * line(context_size);
     let mut y = 0.0;
     let mut providers = 0;
     let mut rows = Vec::with_capacity(headers.len());
@@ -165,21 +173,31 @@ pub struct NoticeBox {
 
 /// Lays out a system notification card `card_width` wide, with the body wrapped by `m`.
 #[must_use]
-pub fn notice_box(m: &dyn Measure, card_width: f64, body: &str, has_source: bool) -> NoticeBox {
+pub fn notice_box(
+    m: &dyn Measure,
+    card_width: f64,
+    body: &str,
+    has_source: bool,
+    text_scale: f64,
+) -> NoticeBox {
     let text_width = (card_width - NOTICE_ICON - NOTICE_TEXT_GAP).max(1.0);
     let body_lines = if body.is_empty() {
         0
     } else {
-        m.lines(body, NOTICE_BODY_SIZE, text_width)
+        m.lines(body, NOTICE_BODY_SIZE * text_scale, text_width)
             .clamp(1, NOTICE_BODY_MAX_LINES)
     };
-    let meta_h = if has_source { NOTICE_META_HEIGHT } else { 0.0 };
+    let meta_h = if has_source {
+        NOTICE_META_HEIGHT * text_scale
+    } else {
+        0.0
+    };
     let body_h = if body_lines == 0 {
         0.0
     } else {
-        NOTICE_BODY_GAP + body_lines as f64 * NOTICE_BODY_LINE
+        NOTICE_BODY_GAP + body_lines as f64 * NOTICE_BODY_LINE * text_scale
     };
-    let text_height = meta_h + NOTICE_TITLE_HEIGHT + body_h;
+    let text_height = meta_h + NOTICE_TITLE_HEIGHT * text_scale + body_h;
     NoticeBox {
         card_width,
         text_width,
@@ -206,22 +224,22 @@ mod tests {
     #[test]
     fn notification_row_fits_the_icon_or_up_to_two_body_lines() {
         let measure = Chars(0.5);
-        let title = notice_box(&measure, 320.0, "", false);
+        let title = notice_box(&measure, 320.0, "", false, 1.0);
         assert_eq!(title.body_lines, 0);
         assert_eq!(title.text_height, NOTICE_TITLE_HEIGHT);
         assert_eq!(title.row_height, NOTICE_ICON);
 
-        let short = notice_box(&measure, 320.0, "Hello", true);
+        let short = notice_box(&measure, 320.0, "Hello", true, 1.0);
         assert_eq!(short.body_lines, 1);
         assert_eq!(short.row_height, short.text_height);
-        let long = notice_box(&measure, 320.0, &"message ".repeat(40), true);
+        let long = notice_box(&measure, 320.0, &"message ".repeat(40), true, 1.0);
         assert_eq!(long.body_lines, 2);
         assert_eq!(long.row_height, short.row_height + NOTICE_BODY_LINE);
     }
 
     #[test]
     fn quota_rows_stack_with_one_header_per_provider() {
-        let card = quota_box(&Chars(0.5), 416.0, &[true, false, true], "Remaining");
+        let card = quota_box(&Chars(0.5), 416.0, &[true, false, true], "Remaining", 1.0);
         assert_eq!(card.rows.len(), 3);
         assert_eq!(card.rows[0].header_top, Some(0.0));
         assert_eq!(card.rows[1].header_top, None);
@@ -234,6 +252,17 @@ mod tests {
                 < 1e-9
         );
         assert!(quota_height(32.0, 14.0, &card) > card.content_height);
+    }
+
+    #[test]
+    fn a_large_text_scale_makes_a_wrapped_notice_taller() {
+        let measure = Chars(0.5);
+        let body = "x".repeat(36);
+        let normal = notice_box(&measure, 320.0, &body, true, 1.0);
+        let large = notice_box(&measure, 320.0, &body, true, 1.12);
+        assert_eq!(normal.body_lines, 1);
+        assert_eq!(large.body_lines, 2);
+        assert!(large.row_height > normal.row_height);
     }
 
     #[test]

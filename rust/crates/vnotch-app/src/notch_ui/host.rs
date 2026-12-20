@@ -38,7 +38,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_COMMAND,
-    WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_MOUSEACTIVATE, WM_NCACTIVATE, WM_QUIT,
+    WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_HOTKEY, WM_MOUSEACTIVATE, WM_NCACTIVATE,
+    WM_QUIT,
     WM_RBUTTONUP, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
@@ -302,6 +303,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
     CREATING.with(|c| c.set(false));
     let view = view.map_err(|e| e.to_string())?;
     crate::slint_ui::sync_theme(&view);
+    crate::slint_ui::sync_notch_look(&view);
     let (w, h) = geometry::window_size_dip(&metrics);
     #[allow(
         clippy::cast_possible_truncation,
@@ -780,6 +782,9 @@ impl Host {
 
     /// Starts expanding or collapsing, then ticks.
     fn set_expanded(&self, expanded: bool) {
+        if expanded {
+            crate::controls::pin::capture_foreground();
+        }
         let cfg = live::current();
         if self.shell.borrow_mut().set_expanded(expanded, &cfg) {
             if let Some(stats) = &self.stats {
@@ -803,9 +808,16 @@ impl Host {
             ("up", "left") => self.left_up(w),
             ("up", "right") => self.right_up(w),
             ("cancel", _) => {
-                if let Some(Press::Card) = self.press.take() {
-                    self.shell.borrow_mut().overlay_cancel();
-                    self.pacer.request();
+                match self.press.take() {
+                    Some(Press::Card) => {
+                        self.shell.borrow_mut().overlay_cancel();
+                        self.pacer.request();
+                    }
+                    Some(Press::Tab(_)) => {
+                        self.shell.borrow_mut().nav_cancel();
+                        self.pacer.request();
+                    }
+                    Some(Press::Body) | None => {}
                 }
                 if self.gesturing.take() {
                     self.shell.borrow_mut().gesture_cancel();
@@ -996,7 +1008,7 @@ impl Host {
             let (stopped, muted_toggled, keeps) = {
                 let shell = self.shell.borrow();
                 let stopped = Shell::click_recording(local, size);
-                let muted_toggled = Shell::click_meeting(local, size);
+                let muted_toggled = shell.click_meeting(local, size);
                 (
                     stopped,
                     muted_toggled,
@@ -1912,6 +1924,11 @@ unsafe extern "system" fn subclass_proc(
         WM_COMMAND => {
             let id = wp & 0xffff;
             later(move |h| h.command(id));
+            return 0;
+        }
+        // The installer and uninstaller close the running app with WM_CLOSE; Slint would only hide the window.
+        WM_CLOSE => {
+            later(|_| quit());
             return 0;
         }
         live::SETTINGS_CHANGED => {

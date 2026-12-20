@@ -402,11 +402,15 @@ impl SetupInstallHost for Win32InstallHost {
         register_uninstall(installed_exe, install_dir, &self.app_version)
     }
 
-    fn save_settings(&mut self, language: &str) -> Result<(), VnCoreError> {
+    fn save_settings(
+        &mut self,
+        language: &str,
+        start_with_windows: bool,
+    ) -> Result<(), VnCoreError> {
         let settings_path = Path::new(&self.roaming_app_data)
             .join(APP_NAME)
             .join("settings.json");
-        initialize_settings_file(&settings_path, language)
+        initialize_settings_file(&settings_path, language, start_with_windows)
     }
 }
 

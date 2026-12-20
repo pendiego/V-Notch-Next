@@ -87,7 +87,7 @@ component Header {
     label := Text {
         x: 8px;
         y: 4px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         width: min(self.preferred-width, root.width - 24px);
         text: data.title;
         font-size: Midnight.label;
@@ -99,7 +99,7 @@ component Header {
     Text {
         x: label.x + label.width + Midnight.sp-8;
         y: 5px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         width: max(0px, root.width - self.x - 16px);
         text: data.sub;
         font-size: Midnight.caption;
@@ -150,7 +150,7 @@ component Event {
     Text {
         x: text-left;
         y: 1px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         width: text-width;
         text: data.title;
         font-size: Midnight.body;
@@ -162,7 +162,7 @@ component Event {
     Text {
         x: text-left;
         y: 16px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         width: text-width;
         text: data.place != "" ? data.time + "  \u{b7}  " + data.place : data.time;
         font-size: Midnight.caption;
@@ -174,7 +174,7 @@ component Event {
     if data.badge != "": Text {
         x: root.width - 8px - join-w - right-w - 6px;
         y: 1px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         width: right-w;
         text: data.badge;
         font-size: Midnight.caption;
@@ -187,7 +187,7 @@ component Event {
     if data.badge == "" && data.clock != "": Text {
         x: root.width - 8px - join-w - right-w - 6px;
         y: 2px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         width: right-w;
         text: data.clock;
         font-size: Midnight.caption;
@@ -239,7 +239,7 @@ component MonthGrid {
             x: 0px;
             y: 1px;
             width: parent.width;
-            height: 16px;
+            height: max(16px, self.font-size * 1.45);
             text: CalendarBridge.month-title;
             font-size: Midnight.label;
             font-weight: Midnight.semibold;
@@ -295,7 +295,7 @@ component MonthGrid {
         x: i * cell-w;
         y: 21px;
         width: cell-w;
-        height: 12px;
+        height: max(12px, self.font-size * 1.45);
         text: w;
         font-size: Midnight.caption;
         font-weight: Midnight.medium;
@@ -330,7 +330,8 @@ component MonthGrid {
         }
         if c.day > 0: Text {
             width: parent.width;
-            height: 17px;
+            y: 8.5px - self.height / 2;
+            height: max(17px, self.font-size * 1.45);
             text: c.day;
             font-size: Midnight.caption;
             font-weight: c.today || c.selected ? Midnight.bold : Midnight.regular;
@@ -417,7 +418,7 @@ export component CalendarPage {
         x: pane-x + 8px;
         y: 142px;
         width: pane-w - 24px;
-        height: 18px;
+        height: max(18px, self.font-size * 1.45);
         text: CalendarBridge.message;
         font-size: Midnight.body;
         font-weight: Midnight.regular;

@@ -28,6 +28,17 @@ pub fn poll() -> Option<Chip> {
     None
 }
 
+#[cfg(not(windows))]
+pub fn reset() {}
+
+#[cfg(windows)]
+/// Forgets the tracked download, so the next look starts its write count from zero again.
+pub fn reset() {
+    if let Ok(mut track) = TRACK.lock() {
+        *track = None;
+    }
+}
+
 #[cfg(windows)]
 /// The first Steam app that is downloading, as a chip, or `None` when Steam is not installed or nothing downloads.
 #[must_use]
@@ -37,7 +48,14 @@ pub fn poll() -> Option<Chip> {
         fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
     let mut libraries = vec![root];
     libraries.extend(steam::library_paths(&vdf).into_iter().map(PathBuf::from));
-    libraries.iter().find_map(|library| downloading_in(library))
+    let writes = steam_writes();
+    let chip = libraries
+        .iter()
+        .find_map(|library| downloading_in(library, writes));
+    if chip.is_none() {
+        reset();
+    }
+    chip
 }
 
 #[cfg(windows)]
@@ -56,12 +74,18 @@ fn steam_root() -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-/// The app, bytes and instant of the previous look, to measure the manifest's progress against.
-static PREVIOUS: std::sync::Mutex<Option<(u32, u64, std::time::Instant)>> =
-    std::sync::Mutex::new(None);
+struct Track {
+    app_id: u32,
+    writes_at_start: Option<u64>,
+    last_done: u64,
+    last_seen: std::time::Instant,
+}
 
 #[cfg(windows)]
-fn downloading_in(library: &Path) -> Option<Chip> {
+static TRACK: std::sync::Mutex<Option<Track>> = std::sync::Mutex::new(None);
+
+#[cfg(windows)]
+fn downloading_in(library: &Path, steam_writes_total: Option<u64>) -> Option<Chip> {
     let entries = fs::read_dir(library.join("steamapps")).ok()?;
     entries
         .flatten()
@@ -69,38 +93,103 @@ fn downloading_in(library: &Path) -> Option<Chip> {
         .filter_map(|entry| fs::read_to_string(entry.path()).ok())
         .filter_map(|text| steam::manifest(&text))
         .find_map(|app| {
-            // Steam rewrites `BytesDownloaded` only every so often. Disk sizes are not comparable with it (staged
-            // files can be preallocated), so while it still reads 0 the bar stays indeterminate.
             steam::is_downloading(&app).then_some(())?;
-            let measured = app.bytes_downloaded > 0 && app.bytes_to_download > 0;
             let now = std::time::Instant::now();
-            let mut previous = PREVIOUS.lock().ok()?;
-            let bytes_per_sec = previous
-                .filter(|&(id, bytes, _)| id == app.app_id && app.bytes_downloaded > bytes)
-                .map(|(_, bytes, at)| {
-                    let secs = now.duration_since(at).as_secs_f64().max(0.001);
+            let mut guard = TRACK.lock().ok()?;
+            if guard.as_ref().is_none_or(|t| t.app_id != app.app_id) {
+                *guard = Some(Track {
+                    app_id: app.app_id,
+                    writes_at_start: None,
+                    last_done: 0,
+                    last_seen: now,
+                });
+            }
+            let track = guard.as_mut()?;
+            if track.writes_at_start.is_none() {
+                track.writes_at_start =
+                    steam_writes_total.map(|w| w.saturating_sub(app.bytes_staged));
+            }
+            let written = steam_writes_total
+                .zip(track.writes_at_start)
+                .map_or(0, |(w, start)| w.saturating_sub(start));
+            let done = steam::downloaded_bytes(&app, written);
+            let bytes_per_sec = (done > track.last_done && track.last_done > 0)
+                .then(|| {
+                    let secs = now.duration_since(track.last_seen).as_secs_f64().max(0.001);
                     #[allow(
                         clippy::cast_possible_truncation,
                         clippy::cast_sign_loss,
                         clippy::cast_precision_loss
                     )]
-                    let rate = ((app.bytes_downloaded - bytes) as f64 / secs) as u64;
+                    let rate = ((done - track.last_done) as f64 / secs) as u64;
                     rate
                 })
                 .filter(|&rate| rate > 0);
-            if previous
-                .is_none_or(|(id, bytes, _)| id != app.app_id || app.bytes_downloaded != bytes)
-            {
-                *previous = Some((app.app_id, app.bytes_downloaded, now));
+            if done != track.last_done {
+                track.last_done = done;
+                track.last_seen = now;
             }
             Some(Chip::Download(Transfer {
                 name: app.name.clone(),
                 source: vnotch_core::pill_status::TransferSource::Steam,
-                done_bytes: app.bytes_downloaded,
-                total_bytes: measured.then_some(app.bytes_to_download),
+                done_bytes: done,
+                total_bytes: (done > 0 && app.bytes_to_download > 0)
+                    .then_some(app.bytes_to_download),
                 bytes_per_sec,
             }))
         })
+}
+
+#[cfg(windows)]
+/// Bytes `steam.exe` has written since it started, or `None` when Steam is not running or cannot be opened. Steam
+/// writes every downloaded file through that process, so the count grows with the download.
+fn steam_writes() -> Option<u64> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessIoCounters, IO_COUNTERS, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: takes a process snapshot; the handle is closed below.
+    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snap == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    // SAFETY: PROCESSENTRY32W is plain data; `dwSize` is set as the API requires.
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or(0);
+    // SAFETY: `snap` is a valid snapshot and `entry` a valid, sized out-buffer.
+    let mut ok = unsafe { Process32FirstW(snap, &raw mut entry) };
+    let mut pid = None;
+    while ok != 0 {
+        let len = entry
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(entry.szExeFile.len());
+        if String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("steam.exe") {
+            pid = Some(entry.th32ProcessID);
+            break;
+        }
+        // SAFETY: advances the Toolhelp32 enumeration.
+        ok = unsafe { Process32NextW(snap, &raw mut entry) };
+    }
+    // SAFETY: `snap` is the handle opened above and is closed exactly once.
+    unsafe { CloseHandle(snap) };
+    // SAFETY: opens the process for a counters query only; the handle is closed below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid?) };
+    if process.is_null() {
+        return None;
+    }
+    // SAFETY: IO_COUNTERS is plain data.
+    let mut counters: IO_COUNTERS = unsafe { std::mem::zeroed() };
+    // SAFETY: `process` is a valid handle and `counters` a valid out-buffer.
+    let read = unsafe { GetProcessIoCounters(process, &raw mut counters) };
+    // SAFETY: `process` is the handle opened above and is closed exactly once.
+    unsafe { CloseHandle(process) };
+    (read != 0).then_some(counters.WriteTransferCount)
 }
 
 #[cfg(windows)]
@@ -171,7 +260,7 @@ mod tests {
     #[test]
     fn zero_manifest_progress_is_indeterminate_not_fabricated() {
         let dir = library_with("zero", 0);
-        let Some(Chip::Download(t)) = downloading_in(&dir) else {
+        let Some(Chip::Download(t)) = downloading_in(&dir, None) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.name.as_str(), t.total_bytes), ("Path of Exile 2", None));
@@ -187,7 +276,7 @@ mod tests {
             acf.replace("\"BytesToDownload\" \"1000\"", "\"BytesToDownload\" \"0\""),
         )
         .unwrap();
-        let Some(Chip::Download(t)) = downloading_in(&dir) else {
+        let Some(Chip::Download(t)) = downloading_in(&dir, None) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.done_bytes, t.total_bytes), (0, None));
@@ -197,10 +286,21 @@ mod tests {
     #[test]
     fn manifest_progress_gives_a_total() {
         let dir = library_with("some", 250);
-        let Some(Chip::Download(t)) = downloading_in(&dir) else {
+        let Some(Chip::Download(t)) = downloading_in(&dir, None) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.done_bytes, t.total_bytes), (250, Some(1000)));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn steam_writes_since_the_first_look_count_as_progress() {
+        let dir = library_with("writes", 0);
+        downloading_in(&dir, Some(10_000));
+        let Some(Chip::Download(t)) = downloading_in(&dir, Some(10_400)) else {
+            panic!("expected a download chip");
+        };
+        assert_eq!((t.done_bytes, t.total_bytes), (400, Some(1000)));
         fs::remove_dir_all(dir).ok();
     }
 }

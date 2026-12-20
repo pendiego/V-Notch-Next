@@ -65,11 +65,18 @@ fn build(request: &AskRequest, progress: &Progress, geometry: &Geometry) -> Agen
     } else {
         (geometry.collapsed_height - 6.0).max(14.0)
     };
-    let body = body_lines(request, progress, width);
+    let look = crate::theme::look();
+    let text_scale = f64::from(look.text_scale);
+    let body = body_lines(request, progress, width, text_scale);
     let controls = progress.controls();
     let rows = row_counts(&controls);
-    let placed = card::place(width, content_top, body.len(), &rows);
+    let placed = card::place(width, content_top, body.len(), &rows, text_scale);
     let buttons = place_buttons(&controls, &placed, progress);
+    let radius = if geometry.dynamic_island {
+        ISLAND_RADIUS
+    } else {
+        geometry.radius_collapsed
+    };
     AgentCard {
         ask_id: request.id,
         header: header(request),
@@ -78,11 +85,7 @@ fn build(request: &AskRequest, progress: &Progress, geometry: &Geometry) -> Agen
         shape: Shape {
             width,
             height: placed.height,
-            radius: if geometry.dynamic_island {
-                ISLAND_RADIUS
-            } else {
-                geometry.radius_collapsed
-            },
+            radius: (radius * f64::from(look.radius_scale)).min(placed.height / 2.0),
             content_top,
         },
     }
@@ -115,7 +118,12 @@ fn header(request: &AskRequest) -> String {
 }
 
 /// The text under the header: the question with its place among the questions, or the tool and its detail.
-fn body_lines(request: &AskRequest, progress: &Progress, width: f64) -> Vec<String> {
+fn body_lines(
+    request: &AskRequest,
+    progress: &Progress,
+    width: f64,
+    text_scale: f64,
+) -> Vec<String> {
     let text = if request.is_question() {
         let Some(question) = progress.current() else {
             return Vec::new();
@@ -127,7 +135,7 @@ fn body_lines(request: &AskRequest, progress: &Progress, width: f64) -> Vec<Stri
         format!("{}: {}", request.tool, request.detail)
     };
     let inner = width - 2.0 * SIDE;
-    card::wrap(&text, chars_in(inner), BODY_MAX_LINES)
+    card::wrap(&text, chars_in(inner, text_scale), BODY_MAX_LINES)
 }
 
 fn question_text(question: &Question, progress: &Progress, total: usize) -> String {

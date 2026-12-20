@@ -58,10 +58,12 @@ static LIVE: OnceLock<Live> = OnceLock::new();
 /// Loads `settings.json` (defaults when it cannot be used) and makes it the live settings.
 /// Returns a line describing where the settings came from, for the log.
 pub fn init() -> String {
-    let (file, settings, how) = open_and_load();
+    let (file, mut settings, how) = open_and_load();
+    settings.auto_start = actions::is_auto_start_enabled();
     apply_priority(&settings);
     crate::theme::set_theme(&settings.theme);
     apply_accent(&settings.accent_color);
+    crate::theme::set_look(crate::theme::Look::from_settings(&settings));
     i18n::init(&settings.language);
     let live = Live {
         file,
@@ -336,6 +338,7 @@ fn apply_effects(before: &NotchSettings, next: &NotchSettings) {
     if next.accent_color != before.accent_color {
         apply_accent(&next.accent_color);
     }
+    crate::theme::set_look(crate::theme::Look::from_settings(next));
     if next.language != before.language {
         i18n::init(&next.language);
     }

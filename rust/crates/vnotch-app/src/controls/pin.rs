@@ -1,5 +1,11 @@
 //! Always on top: pins the window that had focus before the notch opened, and unpins it on the next press.
 
+#[cfg(windows)]
+use std::sync::atomic::{AtomicIsize, Ordering};
+
+#[cfg(windows)]
+static LAST_FOREIGN: AtomicIsize = AtomicIsize::new(0);
+
 /// A window this app pinned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pinned {
@@ -34,12 +40,60 @@ impl Pinned {
     }
 }
 
-/// The window that currently has focus, as a raw `HWND`, before the notch opens.
+/// Remembers the current foreground window when it belongs to another process.
+pub fn capture_foreground() {
+    #[cfg(windows)]
+    {
+        let Some(hwnd) = raw_foreground() else {
+            return;
+        };
+        if !is_own(hwnd) {
+            LAST_FOREIGN.store(hwnd, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn capture_foreground() {}
+
+#[cfg(windows)]
+fn raw_foreground() -> Option<isize> {
+    let hwnd = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    (!hwnd.is_null()).then(|| hwnd as isize)
+}
+
+#[cfg(windows)]
+fn pid_of(hwnd: isize) -> u32 {
+    let mut pid = 0u32;
+    // SAFETY: `pid` is valid stack memory and `hwnd` is checked by the call.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+            hwnd as windows_sys::Win32::Foundation::HWND,
+            &raw mut pid,
+        );
+    }
+    pid
+}
+
+#[cfg(windows)]
+fn is_own(hwnd: isize) -> bool {
+    pid_of(hwnd) == std::process::id()
+}
+
+/// The window that had focus before the notch opened, as a raw `HWND`: the current foreground window when it is not
+/// this app's, else the last foreign foreground window remembered by [`capture_foreground`].
 #[cfg(windows)]
 #[must_use]
 pub fn foreground_target() -> Option<isize> {
-    let hwnd = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    (!hwnd.is_null()).then(|| hwnd as isize)
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
+    capture_foreground();
+    if let Some(hwnd) = raw_foreground().filter(|&hwnd| !is_own(hwnd)) {
+        return Some(hwnd);
+    }
+    let last = LAST_FOREIGN.load(Ordering::Relaxed);
+    // SAFETY: `IsWindow` only inspects the handle.
+    (last != 0 && unsafe { IsWindow(last as HWND) } != 0).then_some(last)
 }
 
 /// Linux has no foreground window.
@@ -111,6 +165,12 @@ pub fn toggle(pinned: &Option<Pinned>, target: isize) -> Result<Option<Pinned>, 
     if unsafe { IsWindow(hwnd) } == 0 || unsafe { IsWindowVisible(hwnd) } == 0 {
         return Err("the window is not visible".to_owned());
     }
+    let mut pid = 0u32;
+    // SAFETY: `pid` is valid stack memory.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, &raw mut pid) };
+    if pid == std::process::id() {
+        return Err("cannot pin a window of this app".to_owned());
+    }
     if matches!(
         class_of(hwnd).as_str(),
         "Progman" | "WorkerW" | "Shell_TrayWnd"
@@ -143,9 +203,6 @@ pub fn toggle(pinned: &Option<Pinned>, target: isize) -> Result<Option<Pinned>, 
     if !make_topmost {
         return Ok(None);
     }
-    let mut pid = 0u32;
-    // SAFETY: `pid` is valid stack memory.
-    let thread = unsafe { GetWindowThreadProcessId(hwnd, &raw mut pid) };
     Ok(Some(Pinned {
         hwnd: target,
         pid,

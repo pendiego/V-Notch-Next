@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use vnotch_core::pill_status::Transfer;
-use vnotch_core::pill_status::downloads::{growth_rate, leading_partial};
+use vnotch_core::pill_status::downloads::{active_partials, growth_rate, leading_partial};
 
 /// The Downloads folder of the signed-in user (`%USERPROFILE%\Downloads`).
 #[must_use]
@@ -19,6 +19,7 @@ pub fn user_downloads() -> Option<PathBuf> {
 #[derive(Debug, Default)]
 pub struct Watch {
     previous: HashMap<String, u64>,
+    last_growth: HashMap<String, Instant>,
     last: Option<Instant>,
 }
 
@@ -31,8 +32,10 @@ impl Watch {
             .map_or(0.0, |at| now.duration_since(at).as_secs_f64());
         self.last = Some(now);
         let (rate, next) = growth_rate(&self.previous, &files, elapsed);
+        let (growing, growth) = active_partials(&self.previous, &files, &self.last_growth, now);
         self.previous = next;
-        let (name, done_bytes) = leading_partial(&files)?;
+        self.last_growth = growth;
+        let (name, done_bytes) = leading_partial(&growing)?;
         Some(Transfer {
             name,
             source: vnotch_core::pill_status::TransferSource::Browser,

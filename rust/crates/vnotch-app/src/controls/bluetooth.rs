@@ -15,6 +15,8 @@ const PAIRED: &str = "System.Devices.Aep.ProtocolId:=\"{e0cbf06c-cd8b-4647-bb8a-
 /// Whether the device is connected right now.
 #[cfg(windows)]
 const CONNECTED: &str = "System.Devices.Aep.IsConnected";
+#[cfg(windows)]
+const NAME: &str = "System.ItemNameDisplay";
 
 /// A paired device as the list shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +52,14 @@ pub fn paired_devices() -> Vec<Device> {
 #[cfg(windows)]
 pub fn query() -> windows::core::Result<Vec<Device>> {
     let filter = HSTRING::from(PAIRED);
-    let found = DeviceInformation::FindAllAsyncAqsFilter(&filter)?.join()?;
+    let properties: windows_collections::IIterable<HSTRING> = [CONNECTED, NAME]
+        .into_iter()
+        .map(HSTRING::from)
+        .collect::<Vec<_>>()
+        .into();
+    let found =
+        DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&filter, &properties)?
+            .join()?;
     let mut devices = Vec::new();
     for index in 0..found.Size()? {
         let info = found.GetAt(index)?;

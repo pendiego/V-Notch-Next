@@ -1,6 +1,6 @@
 # Política de Privacidade - V-Notch Next
 
-**Data de vigência:** 19 de dezembro de 2026
+**Data de vigência:** 20 de dezembro de 2026
 
 **Escopo:** a árvore de código-fonte atual do V-Notch Next (versão 0.2.3 mais as alterações posteriores no repositório). A disponibilidade dos recursos depende da compilação que você instalou.
 
@@ -97,7 +97,7 @@ Quando os **Indicadores de privacidade** estão ativados (padrão ativado), o V-
 Quando as **Notificações do sistema** estão ativadas (padrão ativado), o V-Notch Next usa o ouvinte de notificações do Windows (o Windows pede o seu consentimento) para mostrar como banner o nome do aplicativo, o título, o corpo e o logotipo das notificações toast. Para notificações de navegadores, a linha de atribuição do remetente (por exemplo `web.whatsapp.com`) é lida; quando `enable_online_artwork_lookup` está ativado e o modo somente local está desligado, o V-Notch Next busca o `/favicon.ico` desse site (limite de 2 segundos, teto de 1 MiB) e o usa no lugar do logotipo do navegador. Apenas na memória.
 
 ### 3.11 Steam, downloads, OBS (chips opcionais da pílula, padrão desativado)
-O progresso de downloads da Steam é lido do local de instalação da Steam e dos manifestos das bibliotecas (somente leitura). O progresso de downloads do navegador é derivado do crescimento de arquivos parciais na sua pasta `Downloads` (nunca gravada). O status do OBS é lido do OBS via `127.0.0.1` (seção 8).
+O progresso de downloads da Steam é lido do local de instalação da Steam e dos manifestos das bibliotecas (somente leitura), e do contador de bytes gravados que o Windows mantém para o processo `steam.exe` em execução (apenas uma contagem; nenhum conteúdo de arquivo nem memória da Steam é lido). O progresso de downloads do navegador é derivado do crescimento de arquivos parciais na sua pasta `Downloads` (nunca gravada). O status do OBS é lido do OBS via `127.0.0.1` (seção 8).
 
 ### 3.12 Arquivos soltos na pílula
 Os arquivos que você solta no notch recolhido ("prateleira") são mantidos como uma lista de caminhos apenas na memória.

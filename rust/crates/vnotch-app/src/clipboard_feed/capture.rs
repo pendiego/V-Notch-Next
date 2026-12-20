@@ -50,7 +50,7 @@ struct Config {
 
 impl Config {
     fn now() -> Self {
-        let cfg: std::sync::Arc<NotchSettings> = live::current();
+        let cfg = live::baseline();
         Self {
             kinds: match cfg.clipboard_capture_mode.as_str() {
                 "off" => CaptureKinds { text: false, images: false, files: false },

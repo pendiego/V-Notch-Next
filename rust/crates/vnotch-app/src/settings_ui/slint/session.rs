@@ -510,6 +510,10 @@ fn theme_preview(p: &model::Preview) -> ThemePreview {
         accent: c(p.accent),
         ink: c(p.ink),
         muted: c(p.muted),
+        kind: p.kind,
+        radius: p.radius,
+        text: p.text,
+        outline: p.outline,
     }
 }
 

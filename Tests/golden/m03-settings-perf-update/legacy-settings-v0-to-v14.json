@@ -17,6 +17,9 @@
       "expected": {
         "SettingsVersion": 16,
         "Migrated": true,
+        "NotchRoundness": "default",
+        "NotchTextSize": "default",
+        "NotchCardStyle": "filled",
         "NotchStyle": "default",
         "HoverZoneMargin": 60,
         "MediaBlurBrightnessBoost": 1.4,

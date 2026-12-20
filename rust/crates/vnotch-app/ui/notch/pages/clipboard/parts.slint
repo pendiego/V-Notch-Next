@@ -75,12 +75,13 @@ export component Btn inherits Rectangle {
     label := Text {
         visible: false;
         text: root.text;
-        font-size: Midnight.ui;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.bold;
     }
     MButton {
         width: parent.width;
         height: parent.height;
+        radius: Midnight.notch-control-radius;
         label: root.text;
         kind: root.tone == 1 ? 0 : root.tone == 2 ? 2 : root.tone == 3 ? 3 : 1;
         enabled: root.tone != 4;
@@ -94,7 +95,7 @@ export component Btn inherits Rectangle {
 // in the accent colour at the position Slint reports; Rust bumps `rev` to move the caret and selection it chose.
 export component ClipField inherits Rectangle {
     in property <string> hint;
-    in property <length> font-size: Midnight.body;
+    in property <length> font-size: Midnight.notch-text;
     in property <length> pad: 12px;
     in property <length> caret-h: 15px;
     in property <bool> boxed: true;
@@ -141,7 +142,7 @@ export component ClipField inherits Rectangle {
         }
     }
     background: root.boxed ? root.fill : transparent;
-    border-radius: root.boxed ? Midnight.r-sm : 0px;
+    border-radius: root.boxed ? Midnight.notch-control-radius : 0px;
     border-width: root.boxed ? Midnight.bw : 0px;
     border-color: root.error ? Midnight.danger : input.has-focus ? Midnight.accent : Midnight.hair;
     // A press on the padding focuses the field too.
@@ -163,7 +164,7 @@ export component ClipField inherits Rectangle {
             text: root.hint;
             font-size: root.font-size;
             font-weight: Midnight.regular;
-            color: Midnight.ink3;
+            color: Midnight.ink2;
         }
         input := TextInput {
             x: -clip.scroll;

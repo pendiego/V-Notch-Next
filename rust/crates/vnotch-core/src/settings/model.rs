@@ -14,6 +14,7 @@ where
 }
 
 use super::base64::{protect_string, unprotect_string};
+use super::look;
 use crate::error::VnCoreError;
 use crate::seam::SecretProtector;
 
@@ -28,6 +29,31 @@ fn deserialize_null_window_theme<'de, D: Deserializer<'de>>(
 ) -> Result<String, D::Error> {
     Ok(Option::<String>::deserialize(deserializer)?
         .unwrap_or_else(|| DEFAULT_WINDOW_THEME.to_owned()))
+}
+
+fn deserialize_null_look<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    fallback: &'static str,
+) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(|| fallback.to_owned()))
+}
+
+fn deserialize_null_roundness<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    deserialize_null_look(deserializer, look::Roundness::Default.id())
+}
+
+fn deserialize_null_text_size<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    deserialize_null_look(deserializer, look::TextSize::Default.id())
+}
+
+fn deserialize_null_card_style<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    deserialize_null_look(deserializer, look::CardStyle::Filled.id())
 }
 
 /// Id of the default colour theme (`Midnight`).
@@ -294,6 +320,15 @@ pub struct NotchSettings {
     /// Accent color name or hex code.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub accent_color: String,
+    /// Notch corner roundness: `"square"`, `"default"` or `"round"`; unknown text shows as default.
+    #[serde(deserialize_with = "deserialize_null_roundness")]
+    pub notch_roundness: String,
+    /// Notch text size: `"small"`, `"default"` or `"large"`; unknown text shows as default.
+    #[serde(deserialize_with = "deserialize_null_text_size")]
+    pub notch_text_size: String,
+    /// Notch card style: `"filled"` or `"outlined"`; unknown text shows as filled.
+    #[serde(deserialize_with = "deserialize_null_card_style")]
+    pub notch_card_style: String,
     /// Notch base width `[1, 8192]` (normalized to `[100, 4000]`).
     pub width: i32,
     /// Dynamic Island pill width `[1, 8192]`.
@@ -750,6 +785,9 @@ impl Default for NotchSettings {
             interaction_sound_volume: 0.55,
             last_run_version: String::new(),
             accent_color: "default".to_owned(),
+            notch_roundness: look::Roundness::Default.id().to_owned(),
+            notch_text_size: look::TextSize::Default.id().to_owned(),
+            notch_card_style: look::CardStyle::Filled.id().to_owned(),
             theme: DEFAULT_THEME.to_owned(),
             settings_window_theme: DEFAULT_WINDOW_THEME.to_owned(),
             width: 230,
@@ -1321,6 +1359,7 @@ impl NotchSettings {
 
     fn strings_eq(&self, o: &Self) -> bool {
         self.core_trans_strings_eq(o)
+            && self.look_strings_eq(o)
             && self.capture_strings_eq(o)
             && self.nav_ai_strings_eq(o)
             && self.ai_media_strings_eq(o)
@@ -1359,6 +1398,12 @@ impl NotchSettings {
                 &self.translation_target_currency,
                 &o.translation_target_currency,
             )
+    }
+
+    fn look_strings_eq(&self, o: &Self) -> bool {
+        str_bytes_eq(&self.notch_roundness, &o.notch_roundness)
+            && str_bytes_eq(&self.notch_text_size, &o.notch_text_size)
+            && str_bytes_eq(&self.notch_card_style, &o.notch_card_style)
     }
 
     fn device_style_strings_eq(&self, o: &Self) -> bool {

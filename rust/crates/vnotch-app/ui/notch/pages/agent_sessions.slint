@@ -1,7 +1,4 @@
 import { Midnight } from "../../theme/midnight.slint";
-// The Agents page (`src/notch_ui/pages/agent_sessions.rs`): one row per coding-agent CLI, always in the same order,
-// with its mark, name, what it does, its project and how many of it run. The tool in use now is highlighted.
-// Rust computes the strings and tones; this file only draws them.
 
 export struct AgentSessionRow {
     name: string,
@@ -29,11 +26,11 @@ export global AgentSessionsBridge {
     in property <string> in-use-text;
 }
 
-// A placeholder shape: a well that a soft band of light crosses (see `battery.slint`).
 component Bone inherits Rectangle {
     in property <length> sweep;
+    in property <length> radius: self.height / 2;
     clip: true;
-    border-radius: self.height / 2;
+    border-radius: root.radius;
     background: Midnight.s2;
     Rectangle {
         x: root.sweep - root.absolute-position.x - self.width / 2;
@@ -45,34 +42,50 @@ component Bone inherits Rectangle {
 component SessionRow inherits Rectangle {
     in property <AgentSessionRow> data;
     in property <string> in-use-text;
+    in property <bool> show-separator;
     property <bool> off: data.tone == 0;
-    property <color> tone-ink: data.tone == 2 ? Midnight.ok : data.tone == 3 ? Midnight.accent : data.tone == 4 ? Midnight.warn : data.tone == 1 ? Midnight.ink2 : Midnight.ink3;
+    property <color> dot-ink: data.tone == 2 ? Midnight.ok : data.tone == 3 ? Midnight.accent : data.tone == 4 ? Midnight.warn : data.tone == 1 ? Midnight.ink2 : Midnight.ink3;
+    property <color> text-ink: data.tone == 2 ? Midnight.ok : data.tone == 3 ? Midnight.accent-ink : data.tone == 4 ? Midnight.warn : data.tone == 1 ? Midnight.ink2 : Midnight.ink3;
     property <length> status-left: 168px;
     property <length> project-left: 316px;
+    property <length> text-left: Midnight.sp-12 + Midnight.notch-tile + Midnight.sp-12;
 
-    border-radius: Midnight.r-ctl;
-    background: off ? transparent : Midnight.s1;
-    border-width: Midnight.bw;
-    border-color: data.current ? Midnight.accent.with-alpha(0.45) : off ? Midnight.hair : transparent;
+    background: transparent;
 
-    Path {
+    if root.show-separator: Rectangle {
+        x: root.text-left;
+        y: root.height - self.height;
+        width: root.width - self.x - Midnight.sp-12;
+        height: Midnight.bw;
+        background: Midnight.hair;
+    }
+
+    tile := Rectangle {
         x: Midnight.sp-12;
-        y: (root.height - self.height) / 2;
-        width: 16px;
-        height: 16px;
-        viewbox-x: data.logo-x;
-        viewbox-y: data.logo-y;
-        viewbox-width: data.logo-size;
-        viewbox-height: data.logo-size;
-        commands: data.logo;
-        fill: root.off ? Midnight.ink3 : Midnight.ink;
-        fill-rule: data.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
+        y: (root.height - Midnight.notch-tile) / 2;
+        width: Midnight.notch-tile;
+        height: Midnight.notch-tile;
+        border-radius: Midnight.notch-control-radius;
+        background: data.current ? Midnight.accent-soft : Midnight.s2;
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            viewbox-x: data.logo-x;
+            viewbox-y: data.logo-y;
+            viewbox-width: data.logo-size;
+            viewbox-height: data.logo-size;
+            commands: data.logo;
+            fill: data.current ? Midnight.accent-ink : root.off ? Midnight.ink3 : Midnight.ink;
+            fill-rule: data.logo-evenodd ? FillRule.evenodd : FillRule.nonzero;
+        }
     }
     Text {
-        x: 40px;
+        x: root.text-left;
         width: root.status-left - self.x - Midnight.sp-8;
         text: data.name;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.semibold;
         color: root.off ? Midnight.ink3 : Midnight.ink;
         y: 0px;
@@ -80,34 +93,41 @@ component SessionRow inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    Rectangle {
+    badge := Rectangle {
         x: root.status-left;
         y: (root.height - self.height) / 2;
-        width: 6px;
-        height: 6px;
+        width: badge-text.preferred-width + 2 * Midnight.sp-8 + 6px + Midnight.sp-8;
+        height: Midnight.notch-badge;
         border-radius: self.height / 2;
-        background: root.tone-ink;
-    }
-    Text {
-        x: root.status-left + 14px;
-        width: root.project-left - self.x - Midnight.sp-8;
-        text: data.status;
-        font-size: Midnight.label;
-        font-weight: data.tone >= 2 ? Midnight.bold : Midnight.regular;
-        color: root.tone-ink;
-        y: 0px;
-        height: root.height;
-        vertical-alignment: center;
-        overflow: elide;
+        background: data.tone == 0 ? transparent : data.tone == 1 ? Midnight.s2 : data.tone == 2 ? Midnight.ok-soft : data.tone == 3 ? Midnight.accent-soft : Midnight.warn-soft;
+        Rectangle {
+            x: Midnight.sp-8;
+            y: (parent.height - self.height) / 2;
+            width: 6px;
+            height: 6px;
+            border-radius: self.height / 2;
+            background: root.dot-ink;
+        }
+        badge-text := Text {
+            x: Midnight.sp-8 + 6px + Midnight.sp-8;
+            width: self.preferred-width;
+            text: data.status;
+            font-size: Midnight.notch-meta;
+            font-weight: data.tone <= 1 ? Midnight.regular : Midnight.bold;
+            color: root.text-ink;
+            y: 0px;
+            height: parent.height;
+            vertical-alignment: center;
+        }
     }
 
     count := Text {
         x: root.width - Midnight.sp-12 - self.width;
         width: self.preferred-width;
         text: data.count;
-        font-size: Midnight.small;
+        font-size: Midnight.notch-meta;
         font-weight: Midnight.regular;
-        color: Midnight.ink3;
+        color: Midnight.ink2;
         y: 0px;
         height: root.height;
         vertical-alignment: center;
@@ -116,7 +136,7 @@ component SessionRow inherits Rectangle {
     tag := Rectangle {
         visible: data.current;
         width: data.current ? tag-text.preferred-width + 2 * Midnight.sp-8 : 0px;
-        height: 20px;
+        height: Midnight.notch-badge;
         x: root.right-edge - self.width;
         y: (root.height - self.height) / 2;
         border-radius: self.height / 2;
@@ -125,7 +145,7 @@ component SessionRow inherits Rectangle {
             width: parent.width;
             height: parent.height;
             text: root.in-use-text;
-            font-size: Midnight.small;
+            font-size: Midnight.notch-meta;
             font-weight: Midnight.bold;
             color: Midnight.accent-ink;
             horizontal-alignment: center;
@@ -136,7 +156,7 @@ component SessionRow inherits Rectangle {
         x: root.project-left;
         width: max(0px, (data.current ? tag.x : root.right-edge) - Midnight.sp-10 - self.x);
         text: data.project;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
         color: root.off ? Midnight.ink3 : Midnight.ink2;
         y: 0px;
@@ -147,27 +167,54 @@ component SessionRow inherits Rectangle {
 }
 
 export component AgentSessionsPage {
-    for r[i] in AgentSessionsBridge.rows: SessionRow {
+    property <length> row-h: max(Midnight.h-row, (root.height - Midnight.top - Midnight.pad) / 4);
+    Rectangle {
         x: Midnight.pad;
-        y: Midnight.top + i * (Midnight.h-row + Midnight.sp-4);
+        y: Midnight.top;
         width: root.width - 2 * Midnight.pad;
-        height: Midnight.h-row;
-        data: r;
-        in-use-text: AgentSessionsBridge.in-use-text;
+        height: AgentSessionsBridge.rows.length * root.row-h;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
+        border-radius: Midnight.notch-card-radius;
+        clip: true;
+        for r[i] in AgentSessionsBridge.rows: SessionRow {
+            y: i * root.row-h;
+            width: parent.width;
+            height: root.row-h;
+            data: r;
+            in-use-text: AgentSessionsBridge.in-use-text;
+            show-separator: i < AgentSessionsBridge.rows.length - 1;
+        }
     }
 
-    // The band's centre in window x, as on the Battery page; only the bones read it, so frames run only while they show.
+    // Only the bones read it, so frames run only while they show.
     property <length> sweep: root.absolute-position.x - 140px + mod(animation-tick() / 1.6s, 1.0) * (root.width + 280px);
     if AgentSessionsBridge.loading: Rectangle {
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: root.width - 2 * Midnight.pad;
+        height: 4 * root.row-h;
+        background: Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
+        border-radius: Midnight.notch-card-radius;
+        clip: true;
         for w[i] in [104px, 84px, 96px, 72px]: Rectangle {
-            x: Midnight.pad;
-            y: Midnight.top + i * (Midnight.h-row + Midnight.sp-4);
-            width: root.width - 2 * Midnight.pad;
-            height: Midnight.h-row;
-            Bone { x: Midnight.sp-12; y: 12px; width: 16px; height: 16px; sweep: root.sweep; }
-            Bone { x: 40px; y: 15px; width: w; height: 10px; sweep: root.sweep; }
-            Bone { x: 168px; y: 15px; width: 72px; height: 10px; sweep: root.sweep; }
-            Bone { x: 316px; y: 15px; width: 140px; height: 10px; sweep: root.sweep; }
+            y: i * root.row-h;
+            width: parent.width;
+            height: root.row-h;
+            Bone { x: Midnight.sp-12; y: (parent.height - self.height) / 2; width: Midnight.notch-tile; height: Midnight.notch-tile; radius: Midnight.notch-control-radius; sweep: root.sweep; }
+            Bone { x: 52px; y: (parent.height - self.height) / 2; width: w; height: 10px; sweep: root.sweep; }
+            Bone { x: 168px; y: (parent.height - self.height) / 2; width: 72px; height: Midnight.notch-badge; sweep: root.sweep; }
+            Bone { x: 316px; y: (parent.height - self.height) / 2; width: 140px; height: 10px; sweep: root.sweep; }
+            if i < 3: Rectangle {
+                x: 52px;
+                y: parent.height - self.height;
+                width: parent.width - self.x - Midnight.sp-12;
+                height: Midnight.bw;
+                background: Midnight.hair;
+            }
         }
     }
 }

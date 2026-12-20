@@ -38,6 +38,7 @@ fn lock() -> MutexGuard<'static, Hub> {
 /// Applies a status event from a hook.
 pub fn apply_event(env: &Envelope, now_ms: i64) {
     let mut hub = lock();
+    close_session_asks(&mut hub, env.agent, &env.session_id);
     hub.board.apply(env, now_ms);
     hub.changed = true;
 }
@@ -49,10 +50,27 @@ pub fn open_ask(env: Envelope, now_ms: i64) -> (u64, Receiver<Decision>) {
     hub.next_id += 1;
     let id = hub.next_id;
     let request = AskRequest::from_envelope(id, env);
+    close_session_asks(&mut hub, request.agent, &request.session_id);
     hub.board.ask_opened(&request, now_ms);
     hub.asks.push(Pending { request, reply });
     hub.changed = true;
     (id, rx)
+}
+
+/// Hands `Fallback` to every request still waiting in `session_id`: a later event or a newer ask means the old card
+/// is stale (the user answered the terminal dialog, pressed Esc or quit).
+fn close_session_asks(hub: &mut Hub, agent: Agent, session_id: &str) {
+    let mut i = 0;
+    while i < hub.asks.len() {
+        if hub.asks[i].request.agent == agent && hub.asks[i].request.session_id == session_id {
+            let pending = hub.asks.remove(i);
+            hub.board
+                .ask_closed(pending.request.agent, &pending.request.session_id);
+            let _ = pending.reply.try_send(Decision::Fallback);
+        } else {
+            i += 1;
+        }
+    }
 }
 
 /// Drops a request that timed out without an answer.
@@ -172,5 +190,35 @@ mod tests {
         let (id, _rx) = open_ask(ask_env("hub-status"), 0);
         assert_eq!(glance(1).0, Status::NeedsAttention);
         close_ask(id);
+    }
+
+    #[test]
+    fn a_later_event_falls_back_the_sessions_waiting_ask() {
+        let (id, rx) = open_ask(ask_env("hub-supersede"), 0);
+        let mut stop = ask_env("hub-supersede");
+        stop.event = Event::Stop;
+        apply_event(&stop, 1);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(1)),
+            Ok(Decision::Fallback)
+        );
+        assert!(!answer(id, Decision::Allow));
+        assert_eq!(id_of_session("hub-supersede"), None);
+    }
+
+    #[test]
+    fn a_new_ask_falls_back_the_older_one_of_the_session() {
+        let (first, rx_first) = open_ask(ask_env("hub-newer"), 0);
+        let (second, rx_second) = open_ask(ask_env("hub-newer"), 1);
+        assert_eq!(
+            rx_first.recv_timeout(Duration::from_secs(1)),
+            Ok(Decision::Fallback)
+        );
+        assert!(!answer(first, Decision::Allow));
+        assert!(answer(second, Decision::Deny));
+        assert_eq!(
+            rx_second.recv_timeout(Duration::from_secs(1)),
+            Ok(Decision::Deny)
+        );
     }
 }

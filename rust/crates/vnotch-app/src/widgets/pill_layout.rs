@@ -17,6 +17,16 @@ pub const CLOCK_GAP_DIP: f32 = 8.0;
 /// Approximate advance of one clock character at [`PRIMARY_DIP`], in DIPs.
 pub(super) const CLOCK_CHAR_DIP: f32 = 8.3;
 
+#[must_use]
+pub fn scale_dip(dip: f32, text_scale: f32) -> f32 {
+    dip * text_scale
+}
+
+#[must_use]
+pub fn font_dip(dip: f32) -> f32 {
+    scale_dip(dip, crate::theme::look().text_scale)
+}
+
 /// X of the pill's left content edge, in window pixels.
 #[must_use]
 pub fn left_edge(area: RectF, scale: f32) -> f32 {
@@ -44,14 +54,14 @@ pub fn clock_chars(cfg: &NotchSettings) -> usize {
 /// Pixels a label starting at `x` may use before it would touch the clock of `chars` characters.
 #[must_use]
 pub fn room_before_clock(area: RectF, scale: f32, x: f32, chars: usize) -> f32 {
-    let half = chars as f32 * CLOCK_CHAR_DIP / 2.0 + CLOCK_GAP_DIP;
+    let half = chars as f32 * font_dip(CLOCK_CHAR_DIP) / 2.0 + CLOCK_GAP_DIP;
     (f32::midpoint(area.left, area.right) - half * scale - x).max(0.0)
 }
 
 /// Pixels a label ending at `x` (its left edge) has between the clock of `chars` characters and itself.
 #[must_use]
 pub fn room_after_clock(area: RectF, scale: f32, x: f32, chars: usize) -> f32 {
-    let half = chars as f32 * CLOCK_CHAR_DIP / 2.0 + CLOCK_GAP_DIP;
+    let half = chars as f32 * font_dip(CLOCK_CHAR_DIP) / 2.0 + CLOCK_GAP_DIP;
     (x - (f32::midpoint(area.left, area.right) + half * scale)).max(0.0)
 }
 

@@ -33,7 +33,8 @@ pub(super) fn group_cells(chars: &[usize]) -> Vec<Cell> {
     let mut cells = Vec::with_capacity(chars.len());
     let (mut x, mut row) = (0.0, 0_u32);
     for (index, n) in chars.iter().enumerate() {
-        let width = *n as f32 * CHAR_WIDTH + CELL_EXTRA;
+        let width =
+            *n as f32 * CHAR_WIDTH * crate::theme::look().text_scale + CELL_EXTRA;
         if x > 0.0 && x + width > ROW_WIDTH {
             x = 0.0;
             row += 1;

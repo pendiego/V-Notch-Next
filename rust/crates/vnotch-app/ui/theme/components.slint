@@ -79,23 +79,23 @@ export component MSlider inherits Rectangle {
     in-out property <float> value;
     callback changed(float);
 
-    height: 14px;
+    height: Midnight.notch-knob;
     Rectangle {
         y: (parent.height - self.height) / 2;
-        height: 4px;
-        border-radius: Midnight.r-hair;
+        height: Midnight.notch-track;
+        border-radius: self.height / 2;
         background: Midnight.track;
         Rectangle {
             x: 0px;
             width: parent.width * clamp(root.value, 0, 1);
-            border-radius: Midnight.r-hair;
+            border-radius: self.height / 2;
             background: Midnight.accent;
         }
     }
     Rectangle {
         x: clamp(root.value, 0, 1) * (root.width - self.width);
-        width: 14px;
-        height: 14px;
+        width: Midnight.notch-knob;
+        height: self.width;
         border-radius: self.height / 2;
         background: Midnight.white;
         // A white knob on a white window needs an edge.
@@ -104,7 +104,7 @@ export component MSlider inherits Rectangle {
     }
     TouchArea {
         function set(x: length) {
-            root.value = clamp((x - 7px) / max(1px, root.width - 14px), 0, 1);
+            root.value = clamp((x - Midnight.notch-knob / 2) / max(1px, root.width - Midnight.notch-knob), 0, 1);
             root.changed(root.value);
         }
         pointer-event(e) => {
@@ -121,7 +121,7 @@ export component MProgress inherits Rectangle {
     // A reading's bar: the fill follows a new value over 300 ms and a new tone over 200 ms (C# battery fill).
     in property <bool> animated: false;
 
-    height: 4px;
+    height: Midnight.notch-track;
     border-radius: self.height / 2;
     background: Midnight.track;
     Rectangle {

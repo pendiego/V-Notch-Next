@@ -3,7 +3,7 @@
 **Ngày hiệu lực:** 20 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
-**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.1 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
+**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.2 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
 
 > **Lưu ý:** V-Notch Next là dự án độc lập, miễn phí và mã nguồn mở. Đây không phải dịch vụ trả phí hay dịch vụ lưu trữ. Văn bản này không sửa đổi Apache-2.0 hay bất kỳ giấy phép bên thứ ba nào, không tước các quyền mà pháp luật bảo đảm và không thể từ bỏ, không cấp quyền nào đối với nội dung của bên thứ ba và không thay thế sự cho phép của bất kỳ dịch vụ trực tuyến nào. Văn bản này không cam kết bảo vệ khỏi bất kỳ khiếu nại pháp lý nào.
 
@@ -26,6 +26,8 @@ Dự án không tuyên bố sở hữu phần mềm, nhãn hiệu, ảnh bìa al
 ## 3. Chức năng và những gì ứng dụng truy cập
 
 V-Notch Next là lớp phủ kiểu notch cho Windows. Tùy tính năng bạn dùng và cài đặt của bạn, ứng dụng có thể đọc phiên phát nội dung của Windows, tiêu đề và địa chỉ của cửa sổ trình duyệt, bộ nhớ tạm (clipboard), điểm ảnh trên màn hình khi bạn bắt đầu chụp (để chụp màn hình, OCR, quét mã QR hoặc chọn màu), âm thanh hệ thống, âm thanh micro khi bạn kích hoạt nhập liệu bằng giọng nói, thông tin Bluetooth và pin, mức tải phần cứng, thông báo từ ứng dụng khác, các nguồn lịch bạn thêm và các tệp bạn thả vào. Ứng dụng cũng có thể quay một màn hình sang MP4 (kèm âm thanh hệ thống tùy chọn) và hiển thị camera khi bạn yêu cầu, và lưu ghi chú, lời nhắc cùng lịch sử clipboard trên thiết bị của bạn. Nếu cửa sổ đang được chọn từ chối văn bản từ tính năng nhập liệu bằng giọng nói, bản chép lời sẽ được đưa vào clipboard của Windows để thay thế. [Chính sách quyền riêng tư](PRIVACY_POLICY_VI.md) liệt kê những gì được đọc, được lưu, được gửi đi đâu và cách tắt. Các Điều khoản này không phải sự đồng ý đối với bất kỳ tính năng tùy chọn nào hay việc xử lý nào cần sự đồng ý riêng theo pháp luật.
+
+Khi bạn mở rộng notch, người xem màn hình có thể thấy bản xem trước của nội dung trong bộ nhớ tạm, tiêu đề nội dung đa phương tiện và tên thiết bị.
 
 Chỉ dùng ứng dụng trên thiết bị và tài khoản mà bạn được phép dùng. Hãy đặc biệt cẩn thận trên máy dùng chung và với mật khẩu, clipboard, màn hình và các tab trình duyệt. Lịch sử clipboard có thể giữ nội dung nhạy cảm mà bạn sao chép. Hãy kiểm tra cài đặt trước khi dựa vào nó, và đừng chụp hay chia sẻ nội dung của người khác khi chưa được phép. Các chỉ báo quyền riêng tư (micro, camera, chụp màn hình) chỉ là tiện ích, không bảo đảm an toàn và không phát hiện xâm nhập. Ứng dụng cũng có thể giữ máy tính luôn thức, ghim cửa sổ đang được chọn lên trên các cửa sổ khác, kết nối mạng Wi-Fi mới bằng hồ sơ tạm thời mà không lưu mật khẩu, mở liên kết cuộc họp từ sự kiện lịch, tắt tiếng micro mặc định từ viên thu gọn, tạm dừng làm mới tự động khi Tiết kiệm pin bật và đọc giới hạn GitHub Copilot qua GitHub CLI. Ứng dụng có thể thay đổi cài đặt hệ thống khi bạn yêu cầu, ví dụ giao diện sáng/tối của Windows, độ sáng màn hình, Wi-Fi, Bluetooth và ngủ, khóa, khởi động lại hoặc tắt máy. Hãy lưu công việc trước khi dùng các điều khiển đó.
 

@@ -64,7 +64,7 @@ export global LocalSendBridge {
     // The action row under the tiles (buttons, transfer card or drop zone) and the hint line under it.
     out property <length> action-y: root.tile-top + root.tile-height + 10px;
     out property <length> action-h: 38px;
-    out property <length> hint-h: 16px;
+    out property <length> hint-h: max(16px, Midnight.notch-meta * 1.45);
     // The block of a state without tiles and the room kept above and below it (the searching ring grows 14px past
     // its disc), then the page's bottom margin.
     out property <length> block-h: root.state == 0 ? 92px : root.state == 2 ? 56px
@@ -104,7 +104,7 @@ global Ls {
     out property <color> red-ink: #ff8a80;
     // ds-allow-end
     out property <length> r-control: Midnight.r-ctl;
-    out property <length> r-card: 11px;
+    out property <length> r-card: Midnight.r-pane;
     out property <length> meta: Midnight.small;
     out property <length> body: Midnight.body;
     out property <length> title: Midnight.title-sm;
@@ -134,9 +134,9 @@ component Mark inherits Path {
 component Raised inherits Rectangle {
     in property <bool> hot;
     border-radius: Ls.r-card;
-    background: root.hot ? Ls.raised-hot : Ls.raised;
+    background: root.hot ? (Midnight.card-outline ? Midnight.hair : Ls.raised-hot) : Midnight.notch-card;
     border-width: Midnight.bw;
-    border-color: Ls.edge;
+    border-color: Midnight.notch-card-edge;
     Rectangle {
         x: root.border-radius;
         y: 1px;
@@ -262,7 +262,7 @@ component Tile inherits Raised {
     callback clicked();
 
     hot: ta.has-hover;
-    border-color: root.data.selected ? Midnight.accent : Ls.edge;
+    border-color: root.data.selected ? Midnight.accent : Midnight.notch-card-edge;
     border-width: root.data.selected ? Midnight.bw-strong : Midnight.bw;
     opacity: root.dragging && !root.data.selected ? 0.55 : 1;
     drop-shadow-color: root.dragging && root.data.selected ? Midnight.accent.transparentize(0.55) : transparent;
@@ -307,9 +307,9 @@ component Tile inherits Raised {
     }
     Text {
         x: 10px;
-        y: 44px;
+        y: 44px - (self.height - 16px) / 2;
         width: parent.width - 20px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         text: root.data.alias;
         font-size: Ls.body;
         font-weight: Ls.semibold;
@@ -320,9 +320,9 @@ component Tile inherits Raised {
     }
     if root.data.model != "": Text {
         x: 10px;
-        y: 60px;
+        y: 60px - (self.height - 14px) / 2;
         width: parent.width - 20px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: root.data.model;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
@@ -373,8 +373,8 @@ export component LocalSendPage {
     }
     name := Text {
         x: Midnight.pad + 26px;
-        y: 40px;
-        height: 20px;
+        y: 40px - (self.height - 20px) / 2;
+        height: max(20px, self.font-size * 1.45);
         text: "LocalSend";
         font-size: Ls.title;
         font-weight: Ls.semibold;
@@ -393,8 +393,7 @@ export component LocalSendPage {
         border-color: Ls.edge;
         mark := Text {
             text: LocalSendBridge.mark;
-            // ds-allow: 10px compact mark glyph, one-off
-            font-size: Ls.meta - 1px;
+            font-size: Midnight.caption;
             font-weight: Ls.medium;
             color: Ls.ink2;
             horizontal-alignment: center;
@@ -553,9 +552,9 @@ export component LocalSendPage {
             }
         }
         Text {
-            y: 60px;
+            y: 60px - (self.height - 18px) / 2;
             width: parent.width;
-            height: 18px;
+            height: max(18px, self.font-size * 1.45);
             text: LocalSendBridge.message;
             font-size: Midnight.body-lg;
             font-weight: Ls.semibold;
@@ -565,9 +564,9 @@ export component LocalSendPage {
             vertical-alignment: top;
         }
         Text {
-            y: 79px;
+            y: 79px - (self.height - 16px) / 2;
             width: parent.width;
-            height: 16px;
+            height: max(16px, self.font-size * 1.45);
             text: LocalSendBridge.hint;
             font-size: Ls.meta;
             font-weight: Midnight.regular;
@@ -614,9 +613,9 @@ export component LocalSendPage {
         }
         if LocalSendBridge.state == 1: Text {
             x: 128px;
-            y: 0px;
+            y: 0px - (self.height - 18px) / 2;
             width: parent.width - 128px;
-            height: 18px;
+            height: max(18px, self.font-size * 1.45);
             text: LocalSendBridge.message;
             font-size: Midnight.body-lg;
             font-weight: Ls.semibold;
@@ -749,7 +748,7 @@ export component LocalSendPage {
         width: root.inner;
         height: root.action-h;
         border-radius: Midnight.r-sm;
-        border-color: self.tone == 1 ? Ls.green.transparentize(0.55) : self.tone == 2 ? Ls.red.transparentize(0.5) : Ls.edge;
+        border-color: self.tone == 1 ? Ls.green.transparentize(0.55) : self.tone == 2 ? Ls.red.transparentize(0.5) : Midnight.notch-card-edge;
 
         if card.tone == 0: Dot {
             x: 14px;
@@ -775,8 +774,8 @@ export component LocalSendPage {
         // What is happening, then the file in the quieter ink on the same line.
         title := Text {
             x: 34px;
-            y: card.sending ? 4px : 0px;
-            height: card.sending ? 18px : parent.height;
+            y: card.sending ? 4px - (self.height - 18px) / 2 : 0px;
+            height: card.sending ? max(18px, self.font-size * 1.45) : parent.height;
             width: min(self.preferred-width, parent.width - 34px - card.side - 50px);
             text: LocalSendBridge.transfer-text;
             font-size: Ls.body;

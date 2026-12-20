@@ -120,7 +120,24 @@ pub fn normalize_settings(settings: &mut NotchSettings) -> bool {
         changed = true;
     }
     normalize_text_policies(settings, &mut changed);
+    normalize_look(settings, &mut changed);
     changed
+}
+
+fn normalize_look(s: &mut NotchSettings, changed: &mut bool) {
+    let wanted = super::look::Roundness::parse(&s.notch_roundness).id();
+    canonicalize_str(&mut s.notch_roundness, wanted, changed);
+    let wanted = super::look::TextSize::parse(&s.notch_text_size).id();
+    canonicalize_str(&mut s.notch_text_size, wanted, changed);
+    let wanted = super::look::CardStyle::parse(&s.notch_card_style).id();
+    canonicalize_str(&mut s.notch_card_style, wanted, changed);
+}
+
+fn canonicalize_str(field: &mut String, wanted: &str, changed: &mut bool) {
+    if field.as_str() != wanted {
+        wanted.clone_into(field);
+        *changed = true;
+    }
 }
 
 fn normalize_core_ranges(s: &mut NotchSettings, changed: &mut bool) {

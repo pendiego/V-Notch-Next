@@ -3,8 +3,7 @@ import { Midnight } from "../../theme/midnight.slint";
 // The AI usage stat in the media page's widget column (`src/widgets/ai_stat_widget/view.rs`): one block per provider with
 // its logo, name, allowance, bar and summary, or, for a lone provider with its weekly window, two quota rows. Rust
 // lays the blocks out and runs the motions (bars easing, flashes, reveal, rolling numbers); this file draws the
-// primitives it pushes in `StatData`. The component is 130 DIPs wide (C# `ColumnWidth`) and centres the content
-// vertically in the height its parent gives it. The Media page mounts it; every length is in DIPs.
+// primitives it pushes in `StatData`. Every length is in DIPs.
 
 // One character of a rolling text (`NumberFlow`): kind 0 is still, 1 is a digit that rolls from `from-n` to `to-n`,
 // 2 fades from `from` (empty: nothing was there) to `ch`.
@@ -180,7 +179,7 @@ export component FlowText inherits Rectangle {
 component Allowance inherits Rectangle {
     in property <StatAllowance> a;
     width: row.preferred-width;
-    height: 40px;
+    height: max(root.a.big, root.a.small) * 1.45;
     opacity: root.a.opacity;
     row := HorizontalLayout {
         alignment: start;
@@ -211,12 +210,12 @@ component Allowance inherits Rectangle {
 
 export component AiStatView inherits Rectangle {
     in property <StatData> data;
-    width: 130px;
+    width: 120px;
     property <length> top: (root.height - root.data.content-height) / 2;
     if root.data.empty != "": Text {
         x: 0;
         y: root.top;
-        width: 130px;
+        width: root.width;
         text: root.data.empty;
         wrap: word-wrap;
         font-size: Midnight.small;
@@ -240,7 +239,7 @@ export component AiStatView inherits Rectangle {
     for bar in root.data.bars: Rectangle {
         x: 0;
         y: root.top + bar.y;
-        width: 130px;
+        width: root.width;
         height: bar.height;
         border-radius: self.height / 2;
         background: Midnight.track;
@@ -260,9 +259,9 @@ export component AiStatView inherits Rectangle {
     }
     for t in root.data.texts: FlowText {
         x: t.right ? t.x - self.preferred-width : t.x;
-        y: root.top + t.y - 20px;
+        y: root.top + t.y - t.size * 1.45 / 2;
         width: self.preferred-width;
-        height: 40px;
+        height: t.size * 1.45;
         text: t.text;
         cells: t.cells;
         progress: t.progress;
@@ -272,7 +271,7 @@ export component AiStatView inherits Rectangle {
     }
     for a in root.data.allowances: Allowance {
         x: a.right - self.width;
-        y: root.top + a.y - 20px;
+        y: root.top + a.y - max(a.big, a.small) * 1.45 / 2;
         a: a;
     }
 }

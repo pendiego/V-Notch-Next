@@ -759,16 +759,17 @@ export component ThemeGrid inherits Rectangle {
             height: root.prev-h;
             border-radius: Midnight.r-ctl;
             clip: true;
-            background: p.bg;
+            background: p.kind == 0 ? p.bg : Midnight.notch;
 
             Rectangle {
                 x: 0px;
                 width: parent.width * 0.3;
                 background: p.side;
+                visible: p.kind == 0;
 
-                Rectangle { x: 6px; y: 12px; width: parent.width - 12px; height: 3px; border-radius: Midnight.r-hair; background: p.accent; }
-                Rectangle { x: 6px; y: 20px; width: parent.width - 12px; height: 3px; border-radius: Midnight.r-hair; background: p.muted; }
-                Rectangle { x: 6px; y: 28px; width: parent.width - 12px; height: 3px; border-radius: Midnight.r-hair; background: p.muted; }
+                Rectangle { x: 6px; y: 12px; width: parent.width - 12px; height: 3px; border-radius: Midnight.r-hair; background: p.accent; visible: p.kind == 0; }
+                Rectangle { x: 6px; y: 20px; width: parent.width - 12px; height: 3px; border-radius: Midnight.r-hair; background: p.muted; visible: p.kind == 0; }
+                Rectangle { x: 6px; y: 28px; width: parent.width - 12px; height: 3px; border-radius: Midnight.r-hair; background: p.muted; visible: p.kind == 0; }
             }
 
             Rectangle {
@@ -778,10 +779,45 @@ export component ThemeGrid inherits Rectangle {
                 height: parent.height - 16px;
                 border-radius: Midnight.r-2xs;
                 background: p.surface;
+                visible: p.kind == 0;
 
                 Rectangle { x: 6px; y: 6px; width: parent.width * 0.4; height: 4px; border-radius: Midnight.r-hair; background: p.ink; }
                 Rectangle { x: 6px; y: 16px; width: parent.width * 0.7; height: 3px; border-radius: Midnight.r-hair; background: p.muted; }
                 Rectangle { x: parent.width - 24px; y: parent.height - 14px; width: 18px; height: 8px; border-radius: self.height / 2; background: p.accent; }
+            }
+
+            if p.kind == 1 : Rectangle {
+                x: parent.width * 0.15;
+                y: parent.height * 0.2;
+                width: parent.width * 0.7;
+                height: parent.height * 0.6;
+                border-radius: Midnight.r-md * p.radius;
+                background: p.outline ? transparent : p.surface;
+                border-width: p.outline ? Midnight.bw : 0px;
+                border-color: p.side;
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    padding-left: Midnight.sp-8;
+                    padding-right: Midnight.sp-8;
+                    spacing: Midnight.sp-2;
+
+                    Text {
+                        text: "Aa";
+                        font-size: Midnight.body-lg * p.text;
+                        font-weight: Midnight.semibold;
+                        color: p.ink;
+                        horizontal-alignment: center;
+                    }
+
+                    Rectangle {
+                        height: Midnight.sp-4 * p.text;
+                        border-radius: Midnight.r-hair;
+                        background: p.muted;
+                    }
+                }
             }
 
             if on : Rectangle {

@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 use crate::media_feed::TransportAction;
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, TimerMode, VecModel, Weak as SlintWeak};
 use vnotch_core::platform::shell_state::NotchView;
+use vnotch_core::settings::model::NotchSettings;
 
 use self::face::{Analog, MonthRoll, Slot};
 use self::measure::Measure;
@@ -57,8 +58,8 @@ use crate::{i18n, icon_data};
 
 /// Width of the clip a text row scrolls and slides in (the board's middle column).
 const TEXT_WIDTH: f64 = 195.0;
-const TITLE_SIZE: f32 = 15.0;
-const ARTIST_SIZE: f32 = 11.5;
+const TITLE_SIZE: f32 = 14.0;
+const ARTIST_SIZE: f32 = 12.0;
 /// `LyricsBlurBackground`'s resting opacity (`FadeInLyricsBlurBackgroundIfActive` ends at 0.55).
 const LYRICS_BLUR_OPACITY: f32 = 0.55;
 const PIN_PATH: &str = "m235.32 81.37l-60.69-60.68a16 16 0 0 0-22.63 0l-53.63 53.8c-10.66-3.34-35-7.37-60.4 13.14a16 16 0 0 0-1.29 23.78L85 159.71l-42.66 42.63a8 8 0 0 0 11.32 11.32L96.29 171l48.29 48.29A16 16 0 0 0 155.9 224h1.13a15.93 15.93 0 0 0 11.64-6.33c19.64-26.1 17.75-47.32 13.19-60L235.33 104a16 16 0 0 0-.01-22.63M224 92.69l-57.27 57.46a8 8 0 0 0-1.49 9.22c9.46 18.93-1.8 38.59-9.34 48.62L48 100.08c12.08-9.74 23.64-12.31 32.48-12.31A40.1 40.1 0 0 1 96.81 91a8 8 0 0 0 9.25-1.51L163.32 32L224 92.68Z";
@@ -176,6 +177,7 @@ struct State {
     calendar: CalendarStrip,
     measure: Measure,
     rows: Option<Rows>,
+    rows_scale: f32,
     lyrics: lyrics::Lyrics,
     /// The karaoke rows of the two lyric layers, updated in place.
     lyric_rows: [Rc<VecModel<KaraokeRow>>; 2],
@@ -242,6 +244,7 @@ impl State {
             calendar: CalendarStrip::new(),
             measure: Measure::new(),
             rows: None,
+            rows_scale: 1.0,
             lyrics: lyrics::Lyrics::new(),
             lyric_rows: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
             canvas: canvas::Canvas::default(),
@@ -284,6 +287,11 @@ impl State {
 
     // --- settings and worker --------------------------------------------------------------------------------
 
+    fn apply_feed_settings(&self, cfg: &NotchSettings) {
+        self.feed
+            .configure(MediaConfig::gated(cfg, &live::baseline()));
+    }
+
     /// Applies the settings that changed since the last tick.
     fn apply_settings(&mut self) {
         let cfg = live::current();
@@ -292,7 +300,7 @@ impl State {
         }
         self.progress.set_blur_effects(cfg.enable_blur_effects);
         self.show_art_bg = cfg.show_media_art_background;
-        self.feed.configure(MediaConfig::gated(&cfg, &live::baseline()));
+        self.apply_feed_settings(&cfg);
         self.slot = Slot::of(
             self.slot_override
                 .as_deref()
@@ -301,6 +309,7 @@ impl State {
         self.clock_face = Slot::clock_face(&cfg.clock_page_style);
         self.slot_dirty = true;
         self.clock_key = None;
+        self.month_key = None;
         self.cfg = Some(cfg);
     }
 
@@ -487,7 +496,7 @@ impl State {
             self.volume_track = st.track_generation;
             self.volume.page_sync(&self.source());
         }
-        self.volume.tick(now, &self.source());
+        self.volume.tick(now);
     }
 
     fn sync_pin(&mut self, pinned: bool, now: f64) {
@@ -606,16 +615,23 @@ impl State {
         let artist = artist.as_str();
         let new_track = std::mem::replace(&mut self.track_generation, st.track_generation)
             != st.track_generation;
+        let text_scale = crate::theme::look().text_scale;
+        if self.rows_scale != text_scale {
+            self.rows_scale = text_scale;
+            self.rows = None;
+        }
         let measure = &self.measure;
+        let title_size = TITLE_SIZE * text_scale;
+        let artist_size = ARTIST_SIZE * text_scale;
         let rows = self.rows.get_or_insert_with(|| Rows {
-            title: Row::new(&title, measure.width(&title, TITLE_SIZE, true)),
-            artist: Row::new(artist, measure.width(artist, ARTIST_SIZE, false)),
+            title: Row::new(&title, measure.width(&title, title_size, true)),
+            artist: Row::new(artist, measure.width(artist, artist_size, false)),
         });
         rows.title.tick(TEXT_WIDTH, now);
         rows.artist.tick(TEXT_WIDTH, now);
         for (row, text, size, bold) in [
-            (&mut rows.title, title.as_str(), TITLE_SIZE, true),
-            (&mut rows.artist, artist, ARTIST_SIZE, false),
+            (&mut rows.title, title.as_str(), title_size, true),
+            (&mut rows.artist, artist, artist_size, false),
         ] {
             if row.text() == text {
                 continue;
@@ -712,7 +728,7 @@ impl State {
             bridge.set_time_left(elapsed.into());
             bridge.set_time_right(remaining.into());
         });
-        bridge.set_time_size(10.5 * bar.times.0);
+        bridge.set_time_size(11.0 * bar.times.0 * crate::theme::look().text_scale);
         bridge.set_time_y(BOARD_TIMES_Y + bar.times.1);
         bridge.set_controls_opacity(self.progress.controls_look().opacity);
         bar.animating
@@ -767,7 +783,7 @@ impl State {
         bridge.set_slot(kind.into());
         bridge.set_card_on(self.slot.card());
         bridge.set_month_on(self.slot.month());
-        let (x, y, w, h) = self.slot.area(self.clock_face).unwrap_or_default();
+        let (x, y, w, h) = self.slot.area().unwrap_or_default();
         bridge.set_slot_box(MediaBox { x, y, w, h });
         if self.slot == Slot::Calendar {
             self.days_key = None;
@@ -1230,6 +1246,7 @@ impl NotchPage for Media {
     #[allow(clippy::too_many_lines, reason = "one hook per bridge callback")]
     fn bind(&mut self, cx: &PageCx<'_>) {
         let bridge = cx.ui.global::<MediaBridge<'_>>();
+        bridge.set_text_width(TEXT_WIDTH as f32);
         bridge.set_fallback_icon(super::svg::commands(icon_data::THUMBNAIL_FALLBACK).into());
         bridge.set_prev_icon(super::svg::commands(icon_data::PREV).into());
         bridge.set_next_icon(super::svg::commands(icon_data::NEXT).into());
@@ -1291,6 +1308,10 @@ impl NotchPage for Media {
         } else {
             st.hide();
         }
+    }
+
+    fn apply_settings(&mut self, cfg: &NotchSettings) {
+        self.state.borrow().apply_feed_settings(cfg);
     }
 }
 

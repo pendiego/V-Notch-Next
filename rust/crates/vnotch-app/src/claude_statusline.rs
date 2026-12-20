@@ -92,42 +92,71 @@ fn chain_output(dir: &Path, input: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(windows)]
+fn find_git_bash() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    if let Some(path) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    let roots = ["ProgramFiles", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(|key| std::env::var_os(key));
+    for root in roots {
+        let root = PathBuf::from(root);
+        for rel in [
+            r"Git\bin\bash.exe",
+            r"Git\usr\bin\bash.exe",
+            r"Programs\Git\bin\bash.exe",
+        ] {
+            let path = root.join(rel);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    // The bash.exe in System32 and WindowsApps launches WSL, not Git Bash.
+    std::env::split_paths(&path)
+        .filter(|dir| {
+            !dir.ends_with("System32") && !dir.ends_with("system32") && !dir.ends_with("WindowsApps")
+        })
+        .map(|dir| dir.join("bash.exe"))
+        .find(|path| path.is_file())
+}
+
+/// Runs `command` the way Claude Code runs a status-line command: Git Bash when installed, else PowerShell.
+#[cfg(windows)]
 fn run_shell(command: &str, input: &str) -> Option<Vec<u8>> {
-    let shell = std::env::var_os("ComSpec")?;
-    let mut child = Command::new(shell)
-        .raw_arg(format!("/d /s /c \"{command}\""))
+    let mut process = if let Some(bash) = find_git_bash() {
+        let mut process = Command::new(bash);
+        process.args(["-c", command]);
+        process
+    } else {
+        let mut process = Command::new("powershell.exe");
+        process.args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            command,
+        ]);
+        process
+    };
+    let child = process
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let mut stdin = child.stdin.take()?;
-    let mut stdout = child.stdout.take()?;
-    // Both pipes are serviced on their own threads: the child may fill stdout before it reads all of stdin.
-    let input = input.to_owned();
-    std::thread::spawn(move || {
-        let _ = stdin.write_all(input.as_bytes());
-    });
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = Vec::new();
-        let _ = stdout.read_to_end(&mut text);
-        let _ = sender.send(text);
-    });
-    if let Ok(text) = receiver.recv_timeout(CHAIN_TIMEOUT) {
-        let _ = child.wait();
-        Some(text)
-    } else {
-        let _ = child.kill();
-        let _ = child.wait();
-        None
-    }
+    finish_command(child, input)
 }
 
 #[cfg(not(windows))]
 fn run_shell(command: &str, input: &str) -> Option<Vec<u8>> {
-    let mut child = Command::new("/bin/sh")
+    let child = Command::new("/bin/sh")
         .arg("-c")
         .arg(command)
         .stdin(Stdio::piped())
@@ -135,6 +164,10 @@ fn run_shell(command: &str, input: &str) -> Option<Vec<u8>> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
+    finish_command(child, input)
+}
+
+fn finish_command(mut child: std::process::Child, input: &str) -> Option<Vec<u8>> {
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
     // Both pipes are serviced on their own threads: the child may fill stdout before it reads all of stdin.
@@ -148,14 +181,16 @@ fn run_shell(command: &str, input: &str) -> Option<Vec<u8>> {
         let _ = stdout.read_to_end(&mut text);
         let _ = sender.send(text);
     });
-    if let Ok(text) = receiver.recv_timeout(CHAIN_TIMEOUT) {
-        let _ = child.wait();
-        Some(text)
-    } else {
-        let _ = child.kill();
-        let _ = child.wait();
-        None
-    }
+    let text = match receiver.recv_timeout(CHAIN_TIMEOUT) {
+        Ok(text) => text,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    let status = child.wait().ok()?;
+    (status.success() && text.iter().any(|b| !b.is_ascii_whitespace())).then_some(text)
 }
 
 #[cfg(test)]
@@ -193,15 +228,30 @@ mod tests {
     fn the_users_status_line_gets_the_same_input_and_its_output_is_kept() {
         let dir = scratch("chain");
         std::fs::create_dir_all(&dir).unwrap();
-        // `findstr` echoes stdin, which proves the input reached the saved command.
+        // `findstr` echoes stdin, which proves the input reached the saved command; it runs in every shell.
         std::fs::write(
             dir.join(CHAIN_FILE),
-            r#"{"type":"command","command":"findstr \"^\""}"#,
+            r#"{"type":"command","command":"findstr ."}"#,
         )
         .unwrap();
         let output = chain_output(&dir, "{\"hello\":1}").unwrap();
         assert!(String::from_utf8_lossy(&output).contains("{\"hello\":1}"));
         assert!(chain_output(&dir.join("missing"), "{}").is_none());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_or_empty_chained_command_is_none() {
+        for (name, command) in [("chain-fail", "exit 3"), ("chain-empty", "exit 0")] {
+            let dir = scratch(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join(CHAIN_FILE),
+                format!(r#"{{"type":"command","command":"{command}"}}"#),
+            )
+            .unwrap();
+            assert_eq!(chain_output(&dir, "{}"), None, "{command}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }

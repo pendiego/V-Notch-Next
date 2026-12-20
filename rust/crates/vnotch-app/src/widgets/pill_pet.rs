@@ -9,7 +9,7 @@ use vnotch_core::power::weather::WeatherForecast;
 use super::canvas::Canvas;
 use super::idle_pill;
 use super::pill_layout::INSET_DIP;
-use super::pill_layout::{CLOCK_CHAR_DIP, clock_chars};
+use super::pill_layout::{CLOCK_CHAR_DIP, clock_chars, font_dip};
 use super::pill_readout::clock_text;
 use super::weather_glance;
 use crate::draw::{Color, LocalTime};
@@ -192,7 +192,7 @@ pub fn draw_weather(
         (weather_glance::temp_left(cx, temp_area(area, s), forecast)? - centre_x(area)) / s;
     let cfg = crate::settings_ui::live::current();
     let shift = clock_shift_dip(&cfg);
-    let clock_right = CLOCK_DX_DIP + clock_chars(&cfg) as f32 * CLOCK_CHAR_DIP / 2.0;
+    let clock_right = CLOCK_DX_DIP + clock_chars(&cfg) as f32 * font_dip(CLOCK_CHAR_DIP) / 2.0;
     let left = glyph_left_dip(temp_left, clock_right, GLYPH_LEFT_DIP + shift);
     let glyph = RectF {
         left: centre_x(area) + (left + weather_glance::GLYPH_SHIFT_DIP - INSET_DIP) * s,

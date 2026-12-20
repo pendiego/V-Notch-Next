@@ -816,6 +816,23 @@ mod tests {
     }
 
     #[test]
+    fn a_scaled_label_measures_wider() {
+        use crate::widgets::canvas::text;
+        use crate::widgets::pill_layout::{SECONDARY_DIP, scale_dip};
+        let cx = PillCx::new(1.0);
+        let base = text("Recording", SECONDARY_DIP, crate::theme::ink(), &cx);
+        let scaled = text(
+            "Recording",
+            scale_dip(SECONDARY_DIP, 1.12),
+            crate::theme::ink(),
+            &cx,
+        );
+        assert!(
+            cx.text_width(&scaled).unwrap_or_default() > cx.text_width(&base).unwrap_or_default()
+        );
+    }
+
+    #[test]
     fn clipped_text_carries_its_clip() {
         let cx = PillCx::new(1.0);
         let clip = RectF {

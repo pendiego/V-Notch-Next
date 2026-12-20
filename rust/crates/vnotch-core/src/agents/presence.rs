@@ -145,6 +145,21 @@ pub fn classify(image_path: &str) -> Option<Tool> {
     }
 }
 
+/// Whether `pid` descends from `ancestor` through `parents` (pid → parent pid), e.g. a `codex.exe` V-Notch started
+/// through `node.exe`. The walk stops after a few hops, so a parent pid reused by another process cannot loop.
+#[must_use]
+pub fn descends_from(parents: &std::collections::HashMap<u32, u32>, pid: u32, ancestor: u32) -> bool {
+    let mut current = pid;
+    for _ in 0..8 {
+        match parents.get(&current) {
+            Some(&parent) if parent == ancestor => return true,
+            Some(&parent) if parent != 0 && parent != current => current = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// The project (last folder of the `cwd` field) of a session file, from its text. `head` is the start of the file and
 /// `tail` its end; each tool keeps the working directory in a different place.
 #[must_use]
@@ -282,6 +297,15 @@ mod tests {
             None
         );
         assert_eq!(classify(r"C:\tools\notclaude.exe"), None);
+    }
+
+    #[test]
+    fn vnotch_spawned_usage_polls_do_not_count_as_running_tools() {
+        let parents = std::collections::HashMap::from([(10, 100), (11, 10), (20, 42), (42, 4)]);
+        assert!(descends_from(&parents, 10, 100));
+        assert!(descends_from(&parents, 11, 100));
+        assert!(!descends_from(&parents, 20, 100));
+        assert!(!descends_from(&std::collections::HashMap::from([(5, 6), (6, 5)]), 5, 100));
     }
 
     #[test]

@@ -1587,7 +1587,7 @@ mod tests {
         let mut m = settled();
         let c = rows(&mut m, 1_000.0);
         assert!((c.system_rows[0].y - OUTPUT_Y).abs() < 0.1);
-        assert!((c.system.y - 66.0).abs() < 0.1);
+        assert!((c.system.y - 62.0).abs() < 0.1);
         assert_eq!(
             c.system_rows[0].pill_label,
             "Speakers (Realtek High Definition Audio)"

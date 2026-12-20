@@ -209,15 +209,15 @@ swap-icon := Timer {
         width: 270px;
         height: 218px;
         border-radius: Midnight.r-md;
-        background: Midnight.s1;
+        background: Midnight.notch-card;
         border-width: Midnight.bw;
-        border-color: Midnight.hair;
+        border-color: Midnight.notch-card-edge;
     }
     Text {
         x: 36px;
-        y: 68px;
+        y: 68px - (self.height - 16px) / 2;
         width: 120px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         text: TimerBridge.title-label;
         color: Midnight.ink2;
         font-size: Midnight.label;
@@ -227,9 +227,9 @@ swap-icon := Timer {
     }
     Text {
         x: 36px;
-        y: 70px;
+        y: 70px - (self.height - 14px) / 2;
         width: 238px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: TimerBridge.now-text;
         color: Midnight.ink3;
         font-size: Midnight.caption;
@@ -245,8 +245,7 @@ swap-icon := Timer {
         clip: true;
         // ds-allow: CountdownDisplayPanel gradient of the original
         background: @linear-gradient(180deg, #0b0b0bf2 0%, #050505f7 100%);
-        // ds-allow: CountdownDisplayPanel radius of the original
-        border-radius: 13px;
+        border-radius: Midnight.r-md;
         border-width: Midnight.bw;
         // ds-allow: CountdownDisplayPanel border of the original
         border-color: #ffffff22;
@@ -258,8 +257,9 @@ swap-icon := Timer {
             opacity: look.digits-alpha;
             transform-scale: look.digits-scale;
             FlowRow {
+                y: (parent.height - self.height) / 2;
                 width: parent.width;
-                height: parent.height;
+                height: max(53px, Midnight.display * 1.45);
                 cells: TimerBridge.digits-flow;
                 font-size: Midnight.display;
                 ink: Midnight.ink;
@@ -278,13 +278,13 @@ swap-icon := Timer {
                 y: 6px;
                 width: ed.preferred-width + 4px;
                 height: 41px;
-                // ds-allow: measured editor selection wash
-                border-radius: 3px;
+                border-radius: Midnight.r-2xs;
                 background: Midnight.accent-soft;
             }
             ed := Text {
+                y: (parent.height - self.height) / 2;
                 width: self.preferred-width;
-                height: parent.height;
+                height: max(53px, self.font-size * 1.45);
                 text: look.editor-text;
                 font-size: Midnight.display;
                 font-weight: Midnight.bold;
@@ -311,9 +311,9 @@ swap-icon := Timer {
     }
     Text {
         x: 48px;
-        y: 153px;
+        y: 153px - (self.height - 14px) / 2;
         width: 120px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: look.running ? TimerBridge.running-label : TimerBridge.ready-label;
         color: look.running ? Midnight.accent-ink : Midnight.ink2;
         font-size: Midnight.caption;
@@ -388,8 +388,7 @@ swap-icon := Timer {
             y: 12px;
             width: 12px;
             height: 12px;
-            // ds-allow: measured knob geometry
-            border-radius: 3px;
+            border-radius: Midnight.r-2xs;
             background: Midnight.ink2;
         }
     }
@@ -458,15 +457,15 @@ swap-icon := Timer {
         width: 270px;
         height: 218px;
         border-radius: Midnight.r-md;
-        background: Midnight.s1;
+        background: Midnight.notch-card;
         border-width: Midnight.bw;
-        border-color: Midnight.hair;
+        border-color: Midnight.notch-card-edge;
     }
     FlowRow {
         x: 326px;
-        y: 68px;
+        y: 68px - (self.height - 16px) / 2;
         width: 238px;
-        height: 16px;
+        height: max(16px, Midnight.label * 1.45);
         cells: TimerBridge.month-flow;
         font-size: Midnight.label;
         ink: Midnight.ink2;
@@ -474,9 +473,9 @@ swap-icon := Timer {
     }
     for name[c] in TimerBridge.weekdays: Text {
         x: 326px + 34px * c;
-        y: 102px;
+        y: 102px - (self.height - 14px) / 2;
         width: 34px;
-        height: 14px;
+        height: max(14px, self.font-size * 1.45);
         text: name;
         font-size: Midnight.caption;
         color: Midnight.ink3;
@@ -598,9 +597,9 @@ swap-icon := Timer {
     }
     Text {
         x: 364px;
-        y: 328px;
+        y: 328px - (self.height - 16px) / 2;
         width: 170px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         text: TimerBridge.sync-label;
         font-size: Midnight.body;
         color: Midnight.ink2;

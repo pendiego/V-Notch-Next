@@ -1,6 +1,7 @@
 //! Settings schema, V0..V14 migration, DPAPI sealing, search matching, and atomic persistence.
 
 pub mod base64;
+pub mod look;
 pub mod migrator;
 pub mod model;
 pub mod normalize;

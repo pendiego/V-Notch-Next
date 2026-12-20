@@ -1,8 +1,5 @@
 //! The AI usage stat in the media page's clock slot (C# `Controls/AiUsageStatWidget.cs`): one block per shown provider
 //! with its bar and summary, or, for a lone provider with its weekly window, two quota rows.
-//!
-//! The data is the composed [`AiModel`] the AI page also draws. This widget only lays it out in the 130 DIP column
-//! (C# `ColumnWidth`) and eases its bars and numbers as the C# `AiUsageMotion` does.
 
 use vnotch_core::ai_usage::{
     AiAccountUsage, AiQuotaWindow, AiQuotaWindowVisual, AiUsageState, AiUsageWindowEntry,
@@ -17,8 +14,8 @@ use crate::{i18n, icon_data};
 
 pub(crate) mod view;
 
-/// Column width in DIPs (C# `ColumnWidth`).
-const COLUMN: f32 = 130.0;
+const COLUMN: f32 = 120.0;
+const SLOT_HEIGHT: f32 = 92.0;
 /// Bar change in ms and its curve: `AiUsageMotion.BindBar` (300 ms, `SnappySpline` 0.16 1 0.30 1).
 const BAR_MS: f64 = 300.0;
 const BAR_EASE: Ease = Ease::Bezier([0.16, 1.0, 0.30, 1.0]);
@@ -117,9 +114,36 @@ struct Metrics {
     compact: bool,
     /// Bar height, from `ai_usage_bar_height`.
     bar: f32,
+    scale: f32,
 }
 
 impl Metrics {
+    fn new(compact: bool, bar: f32, requested: f32, count: usize, expanded: bool) -> Self {
+        let fixed = Self {
+            compact,
+            bar,
+            scale: 0.0,
+        };
+        let full = Self {
+            compact,
+            bar,
+            scale: 1.0,
+        };
+        let fixed_height = body_height(count, fixed, expanded) + fixed.root_bottom();
+        let scaled_height = body_height(count, full, expanded) + full.root_bottom() - fixed_height;
+        let fit = if scaled_height > 0.0 {
+            (SLOT_HEIGHT - fixed_height) / scaled_height
+        } else {
+            requested
+        };
+        let scale = requested.min(fit.max(1.0));
+        Self {
+            compact,
+            bar,
+            scale,
+        }
+    }
+
     fn pick(self, regular: f32, compact: f32) -> f32 {
         if self.compact { compact } else { regular }
     }
@@ -129,12 +153,12 @@ impl Metrics {
     }
 
     fn title(self) -> f32 {
-        self.pick(11.0, 10.0)
+        self.pick(11.0, 10.0) * self.scale
     }
 
     /// Height of a head row, which holds the provider name and the big percent.
     fn head(self) -> f32 {
-        self.pick(20.0, 15.0)
+        self.pick(20.0, 15.0) * self.scale
     }
 
     fn track_gap(self) -> f32 {
@@ -150,12 +174,12 @@ impl Metrics {
         self.pick(3.0, 1.0)
     }
 
-    const fn summary_line() -> f32 {
-        12.0
+    fn summary_line(self) -> f32 {
+        12.0 * self.scale
     }
 
     fn summary_size(self) -> f32 {
-        self.pick(9.5, 8.5)
+        self.pick(9.5, 8.5) * self.scale
     }
 
     /// Gap above a quota row (C# `PrimaryQuota` and `WeeklyQuota` margins).
@@ -176,15 +200,15 @@ impl Metrics {
 
     /// Font size of a window name, a plan, or a provider's summary label.
     fn label(self) -> f32 {
-        self.pick(10.0, 9.0)
+        self.pick(10.0, 9.0) * self.scale
     }
 
     fn allowance_label(self) -> f32 {
-        self.pick(9.0, 8.0)
+        self.pick(9.0, 8.0) * self.scale
     }
 
     fn allowance_number(self) -> f32 {
-        self.pick(16.0, 12.0)
+        self.pick(16.0, 12.0) * self.scale
     }
 
     /// Height of one provider block: the summary layout, or the head with two quota rows when expanded.
@@ -198,7 +222,7 @@ impl Metrics {
                 + self.head()
                 + self.bar_block()
         } else {
-            self.head() + self.bar_block() + self.summary_gap() + Self::summary_line()
+            self.head() + self.bar_block() + self.summary_gap() + self.summary_line()
         }
     }
 }
@@ -503,6 +527,16 @@ fn percent_number(value: f64) -> String {
 #[cfg(test)]
 mod pill_tests {
     use super::*;
+
+    #[test]
+    fn the_gauge_follows_the_text_scale_inside_the_slot() {
+        let single = Metrics::new(false, 5.0, 1.12, 1, false);
+        assert!((single.scale - 1.12).abs() < 1e-6);
+        for (count, expanded) in [(1, true), (2, false)] {
+            assert!((Metrics::new(false, 5.0, 1.12, count, expanded).scale - 1.0).abs() < 1e-6);
+            assert!((Metrics::new(false, 5.0, 1.0, count, expanded).scale - 1.0).abs() < 1e-6);
+        }
+    }
 
     #[test]
     fn rings_follow_the_enabled_providers() {

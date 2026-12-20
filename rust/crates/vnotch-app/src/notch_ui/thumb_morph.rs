@@ -11,7 +11,16 @@ use crate::visualizer_math::{THUMB_RADIUS, THUMB_SIZE, compact_placement};
 /// `_dur500`.
 pub(crate) const MS: f64 = 500.0;
 /// The Media page's cover box and corner radius, in page DIPs (`media.slint`).
-const COVER: Look = Look { x: 20.0, y: 44.0, size: 92.0, radius: 18.0 };
+const COVER: Look = Look { x: 20.0, y: 44.0, size: 92.0, radius: 14.0 };
+
+const fn cover(radius_scale: f32) -> Look {
+    Look {
+        x: COVER.x,
+        y: COVER.y,
+        size: COVER.size,
+        radius: COVER.radius * radius_scale,
+    }
+}
 
 /// Where the artwork is, in notch-local DIPs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,7 +47,8 @@ impl ThumbMorph {
     pub(crate) fn new(now: f64, ms: f64, expanding: bool, image: Image, pill_h: f32) -> Self {
         let place = compact_placement(pill_h);
         let rest = Look { x: place.thumb_left, y: place.thumb_top, size: THUMB_SIZE, radius: THUMB_RADIUS };
-        Self { start: now, ms, expanding, image, rest, from: if expanding { rest } else { COVER } }
+        let cover_box = cover(crate::theme::look().radius_scale);
+        Self { start: now, ms, expanding, image, rest, from: if expanding { rest } else { cover_box } }
     }
 
     pub(crate) const fn expanding(&self) -> bool {
@@ -59,7 +69,11 @@ impl ThumbMorph {
             return None;
         }
         let t = t.max(0.0);
-        let to = if self.expanding { COVER } else { self.rest };
+        let to = if self.expanding {
+            cover(crate::theme::look().radius_scale)
+        } else {
+            self.rest
+        };
         let e = Ease::Spring.apply(t);
         let r = Ease::ExpOut(6.0).apply(t);
         Some(Look {
@@ -101,6 +115,13 @@ mod tests {
         assert!((start.size - COVER.size).abs() < 0.01 && (start.radius - COVER.radius).abs() < 0.01);
         let late = m.look(499.0).expect("running");
         assert!((late.size - THUMB_SIZE).abs() < 1.5);
+    }
+
+    #[test]
+    fn the_cover_radius_follows_the_radius_scale() {
+        assert_eq!(cover(1.0), COVER);
+        assert!((cover(1.5).radius - COVER.radius * 1.5).abs() < 1e-6);
+        assert!((cover(0.4).radius - COVER.radius * 0.4).abs() < 1e-6);
     }
 
     #[test]

@@ -113,17 +113,23 @@ impl Job {
 }
 
 /// The worker's answer to a [`Job`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug)]
 enum Done {
     /// The session's volume and mute state, or `None` when no audio session belongs to the source.
     Read {
         id: u64,
+        source: String,
         session: Option<(f32, bool)>,
     },
     /// Whether the volume was written.
-    Write { id: u64, ok: bool, fallback: f32 },
+    Write {
+        id: u64,
+        source: String,
+        ok: bool,
+        fallback: f32,
+    },
     /// Whether the mute was toggled.
-    Mute { ok: bool },
+    Mute { source: String, ok: bool },
 }
 
 /// The worker thread: its queue and the answers it has not yet been drained of.
@@ -179,6 +185,7 @@ fn perform(mixer: &mut Option<i64>, job: &Job) -> Done {
     match job {
         Job::Read { id, source } => Done::Read {
             id: *id,
+            source: source.clone(),
             session: read_session(mixer, source),
         },
         Job::Write {
@@ -188,10 +195,12 @@ fn perform(mixer: &mut Option<i64>, job: &Job) -> Done {
             fallback,
         } => Done::Write {
             id: *id,
+            source: source.clone(),
             ok: write_session(mixer, source, *volume),
             fallback: *fallback,
         },
         Job::ToggleMute { source } => Done::Mute {
+            source: source.clone(),
             ok: toggle_mute(source),
         },
     }
@@ -293,7 +302,7 @@ fn mixer_snapshot(mixer: &mut Option<i64>) -> Option<AudioMixerSnapshot> {
 }
 
 /// Which read of the session the window waits for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Baseline {
     /// No read is pending.
     Idle,
@@ -312,6 +321,7 @@ pub struct VolumeHud {
     volume: Cell<f32>,
     /// The volume was read from the session since the HUD last hid (C# `_volumeSynced`).
     synced: Cell<bool>,
+    source: RefCell<String>,
     muted: Cell<bool>,
     baseline: Cell<Baseline>,
     baseline_id: Cell<u64>,
@@ -347,6 +357,7 @@ impl VolumeHud {
             wheel: Cell::new(VolumeWheelState::default()),
             volume: Cell::new(0.0),
             synced: Cell::new(false),
+            source: RefCell::new(String::new()),
             muted: Cell::new(false),
             baseline: Cell::new(Baseline::Idle),
             baseline_id: Cell::new(0),
@@ -366,7 +377,11 @@ impl VolumeHud {
     /// `AdjustVolumeByScroll`). Returns whether the HUD changed and needs a frame.
     #[must_use]
     pub fn wheel(&self, w: Wheel<'_>) -> bool {
-        self.drain(w.now, w.source);
+        self.note_source(w.source);
+        if !self.shown.get() {
+            self.synced.set(false);
+        }
+        self.drain(w.now);
         let Some(delta) = self.scroll_delta(w.raw) else {
             return false;
         };
@@ -383,8 +398,8 @@ impl VolumeHud {
 
     /// Advances the HUD: applies what the worker finished, hides the HUD when its time is up and drops a spent
     /// overscroll pulse. Returns whether the worker answered, so the window repaints.
-    pub fn tick(&self, now: f64, source: &str) -> bool {
-        let answered = self.drain(now, source);
+    pub fn tick(&self, now: f64) -> bool {
+        let answered = self.drain(now);
         if self.shown.get() && now >= self.hide_at.get() {
             self.hide(now);
         }
@@ -408,6 +423,7 @@ impl VolumeHud {
     /// Takes the HUD down at once, without its exit morph (C# `DismissVolumeIndicatorImmediate`).
     pub fn dismiss(&self) {
         self.shown.set(false);
+        self.synced.set(false);
         *self.morph.borrow_mut() = Motion::at(0.0);
         *self.fade.borrow_mut() = Motion::at(0.0);
     }
@@ -424,6 +440,7 @@ impl VolumeHud {
     /// Reads the session's volume for the Media page's bar, unless a read is already pending (C#
     /// `SyncVolumeFromActiveSession`).
     pub fn page_sync(&self, source: &str) {
+        self.note_source(source);
         if self.baseline.get() == Baseline::Idle {
             self.request_read(Baseline::Sync, source);
         }
@@ -432,6 +449,7 @@ impl VolumeHud {
     /// Sets the session's volume to `volume` (`0..=1`) from the Media page's bar. A read still pending is dropped so
     /// it cannot undo the drag (C# `SetVolumeFromMousePosition`).
     pub fn page_drag(&self, source: &str, volume: f32) {
+        self.note_source(source);
         self.baseline.set(Baseline::Idle);
         let prior = self.volume.replace(volume);
         if volume > 0.001 {
@@ -445,6 +463,7 @@ impl VolumeHud {
     /// volume changed. Until the session has been read, the step waits for the read.
     #[must_use]
     pub fn page_wheel(&self, source: &str, raw: i32) -> bool {
+        self.note_source(source);
         if !self.synced.get() {
             if self.baseline.get() == Baseline::Idle {
                 self.pending_step.set(raw);
@@ -463,6 +482,7 @@ impl VolumeHud {
 
     /// Toggles the mute of the session of `source`; every press toggles (C# `TryToggleCurrentSessionMute`).
     pub fn page_mute(&self, source: &str) {
+        self.note_source(source);
         self.send(Job::ToggleMute {
             source: source.to_owned(),
         });
@@ -589,43 +609,45 @@ impl VolumeHud {
 
     /// Applies the worker's answers that have arrived (C# `_mediaVolumeWrites` callbacks). Returns whether there
     /// were any.
-    fn drain(&self, now: f64, source: &str) -> bool {
+    fn drain(&self, now: f64) -> bool {
         let Some(Some(mixer)) = self.mixer.get() else {
             return false;
         };
         let batch = std::mem::take(&mut *mixer.done.lock().unwrap_or_else(PoisonError::into_inner));
         let answered = !batch.is_empty();
-        let ctx = Wheel {
-            raw: 0,
-            now,
-            source,
-            may_show: false,
-        };
         for done in batch {
-            self.finish(done, ctx);
+            self.finish(done, now);
         }
         answered
     }
 
-    /// Handles one answer of the worker.
-    fn finish(&self, done: Done, ctx: Wheel<'_>) {
+    fn finish(&self, done: Done, now: f64) {
         match done {
-            Done::Read { id, session } => self.read_done(id, session, ctx),
-            Done::Write { id, ok, fallback } => {
+            Done::Read {
+                id,
+                source,
+                session,
+            } => self.read_done(id, session, now, &source),
+            Done::Write {
+                id,
+                source,
+                ok,
+                fallback,
+            } => {
                 if !ok && id == self.write_id.get() {
-                    self.revert(fallback, ctx.source);
+                    self.revert(fallback, &source);
                 }
             }
-            Done::Mute { ok } => {
+            Done::Mute { source, ok } => {
                 if ok {
-                    self.request_read(Baseline::Sync, ctx.source);
+                    self.request_read(Baseline::Sync, &source);
                 }
             }
         }
     }
 
     /// A read of the session finished: a wheel step waiting for it applies now.
-    fn read_done(&self, id: u64, session: Option<(f32, bool)>, ctx: Wheel<'_>) {
+    fn read_done(&self, id: u64, session: Option<(f32, bool)>, now: f64, source: &str) {
         if id != self.baseline_id.get() {
             return;
         }
@@ -634,7 +656,7 @@ impl VolumeHud {
             return;
         }
         match session {
-            Some(session) => self.adopt(session, purpose, ctx),
+            Some(session) => self.adopt(session, purpose, now, source),
             None if purpose == Baseline::Step => {
                 self.synced.set(false);
                 self.reset_intent();
@@ -645,7 +667,7 @@ impl VolumeHud {
     }
 
     /// Takes the session's volume; a wheel step that waited for it applies now.
-    fn adopt(&self, session: (f32, bool), purpose: Baseline, ctx: Wheel<'_>) {
+    fn adopt(&self, session: (f32, bool), purpose: Baseline, now: f64, source: &str) {
         let (volume, muted) = session;
         self.volume.set(volume);
         self.muted.set(muted);
@@ -654,8 +676,8 @@ impl VolumeHud {
         if purpose == Baseline::Step {
             self.apply_step(Wheel {
                 raw: self.pending_step.get(),
-                now: ctx.now,
-                source: ctx.source,
+                now,
+                source,
                 may_show: self.pending_show.get(),
             });
         }
@@ -687,6 +709,14 @@ impl VolumeHud {
             return None;
         }
         out.accepted.then_some(out.volume_delta)
+    }
+
+    fn note_source(&self, source: &str) {
+        let mut current = self.source.borrow_mut();
+        if current.as_str() != source {
+            source.clone_into(&mut current);
+            self.synced.set(false);
+        }
     }
 
     /// Forgets the wheel's gesture and any pending read (C# `ResetCompactVolumeWheelIntent`).
@@ -865,5 +895,70 @@ mod scene_tests {
         assert!(scene.bar.x >= scene.icon.0 + scene.icon.2);
         assert!(scene.bar.x + scene.bar.w <= scene.label.1 - LABEL_BOX);
         assert!((scene.bar.y + scene.bar.h / 2.0 - scene.label.2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn worker_replies_carry_the_job_source() {
+        let mut mixer = None;
+        match perform(
+            &mut mixer,
+            &Job::Read {
+                id: 7,
+                source: "spotify.exe".to_owned(),
+            },
+        ) {
+            Done::Read { id, source, .. } => {
+                assert_eq!((id, source.as_str()), (7, "spotify.exe"));
+            }
+            other => panic!("expected read, got {other:?}"),
+        }
+        match perform(
+            &mut mixer,
+            &Job::Write {
+                id: 8,
+                source: "spotify.exe".to_owned(),
+                volume: 0.5,
+                fallback: 0.4,
+            },
+        ) {
+            Done::Write { id, source, .. } => {
+                assert_eq!((id, source.as_str()), (8, "spotify.exe"));
+            }
+            other => panic!("expected write, got {other:?}"),
+        }
+        match perform(
+            &mut mixer,
+            &Job::ToggleMute {
+                source: "spotify.exe".to_owned(),
+            },
+        ) {
+            Done::Mute { source, .. } => assert_eq!(source, "spotify.exe"),
+            other => panic!("expected mute, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_changed_source_or_a_hidden_hud_forgets_the_synced_volume() {
+        let hud = VolumeHud::new();
+        hud.note_source("spotify.exe");
+        hud.synced.set(true);
+        hud.note_source("spotify.exe");
+        assert!(hud.synced.get());
+        hud.note_source("chrome.exe");
+        assert!(!hud.synced.get());
+
+        hud.note_source("spotify.exe");
+        hud.synced.set(true);
+        hud.volume.set(0.5);
+        assert!(!hud.shown.get());
+        let stepped = hud.wheel(Wheel {
+            raw: 120,
+            now: 1.0,
+            source: "spotify.exe",
+            may_show: true,
+        });
+        assert!(!stepped, "the first step waits for a fresh read");
+        assert_eq!(hud.baseline.get(), Baseline::Step);
+        assert!((hud.volume.get() - 0.5).abs() < f32::EPSILON);
     }
 }

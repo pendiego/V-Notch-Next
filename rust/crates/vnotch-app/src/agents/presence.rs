@@ -208,7 +208,10 @@ fn count_processes() -> [u32; 4] {
     entry.dwSize = u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0);
     // SAFETY: `snap` is a valid snapshot and `entry` a valid, sized out-buffer.
     let mut ok = unsafe { Process32FirstW(snap, &raw mut entry) };
+    let mut parents = std::collections::HashMap::new();
+    let mut candidates = Vec::new();
     while ok != 0 {
+        parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
         let len = entry
             .szExeFile
             .iter()
@@ -216,16 +219,22 @@ fn count_processes() -> [u32; 4] {
             .unwrap_or(entry.szExeFile.len());
         let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
         // The exe name filters cheaply; the full path is needed to tell the Claude desktop app from Claude Code.
-        if presence::classify(&name).is_some()
-            && let Some(tool) = image_path(entry.th32ProcessID).and_then(|p| presence::classify(&p))
-        {
-            counts[tool as usize] += 1;
+        if presence::classify(&name).is_some() {
+            candidates.push(entry.th32ProcessID);
         }
         // SAFETY: as above.
         ok = unsafe { Process32NextW(snap, &raw mut entry) };
     }
     // SAFETY: `snap` is the handle opened above and is closed exactly once.
     unsafe { CloseHandle(snap) };
+    let own = std::process::id();
+    for pid in candidates {
+        if !presence::descends_from(&parents, pid, own)
+            && let Some(tool) = image_path(pid).and_then(|p| presence::classify(&p))
+        {
+            counts[tool as usize] += 1;
+        }
+    }
     counts
 }
 

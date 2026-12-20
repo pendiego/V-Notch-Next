@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use slint::{Model, ModelRc, VecModel};
 use vnotch_core::platform::shell_state::NotchView;
+use vnotch_core::settings::model::NotchSettings;
 
 use super::bridge::{FrameRequest, Wake};
 use crate::slint_ui::generated::NotchWindow;
@@ -64,6 +65,10 @@ pub(crate) trait NotchPage {
     fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
         let _ = (cx, shown);
     }
+
+    /// Saved or previewed settings changed. The shell calls it on every page at once, shown or not, so a page's
+    /// feeds follow the settings without waiting for [`sync`](Self::sync).
+    fn apply_settings(&mut self, _cfg: &NotchSettings) {}
 }
 
 /// Replaces `model`'s rows with `rows`, touching only what changed: a changed row is set, extra rows are appended or

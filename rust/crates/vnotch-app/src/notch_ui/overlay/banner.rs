@@ -35,15 +35,22 @@ fn plain_fill() -> Ink {
 /// The card's display list. `logo` is the sending app's logo as an image, when it has one.
 pub(super) fn card(view: &View<'_>, logo: Option<&Image>) -> Vec<OverlayItem> {
     let shape = view.card.shape;
+    let text_scale = view.card.look.text_scale;
+    let radius_scale = view.card.look.radius_scale;
     match &view.card.content {
-        Content::Quota(quota) => quota_items(shape, quota, view),
-        Content::App(app) => app_items(shape, app, view, logo),
-        Content::Agent(agent) => agent_items(agent),
+        Content::Quota(quota) => quota_items(shape, quota, view, text_scale),
+        Content::App(app) => app_items(shape, app, view, logo, text_scale),
+        Content::Agent(agent) => agent_items(agent, text_scale, radius_scale),
     }
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "DIP layout fits in f32")]
-fn quota_items(shape: Shape, quota: &QuotaCard, view: &View<'_>) -> Vec<OverlayItem> {
+fn quota_items(
+    shape: Shape,
+    quota: &QuotaCard,
+    view: &View<'_>,
+    text_scale: f32,
+) -> Vec<OverlayItem> {
     let card_left = ((shape.width - quota.layout.card_width) / 2.0) as f32;
     let card_top = layout::centered_top(
         shape.content_top,
@@ -57,12 +64,19 @@ fn quota_items(shape: Shape, quota: &QuotaCard, view: &View<'_>) -> Vec<OverlayI
         let anim = quota_row_anim(i, row.remaining, view);
         if let Some(header_top) = rbox.header_top {
             let at = (card_left, card_top + header_top as f32);
-            quota_header(&mut out, at, row, (anim.logo_scale, anim.opacity));
+            quota_header(
+                &mut out,
+                at,
+                row,
+                (anim.logo_scale, anim.opacity),
+                text_scale,
+            );
         }
         quota_row(
             &mut out,
             (card_left, card_top, width),
             (row, rbox, &quota.context, &anim),
+            text_scale,
         );
     }
     out
@@ -72,7 +86,8 @@ fn quota_header(
     out: &mut Vec<OverlayItem>,
     origin: (f32, f32),
     row: &QuotaRow,
-    (scale, fade): (f32, f32),
+    (logo_scale, fade): (f32, f32),
+    text_scale: f32,
 ) {
     let side = layout::QUOTA_LOGO as f32;
     let centre = (origin.0 + side / 2.0, origin.1 + side / 2.0);
@@ -84,10 +99,10 @@ fn quota_header(
     let tint = badge_tint(&row.provider);
     out.push(items::disc(
         centre,
-        side / 2.0 * scale,
+        side / 2.0 * logo_scale,
         items::color(theme::surface_2(), fade),
     ));
-    let glyph = QUOTA_GLYPH * scale;
+    let glyph = QUOTA_GLYPH * logo_scale;
     out.push(items::icon(
         icon,
         (centre.0 - glyph / 2.0, centre.1 - glyph / 2.0),
@@ -98,7 +113,7 @@ fn quota_header(
         (origin.0 + side + BADGE_GAP, centre.1),
         None,
         (
-            layout::QUOTA_PROVIDER_SIZE as f32,
+            (layout::QUOTA_PROVIDER_SIZE as f32) * text_scale,
             items::color(theme::ink(), fade),
             true,
         ),
@@ -121,14 +136,15 @@ fn quota_row(
         &str,
         &crate::widgets::banner_card::RowAnim,
     ),
+    text_scale: f32,
 ) {
     let fade = anim.opacity;
     let accent = quota_state(row.remaining);
     let row_top = top + rbox.top as f32 + anim.slide_y;
     let text_w =
         (width - layout::QUOTA_VALUE_COLUMN as f32 - layout::QUOTA_CONTEXT_RIGHT as f32).max(1.0);
-    let label_size = layout::QUOTA_LABEL_SIZE as f32;
-    let label_h = layout::line(layout::QUOTA_LABEL_SIZE) as f32;
+    let label_size = (layout::QUOTA_LABEL_SIZE as f32) * text_scale;
+    let label_h = layout::line(layout::QUOTA_LABEL_SIZE * f64::from(text_scale)) as f32;
     out.push(items::text(
         (left, row_top + label_h / 2.0),
         Some(text_w),
@@ -137,13 +153,14 @@ fn quota_row(
         &row.label,
     ));
     // A little slack below the last line: Slint's line box is shorter than the glyphs' descent.
-    let context_h =
-        rbox.context_lines as f32 * layout::line(layout::QUOTA_CONTEXT_SIZE) as f32 + CLIP_SLACK;
+    let context_h = rbox.context_lines as f32
+        * layout::line(layout::QUOTA_CONTEXT_SIZE * f64::from(text_scale)) as f32
+        + CLIP_SLACK;
     out.push(items::wrapped(
         (left, row_top + label_h + layout::QUOTA_CONTEXT_GAP as f32),
         (text_w, context_h),
         (
-            layout::QUOTA_CONTEXT_SIZE as f32,
+            (layout::QUOTA_CONTEXT_SIZE as f32) * text_scale,
             items::color(theme::ink_dim(), fade),
             false,
         ),
@@ -153,7 +170,7 @@ fn quota_row(
         (left + width, row_top + rbox.text_height as f32 / 2.0),
         None,
         (
-            layout::QUOTA_VALUE_SIZE as f32,
+            (layout::QUOTA_VALUE_SIZE as f32) * text_scale,
             items::color(accent, fade),
             true,
         ),
@@ -241,6 +258,7 @@ fn app_items(
     app: &AppCard,
     view: &View<'_>,
     logo: Option<&Image>,
+    text_scale: f32,
 ) -> Vec<OverlayItem> {
     let nb = app.layout;
     let left = ((shape.width - nb.card_width) / 2.0) as f32;
@@ -284,7 +302,7 @@ fn app_items(
         out.push(items::text(
             centre,
             Some(avatar),
-            (14.0, items::color(theme::ink(), 1.0), true),
+            (14.0 * text_scale, items::color(theme::ink(), 1.0), true),
             Align::Center,
             &app.initials,
         ));
@@ -293,12 +311,12 @@ fn app_items(
     let column_top = top + (row_height - nb.text_height as f32) / 2.0;
     let text_w = nb.text_width as f32;
     let reserve = layout::NOTICE_TIME_RESERVE as f32;
-    let meta_size = layout::NOTICE_META_SIZE as f32;
-    let title_h = layout::NOTICE_TITLE_HEIGHT as f32;
+    let meta_size = (layout::NOTICE_META_SIZE as f32) * text_scale;
+    let title_h = (layout::NOTICE_TITLE_HEIGHT as f32) * text_scale;
     let (title_top, title_width, time_mid) = if app.source.is_empty() {
         (column_top, text_w - reserve, column_top + title_h / 2.0)
     } else {
-        let meta_h = layout::NOTICE_META_HEIGHT as f32;
+        let meta_h = (layout::NOTICE_META_HEIGHT as f32) * text_scale;
         let mid = column_top + meta_h / 2.0;
         out.push(items::text(
             (text_x, mid),
@@ -313,7 +331,7 @@ fn app_items(
         (text_x, title_top + title_h / 2.0),
         Some(title_width),
         (
-            layout::NOTICE_TITLE_SIZE as f32,
+            (layout::NOTICE_TITLE_SIZE as f32) * text_scale,
             items::color(theme::ink(), 1.0),
             true,
         ),
@@ -328,14 +346,14 @@ fn app_items(
         &i18n::tr("notification.now"),
     ));
     if nb.body_lines > 0 {
-        let line_h = layout::NOTICE_BODY_LINE as f32;
+        let line_h = (layout::NOTICE_BODY_LINE as f32) * text_scale;
         out.push(OverlayItem {
             max_lines: nb.body_lines as i32,
             ..items::wrapped(
                 (text_x, title_top + title_h + layout::NOTICE_BODY_GAP as f32),
                 (text_w, line_h * nb.body_lines as f32),
                 (
-                    layout::NOTICE_BODY_SIZE as f32,
+                    (layout::NOTICE_BODY_SIZE as f32) * text_scale,
                     items::color(theme::ink_dim(), 1.0),
                     false,
                 ),
@@ -347,46 +365,62 @@ fn app_items(
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "DIP layout fits in f32")]
-fn agent_items(card: &AgentCard) -> Vec<OverlayItem> {
+fn agent_items(card: &AgentCard, text_scale: f32, radius_scale: f32) -> Vec<OverlayItem> {
     let top = card.shape.content_top;
     let inner = (card.shape.width - 2.0 * SIDE) as f32;
+    let scale64 = f64::from(text_scale);
+    let header_h = HEADER_HEIGHT * scale64;
+    let body_line = BODY_LINE * scale64;
     let mut out = vec![items::text(
-        (SIDE as f32, (top + HEADER_HEIGHT / 2.0) as f32),
+        (SIDE as f32, (top + header_h / 2.0) as f32),
         Some(inner),
-        (HEADER_FONT, items::color(theme::ink_dim(), 1.0), true),
+        (
+            HEADER_FONT * text_scale,
+            items::color(theme::ink_dim(), 1.0),
+            true,
+        ),
         Align::Left,
         &card.header,
     )];
     for (i, line) in card.body.iter().enumerate() {
-        let y = top + HEADER_HEIGHT + HEADER_GAP + BODY_LINE * (i as f64 + 0.5);
+        let y = top + header_h + HEADER_GAP + body_line * (i as f64 + 0.5);
         out.push(items::text(
             (SIDE as f32, y as f32),
             Some(inner),
-            (BODY_FONT as f32, items::color(theme::ink(), 1.0), true),
+            (
+                (BODY_FONT * scale64) as f32,
+                items::color(theme::ink(), 1.0),
+                true,
+            ),
             Align::Left,
             line,
         ));
     }
     for button in &card.buttons {
-        agent_button(&mut out, button);
+        agent_button(&mut out, button, text_scale, radius_scale);
     }
     out
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "DIP layout fits in f32")]
-fn agent_button(out: &mut Vec<OverlayItem>, button: &AgentButton) {
+fn agent_button(
+    out: &mut Vec<OverlayItem>,
+    button: &AgentButton,
+    text_scale: f32,
+    radius_scale: f32,
+) {
     let r = button.rect;
     let (fill, ink) = button_style(button.tone, button.selected);
     out.push(items::rect(
         (r.x as f32, r.y as f32),
         (r.w as f32, r.h as f32),
-        BUTTON_RADIUS.min(r.h as f32 / 2.0),
+        (BUTTON_RADIUS * radius_scale).min(r.h as f32 / 2.0),
         items::color(fill, 1.0),
     ));
     out.push(items::text(
         ((r.x + r.w / 2.0) as f32, (r.y + r.h / 2.0) as f32),
         Some(r.w as f32 - BUTTON_SIDE_PAD),
-        (BUTTON_FONT, items::color(ink, 1.0), true),
+        (BUTTON_FONT * text_scale, items::color(ink, 1.0), true),
         Align::Center,
         &button.label,
     ));
@@ -412,6 +446,71 @@ mod tests {
         assert_eq!(button_style(Tone::Plain, true).1.0, ON_ACCENT.0);
         assert_eq!(button_style(Tone::Danger, false).0.3, DANGER_FILL.3);
         assert_eq!(button_style(Tone::Plain, false).0.3, plain_fill().3);
+    }
+
+    struct OneLine;
+
+    impl crate::banner_layout::Measure for OneLine {
+        fn lines(&self, _text: &str, _size: f64, _width: f64) -> usize {
+            1
+        }
+    }
+
+    #[test]
+    fn a_card_draws_with_the_look_it_was_laid_out_with() {
+        use crate::banner::{AppNotice, Geometry, NoticeOptions, View, app_card_with_look};
+        let geometry = Geometry {
+            collapsed_width: 480.0,
+            collapsed_height: 42.0,
+            radius_collapsed: 20.0,
+            expanded_radius: 24.0,
+            dynamic_island: false,
+        };
+        let notice = AppNotice {
+            app_id: "mail.exe".into(),
+            app_name: "Mail".into(),
+            title: "Inbox".into(),
+            body: String::new(),
+            logo: None,
+            action: None,
+        };
+        let layout_look = theme::Look {
+            text_scale: 1.12,
+            radius_scale: 1.5,
+            card_outline: false,
+        };
+        let card = app_card_with_look(
+            &notice,
+            geometry,
+            &OneLine,
+            NoticeOptions {
+                expanded_width: 600.0,
+                ..NoticeOptions::default()
+            },
+            layout_look,
+        );
+        assert_eq!(card.look, layout_look);
+        crate::theme::set_look(crate::theme::Look::DEFAULT);
+        let view = View {
+            card: &card,
+            opacity: 1.0,
+            offset: (0.0, 0.0),
+            scale: (1.0, 1.0),
+            hover_surface: 0.0,
+            since_shown_ms: 10_000.0,
+            since_exit_ms: None,
+            progress: None,
+        };
+        let items = super::card(&view, None);
+        let title = items
+            .iter()
+            .find(|item| item.text.as_str() == "Inbox")
+            .expect("title item");
+        assert!(
+            (title.size - (layout::NOTICE_TITLE_SIZE as f32) * 1.12).abs() < 1e-3,
+            "{}",
+            title.size
+        );
     }
 
     #[test]

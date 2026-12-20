@@ -179,6 +179,7 @@ pub(crate) struct Shell {
     scale: f32,
     last_accent: Option<(u8, u8, u8)>,
     last_theme: &'static str,
+    last_look: crate::theme::Look,
     /// The glass look last pushed (`Some(None)`: pushed as off), so a settings change re-pushes it once.
     last_glass: Option<Option<crate::glass::GlassLook>>,
 }
@@ -232,6 +233,7 @@ impl Shell {
             scale: 1.0,
             last_accent: None,
             last_theme: "",
+            last_look: crate::theme::Look::DEFAULT,
             last_glass: None,
         }
     }
@@ -420,6 +422,9 @@ impl Shell {
         self.tabs_shown = None;
         self.overlays.apply_settings(cfg);
         self.pill.apply_settings(cfg);
+        for page in &mut self.pages {
+            page.apply_settings(cfg);
+        }
     }
 
     /// The page-space point (DIPs from the notch's top-left, below the island margin) of window point `(x, y)`.
@@ -510,6 +515,11 @@ impl Shell {
         }
     }
 
+    /// Drops a tab press whose pointer was cancelled, returning the strip to rest.
+    pub(crate) fn nav_cancel(&mut self) {
+        self.reorder.cancel();
+    }
+
     /// Whether page point `p` is on the settings gear.
     pub(crate) fn gear_hit(&self, (x, y): (f32, f32)) -> bool {
         status_target_hit(x, y, self.page_width() - GEAR_RIGHT)
@@ -527,7 +537,7 @@ impl Shell {
 
     /// A press on the battery indicator opens its Windows page; returns whether it was on it.
     pub(crate) fn press_battery(&self, (x, y): (f32, f32)) -> bool {
-        self.pill.sensors().show_battery()
+        self.pill.sensors().battery_present()
             && self.view != NotchView::AiUsage
             && self.pill.sensors().press_battery(x, y, self.page_width())
     }
@@ -537,9 +547,10 @@ impl Shell {
         crate::widgets::recording_glance::click_stop(x, y, size)
     }
 
-    /// Handles a press at `(x, y)` in a pill of `size` (DIPs): the meeting mic disc toggles the input mute.
-    pub(crate) fn click_meeting((x, y): (f32, f32), size: (f32, f32)) -> bool {
-        crate::widgets::meeting_glance::click_mute(x, y, size)
+    /// Handles a press at `(x, y)` in a pill of `size` (DIPs): the meeting mic disc toggles the input mute when the
+    /// meeting glance is what the pill draws.
+    pub(crate) fn click_meeting(&self, (x, y): (f32, f32), size: (f32, f32)) -> bool {
+        self.pill.meeting_shown() && crate::widgets::meeting_glance::click_mute(x, y, size)
     }
 
     /// Whether a press on the compact artwork keeps the notch folded: gesture controls on and media playing.
@@ -675,10 +686,16 @@ impl Shell {
         let accent = theme::accent();
         let accent = (accent.0, accent.1, accent.2);
         let theme_id = theme::palette().id;
-        if self.last_accent != Some(accent) || self.last_theme != theme_id {
+        let theme_look = theme::look();
+        if self.last_accent != Some(accent)
+            || self.last_theme != theme_id
+            || self.last_look != theme_look
+        {
             self.last_accent = Some(accent);
             self.last_theme = theme_id;
+            self.last_look = theme_look;
             crate::slint_ui::sync_theme(cx.ui);
+            crate::slint_ui::sync_notch_look(cx.ui);
         }
         let glass = crate::glass::look(cfg, accent);
         if self.last_glass != Some(glass) {

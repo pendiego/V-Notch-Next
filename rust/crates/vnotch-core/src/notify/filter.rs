@@ -82,27 +82,26 @@ impl ToastFilter {
 
     /// Runs `toast` through the filter at `now_unix_ms`. Returns the formatted toast when it should show.
     pub fn evaluate(&mut self, toast: &RawToast, now_unix_ms: i64) -> Option<Accepted> {
-        if is_self(toast) || now_unix_ms - toast.creation_unix_ms > STALE_MS {
-            return None;
-        }
         if self.seen.iter().any(|s| s.id == toast.id) {
             return None;
         }
-        let accepted = format_toast(toast)?;
-        let content = content_key(&accepted);
-        let duplicate = self.seen.iter().any(|s| {
-            s.content.as_deref() == Some(content.as_str())
-                && now_unix_ms - s.at_unix_ms <= DUPLICATE_CONTENT_MS
-        });
-        if duplicate {
-            return None;
-        }
+        let accepted = (!is_self(toast) && now_unix_ms - toast.creation_unix_ms <= STALE_MS)
+            .then(|| format_toast(toast))
+            .flatten()
+            .filter(|accepted| {
+                let content = content_key(accepted);
+                !self.seen.iter().any(|s| {
+                    s.content.as_deref() == Some(content.as_str())
+                        && now_unix_ms - s.at_unix_ms <= DUPLICATE_CONTENT_MS
+                })
+            });
+        let content = accepted.as_ref().map(content_key);
         self.remember(Seen {
             id: toast.id,
-            content: Some(content),
+            content,
             at_unix_ms: now_unix_ms,
         });
-        Some(accepted)
+        accepted
     }
 
     fn remember(&mut self, seen: Seen) {
@@ -273,9 +272,17 @@ mod tests {
         assert!(filter.evaluate(&first, NOW + 100).is_none());
         let same_content = toast(102, "com.squirrel.Discord.Discord", "Alex", "Hi");
         assert!(filter.evaluate(&same_content, NOW + 1_500).is_none());
+        assert!(filter.has_seen(102), "a duplicate is remembered");
         assert!(
             filter
                 .evaluate(&same_content, NOW + DUPLICATE_CONTENT_MS + 1)
+                .is_none(),
+            "the duplicate never comes back once its window has passed"
+        );
+        let later = toast(103, "com.squirrel.Discord.Discord", "Alex", "Hi");
+        assert!(
+            filter
+                .evaluate(&later, NOW + DUPLICATE_CONTENT_MS + 1)
                 .is_some()
         );
     }
@@ -296,6 +303,9 @@ mod tests {
                 .evaluate(&toast(3, "app.test", "  \t  ", "\r\n"), NOW)
                 .is_none()
         );
+        for id in [1, 2, 3] {
+            assert!(filter.has_seen(id), "rejected toast {id} is remembered");
+        }
     }
 
     #[test]

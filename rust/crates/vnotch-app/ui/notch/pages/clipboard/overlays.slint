@@ -11,10 +11,10 @@ import { Glyph, Btn, ClipField } from "parts.slint";
 // A panel's surface: it takes presses (and the wheel, in detent units) so they do not reach the cards below.
 component Surface inherits Rectangle {
     in property <int> wheel-area: 1;
-    border-radius: Midnight.r-md;
+    border-radius: Midnight.notch-card-radius;
+    background: Midnight.notch-card;
     border-width: Midnight.bw;
-    border-color: Midnight.hair-strong;
-    background: Midnight.s1;
+    border-color: Midnight.notch-card-edge;
     TouchArea {
         scroll-event(e) => {
             ClipboardBridge.wheel(root.wheel-area, e.delta-y / 60px);
@@ -23,9 +23,8 @@ component Surface inherits Rectangle {
     }
 }
 
-// Body text: 12.5 DIP regular, wrapped by the caller's width.
 component Body inherits Text {
-    font-size: Midnight.body;
+    font-size: Midnight.notch-text;
     font-weight: Midnight.regular;
     color: Midnight.ink;
     wrap: word-wrap;
@@ -62,11 +61,11 @@ export component LockScreen inherits Rectangle {
         ink: Midnight.ink2;
     }
     Text {
-        y: root.ptop + 48px;
+        y: root.ptop + 48px - (self.height - 20px) / 2;
         width: 620px;
-        height: 20px;
+        height: max(20px, self.font-size * 1.45);
         text: ClipboardBridge.lock-title;
-        font-size: Midnight.title;
+        font-size: Midnight.notch-title;
         font-weight: Midnight.bold;
         color: Midnight.ink;
         horizontal-alignment: center;
@@ -79,7 +78,7 @@ export component LockScreen inherits Rectangle {
         y: root.pin-y;
         width: 220px;
         height: 36px;
-        border-radius: Midnight.r-lg;
+        border-radius: Midnight.notch-control-radius;
         background: Midnight.s2;
         border-width: Midnight.bw;
         border-color: Midnight.hair;
@@ -130,7 +129,7 @@ export component LockScreen inherits Rectangle {
         y: root.pin-y;
         width: 36px;
         height: 36px;
-        border-radius: Midnight.r-lg;
+        border-radius: Midnight.notch-control-radius;
         background: unlock-ta.has-hover ? Midnight.accent.brighter(0.1) : Midnight.accent;
         unlock-ta := TouchArea {
             clicked => {
@@ -149,11 +148,11 @@ export component LockScreen inherits Rectangle {
     }
     Text {
         x: 310px - 220px;
-        y: root.hint-y;
+        y: root.hint-y - (self.height - 16px) / 2;
         width: 440px;
-        height: 16px;
+        height: max(16px, self.font-size * 1.45);
         text: ClipboardBridge.lock-hint;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
         color: Midnight.ink2;
         horizontal-alignment: center;
@@ -184,7 +183,7 @@ export component LockScreen inherits Rectangle {
             width: self.preferred-width;
             height: parent.height;
             text: ClipboardBridge.t.forgot-pin;
-            font-size: Midnight.caption;
+            font-size: Midnight.notch-text;
             font-weight: Midnight.regular;
             color: forgot-ta.has-hover ? Midnight.ink : Midnight.accent-ink;
             vertical-alignment: center;
@@ -259,7 +258,7 @@ export component GroupsPanel inherits Surface {
             y: 10px;
             width: 18px;
             height: 18px;
-            border-radius: Midnight.r-xs;
+            border-radius: Midnight.notch-control-radius;
             background: g.checked ? Midnight.accent : Midnight.s3;
             border-width: g.checked ? 0px : Midnight.bw;
             border-color: Midnight.hair-strong;
@@ -282,7 +281,7 @@ export component GroupsPanel inherits Surface {
             height: parent.height;
             width: parent.width - 26px;
             text: g.label;
-            font-size: Midnight.body;
+            font-size: Midnight.notch-text;
             font-weight: Midnight.regular;
             color: g.checked || parent.hov ? Midnight.ink : Midnight.ink2;
             vertical-alignment: center;
@@ -317,10 +316,10 @@ export component ResetPanel inherits Rectangle {
     }
     Text {
         x: root.left;
-        y: root.ptop;
-        height: 21px;
+        y: root.ptop - (self.height - 21px) / 2;
+        height: max(21px, self.font-size * 1.45);
         text: ClipboardBridge.t.reset-title;
-        font-size: Midnight.title;
+        font-size: Midnight.notch-title;
         font-weight: Midnight.bold;
         color: Midnight.ink;
         vertical-alignment: center;
@@ -453,7 +452,7 @@ export component StatusToast inherits Rectangle {
     measure := Text {
         visible: false;
         text: ClipboardBridge.status-text;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
     }
     // The state glyph.
@@ -495,7 +494,7 @@ export component StatusToast inherits Rectangle {
         width: root.text-w;
         height: root.height;
         text: ClipboardBridge.status-text;
-        font-size: Midnight.body;
+        font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
         color: Midnight.ink;
         wrap: word-wrap;
@@ -504,9 +503,9 @@ export component StatusToast inherits Rectangle {
     }
     if root.bar: Rectangle {
         x: root.width - 14px - 72px;
-        y: (root.h - 4px) / 2;
+        y: (root.h - Midnight.notch-track) / 2;
         width: 72px;
-        height: 4px;
+        height: Midnight.notch-track;
         if root.tone == 1: Rectangle {
             border-radius: Midnight.r-hair;
             background: Midnight.track;
@@ -566,15 +565,12 @@ export component DeleteDialog inherits Rectangle {
             duration: ClipboardBridge.dur(Midnight.dur-enter);
             easing: Midnight.ease-out;
         }
-        background: Midnight.s2;
-        border-color: Midnight.danger.with-alpha(0.4);
-        border-width: Midnight.bw-strong;
         Rectangle {
             x: 18px;
             y: 16px;
             width: 32px;
             height: 32px;
-            border-radius: Midnight.r-xl;
+            border-radius: Midnight.notch-card-radius;
             background: Midnight.danger-soft;
             Glyph {
                 x: 8px;
@@ -641,13 +637,12 @@ export component LabelDialog inherits Rectangle {
             duration: ClipboardBridge.dur(Midnight.dur-enter);
             easing: Midnight.ease-out;
         }
-        background: Midnight.s2;
         Text {
             x: 18px;
-            y: 16px;
-            height: 20px;
+            y: 16px - (self.height - 20px) / 2;
+            height: max(20px, self.font-size * 1.45);
             text: ClipboardBridge.t.add-label;
-            font-size: Midnight.title;
+            font-size: Midnight.notch-title;
             font-weight: Midnight.bold;
             color: Midnight.ink;
             vertical-alignment: center;
@@ -665,7 +660,6 @@ export component LabelDialog inherits Rectangle {
             y: 16px + 26px + root.hint-h + 14px;
             width: 384px;
             height: 34px;
-            fill: Midnight.s1;
             error: ClipboardBridge.label-error != "";
             hint: ClipboardBridge.t.label-name;
             want-focus: ClipboardBridge.focus == 2;
@@ -751,10 +745,10 @@ export component CardMenu inherits Rectangle {
             duration: ClipboardBridge.dur(Midnight.dur-base);
             easing: ClipboardBridge.motion ? Midnight.ease-spring : Midnight.ease-out;
         }
-        border-radius: Midnight.r-lg;
-        background: Midnight.notch;
+        border-radius: Midnight.notch-card-radius;
+        background: Midnight.notch-card;
         border-width: Midnight.bw;
-        border-color: Midnight.hair;
+        border-color: Midnight.notch-card-edge;
         height: 10px + menu-col.preferred-height;
         TouchArea { }
         menu-col := VerticalLayout {
@@ -774,7 +768,7 @@ export component CardMenu inherits Rectangle {
                 if !row.separator: Rectangle {
                     y: 1px;
                     height: parent.height - 2px;
-                    border-radius: Midnight.r-xs;
+                    border-radius: Midnight.notch-control-radius;
                     background: row-box.hov ? Midnight.s3 : Midnight.s3.with-alpha(0);
                     opacity: row-ta.pressed ? 0.7 : 1.0;
                     animate background, opacity {
@@ -794,7 +788,7 @@ export component CardMenu inherits Rectangle {
                         width: parent.width - 36px;
                         height: parent.height;
                         text: row.label;
-                        font-size: Midnight.body;
+                        font-size: Midnight.notch-text;
                         font-weight: Midnight.regular;
                         color: row.danger ? Midnight.danger : (row-box.hov ? Midnight.ink : Midnight.ink2);
                         vertical-alignment: center;

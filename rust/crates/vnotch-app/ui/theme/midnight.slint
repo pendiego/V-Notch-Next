@@ -37,16 +37,23 @@ export global Midnight {
     // Non-text control boundary: >= 3:1 on both window backgrounds.
     out property <color> edge: light ? #868e9b : #ffffff66;
 
+    in-out property <float> text-scale: 1;
+    in-out property <float> radius-scale: 1;
+    in-out property <bool> card-outline: false;
+
+    out property <color> notch-card: card-outline ? transparent : s1;
+    out property <color> notch-card-edge: card-outline ? hair-strong : transparent;
+
     // Radius scale. Pills and circles use `self.height / 2` (or `r-pill`), never a literal.
-    out property <length> r-hair: 2px;    // bar ends, tracks, tiny ticks
-    out property <length> r-2xs: 4px;     // small thumbnails, inline code
-    out property <length> r-xs: 6px;      // small controls
-    out property <length> r-ctl: 8px;     // buttons, inputs, list rows
-    out property <length> r-sm: 10px;     // fields
-    out property <length> r-pane: 12px;   // inner panels
-    out property <length> r-md: 14px;     // cards
-    out property <length> r-xl: 16px;     // large cards, sheets
-    out property <length> r-lg: 18px;     // windows, popovers
+    out property <length> r-hair: 2px * radius-scale;    // bar ends, tracks, tiny ticks
+    out property <length> r-2xs: 4px * radius-scale;     // small thumbnails, inline code
+    out property <length> r-xs: 6px * radius-scale;      // small controls
+    out property <length> r-ctl: 8px * radius-scale;     // buttons, inputs, list rows
+    out property <length> r-sm: 10px * radius-scale;     // fields
+    out property <length> r-pane: 12px * radius-scale;   // inner panels
+    out property <length> r-md: 14px * radius-scale;     // cards
+    out property <length> r-xl: 16px * radius-scale;     // large cards, sheets
+    out property <length> r-lg: 18px * radius-scale;     // windows, popovers
     out property <length> r-pill: 999px;
 
     // Spacing scale (padding, spacing, gaps), named by its pixels on a 2px half-step of the 4px `grid`.
@@ -79,21 +86,32 @@ export global Midnight {
     // Type. One family; sizes are a closed scale.
     out property <string> font: "Segoe UI";
     out property <string> mono: "Consolas";
-    out property <length> display: 40px;
-    out property <length> heading: 24px;
-    out property <length> title-lg: 16px;
-    out property <length> title: 15px;
-    out property <length> title-sm: 14px;
-    out property <length> body-lg: 13px;
-    out property <length> body: 12.5px;
-    out property <length> ui: 12px;         // button and menu text
-    out property <length> label: 11.5px;
-    out property <length> small: 11px;      // chips, segmented, meta
-    out property <length> caption: 10.5px;
+    out property <length> display: 40px * text-scale;
+    out property <length> hero: 31px * text-scale;       // weather temperature
+    out property <length> heading: 24px * text-scale;
+    out property <length> title-lg: 16px * text-scale;
+    out property <length> title: 15px * text-scale;
+    out property <length> title-sm: 14px * text-scale;
+    out property <length> body-lg: 13px * text-scale;
+    out property <length> body: 12.5px * text-scale;
+    out property <length> ui: 12px * text-scale;         // button and menu text
+    out property <length> label: 11.5px * text-scale;
+    out property <length> small: 11px * text-scale;      // chips, segmented, meta
+    out property <length> caption: 10.5px * text-scale;
     out property <int> bold: 700;
     out property <int> semibold: 600;
     out property <int> medium: 500;
     out property <int> regular: 400;
+
+    out property <length> notch-title: title-sm;     // section headings
+    out property <length> notch-text: ui;            // rows and actions
+    out property <length> notch-meta: small;         // supporting text
+    out property <length> notch-card-radius: r-md;
+    out property <length> notch-control-radius: r-ctl;
+    out property <length> notch-track: 4px;
+    out property <length> notch-knob: 14px;
+    out property <length> notch-badge: 20px;         // status badges and tags inside a row
+    out property <length> notch-tile: 28px;          // the icon tile that leads a list row
 
     // State.
     out property <float> disabled: 0.4;     // opacity of a disabled control

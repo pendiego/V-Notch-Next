@@ -3,7 +3,7 @@
 **Effective date:** December 20, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
-**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.1 and later changes). The open-source licenses named below always prevail over this document.
+**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.2 and later changes). The open-source licenses named below always prevail over this document.
 
 > **Important:** V-Notch Next is an independent, free and open-source project. It is not a paid or hosted service. This document does not change Apache-2.0 or any third-party license, does not remove rights that the law gives you and cannot be waived, does not give you any right to third-party content, and does not give you permission from any online service. It does not promise protection against any legal claim.
 
@@ -26,6 +26,8 @@ The project does not claim ownership of software, trademarks, album art, lyrics,
 ## 3. Functionality and what the app accesses
 
 V-Notch Next is a Windows notch-style overlay. Depending on the features you use and your settings, it can read the media sessions of Windows and the titles and addresses of browser windows, the clipboard, screen pixels when you start a capture (for screenshots, OCR, QR scanning or colour picking), system audio, microphone audio when you trigger voice typing, Bluetooth and battery information, hardware load, notifications from other apps, calendar feeds that you add, and files you drop on it. It keeps notes, reminders and a clipboard history on your device. If the focused window refuses text from voice typing, the transcript falls back to the Windows clipboard. The [Privacy Policy](PRIVACY_POLICY.md) lists what is read, what is stored, where it goes and how to turn it off. These Terms are not consent to any optional feature or to any processing that needs separate consent under the law.
+
+The expanded overlay can show clipboard previews, media titles and device names to anyone who can see your screen.
 
 Use the app only on devices and accounts that you are allowed to use. Take special care on shared computers and with passwords, the clipboard, the screen and browser tabs. The clipboard history can hold sensitive content that you copy. Check the settings before you rely on it, and do not capture or share other people's content without their permission. The privacy indicators (microphone, camera, screen capture) are a convenience and not a security or intrusion-detection guarantee. The app can change system settings when you ask it to, for example the Windows theme, display brightness, Wi-Fi, Bluetooth, and sleep, lock, restart or shutdown. Save your work before you use those controls. The app can also keep the computer awake, pin a focused window above others, join a new Wi-Fi network with a temporary profile without saving its password, open meeting links from calendar events, mute the default microphone from the folded pill, pause automatic background refreshes while Battery Saver is on, and read GitHub Copilot limits through the GitHub CLI.
 

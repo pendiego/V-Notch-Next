@@ -679,7 +679,11 @@ impl Worker {
                 self.lyrics.configure(config.lyrics.clone());
                 self.canvas.configure(config.canvas);
                 let canvas = self.canvas.canvas();
-                update(&self.shared, |st| st.canvas = canvas);
+                let lyrics = self.lyrics.state().clone();
+                update(&self.shared, |st| {
+                    st.canvas = canvas;
+                    st.lyrics = lyrics;
+                });
                 self.config = config;
             }
             Command::LyricsVisible(visible) => {

@@ -82,11 +82,11 @@ export global ControlsBridge {
     callback brightness-released();
 }
 
-// Six 90x112 tiles at x 20 + 98 i, y 44, the system strip at y 168, the brightness row (or its note) at y 218,
-// the power row at y 268 and the error line at 312.
 global Grid {
-    out property <length> tile-card-w: 90px;
-    out property <length> tile-step: 98px;
+    out property <length> tile-card-w: 181px;
+    out property <length> tile-card-h: 54px;
+    out property <length> tile-step: 189px;
+    out property <length> tile-row-step: 58px;
     out property <length> tile-w: 134px;
     out property <length> step: 142px;
     out property <length> tile-top: 44px;
@@ -117,11 +117,11 @@ component Glyph {
 // One line of text in a box of the type's own height, top-aligned like the board's text boxes.
 component Line {
     in property <string> value;
-    in property <length> size: Midnight.body;
+    in property <length> size: Midnight.notch-text;
     in property <int> weight: Midnight.regular;
     in property <color> ink: Midnight.ink;
     in property <TextHorizontalAlignment> align: left;
-    height: 18px;
+    height: max(18px, root.size * 1.45);
     Text {
         width: 100%;
         height: 100%;
@@ -138,15 +138,19 @@ component Line {
 component TileCard {
     in property <ControlsTile> tile;
     in property <int> index;
-    x: Midnight.pad + index * Grid.tile-step;
-    y: Grid.tile-top;
+    x: Midnight.pad + mod(root.index, 3) * Grid.tile-step;
+    y: Grid.tile-top + (root.index < 3 ? 0px : Grid.tile-row-step);
     width: Grid.tile-card-w;
-    height: 112px;
+    height: Grid.tile-card-h;
     property <bool> lit: area.has-hover && !list-area.has-hover && root.tile.clickable;
+    property <length> title-width: root.width - 52px - 12px - (root.tile.vpn ? 40px : root.tile.list > 0 ? 28px : 0px);
+    property <length> state-width: root.width - 52px - 12px - (root.tile.list > 0 ? 28px : 0px);
     Rectangle {
-        border-radius: Midnight.r-lg;
+        border-radius: Midnight.notch-card-radius;
         // The list button above takes the pointer, so the tile is not hovered while it is.
-        background: (area.has-hover && !list-area.has-hover) ? Midnight.s2 : Midnight.s1;
+        background: (area.has-hover && !list-area.has-hover) ? Midnight.s2 : Midnight.notch-card;
+        border-width: Midnight.bw;
+        border-color: Midnight.notch-card-edge;
         animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     }
     area := TouchArea {
@@ -158,8 +162,8 @@ component TileCard {
     // The icon swells to 1.12 under the pointer (back-out, 240 ms; 280 ms back) and dips to 0.90 while pressed, like the
     // C# status buttons.
     Rectangle {
-        x: 16px;
-        y: 16px;
+        x: 12px;
+        y: 11px;
         width: 32px;
         height: 32px;
         transform-scale: (root.lit && area.pressed) ? 0.9 : root.lit ? 1.12 : 1.0;
@@ -181,30 +185,30 @@ component TileCard {
         }
     }
     Line {
-        x: 16px;
-        y: 60px;
-        width: root.width - 32px;
-        size: Midnight.title;
+        x: 52px;
+        y: 7px;
+        width: root.title-width;
+        size: Midnight.notch-title;
         weight: Midnight.bold;
         value: root.tile.title;
     }
     Line {
-        x: 16px;
-        y: 80px;
-        width: root.width - 32px;
+        x: 52px;
+        y: 27px;
+        width: root.state-width;
         ink: root.tile.on ? Midnight.accent-ink : Midnight.ink2;
         value: root.tile.state;
     }
     if root.tile.vpn: Rectangle {
-        x: root.width - 16px - 24px - 6px - 36px;
-        y: 22px;
+        x: root.width - 12px - 36px;
+        y: 4px;
         width: 36px;
         height: 20px;
         border-radius: Midnight.r-xs;
         background: Midnight.s2;
         Text {
             text: "VPN";
-            font-size: Midnight.caption;
+            font-size: Midnight.notch-meta;
             font-weight: Midnight.bold;
             color: Midnight.ink;
             horizontal-alignment: center;
@@ -213,8 +217,8 @@ component TileCard {
     }
     Rectangle {
         visible: root.tile.list > 0;
-        x: root.width - 16px - 24px;
-        y: 20px;
+        x: root.width - 12px - 24px;
+        y: root.tile.vpn ? 26px : 15px;
         width: 24px;
         height: 24px;
         border-radius: self.height / 2;
@@ -253,7 +257,7 @@ component StripColumn {
     Line {
         y: 0px;
         width: root.width;
-        size: Midnight.title;
+        size: Midnight.notch-title;
         weight: Midnight.bold;
         value: root.stat.value;
         align: right;
@@ -267,7 +271,7 @@ component StripColumn {
     if root.stat.detail != "": Line {
         y: 25px;
         width: root.width;
-        size: Midnight.caption;
+        size: Midnight.notch-meta;
         ink: Midnight.ink2;
         value: root.stat.detail;
         align: right;
@@ -284,7 +288,7 @@ component DisplayColumn {
         x: 0px;
         y: 218px;
         width: root.width - 48px;
-        size: Midnight.caption;
+        size: Midnight.notch-meta;
         ink: Midnight.ink2;
         value: root.display.name;
     }
@@ -293,7 +297,7 @@ component DisplayColumn {
         y: 217px;
         width: 48px;
         height: 18px;
-        size: Midnight.label;
+        size: Midnight.notch-text;
         weight: Midnight.bold;
         value: root.display.pct;
         fallback: root.display.percent;
@@ -308,16 +312,16 @@ component DisplayColumn {
     }
     MProgress {
         y: 242px - self.height / 2;
-        height: 4px * (1 + 0.75 * root.swell);
+        height: Midnight.notch-track * (1 + 0.75 * root.swell);
         width: root.width;
         value: max(0, root.display.fraction);
         fill: root.display.fraction >= 0 ? Midnight.accent : transparent;
     }
     if root.display.fraction >= 0: Rectangle {
-        x: root.width * Math.min(1, root.display.fraction) - 6px;
-        y: 236px;
-        width: 12px;
-        height: 12px;
+        x: root.width * Math.min(1, root.display.fraction) - Midnight.notch-knob / 2;
+        y: 242px - Midnight.notch-knob / 2;
+        width: Midnight.notch-knob;
+        height: Midnight.notch-knob;
         border-radius: self.height / 2;
         background: Midnight.white;
         transform-scale: 1 + 0.18 * root.swell;
@@ -358,8 +362,8 @@ component ListRow {
         width: 100%;
         height: 100%;
         Rectangle {
-            border-radius: Midnight.r-sm;
-            background: area.has-hover ? Midnight.s2 : Midnight.s1;
+            border-radius: Midnight.notch-control-radius;
+            background: root.item.connected ? Midnight.accent-soft : area.has-hover ? Midnight.s2 : Midnight.s1;
             animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
         }
         area := TouchArea {
@@ -392,7 +396,7 @@ component ListRow {
             x: root.width - 14px - 120px;
             y: 4px;
             width: 120px;
-            size: Midnight.caption;
+            size: Midnight.notch-meta;
             ink: Midnight.ink2;
             value: root.item.detail;
             align: right;
@@ -411,7 +415,7 @@ component PasswordField inherits FocusScope {
         reject
     }
     Rectangle {
-        border-radius: Midnight.r-md;
+        border-radius: Midnight.notch-control-radius;
         background: Midnight.s2;
         border-width: input.has-focus ? Midnight.bw : 0px;
         border-color: Midnight.accent;
@@ -426,7 +430,7 @@ component PasswordField inherits FocusScope {
             width: root.width - 24px;
             height: root.height;
             text: ControlsBridge.wifi-password-hint;
-            font-size: Midnight.body;
+            font-size: Midnight.notch-text;
             color: Midnight.ink3;
             vertical-alignment: center;
             overflow: elide;
@@ -438,7 +442,7 @@ component PasswordField inherits FocusScope {
             height: root.height;
             single-line: true;
             input-type: InputType.password;
-            font-size: Midnight.body;
+            font-size: Midnight.notch-text;
             color: Midnight.ink;
             vertical-alignment: center;
             text <=> ControlsBridge.wifi-password;
@@ -455,7 +459,7 @@ component PasswordField inherits FocusScope {
 component PasswordConnect inherits Rectangle {
     width: 100px;
     height: 32px;
-    border-radius: Midnight.r-md;
+    border-radius: Midnight.notch-control-radius;
     background: area.pressed ? Midnight.s1 : area.has-hover ? Midnight.s3 : Midnight.s2;
     area := TouchArea {
         clicked => {
@@ -465,9 +469,10 @@ component PasswordConnect inherits Rectangle {
     Line {
         y: 7px;
         width: 100%;
-        size: Midnight.caption;
+        size: Midnight.notch-text;
         weight: Midnight.bold;
         value: ControlsBridge.wifi-connect-label;
+        ink: Midnight.ink;
         align: center;
     }
 }
@@ -482,7 +487,7 @@ component PowerButton {
     width: Grid.tile-w;
     height: 40px;
     Rectangle {
-        border-radius: Midnight.r-md;
+        border-radius: Midnight.notch-control-radius;
         background: root.power.armed ? Midnight.danger
             : root.danger ? Midnight.danger-soft
             : area.pressed ? Midnight.s1
@@ -504,7 +509,7 @@ component PowerButton {
         x: 40px;
         y: 11px;
         width: root.width - 52px;
-        size: 12px;
+        size: Midnight.notch-text;
         weight: Midnight.bold;
         value: root.power.label;
         ink: root.power.armed ? Midnight.ink : root.danger ? Midnight.danger : Midnight.ink;
@@ -533,7 +538,7 @@ export component ControlsPage {
             x: Midnight.pad + 14px;
             y: 222px;
             width: 540px;
-            size: Midnight.caption;
+            size: Midnight.notch-meta;
             ink: Midnight.ink2;
             value: ControlsBridge.no-display;
         }
@@ -572,7 +577,7 @@ export component ControlsPage {
         x: Midnight.pad;
         y: 312px;
         width: 560px;
-        size: Midnight.caption;
+        size: Midnight.notch-meta;
         ink: Midnight.danger;
         value: ControlsBridge.error;
     }
