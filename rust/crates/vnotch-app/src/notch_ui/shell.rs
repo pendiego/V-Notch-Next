@@ -33,8 +33,8 @@ use crate::widgets::notch_chrome::{
     GEAR_RIGHT, PIN_RIGHT, icon_for, initial_tabs, persist_tab_order, status_target_hit,
 };
 use crate::widgets::notch_chrome::{
-    NotchSpace, PIN_RIGHT_BATTERY, PIN_RIGHT_TRAY, STATUS_TOP, UPDATE_GREEN, UPDATE_RIGHT,
-    update_offered, update_progress_label,
+    NotchSpace, PIN_RIGHT_BATTERY, PIN_RIGHT_TRAY, STATUS_TARGET, STATUS_TOP, UPDATE_GREEN,
+    UPDATE_RIGHT, update_offered, update_progress_label,
 };
 use crate::widgets::pill_look::PillLook;
 use crate::{i18n, icon_data, log, theme};
@@ -135,6 +135,9 @@ pub(crate) struct Shell {
     tabs: Vec<NotchView>,
     view: NotchView,
     reorder: Reorder,
+    nav_layout: nav::Layout,
+    nav_label: Option<String>,
+    nav_label_extra: f32,
     flow: PillFlow,
     pages: Vec<Box<dyn NotchPage>>,
     tab_model: Rc<VecModel<NotchTab>>,
@@ -197,6 +200,9 @@ impl Shell {
             tabs,
             view,
             reorder: Reorder::new(),
+            nav_layout: nav::Layout::normal(),
+            nav_label: None,
+            nav_label_extra: 0.0,
             flow: PillFlow::default(),
             pages,
             tab_model: Rc::new(VecModel::default()),
@@ -428,10 +434,30 @@ impl Shell {
         )
     }
 
+    fn measure_nav_label(&self, label: &str) -> f32 {
+        let cx = PillCx::new(self.scale);
+        let block = crate::widgets::canvas::text(label, 12.5, theme::ink(), &cx);
+        let width = cx.text_width(&block).map_or(0.0, |px| px / self.scale);
+        nav::PILL_GAP + width + nav::PILL_PAD + 2.0
+    }
+
+    fn nav_layout(&self, label_extra: f32) -> nav::Layout {
+        let battery_shown =
+            self.pill.sensors().battery_present() && self.view != NotchView::AiUsage;
+        let battery_reserve = if battery_shown {
+            self.pill.sensors().battery_far().unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let reserve = (self.pin_right + STATUS_TARGET / 2.0).max(battery_reserve);
+        let row_end = self.page_width() - reserve - 8.0;
+        nav::fit_layout(self.tabs.len(), (row_end - nav::LEFT).max(0.0), label_extra)
+    }
+
     /// The tab cells `(left, width)` as drawn: plain slots, the active one widened by its label (`label_extra`).
     fn tab_cells(&self, label_extra: f32) -> Vec<(f32, f32)> {
         let active = self.tabs.iter().position(|t| *t == self.view);
-        let mut cells = nav::uniform_cells(self.tabs.len());
+        let mut cells = nav::uniform_cells(self.tabs.len(), self.nav_layout);
         for (i, cell) in cells.iter_mut().enumerate() {
             match active {
                 Some(a) if i == a => cell.1 += label_extra,
@@ -456,14 +482,16 @@ impl Shell {
     /// The held tab follows the pointer at page x `x`; returns whether the strip changed.
     pub(crate) fn nav_move(&mut self, x: f32) -> bool {
         let now = self.rt.now_ms();
-        self.reorder.move_to(x, now, self.tabs.len())
+        let pitch = self.nav_layout.pitch;
+        self.reorder.move_to(x, now, self.tabs.len(), pitch)
     }
 
     /// Ends a tab press: a reorder moves the tab and saves the order; a plain press opens the tab. Returns whether
     /// anything changed.
     pub(crate) fn nav_release(&mut self, index: usize) -> bool {
         let now = self.rt.now_ms();
-        match self.reorder.release(now, self.tabs.len()) {
+        let pitch = self.nav_layout.pitch;
+        match self.reorder.release(now, self.tabs.len(), pitch) {
             Some((from, to)) if from < self.tabs.len() && to < self.tabs.len() => {
                 let (dragged, target) = (self.tabs[from], self.tabs[to]);
                 let moved = self.tabs.remove(from);
@@ -1032,7 +1060,7 @@ impl Shell {
         let cx = PillCx::new(self.scale);
         let space = NotchSpace::for_popup(self.scale, rect.w as f32, rect.h as f32);
         let view = self.view;
-        let battery = self.pill.sensors().show_battery() && view != NotchView::AiUsage;
+        let battery = self.pill.sensors().battery_present() && view != NotchView::AiUsage;
         let update = matches!(view, NotchView::Media | NotchView::AiUsage) && update_offered();
         if battery && let Err(e) = self.pill.sensors().draw_battery(&cx, &space) {
             log::error("NOTCH", &format!("status battery failed: {e}"));
@@ -1043,16 +1071,15 @@ impl Shell {
             let at = space.centered((from_right(UPDATE_RIGHT), STATUS_TOP), size);
             let _ = cx.icon(icon_data::UPDATE, at, UPDATE_GREEN);
             if let Some(progress) = update_progress_label() {
-                let label = crate::widgets::canvas::text(&progress, 12.0, theme::ink_dim(), &cx);
-                let right = from_right(UPDATE_RIGHT) - 12.0;
+                let label = crate::widgets::canvas::text(&progress, 10.0, theme::ink_dim(), &cx);
                 let _ = cx.text_anchored(
                     &label,
-                    (space.x(right), space.y(STATUS_TOP)),
+                    (space.x(space.width - 14.0), space.y(35.5)),
                     crate::draw::Anchor::Right,
                 );
             }
         }
-        let battery_shown = self.pill.sensors().show_battery() && view != NotchView::AiUsage;
+        let battery_shown = battery;
         // On the Clipboard tray the pin sits left of the page's own header icons.
         self.pin_right = if view == NotchView::Secondary || (battery_shown && update) {
             PIN_RIGHT_TRAY
@@ -1114,6 +1141,17 @@ impl Shell {
 
     /// Pushes the tab strip when it changed; the strip animates while a tab glides.
     fn push_tabs(&mut self, bridge: &NotchBridge<'_>, now_ms: f64) -> Wake {
+        let plain = self.reorder.dragging() || self.reorder.animating(now_ms);
+        let label = i18n::tr(nav::tab_key(self.view));
+        if self.nav_label.as_deref() != Some(label.as_str()) {
+            self.nav_label_extra = self.measure_nav_label(&label);
+            self.nav_label = Some(label);
+        }
+        let layout = self.nav_layout(self.nav_label_extra);
+        self.nav_layout = layout;
+        bridge.set_nav_slot(layout.slot);
+        bridge.set_nav_pitch(layout.pitch);
+        bridge.set_nav_icon(layout.icon);
         let active = self
             .tabs
             .iter()
@@ -1123,7 +1161,6 @@ impl Shell {
         let glide: Vec<(f64, f64, f64)> = (0..self.tabs.len())
             .map(|i| self.reorder.visual(i, now_ms))
             .collect();
-        let plain = self.reorder.dragging() || self.reorder.animating(now_ms);
         let next = TabsShown {
             tabs: self.tabs.clone(),
             active,
@@ -1133,7 +1170,7 @@ impl Shell {
         if self.tabs_shown.as_ref() != Some(&next) {
             push_tab_model(&self.tab_model, &next);
             bridge.set_active(active);
-            bridge.set_active_label(i18n::tr(nav::tab_key(self.view)).into());
+            bridge.set_active_label(self.nav_label.clone().unwrap_or_default().into());
             bridge.set_plain(plain);
             self.tabs_shown = Some(next);
         }

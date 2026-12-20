@@ -66,6 +66,9 @@ export global NotchBridge {
     in property <[NotchTab]> tabs;
     in property <int> active: -1;
     in property <string> active-label;
+    in property <length> nav-slot: 28px;
+    in property <length> nav-pitch: 29px;
+    in property <length> nav-icon: 18px;
     // A tab is pressed or gliding: every tab is a plain icon slot.
     in property <bool> plain;
     // Status row.
@@ -176,16 +179,18 @@ component Forward inherits TouchArea {
 
 // The tab strip: plain icon slots, the active one widened into an accent-soft pill with its label when it fits.
 component NavRow {
-    property <length> pitch: Nav.slot + Nav.gap;
+    property <length> slot: NotchBridge.nav-slot;
+    property <length> pitch: NotchBridge.nav-pitch;
+    property <length> icon: NotchBridge.nav-icon;
     measure := Text {
         visible: false;
         text: NotchBridge.active-label;
         font-size: Midnight.body;
         font-weight: Midnight.bold;
     }
-    property <length> pill-w: Nav.slot + Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
-    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.active * pitch + pill-w <= Nav.row-end;
-    property <length> extra: label-shown ? pill-w - Nav.slot : 0px;
+    property <length> label-w: Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
+    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.tabs.length * pitch + label-w <= Nav.row-end + 0.05px;
+    property <length> extra: label-shown ? label-w : 0px;
     init => {
         NotchBridge.label-extra = extra;
     }
@@ -209,17 +214,17 @@ component NavRow {
         height: root.height;
         property <length> left: Nav.left + i * pitch + (i > NotchBridge.active ? extra : 0px);
         property <bool> is-active: i == NotchBridge.active;
-        property <length> size: Nav.icon * tab.scale;
+        property <length> size: icon * tab.scale;
         if is-active: Rectangle {
             x: left;
             y: Nav.top;
-            width: Nav.slot + (is-active ? extra : 0px);
+            width: slot + (is-active ? extra : 0px);
             height: Nav.slot;
-            border-radius: Nav.slot / 2;
+            border-radius: slot / 2;
             background: Midnight.accent-soft;
         }
         Path {
-            x: left + Nav.slot / 2 + tab.dx - size / 2;
+            x: left + slot / 2 + tab.dx - size / 2;
             y: Nav.top + Nav.slot / 2 + tab.dy - size / 2;
             width: size;
             height: size;
@@ -229,7 +234,7 @@ component NavRow {
             fill: is-active ? Midnight.accent-ink : Midnight.ink2;
         }
         if is-active && label-shown: Text {
-            x: left + Nav.slot + Nav.pill-gap;
+            x: left + slot + Nav.pill-gap;
             y: Nav.top;
             height: Nav.slot;
             text: NotchBridge.active-label;

@@ -121,6 +121,11 @@ impl Sensors {
         self.show_battery.get()
     }
 
+    #[must_use]
+    pub fn battery_present(&self) -> bool {
+        self.show_battery.get() && self.battery_now.borrow().has_battery
+    }
+
     /// The battery reading of the last poll, for the Controls page.
     #[must_use]
     pub fn battery_snapshot(&self) -> BatterySnapshot {

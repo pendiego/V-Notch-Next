@@ -1104,7 +1104,8 @@ fn timer_tab_center(bridge: &NotchBridge<'_>) -> Option<(f32, f32)> {
     let timer = tabs.iter().position(|t| *t == NotchView::Timer)?;
     let active = tabs.iter().position(|t| *t == NotchView::Media);
     let extra = bridge.get_label_extra();
-    let mut cell = crate::nav::uniform_cells(tabs.len())[timer];
+    let layout = crate::nav::Layout::new(bridge.get_nav_slot(), bridge.get_nav_pitch());
+    let mut cell = crate::nav::uniform_cells(tabs.len(), layout)[timer];
     if let Some(active) = active {
         if timer > active {
             cell.0 += extra;

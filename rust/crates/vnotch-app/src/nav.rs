@@ -19,9 +19,56 @@ pub const TOP: f32 = 0.3;
 pub const SLOT: f32 = 28.0;
 /// Space between two slots.
 pub const GAP: f32 = 1.0;
+pub const ICON: f32 = 18.0;
+pub const PILL_GAP: f32 = 2.0;
+pub const PILL_PAD: f32 = 10.0;
 
-/// Distance from one slot to the next (C# `NavTabSlotWidth`).
-const PITCH: f32 = SLOT + GAP;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Layout {
+    pub slot: f32,
+    pub pitch: f32,
+    pub icon: f32,
+}
+
+impl Layout {
+    #[must_use]
+    pub fn new(slot: f32, pitch: f32) -> Self {
+        Self {
+            slot,
+            pitch,
+            icon: ICON.min(slot * 0.78),
+        }
+    }
+
+    #[must_use]
+    pub fn normal() -> Self {
+        Self::new(SLOT, SLOT + GAP)
+    }
+}
+
+const MIN_LABEL_SLOT: f32 = 21.0;
+
+#[must_use]
+pub fn fit_layout(count: usize, available: f32, label_extra: f32) -> Layout {
+    let normal = Layout::normal();
+    if count == 0 {
+        return normal;
+    }
+    let needed = count as f32 * SLOT + (count - 1) as f32 * GAP;
+    if needed + label_extra <= available {
+        return normal;
+    }
+    let label_slot = (available - label_extra) / count as f32;
+    if label_slot >= MIN_LABEL_SLOT {
+        let slot = (label_slot - 0.05).min(SLOT);
+        return Layout::new(slot, slot);
+    }
+    if needed <= available {
+        return normal;
+    }
+    let slot = (available / count as f32).clamp(1.0, SLOT);
+    Layout::new(slot, slot)
+}
 /// A press that moves further than this starts a reorder (C# `movedPastThreshold`).
 const MOVE_PX: f32 = 4.0;
 /// A held press starts a reorder once it moves further than this (C# `heldPastThreshold`).
@@ -41,14 +88,16 @@ const RETARGET_EPSILON: f64 = 0.5;
 
 /// Left edge of slot `index` when every tab is a plain icon slot (the layout while a tab is pressed or glides).
 #[must_use]
-pub fn slot_left(index: usize) -> f32 {
-    LEFT + index as f32 * PITCH
+pub fn slot_left(index: usize, layout: Layout) -> f32 {
+    LEFT + index as f32 * layout.pitch
 }
 
 /// Plain layout of `count` tabs as `(left, width)` cells.
 #[must_use]
-pub fn uniform_cells(count: usize) -> Vec<(f32, f32)> {
-    (0..count).map(|i| (slot_left(i), SLOT)).collect()
+pub fn uniform_cells(count: usize, layout: Layout) -> Vec<(f32, f32)> {
+    (0..count)
+        .map(|i| (slot_left(i, layout), layout.slot))
+        .collect()
 }
 
 /// Tab under the point `(x, y)` given relative to the notch's top-left corner, among `cells` as `(left, width)`.
@@ -101,8 +150,8 @@ fn as_slot(index: usize) -> i32 {
 }
 
 /// Horizontal position of slot `index` relative to the first slot, in DIPs.
-fn pos(index: usize) -> f64 {
-    f64::from(as_slot(index)) * f64::from(PITCH)
+fn pos(index: usize, pitch: f32) -> f64 {
+    f64::from(as_slot(index)) * f64::from(pitch)
 }
 
 /// A press on one tab, until it is released.
@@ -165,7 +214,7 @@ impl Reorder {
 
     /// The pointer at `x` while a tab is held. Starts the reorder once the press passed its thresholds, then
     /// follows the pointer. `count` is the number of visible tabs. Returns whether the strip changed.
-    pub fn move_to(&mut self, x: f32, now: f64, count: usize) -> bool {
+    pub fn move_to(&mut self, x: f32, now: f64, count: usize, pitch: f32) -> bool {
         let Some(mut press) = self.press else {
             return false;
         };
@@ -181,20 +230,20 @@ impl Reorder {
             self.lift.retarget(now, 1.0, (LIFT_MS, easing::APPLE_OUT));
         }
         press.dx = x - press.start_x;
-        self.follow(&mut press, now, count);
+        self.follow(&mut press, now, count, pitch);
         self.press = Some(press);
         true
     }
 
     /// Moves the dragged icon with the pointer and glides the others to open a gap at the target slot.
-    fn follow(&mut self, press: &mut Press, now: f64, count: usize) {
+    fn follow(&mut self, press: &mut Press, now: f64, count: usize, pitch: f32) {
         self.fit(count);
         self.offsets[press.index].set(f64::from(press.dx));
-        let visual = pos(press.index) + f64::from(press.dx);
+        let visual = pos(press.index, pitch) + f64::from(press.dx);
         if let Ok(target) = calculate_target_slot_hysteresis(
             as_slot(press.target),
             visual,
-            f64::from(PITCH),
+            f64::from(pitch),
             as_slot(count),
         ) {
             press.target = usize::try_from(target).unwrap_or(press.target);
@@ -207,7 +256,7 @@ impl Reorder {
                 as_slot(i),
                 as_slot(press.index),
                 as_slot(press.target),
-                f64::from(PITCH),
+                f64::from(pitch),
             )
             .unwrap_or(0.0);
             if (offset.target() - desired).abs() >= RETARGET_EPSILON {
@@ -218,14 +267,14 @@ impl Reorder {
 
     /// Ends the press. Returns `Some((from, to))` for a reorder, which the caller applies to its tabs, and `None`
     /// for a click or a press that never became a reorder.
-    pub fn release(&mut self, now: f64, count: usize) -> Option<(usize, usize)> {
+    pub fn release(&mut self, now: f64, count: usize, pitch: f32) -> Option<(usize, usize)> {
         let press = self.press.take()?;
         if !press.dragging {
             return None;
         }
         self.fit(count);
         // The icon settles from where it is under the pointer into its new slot.
-        let shown = f64::from(press.dx) + pos(press.index) - pos(press.target);
+        let shown = f64::from(press.dx) + pos(press.index, pitch) - pos(press.target, pitch);
         for offset in &mut self.offsets {
             *offset = Motion::at(0.0);
         }
@@ -275,22 +324,56 @@ mod tests {
 
     #[test]
     fn hits_each_slot_and_misses_the_gaps() {
-        let cells = uniform_cells(6);
+        let layout = Layout::normal();
+        let cells = uniform_cells(6, layout);
         assert_eq!(cell_hit(&cells, 25.0, 14.0), Some(0));
         assert_eq!(cell_hit(&cells, 51.0, 14.0), Some(1));
         assert_eq!(
-            cell_hit(&cells, slot_left(0) + SLOT + GAP / 2.0, 14.0),
+            cell_hit(&cells, slot_left(0, layout) + SLOT + GAP / 2.0, 14.0),
             None
         );
-        assert_eq!(cell_hit(&cells, slot_left(5) + 10.0, 14.0), Some(5));
+        assert_eq!(cell_hit(&cells, slot_left(5, layout) + 10.0, 14.0), Some(5));
     }
 
     #[test]
     fn misses_outside_the_strip() {
-        let cells = uniform_cells(6);
+        let layout = Layout::normal();
+        let cells = uniform_cells(6, layout);
         assert_eq!(cell_hit(&cells, 5.0, 14.0), None);
         assert_eq!(cell_hit(&cells, 25.0, 40.0), None);
-        assert_eq!(cell_hit(&cells, slot_left(6) + 5.0, 14.0), None);
+        assert_eq!(cell_hit(&cells, slot_left(6, layout) + 5.0, 14.0), None);
+    }
+
+    #[test]
+    fn narrow_strip_squeezes_into_available_width() {
+        let compact = fit_layout(11, 212.0, 45.0);
+        assert!(compact.pitch < Layout::normal().pitch);
+        assert!(compact.icon < ICON);
+        let cells = uniform_cells(11, compact);
+        let last = cells[10];
+        assert!(last.0 + last.1 <= LEFT + 212.0 + 0.01);
+    }
+
+    #[test]
+    fn normal_width_squeezes_slots_to_keep_the_active_label() {
+        let layout = fit_layout(11, 364.8, 72.0);
+        assert!(layout.pitch < Layout::normal().pitch);
+        assert!(layout.pitch >= MIN_LABEL_SLOT);
+        assert!(11.0 * layout.pitch + 72.0 <= 364.8);
+        assert_eq!(layout.icon, ICON);
+    }
+
+    #[test]
+    fn drag_uses_the_fitted_label_pitch() {
+        let layout = fit_layout(9, 364.8, 114.0);
+        assert!(layout.pitch < Layout::normal().pitch);
+        let mut reorder = Reorder::new();
+        let start = LEFT + 2.0 * layout.pitch;
+        reorder.press(2, start, 0.0);
+        assert!(reorder.move_to(start + 10.0, 200.0, 9, layout.pitch));
+        assert!(reorder.dragging());
+        assert!(reorder.animating(200.0));
+        assert!(reorder.release(300.0, 9, layout.pitch).is_some());
     }
 
     #[test]
