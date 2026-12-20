@@ -32,7 +32,7 @@ pub(crate) const UPDATE_RIGHT: f32 = 53.4;
 /// Centre height of the status row's icons, in DIPs from the top.
 pub(crate) const STATUS_TOP: f32 = 14.3;
 /// Pointer target around a status icon, in DIPs: larger than the 16 DIP glyph so it is easy to hit.
-const STATUS_TARGET: f32 = 24.0;
+pub(crate) const STATUS_TARGET: f32 = 24.0;
 
 /// The pointer target of a status icon centred on `center_x`, as `(left, top, width, height)` in DIPs.
 fn status_target(center_x: f32) -> (f32, f32, f32, f32) {

@@ -33,8 +33,8 @@ use crate::widgets::notch_chrome::{
     GEAR_RIGHT, PIN_RIGHT, icon_for, initial_tabs, persist_tab_order, status_target_hit,
 };
 use crate::widgets::notch_chrome::{
-    NotchSpace, PIN_RIGHT_BATTERY, PIN_RIGHT_TRAY, STATUS_TOP, UPDATE_GREEN, UPDATE_RIGHT,
-    update_offered, update_progress_label,
+    NotchSpace, PIN_RIGHT_BATTERY, PIN_RIGHT_TRAY, STATUS_TARGET, STATUS_TOP, UPDATE_GREEN,
+    UPDATE_RIGHT, update_offered, update_progress_label,
 };
 use crate::widgets::pill_look::PillLook;
 use crate::{i18n, icon_data, log, theme};
@@ -428,10 +428,24 @@ impl Shell {
         )
     }
 
+    /// The tab strip geometry that fits the current notch width.
+    fn nav_layout(&self) -> nav::Layout {
+        let battery_shown =
+            self.pill.sensors().show_battery() && self.view != NotchView::AiUsage;
+        let battery_reserve = if battery_shown {
+            self.pill.sensors().battery_far().unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let reserve = (self.pin_right + STATUS_TARGET / 2.0).max(battery_reserve);
+        let row_end = self.page_width() - reserve - 8.0;
+        nav::layout(self.tabs.len(), (row_end - nav::LEFT).max(0.0))
+    }
+
     /// The tab cells `(left, width)` as drawn: plain slots, the active one widened by its label (`label_extra`).
     fn tab_cells(&self, label_extra: f32) -> Vec<(f32, f32)> {
         let active = self.tabs.iter().position(|t| *t == self.view);
-        let mut cells = nav::uniform_cells(self.tabs.len());
+        let mut cells = nav::uniform_cells(self.tabs.len(), self.nav_layout());
         for (i, cell) in cells.iter_mut().enumerate() {
             match active {
                 Some(a) if i == a => cell.1 += label_extra,
@@ -456,14 +470,16 @@ impl Shell {
     /// The held tab follows the pointer at page x `x`; returns whether the strip changed.
     pub(crate) fn nav_move(&mut self, x: f32) -> bool {
         let now = self.rt.now_ms();
-        self.reorder.move_to(x, now, self.tabs.len())
+        let pitch = self.nav_layout().pitch;
+        self.reorder.move_to(x, now, self.tabs.len(), pitch)
     }
 
     /// Ends a tab press: a reorder moves the tab and saves the order; a plain press opens the tab. Returns whether
     /// anything changed.
     pub(crate) fn nav_release(&mut self, index: usize) -> bool {
         let now = self.rt.now_ms();
-        match self.reorder.release(now, self.tabs.len()) {
+        let pitch = self.nav_layout().pitch;
+        match self.reorder.release(now, self.tabs.len(), pitch) {
             Some((from, to)) if from < self.tabs.len() && to < self.tabs.len() => {
                 let (dragged, target) = (self.tabs[from], self.tabs[to]);
                 let moved = self.tabs.remove(from);
@@ -1114,6 +1130,10 @@ impl Shell {
 
     /// Pushes the tab strip when it changed; the strip animates while a tab glides.
     fn push_tabs(&mut self, bridge: &NotchBridge<'_>, now_ms: f64) -> Wake {
+        let layout = self.nav_layout();
+        bridge.set_nav_slot(layout.slot);
+        bridge.set_nav_pitch(layout.pitch);
+        bridge.set_nav_icon(layout.icon);
         let active = self
             .tabs
             .iter()
