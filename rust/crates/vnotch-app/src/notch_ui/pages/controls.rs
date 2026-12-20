@@ -73,12 +73,8 @@ fn glyph_of(commands: &str, side: f32) -> ControlsGlyph {
     }
 }
 
-fn wifi_glyph() -> ControlsGlyph {
-    glyph_of(glyph::WIFI, 256.0)
-}
-
-fn bluetooth_glyph() -> ControlsGlyph {
-    glyph_of(icon_data::BLUETOOTH, 256.0)
+fn toggle_glyph(on: bool, regular: &str, filled: &str) -> ControlsGlyph {
+    glyph_of(if on { filled } else { regular }, 256.0)
 }
 
 fn moon_glyph() -> ControlsGlyph {
@@ -133,13 +129,13 @@ fn tile_clickable(tile: Tile, snap: &Snapshot) -> bool {
 }
 
 /// The tile glyph; the battery tile shows the level glyph the battery page uses for this PC's reading.
-fn tile_glyph(tile: Tile, battery: &BatterySnapshot) -> ControlsGlyph {
+fn tile_glyph(tile: Tile, battery: &BatterySnapshot, on: bool) -> ControlsGlyph {
     match tile {
-        Tile::Wifi => wifi_glyph(),
-        Tile::Bluetooth => bluetooth_glyph(),
-        Tile::Dark => moon_glyph(),
-        Tile::KeepAwake => glyph_of(glyph::COFFEE, 256.0),
-        Tile::AlwaysOnTop => glyph_of(glyph::PUSH_PIN, 256.0),
+        Tile::Wifi => toggle_glyph(on, glyph::WIFI, glyph::WIFI_ON),
+        Tile::Bluetooth => toggle_glyph(on, icon_data::BLUETOOTH, glyph::BLUETOOTH_ON),
+        Tile::Dark => toggle_glyph(on, glyph::MOON, glyph::MOON_ON),
+        Tile::KeepAwake => toggle_glyph(on, glyph::COFFEE, glyph::COFFEE_ON),
+        Tile::AlwaysOnTop => toggle_glyph(on, glyph::PUSH_PIN, glyph::PUSH_PIN_ON),
         Tile::Battery => glyph_of(
             level_icon(&BatteryRow {
                 name: String::new(),
@@ -175,7 +171,7 @@ fn tiles(snap: &Snapshot, battery: &BatterySnapshot, list: Option<List>) -> Vec<
                 title: i18n::tr(heading).into(),
                 state: state.into(),
                 on,
-                glyph: tile_glyph(tile, battery),
+                glyph: tile_glyph(tile, battery, on),
                 clickable: tile_clickable(tile, snap),
                 list: kind,
                 list_open: kind != 0 && list == list_of(kind - 1),

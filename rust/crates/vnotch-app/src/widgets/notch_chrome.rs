@@ -101,8 +101,8 @@ pub(crate) fn persist_tab_order(dragged: NotchView, target: NotchView) {
     }
 }
 
-pub(crate) fn icon_for(view: NotchView) -> &'static str {
-    let icon = match view {
+fn base_icon(view: NotchView) -> &'static str {
+    match view {
         NotchView::Secondary => icon_data::NAV_TRAY,
         NotchView::Timer => icon_data::NAV_TIMER,
         NotchView::AudioMixer => icon_data::NAV_AUDIO,
@@ -114,8 +114,27 @@ pub(crate) fn icon_for(view: NotchView) -> &'static str {
         NotchView::Calendar => icon_data::NAV_CALENDAR,
         NotchView::Agents => icon_data::NAV_AGENTS,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
-    };
-    crate::notch_ui::pages::svg::commands(icon)
+    }
+}
+
+fn active_icon(view: NotchView) -> &'static str {
+    match view {
+        NotchView::Secondary => icon_data::NAV_TRAY_ON,
+        NotchView::Timer => icon_data::NAV_TIMER_ON,
+        NotchView::AudioMixer => icon_data::NAV_AUDIO_ON,
+        NotchView::AiUsage => icon_data::NAV_AI_ON,
+        NotchView::Notes => icon_data::NAV_NOTES_ON,
+        NotchView::Controls => icon_data::NAV_CONTROLS_ON,
+        NotchView::Battery => icon_data::NAV_BATTERY_ON,
+        NotchView::Calendar => icon_data::NAV_CALENDAR_ON,
+        NotchView::Agents => icon_data::NAV_AGENTS_ON,
+        NotchView::Media | NotchView::Compact => icon_data::NAV_HOME_ON,
+        NotchView::LocalSend => icon_data::NAV_LOCALSEND,
+    }
+}
+
+pub(crate) fn icon_for(view: NotchView, active: bool) -> &'static str {
+    crate::notch_ui::pages::svg::commands(if active { active_icon(view) } else { base_icon(view) })
 }
 
 /// Visible tabs in the user's order (`NavTabOrder` filtered by `VisibleNavTabs`).

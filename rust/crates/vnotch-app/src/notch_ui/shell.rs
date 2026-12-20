@@ -1359,13 +1359,16 @@ fn push_tab_model(model: &VecModel<NotchTab>, shown: &TabsShown) {
         .iter()
         .zip(&shown.glide)
         .enumerate()
-        .map(|(i, (view, (dx, dy, scale)))| NotchTab {
-            icon: icon_for(*view).into(),
-            label: i18n::tr(nav::tab_key(*view)).into(),
-            active: i32::try_from(i).is_ok_and(|i| i == shown.active),
-            dx: *dx as f32,
-            dy: *dy as f32,
-            scale: *scale as f32,
+        .map(|(i, (view, (dx, dy, scale)))| {
+            let active = i32::try_from(i).is_ok_and(|i| i == shown.active);
+            NotchTab {
+                icon: icon_for(*view, active).into(),
+                label: i18n::tr(nav::tab_key(*view)).into(),
+                active,
+                dx: *dx as f32,
+                dy: *dy as f32,
+                scale: *scale as f32,
+            }
         })
         .collect();
     if model.row_count() == rows.len() {
