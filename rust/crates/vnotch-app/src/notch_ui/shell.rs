@@ -443,7 +443,7 @@ impl Shell {
 
     fn nav_layout(&self, label_extra: f32) -> nav::Layout {
         let battery_shown =
-            self.pill.sensors().show_battery() && self.view != NotchView::AiUsage;
+            self.pill.sensors().battery_present() && self.view != NotchView::AiUsage;
         let battery_reserve = if battery_shown {
             self.pill.sensors().battery_far().unwrap_or(0.0)
         } else {
@@ -1060,7 +1060,7 @@ impl Shell {
         let cx = PillCx::new(self.scale);
         let space = NotchSpace::for_popup(self.scale, rect.w as f32, rect.h as f32);
         let view = self.view;
-        let battery = self.pill.sensors().show_battery() && view != NotchView::AiUsage;
+        let battery = self.pill.sensors().battery_present() && view != NotchView::AiUsage;
         let update = matches!(view, NotchView::Media | NotchView::AiUsage) && update_offered();
         if battery && let Err(e) = self.pill.sensors().draw_battery(&cx, &space) {
             log::error("NOTCH", &format!("status battery failed: {e}"));
@@ -1079,7 +1079,7 @@ impl Shell {
                 );
             }
         }
-        let battery_shown = self.pill.sensors().show_battery() && view != NotchView::AiUsage;
+        let battery_shown = battery;
         // On the Clipboard tray the pin sits left of the page's own header icons.
         self.pin_right = if view == NotchView::Secondary || (battery_shown && update) {
             PIN_RIGHT_TRAY
