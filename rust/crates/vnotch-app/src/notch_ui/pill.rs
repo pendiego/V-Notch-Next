@@ -814,7 +814,8 @@ impl PillModel {
         }
     }
 
-    fn takeover_card(
+    /// Paints a takeover inside the room the privacy dot leaves, then the dot.
+    fn beside_privacy_dot(
         &self,
         scene: &Scene<'_>,
         area: RectF,
@@ -827,7 +828,16 @@ impl PillModel {
             self.compact_shown.get(),
         );
         paint(scene.cx, card)?;
-        self.privacy_dot(scene, None)?;
+        self.privacy_dot(scene, None)
+    }
+
+    fn takeover_card(
+        &self,
+        scene: &Scene<'_>,
+        area: RectF,
+        paint: impl FnOnce(&dyn Canvas, RectF) -> Result<()>,
+    ) -> Result<()> {
+        self.beside_privacy_dot(scene, area, paint)?;
         self.pill_line(scene)
     }
 
@@ -862,9 +872,15 @@ impl PillModel {
             }
             Takeover::Sensors => self.sensors.draw_glance(cx, area)?,
             Takeover::Meeting => {
-                meeting_glance::draw_meeting_glance(cx, area, self.voice_still(scene.input))?;
+                self.beside_privacy_dot(scene, area, |cx, card| {
+                    meeting_glance::draw_meeting_glance(cx, card, self.voice_still(scene.input))
+                })?;
             }
-            Takeover::Agents(glance) => agents_glance::draw(cx, area, &glance)?,
+            Takeover::Agents(glance) => {
+                self.beside_privacy_dot(scene, area, |cx, card| {
+                    agents_glance::draw(cx, card, &glance)
+                })?;
+            }
             Takeover::Readout => self.readout_row(scene)?,
             Takeover::Send(send) => self.takeover_card(scene, area, |cx, card| {
                 send_glance::draw(cx, card, &send, self.send_motion(scene.input, scene.now))

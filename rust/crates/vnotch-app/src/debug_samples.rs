@@ -122,7 +122,7 @@ pub fn quota_sample_card(geometry: Geometry, measure: &dyn Measure) -> Card {
 static PILL_SAMPLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Forces `content` on the folded pill for the snapshot tool: the pill then shows that kind with fixed sample data
-/// (clock 15:48, `0°` with rain) so it can be compared with `ref/live-pills.png`.
+/// (clock 15:48, `18°` with rain) so it can be compared with `ref/live-pills.png`.
 pub fn set_pill_sample(content: crate::widgets::pill_width::PillContent) {
     use crate::widgets::pill_width::PillContent;
     let index = PillContent::ALL
@@ -152,14 +152,14 @@ pub fn pill_fx() -> Option<&'static str> {
     }
 }
 
-/// The weather the pill samples show: `0°` with rain, as in the reference sheet.
+/// The weather the pill samples show: `18°` with rain, as in the reference sheet.
 #[must_use]
 pub fn pill_forecast() -> vnotch_core::power::weather::WeatherForecast {
     vnotch_core::power::weather::WeatherForecast {
         city: "Sample".to_owned(),
-        temperature: 0,
-        high: 3,
-        low: -2,
+        temperature: 18,
+        high: 21,
+        low: 14,
         weather_code: 61,
         condition: "Rain".to_owned(),
         localization_key: "weather.rain".to_owned(),

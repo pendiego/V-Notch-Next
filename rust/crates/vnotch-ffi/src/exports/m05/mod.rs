@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn privacy_filetime_non_packaged_and_location_snapshot_checks() {
         use crate::sys::m05::{
-            PrivacyStateSnapshot, decode_non_packaged_path, is_ignored_mic_consumer_with_services,
+            PrivacyStateSnapshot, decode_non_packaged_path, is_ignored_mic_exe_with_services,
         };
         use vnotch_core::privacy::{FILETIME_OFFSET_TICKS, has_min_active_duration};
 
@@ -654,13 +654,13 @@ mod tests {
             Some(r"C:\Program Files\MySvc\agent.exe")
         );
         let svcs = vec![r"C:\Program Files\MySvc\agent.exe".to_owned()];
-        assert!(is_ignored_mic_consumer_with_services(
-            r"C:#Program Files#MySvc#agent.exe",
+        assert!(is_ignored_mic_exe_with_services(
+            r"C:\Program Files\MySvc\agent.exe",
             &svcs
         ));
-        assert!(is_ignored_mic_consumer_with_services("audiodg", &svcs));
-        assert!(!is_ignored_mic_consumer_with_services(
-            r"C:#Apps#Discord.exe",
+        assert!(is_ignored_mic_exe_with_services("audiodg", &svcs));
+        assert!(!is_ignored_mic_exe_with_services(
+            r"C:\Apps\Discord.exe",
             &svcs
         ));
 
@@ -782,12 +782,11 @@ mod tests {
     #[test]
     fn non_ascii_paths_and_http_date_year_bounds_never_panic() {
         use crate::sys::m05::{
-            decode_non_packaged_path, is_ignored_mic_consumer_with_services,
-            parse_retry_after_header_ms,
+            decode_non_packaged_path, is_ignored_mic_exe_with_services, parse_retry_after_header_ms,
         };
 
-        assert!(!is_ignored_mic_consumer_with_services("a😀", &[]));
-        assert!(is_ignored_mic_consumer_with_services("audiodg.exe", &[]));
+        assert!(!is_ignored_mic_exe_with_services("a😀", &[]));
+        assert!(is_ignored_mic_exe_with_services("audiodg.exe", &[]));
         assert!(decode_non_packaged_path(r"#SystemRoot#a😀").is_some());
         assert_eq!(
             parse_retry_after_header_ms("Wed, 21 Oct 1969 07:28:30 GMT", 0),
