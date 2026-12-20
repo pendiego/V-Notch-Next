@@ -20,6 +20,8 @@ pub const SLOT: f32 = 28.0;
 /// Space between two slots.
 pub const GAP: f32 = 1.0;
 pub const ICON: f32 = 18.0;
+pub const PILL_GAP: f32 = 2.0;
+pub const PILL_PAD: f32 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
@@ -44,13 +46,23 @@ impl Layout {
     }
 }
 
+const MIN_LABEL_SLOT: f32 = 21.0;
+
 #[must_use]
-pub fn fit_layout(count: usize, available: f32) -> Layout {
+pub fn fit_layout(count: usize, available: f32, label_extra: f32) -> Layout {
     let normal = Layout::normal();
     if count == 0 {
         return normal;
     }
     let needed = count as f32 * SLOT + (count - 1) as f32 * GAP;
+    if needed + label_extra <= available {
+        return normal;
+    }
+    let label_slot = (available - label_extra) / count as f32;
+    if label_slot >= MIN_LABEL_SLOT {
+        let slot = (label_slot - 0.05).min(SLOT);
+        return Layout::new(slot, slot);
+    }
     if needed <= available {
         return normal;
     }
@@ -334,12 +346,21 @@ mod tests {
 
     #[test]
     fn narrow_strip_squeezes_into_available_width() {
-        let compact = fit_layout(11, 212.0);
+        let compact = fit_layout(11, 212.0, 45.0);
         assert!(compact.pitch < Layout::normal().pitch);
         assert!(compact.icon < ICON);
         let cells = uniform_cells(11, compact);
         let last = cells[10];
         assert!(last.0 + last.1 <= LEFT + 212.0 + 0.01);
+    }
+
+    #[test]
+    fn normal_width_squeezes_slots_to_keep_the_active_label() {
+        let layout = fit_layout(11, 364.8, 72.0);
+        assert!(layout.pitch < Layout::normal().pitch);
+        assert!(layout.pitch >= MIN_LABEL_SLOT);
+        assert!(11.0 * layout.pitch + 72.0 <= 364.8);
+        assert_eq!(layout.icon, ICON);
     }
 
     #[test]

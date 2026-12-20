@@ -69,7 +69,6 @@ export global NotchBridge {
     in property <length> nav-slot: 28px;
     in property <length> nav-pitch: 29px;
     in property <length> nav-icon: 18px;
-    in property <bool> nav-compact;
     // A tab is pressed or gliding: every tab is a plain icon slot.
     in property <bool> plain;
     // Status row.
@@ -189,12 +188,9 @@ component NavRow {
         font-size: Midnight.body;
         font-weight: Midnight.bold;
     }
-    property <length> pill-w: slot + Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
-    property <bool> label-fits: NotchBridge.nav-compact
-        ? Nav.left + NotchBridge.tabs.length * pitch + (pill-w - slot) <= Nav.row-end
-        : Nav.left + NotchBridge.active * pitch + pill-w <= Nav.row-end;
-    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && label-fits;
-    property <length> extra: label-shown ? pill-w - slot : 0px;
+    property <length> label-w: Nav.pill-gap + measure.preferred-width + Nav.pill-pad;
+    property <bool> label-shown: !NotchBridge.plain && NotchBridge.active >= 0 && NotchBridge.active-label != "" && Nav.left + NotchBridge.tabs.length * pitch + label-w <= Nav.row-end + 0.05px;
+    property <length> extra: label-shown ? label-w : 0px;
     init => {
         NotchBridge.label-extra = extra;
     }
