@@ -1,9 +1,9 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 19 de dezembro de 2026
+**Data de vigência:** 20 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
-**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.4.0 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
+**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.4.1 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
 
 > **Importante:** o V-Notch Next é um projeto independente, gratuito e de código aberto. Não é um serviço pago nem hospedado. Este documento não altera a Apache-2.0 nem qualquer licença de terceiros, não retira direitos que a lei garante e que não podem ser renunciados, não concede direito algum sobre conteúdo de terceiros e não dá autorização de nenhum serviço online. Ele não promete proteção contra nenhuma reclamação jurídica.
 
@@ -113,4 +113,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 18 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 20 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
