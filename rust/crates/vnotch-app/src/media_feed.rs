@@ -957,7 +957,12 @@ struct ArtCom {
 impl ArtCom {
     fn init() -> Self {
         // SAFETY: initializes COM for this worker thread only; balanced by Drop.
-        let hr = unsafe { windows_sys::Win32::System::Com::CoInitializeEx(std::ptr::null(), 0x2) };
+        let hr = unsafe {
+            windows_sys::Win32::System::Com::CoInitializeEx(
+                std::ptr::null(),
+                windows_sys::Win32::System::Com::COINIT_MULTITHREADED.cast_unsigned(),
+            )
+        };
         Self { active: hr >= 0 }
     }
 }
