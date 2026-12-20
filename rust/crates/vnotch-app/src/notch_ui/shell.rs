@@ -1147,8 +1147,7 @@ impl Shell {
             self.nav_label_extra = self.measure_nav_label(&label);
             self.nav_label = Some(label);
         }
-        let label_extra = if plain { 0.0 } else { self.nav_label_extra };
-        let layout = self.nav_layout(label_extra);
+        let layout = self.nav_layout(self.nav_label_extra);
         self.nav_layout = layout;
         bridge.set_nav_slot(layout.slot);
         bridge.set_nav_pitch(layout.pitch);

@@ -364,6 +364,19 @@ mod tests {
     }
 
     #[test]
+    fn drag_uses_the_fitted_label_pitch() {
+        let layout = fit_layout(9, 364.8, 114.0);
+        assert!(layout.pitch < Layout::normal().pitch);
+        let mut reorder = Reorder::new();
+        let start = LEFT + 2.0 * layout.pitch;
+        reorder.press(2, start, 0.0);
+        assert!(reorder.move_to(start + 10.0, 200.0, 9, layout.pitch));
+        assert!(reorder.dragging());
+        assert!(reorder.animating(200.0));
+        assert!(reorder.release(300.0, 9, layout.pitch).is_some());
+    }
+
+    #[test]
     fn hits_a_widened_active_pill_over_its_label() {
         let cells = [(14.0, 80.0), (98.0, SLOT)];
         assert_eq!(cell_hit(&cells, 90.0, 14.0), Some(0));
