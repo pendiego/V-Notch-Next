@@ -428,7 +428,6 @@ impl Shell {
         )
     }
 
-    /// The tab strip geometry that fits the current notch width.
     fn nav_layout(&self) -> nav::Layout {
         let battery_shown =
             self.pill.sensors().show_battery() && self.view != NotchView::AiUsage;
@@ -439,7 +438,7 @@ impl Shell {
         };
         let reserve = (self.pin_right + STATUS_TARGET / 2.0).max(battery_reserve);
         let row_end = self.page_width() - reserve - 8.0;
-        nav::layout(self.tabs.len(), (row_end - nav::LEFT).max(0.0))
+        nav::fit_layout(self.tabs.len(), (row_end - nav::LEFT).max(0.0))
     }
 
     /// The tab cells `(left, width)` as drawn: plain slots, the active one widened by its label (`label_extra`).

@@ -19,22 +19,16 @@ pub const TOP: f32 = 0.3;
 pub const SLOT: f32 = 28.0;
 /// Space between two slots.
 pub const GAP: f32 = 1.0;
-/// Side of one icon inside a normal slot.
 pub const ICON: f32 = 18.0;
 
-/// The navigation strip's geometry at the current notch width.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
-    /// Width of one tab slot.
     pub slot: f32,
-    /// Distance from one slot to the next.
     pub pitch: f32,
-    /// Side of an icon inside its slot.
     pub icon: f32,
 }
 
 impl Layout {
-    /// Geometry for a slot and pitch; the icon shrinks with a compact slot.
     #[must_use]
     pub fn new(slot: f32, pitch: f32) -> Self {
         Self {
@@ -44,16 +38,14 @@ impl Layout {
         }
     }
 
-    /// The normal 28 DIP slots.
     #[must_use]
     pub fn normal() -> Self {
         Self::new(SLOT, SLOT + GAP)
     }
 }
 
-/// The tab strip geometry for `count` tabs in `available` DIPs, squeezing slots when the normal strip does not fit.
 #[must_use]
-pub fn layout(count: usize, available: f32) -> Layout {
+pub fn fit_layout(count: usize, available: f32) -> Layout {
     let normal = Layout::normal();
     if count == 0 {
         return normal;
@@ -342,7 +334,7 @@ mod tests {
 
     #[test]
     fn narrow_strip_squeezes_into_available_width() {
-        let compact = layout(11, 212.0);
+        let compact = fit_layout(11, 212.0);
         assert!(compact.pitch < Layout::normal().pitch);
         assert!(compact.icon < ICON);
         let cells = uniform_cells(11, compact);
