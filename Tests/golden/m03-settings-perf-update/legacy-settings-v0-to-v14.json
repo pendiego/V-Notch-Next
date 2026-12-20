@@ -1,5 +1,5 @@
 {
-  "schemaCurrentVersion": 16,
+  "schemaCurrentVersion": 17,
   "cases": [
     {
       "name": "v0-full-chain",
@@ -15,7 +15,7 @@
         "SpotifyCanvasConsentVersion": 1
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "NotchRoundness": "default",
         "NotchTextSize": "default",
@@ -48,7 +48,7 @@
         "Width": 200
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "NotchStyle": "liquid-glass",
         "MediaBlurBrightnessBoost": 1.4,
@@ -64,7 +64,7 @@
         "Width": 250
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "MediaBlurBrightnessBoost": 1.4,
         "DynamicIslandWidth": 280
@@ -79,7 +79,7 @@
         "MediaBlurBrightnessBoost": 1.75
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "MediaBlurBrightnessBoost": 1.75,
         "DynamicIslandWidth": 250
@@ -93,7 +93,7 @@
         "DynamicIslandWidth": 240
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "DynamicIslandWidth": 240,
         "EnableBlurEffects": true,
@@ -108,7 +108,7 @@
         "AnimationFps": 120
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "DynamicIslandHeight": 40,
         "AnimationFps": 120
@@ -121,7 +121,7 @@
         "SettingsVersion": 6
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "ReopenLastViewOnExpand": false
       }
@@ -133,7 +133,7 @@
         "SettingsVersion": 7
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "EnableWeather": false,
         "ManualCity": ""
@@ -148,7 +148,7 @@
         "ManualCity": "Tokyo"
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "EnableWeather": true,
         "ManualCity": "Tokyo"
@@ -162,7 +162,7 @@
         "PaxSenixApiKey": "secret-should-be-removed"
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "HasPaxSenixExtensionRemoved": true
       }
@@ -175,7 +175,7 @@
         "AnimationFps": 5
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "AnimationFps": 30
       }
@@ -188,7 +188,7 @@
         "AnimationFps": 144
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "AnimationFps": 144
       }
@@ -200,7 +200,7 @@
         "SettingsVersion": 12
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "EnableLocalOnlyMode": false,
         "AutoCheckUpdates": true,
@@ -222,7 +222,7 @@
         "SpotifyCanvasConsentVersion": 1
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "EnableSpotifyCanvas": false,
         "AllowOnlineCanvas": false,
@@ -238,7 +238,7 @@
         "VisibleNavTabs": "Media,AIUSAGE"
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "NavTabOrder": "Media,Timer,Camera,AiUsage",
         "VisibleNavTabs": "Media,AIUSAGE"
@@ -273,9 +273,24 @@
         "ClipboardCaptureFiles": true
       },
       "expected": {
-        "SettingsVersion": 16,
+        "SettingsVersion": 17,
         "Migrated": true,
         "ClipboardCaptureMode": "text"
+      }
+    },
+    {
+      "name": "v16-removes-live-translation-settings",
+      "startVersion": 16,
+      "input": {
+        "SettingsVersion": 16,
+        "EnableLiveTranslation": true,
+        "TranslationModelId": "small100-int8-v1",
+        "EnableCurrencyConversion": true
+      },
+      "expected": {
+        "SettingsVersion": 17,
+        "Migrated": true,
+        "HasLiveTranslationRemoved": true
       }
     }
   ]

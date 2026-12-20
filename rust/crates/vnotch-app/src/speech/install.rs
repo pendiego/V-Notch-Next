@@ -27,12 +27,63 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicU64 = AtomicU64::new(0);
 /// Bytes the running install downloads in all.
 static TOTAL: AtomicU64 = AtomicU64::new(0);
-/// Id of the model the running install fetches.
+/// Id of the target the running install fetches.
 static INSTALLING: Mutex<Option<&'static str>> = Mutex::new(None);
-/// The last failed install: its model id and the i18n key of the reason.
+/// The last failed install: its target id and the i18n key of the reason.
 static FAILURE: Mutex<Option<(&'static str, &'static str)>> = Mutex::new(None);
 /// The last disk check: when it ran, for which model, and whether the engine and that model are installed.
 static CACHE: Mutex<Option<(Instant, &'static str, bool)>> = Mutex::new(None);
+
+/// What an install fetches: a catalog model with its engine, or just the engine for the user's own model file.
+#[derive(Clone, Copy)]
+pub(super) enum Target {
+    Model(&'static SpeechModel),
+    Engine(Backend),
+}
+
+impl Target {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Model(model) => model.id,
+            Self::Engine(_) => vnotch_core::speech::CUSTOM_MODEL_ID,
+        }
+    }
+
+    fn backend(self) -> Backend {
+        match self {
+            Self::Model(_) => detect(),
+            Self::Engine(backend) => backend,
+        }
+    }
+}
+
+pub(super) fn engine_state(backend: Backend) -> InstallState {
+    let running = if RUNNING.load(Ordering::Acquire) {
+        lock(&INSTALLING).map(|id| {
+            (
+                id,
+                DONE.load(Ordering::Relaxed),
+                TOTAL.load(Ordering::Relaxed),
+            )
+        })
+    } else {
+        None
+    };
+    let failed = *lock(&FAILURE);
+    vnotch_core::speech::resolve_state(vnotch_core::speech::CUSTOM_MODEL_ID, running, failed, || {
+        layout().is_some_and(|l| l.engine_installed(backend))
+    })
+}
+
+pub(super) fn installed_backend(
+    layout: &Layout,
+    model: &SpeechModel,
+    preferred: Backend,
+) -> Option<Backend> {
+    [preferred, Backend::WhisperVulkan, Backend::WhisperCpp, Backend::OpenVino]
+        .into_iter()
+        .find(|&backend| layout.is_installed(model, backend))
+}
 
 pub(super) fn state(model: &'static SpeechModel) -> InstallState {
     let running = if RUNNING.load(Ordering::Acquire) {
@@ -52,7 +103,7 @@ pub(super) fn state(model: &'static SpeechModel) -> InstallState {
         match *cache {
             Some((at, id, installed)) if id == model.id && at.elapsed() < CACHE_FOR => installed,
             _ => {
-                let installed = layout().is_some_and(|l| l.is_installed(model, detect()));
+                let installed = layout().is_some_and(|l| installed_backend(&l, model, detect()).is_some());
                 *cache = Some((Instant::now(), model.id, installed));
                 installed
             }
@@ -60,26 +111,30 @@ pub(super) fn state(model: &'static SpeechModel) -> InstallState {
     })
 }
 
-pub(super) fn start(model: &'static SpeechModel) -> Result<(), &'static str> {
+pub(super) fn start(target: Target) -> Result<(), &'static str> {
     let layout = layout().ok_or(FAILED)?;
     if RUNNING.swap(true, Ordering::AcqRel) {
         return Err("speech.install.busy");
     }
     CANCEL.store(false, Ordering::Release);
     DONE.store(0, Ordering::Relaxed);
-    let backend = detect();
-    let total = if layout.engine_installed(backend) {
-        vnotch_core::speech::model_bytes(model, backend)
-    } else {
-        vnotch_core::speech::download_bytes(model, backend)
+    let backend = target.backend();
+    let engine_present = layout.engine_installed(backend);
+    let total = match target {
+        Target::Model(model) if engine_present => {
+            vnotch_core::speech::model_bytes(model, backend)
+        }
+        Target::Model(model) => vnotch_core::speech::download_bytes(model, backend),
+        Target::Engine(_) if engine_present => 0,
+        Target::Engine(_) => backend.engine().asset.size_bytes,
     };
     TOTAL.store(total, Ordering::Relaxed);
-    *lock(&INSTALLING) = Some(model.id);
+    *lock(&INSTALLING) = Some(target.id());
     *lock(&FAILURE) = None;
     invalidate();
     let spawned = thread::Builder::new()
         .name("speech-install".to_owned())
-        .spawn(move || worker(&layout, model));
+        .spawn(move || worker(&layout, target));
     if let Err(e) = spawned {
         log::error("SPEECH", &format!("install thread: {e}"));
         RUNNING.store(false, Ordering::Release);
@@ -95,12 +150,12 @@ pub(super) fn cancel() {
 
 /// Deletes `model`'s files only (the shared compiled-model cache stays for the others), and the whole speech
 /// folder once no model is left.
-pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
+pub(super) fn remove(model: &SpeechModel, keep_engine: bool) -> Result<(), &'static str> {
     if RUNNING.load(Ordering::Acquire) {
         return Err("speech.install.busy");
     }
     let layout = layout().ok_or("speech.remove.failed")?;
-    let removed = remove_files(&layout, model);
+    let removed = remove_files(&layout, model, keep_engine);
     *lock(&FAILURE) = None;
     invalidate();
     crate::settings_ui::live::refresh_subscribers();
@@ -110,17 +165,14 @@ pub(super) fn remove(model: &SpeechModel) -> Result<(), &'static str> {
     })
 }
 
-fn remove_files(layout: &Layout, model: &SpeechModel) -> io::Result<()> {
+fn remove_files(layout: &Layout, model: &SpeechModel, keep_engine: bool) -> io::Result<()> {
     let ignore_missing = |r: io::Result<()>| match r {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     };
-    if detect().uses_ggml() {
-        ignore_missing(fs::remove_file(layout.model_path(model)))?;
-    } else {
-        ignore_missing(fs::remove_dir_all(layout.ov_model_dir(model)))?;
-    }
-    if layout.any_model_installed() {
+    ignore_missing(fs::remove_file(layout.model_path(model)))?;
+    ignore_missing(fs::remove_dir_all(layout.ov_model_dir(model)))?;
+    if layout.any_model_installed() || keep_engine {
         Ok(())
     } else {
         ignore_missing(fs::remove_dir_all(layout.root()))
@@ -131,8 +183,8 @@ fn invalidate() {
     *lock(&CACHE) = None;
 }
 
-fn worker(layout: &Layout, model: &'static SpeechModel) {
-    let result = install(layout, model);
+fn worker(layout: &Layout, target: Target) {
+    let result = install(layout, target);
     RUNNING.store(false, Ordering::Release);
     invalidate();
     match result {
@@ -145,13 +197,13 @@ fn worker(layout: &Layout, model: &'static SpeechModel) {
             crate::settings_ui::live::refresh_subscribers();
         }
         Err(_) if CANCEL.load(Ordering::Acquire) => log::info("SPEECH", "install cancelled"),
-        Err(key) => *lock(&FAILURE) = Some((model.id, key)),
+        Err(key) => *lock(&FAILURE) = Some((target.id(), key)),
     }
     crate::settings_ui::request_repaint();
 }
 
-fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static str> {
-    let backend = detect();
+fn install(layout: &Layout, target: Target) -> Result<(), &'static str> {
+    let backend = target.backend();
     fs::create_dir_all(layout.root()).map_err(|e| fail("create folder", &e))?;
     if !layout.engine_installed(backend) {
         let engine = backend.engine();
@@ -164,8 +216,18 @@ fn install(layout: &Layout, model: &'static SpeechModel) -> Result<(), &'static 
         fs::write(layout.marker_path(backend), "installed")
             .map_err(|e| fail("write marker", &e))?;
     }
+    let Target::Model(model) = target else {
+        return cancelled();
+    };
+    let model_path = if backend.uses_ggml() {
+        layout.model_path(model)
+    } else {
+        layout.ov_model_dir(model)
+    };
     let options = transcribe::Options {
-        model,
+        backend,
+        model_path,
+        model_bytes: model.asset.size_bytes,
         language: "auto".to_owned(),
     };
     if backend.uses_ggml() {
@@ -312,4 +374,35 @@ fn extract(zip_path: &Path, dir: &Path, engine: &Engine) -> Result<(), &'static 
         cancelled()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vnotch_core::speech::{MODELS, WHISPER_CPP, zip_base_name};
+
+    #[test]
+    fn a_kept_cpu_model_is_found_when_the_preferred_backend_is_openvino() {
+        let root = std::env::temp_dir().join(format!(
+            "vnotch-speech-backend-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let layout = Layout::new(root.clone());
+        let dir = layout.engine_dir(Backend::WhisperCpp);
+        fs::create_dir_all(&dir).unwrap();
+        for name in WHISPER_CPP.files {
+            fs::write(dir.join(zip_base_name(name)), b"x").unwrap();
+        }
+        fs::write(layout.marker_path(Backend::WhisperCpp), "installed").unwrap();
+        let model = &MODELS[0];
+        let file = File::create(layout.model_path(model)).unwrap();
+        file.set_len(model.asset.size_bytes).unwrap();
+        drop(file);
+        assert_eq!(
+            installed_backend(&layout, model, Backend::OpenVino),
+            Some(Backend::WhisperCpp)
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 }

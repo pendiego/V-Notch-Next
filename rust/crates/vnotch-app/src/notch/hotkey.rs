@@ -75,6 +75,35 @@ pub(crate) const CLIPBOARD_ID: i32 = 0x564F;
 const INVISIBLE_ID: i32 = 0x5650;
 /// Hotkey id of the plain-text paste shortcut (Ctrl+Alt+Shift+V by default).
 pub(crate) const PLAIN_PASTE_ID: i32 = 0x5651;
+/// Side-specific modifier keys a voice-typing shortcut may use alone (WPF `Key` names).
+pub(crate) const LONE_MODIFIERS: [(&str, u32); 6] = [
+    ("LeftShift", 0xA0),
+    ("RightShift", 0xA1),
+    ("LeftCtrl", 0xA2),
+    ("RightCtrl", 0xA3),
+    ("LeftAlt", 0xA4),
+    ("RightAlt", 0xA5),
+];
+
+/// The virtual key of a lone-modifier gesture such as `RightCtrl`.
+#[must_use]
+pub(crate) fn lone_modifier_vk(gesture: &str) -> Option<u32> {
+    let gesture = gesture.trim();
+    LONE_MODIFIERS
+        .iter()
+        .find(|(name, _)| gesture.eq_ignore_ascii_case(name))
+        .map(|(_, vk)| *vk)
+}
+
+/// The WPF `Key` name of lone-modifier virtual key `vk`.
+#[must_use]
+pub(crate) fn lone_modifier_name(vk: u32) -> Option<&'static str> {
+    LONE_MODIFIERS
+        .iter()
+        .find(|(_, key)| *key == vk)
+        .map(|(name, _)| *name)
+}
+
 /// Hotkey id of the voice-typing shortcut (Ctrl+Alt+Shift+D by default).
 pub(crate) const SPEECH_ID: i32 = 0x5671;
 /// Hotkey id of the push-to-talk voice-typing shortcut (hold to dictate).
@@ -226,6 +255,18 @@ unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &
     gesture.clone_into(&mut cache.borrow_mut());
     // SAFETY: releases our own registration; a no-op when none exists.
     unsafe { UnregisterHotKey(hwnd, id) };
+    if let Some(vk) = lone_modifier_vk(gesture) {
+        if id == SPEECH_ID || id == SPEECH_PTT_ID {
+            crate::notch::lone_key::set(hwnd, id, vk);
+            note_registration(id, false);
+        } else {
+            note_registration(id, true);
+        }
+        return;
+    }
+    if id == SPEECH_ID || id == SPEECH_PTT_ID {
+        crate::notch::lone_key::set(hwnd, id, 0);
+    }
     if gesture.trim().is_empty() {
         note_registration(id, false);
         return;
@@ -252,7 +293,7 @@ unsafe fn apply_gesture(hwnd: HWND, id: i32, cache: &RefCell<String>, gesture: &
 }
 
 /// Whether `vk` is a key a shortcut may use without Ctrl, Alt or Win: one that types nothing (F1-F24, Pause,
-/// Scroll Lock, Insert, Page Up/Down, End, Home). Push-to-talk records these alone or with Shift.
+/// Scroll Lock, Insert, Page Up/Down, End, Home). Voice-typing shortcuts record these alone or with Shift.
 #[must_use]
 pub(crate) const fn is_standalone_vk(vk: u32) -> bool {
     matches!(vk, 0x13 | 0x21..=0x24 | 0x2D | 0x70..=0x87 | 0x91)
@@ -271,7 +312,11 @@ fn parse_standalone(gesture: &str) -> Option<(u32, u32)> {
 }
 
 /// The Win32 modifiers and virtual key of a C# gesture such as `Ctrl+Shift+V`, or the reason it cannot be used.
+/// A lone side-specific modifier (`RightCtrl`) is reported with no modifiers.
 pub(crate) fn parse(gesture: &str) -> Result<(u32, u32), &'static str> {
+    if let Some(vk) = lone_modifier_vk(gesture) {
+        return Ok((0, vk));
+    }
     let (modifiers, vk) = match parse_standalone(gesture) {
         Some(keys) => keys,
         None => parse_with_modifiers(gesture)?,
@@ -392,6 +437,7 @@ pub(crate) unsafe fn release(hwnd: HWND) {
         crate::capture::hotkeys::release(hwnd);
         UnregisterHotKey(hwnd, NOTES_ID);
     }
+    crate::notch::lone_key::stop();
 }
 
 /// Registers the Notes shortcut (Ctrl+Alt+Shift+N) on the notch window.
@@ -413,6 +459,13 @@ pub(crate) unsafe fn register_notes(hwnd: HWND) {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lone_modifiers_parse_alone_but_not_inside_a_chord() {
+        assert_eq!(parse("RightCtrl"), Ok((0, 0xA3)));
+        assert_eq!(lone_modifier_vk(" rightctrl "), Some(0xA3));
+        assert!(parse("Ctrl+RightCtrl").is_err());
+    }
 
     /// A shortcut another row held is registered once that row lets go, with no restart.
     #[test]

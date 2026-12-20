@@ -5,7 +5,7 @@ use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{self, slice_from_raw_parts_mut};
 
-use vnotch_core::{TranslationError, VnCoreError};
+use vnotch_core::VnCoreError;
 
 /// Unified C ABI status codes returned by every `extern "system"` export.
 #[repr(i32)]
@@ -29,16 +29,6 @@ pub enum VnStatus {
     Unauthorized = -7,
     /// Operation timed out waiting on a synchronization primitive or I/O.
     TimedOut = -8,
-    /// Translation request was cancelled.
-    TranslationCancelled = -20,
-    /// Translation language pair is unsupported.
-    TranslationLanguage = -21,
-    /// External translation runtime DLL is unavailable.
-    TranslationRuntime = -22,
-    /// Translation model file is invalid or missing.
-    TranslationModel = -23,
-    /// Input text exceeds maximum translation length.
-    TranslationLength = -24,
 }
 
 impl From<&VnCoreError> for VnStatus {
@@ -51,13 +41,6 @@ impl From<&VnCoreError> for VnStatus {
             VnCoreError::Cancelled => Self::Cancelled,
             VnCoreError::TimedOut(_) => Self::TimedOut,
             VnCoreError::Unauthorized(_) => Self::Unauthorized,
-            VnCoreError::Translation(t_err) => match t_err {
-                TranslationError::Cancelled => Self::TranslationCancelled,
-                TranslationError::UnsupportedLanguage(_) => Self::TranslationLanguage,
-                TranslationError::RuntimeMissing(_) => Self::TranslationRuntime,
-                TranslationError::ModelInvalid(_) => Self::TranslationModel,
-                TranslationError::TextTooLong { .. } => Self::TranslationLength,
-            },
         }
     }
 }
@@ -364,12 +347,6 @@ mod tests {
         assert_eq!(
             VnStatus::from(&VnCoreError::Unauthorized("sig")),
             VnStatus::Unauthorized
-        );
-        assert_eq!(
-            VnStatus::from(&VnCoreError::Translation(TranslationError::RuntimeMissing(
-                "x".into()
-            ))),
-            VnStatus::TranslationRuntime
         );
     }
 

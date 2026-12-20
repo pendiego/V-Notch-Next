@@ -7,6 +7,10 @@ use windows_sys::Win32::Globalization::GetDateFormatEx;
 #[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
+/// Phosphor glyphs on a 256-unit canvas: copy and check.
+pub(crate) const COPY_GLYPH: &str = "M216 32H88a8 8 0 0 0-8 8v40H40a8 8 0 0 0-8 8v128a8 8 0 0 0 8 8h128a8 8 0 0 0 8-8v-40h40a8 8 0 0 0 8-8V40a8 8 0 0 0-8-8m-56 176H48V96h112Zm48-48h-32V88a8 8 0 0 0-8-8H96V48h112Z";
+pub(crate) const CHECK_GLYPH: &str = "M229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32";
+
 /// 8-bit RGBA ink; alpha composes with the widget's fade.
 #[derive(Debug, Clone, Copy)]
 pub struct Color(pub u8, pub u8, pub u8, pub u8);

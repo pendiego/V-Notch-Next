@@ -617,60 +617,6 @@ pub struct VnRoundedRegionRequest {
     pub dpi_scale: f64,
 }
 
-/// Request struct for `vn_shell_translation_clamp_placement_v2` (`72` bytes).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct VnTranslationClampRequest {
-    /// Selection anchor left.
-    pub sel_left: f64,
-    /// Selection anchor top.
-    pub sel_top: f64,
-    /// Selection anchor bottom.
-    pub sel_bottom: f64,
-    /// Monitor work area left.
-    pub work_left: f64,
-    /// Monitor work area top.
-    pub work_top: f64,
-    /// Monitor work area right.
-    pub work_right: f64,
-    /// Monitor work area bottom.
-    pub work_bottom: f64,
-    /// Popup width.
-    pub width: f64,
-    /// Popup height.
-    pub height: f64,
-}
-
-/// Request struct for `vn_shell_translation_compute_viewport_height_v2` (`24` bytes).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct VnViewportHeightRequest {
-    /// Maximum panel height.
-    pub panel_max_height: f64,
-    /// Chrome overhead height.
-    pub chrome_height: f64,
-    /// Current viewport max height.
-    pub current_max_height: f64,
-}
-
-/// Request struct for `vn_shell_translation_compute_drag_position_v2` (`48` bytes).
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct VnDragPositionRequest {
-    /// Window origin X.
-    pub origin_x: f64,
-    /// Window origin Y.
-    pub origin_y: f64,
-    /// Pointer drag start X.
-    pub start_x: f64,
-    /// Pointer drag start Y.
-    pub start_y: f64,
-    /// Current screen X.
-    pub screen_x: f64,
-    /// Current screen Y.
-    pub screen_y: f64,
-}
-
 /// Request struct for `vn_shell_nav_tabs_target_slot_hysteresis_v2` (`24` bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -1191,9 +1137,6 @@ const _: () = assert!(size_of::<VnScreenPosOut>() == 24);
 const _: () = assert!(size_of::<VnNotchGeometryRequest>() == 48);
 const _: () = assert!(size_of::<VnNotchPositionRequest>() == 40);
 const _: () = assert!(size_of::<VnRoundedRegionRequest>() == 40);
-const _: () = assert!(size_of::<VnTranslationClampRequest>() == 72);
-const _: () = assert!(size_of::<VnViewportHeightRequest>() == 24);
-const _: () = assert!(size_of::<VnDragPositionRequest>() == 48);
 const _: () = assert!(size_of::<VnNavSlotHysteresisRequest>() == 24);
 const _: () = assert!(size_of::<VnNavNeighborOffsetRequest>() == 24);
 const _: () = assert!(size_of::<VnNavTokenSliceBuffer>() == 16);

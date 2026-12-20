@@ -63,7 +63,7 @@ pub const DEFAULT_THEME: &str = "midnight";
 pub const DEFAULT_WINDOW_THEME: &str = "dark";
 
 /// Current settings schema version matching `SettingsMigrator.CurrentVersion`.
-pub const CURRENT_SETTINGS_VERSION: i32 = 16;
+pub const CURRENT_SETTINGS_VERSION: i32 = 17;
 /// The tab set of `NotchSettings::default()`: 1 added Controls, Notes, Battery and LocalSend to the C# tabs.
 pub const NAV_TABS_REVISION: i32 = 1;
 /// Bumped when fullscreen hiding became on by default: a file saved at an older revision gets both flags on once.
@@ -447,16 +447,6 @@ pub struct NotchSettings {
     pub clipboard_max_size_mb: i32,
     /// Days an unpinned clipboard item is kept (`1` to `3650`).
     pub clipboard_retention_days: i32,
-    /// Active live translation model ID.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub translation_model_id: String,
-    /// Live translation enabled flag.
-    pub enable_live_translation: bool,
-    /// Suppress live translation in fullscreen apps.
-    pub translation_ignore_fullscreen: bool,
-    /// Semicolon-separated process names excluded from translation.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub translation_excluded_apps: String,
     /// Spotlight "Search in browser" template; `%s` is replaced by the percent-encoded query.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub search_url: String,
@@ -465,49 +455,6 @@ pub struct NotchSettings {
     /// Global shortcut that opens and closes the Spotlight search bar; empty turns it off.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub spotlight_hotkey: String,
-    /// Auto-translate detected subtitles.
-    pub auto_live_translation: bool,
-    /// Format translated text punctuation.
-    pub format_translation_text: bool,
-    /// Post-process translations with humanizer.
-    pub enable_translation_humanizer: bool,
-    /// Translation source language code.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub translation_source_language: String,
-    /// Translation target language code.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub translation_target_language: String,
-    /// Inline currency conversion toggle.
-    pub enable_currency_conversion: bool,
-    /// Target currency code or `"auto"`.
-    #[serde(deserialize_with = "deserialize_null_default")]
-    pub translation_target_currency: String,
-    /// Idle minutes before unloading translation model `[0, 60]`.
-    pub translation_model_idle_minutes: i32,
-    /// Translation cache TTL in minutes `[1, 240]`.
-    pub translation_cache_minutes: i32,
-    /// Maximum cached translation entries `[0, 512]`.
-    pub translation_cache_entries: i32,
-    /// Offloaded GPU layers `[0, 128]`.
-    pub translation_gpu_layers: i32,
-    /// Inference thread count `[0, 64]`.
-    pub translation_threads: i32,
-    /// Batch thread count `[0, 64]`.
-    pub translation_batch_threads: i32,
-    /// Context token window `[2048, 8192]`.
-    pub translation_context_size: i32,
-    /// Prompt batch size `[32, 512]`.
-    pub translation_batch_size: i32,
-    /// Maximum output tokens `[128, 1024]`.
-    pub translation_output_tokens: i32,
-    /// Sampling temperature percent `[0, 100]`.
-    pub translation_temperature_percent: i32,
-    /// Nucleus top-p percent `[1, 100]`.
-    pub translation_top_p_percent: i32,
-    /// Top-K sampling limit `[1, 100]`.
-    pub translation_top_k: i32,
-    /// Translation timeout in seconds `[15, 600]`.
-    pub translation_timeout_seconds: i32,
     /// Selected audio visualizer device ID.
     #[serde(deserialize_with = "deserialize_null_default")]
     pub visualizer_audio_device_id: String,
@@ -764,7 +711,13 @@ pub struct NotchSettings {
     pub speech_to_text_microphone: String,
     /// Software gain applied to the recorded samples, 0.5–4.0.
     pub speech_to_text_input_gain: f64,
-    /// Forward-compatible unknown JSON fields (preserved when `settings_version > 15`).
+    /// Path of the user's own Whisper ggml model file. Empty = none.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub speech_to_text_custom_model: String,
+    /// Where a finished transcript goes: `type` (active window), `copy` (clipboard only) or `both`.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub speech_to_text_output: String,
+    /// Forward-compatible unknown JSON fields (preserved when `settings_version >= CURRENT_SETTINGS_VERSION`).
     #[serde(flatten)]
     pub extension_data: BTreeMap<String, Value>,
     /// Transient dirty tracking flag (not serialized).
@@ -843,33 +796,9 @@ impl Default for NotchSettings {
             clipboard_max_entries: crate::clipboard::model::DEFAULT_MAX_UNPINNED_ENTRIES,
             clipboard_max_size_mb: 2048,
             clipboard_retention_days: crate::clipboard::model::DEFAULT_RETENTION_DAYS,
-            translation_model_id: "small100-int8-v1".to_owned(),
-            enable_live_translation: false,
-            translation_ignore_fullscreen: true,
-            translation_excluded_apps: "cs2;csgo;VALORANT-Win64-Shipping;GenshinImpact".to_owned(),
             search_url: crate::spotlight::DEFAULT_SEARCH_URL.to_owned(),
             spotlight_enabled: true,
             spotlight_hotkey: "Alt+Space".to_owned(),
-            auto_live_translation: false,
-            format_translation_text: true,
-            enable_translation_humanizer: true,
-            translation_source_language: "auto".to_owned(),
-            translation_target_language: "vi".to_owned(),
-            enable_currency_conversion: true,
-            translation_target_currency: "auto".to_owned(),
-            translation_model_idle_minutes: 5,
-            translation_cache_minutes: 30,
-            translation_cache_entries: 128,
-            translation_gpu_layers: 36,
-            translation_threads: 0,
-            translation_batch_threads: 0,
-            translation_context_size: 2048,
-            translation_batch_size: 512,
-            translation_output_tokens: 768,
-            translation_temperature_percent: 20,
-            translation_top_p_percent: 80,
-            translation_top_k: 20,
-            translation_timeout_seconds: 90,
             visualizer_audio_device_id: String::new(),
             battery_device_id: SYSTEM_BATTERY_DEVICE_ID.to_owned(),
             auto_start: true,
@@ -990,6 +919,8 @@ impl Default for NotchSettings {
             speech_to_text_model: crate::speech::DEFAULT_MODEL.to_owned(),
             speech_to_text_microphone: String::new(),
             speech_to_text_input_gain: 1.0,
+            speech_to_text_custom_model: String::new(),
+            speech_to_text_output: "type".to_owned(),
             extension_data: BTreeMap::new(),
             is_dirty: false,
         }
@@ -1018,10 +949,12 @@ impl NotchSettings {
         self.pill_wave_depth = clamp_double_fallback(self.pill_wave_depth, 0.0, 2.0, 1.0);
         self.speech_to_text_input_gain =
             clamp_double_fallback(self.speech_to_text_input_gain, 0.5, 4.0, 1.0);
+        if !matches!(self.speech_to_text_output.as_str(), "type" | "copy" | "both") {
+            "type".clone_into(&mut self.speech_to_text_output);
+        }
         self.pill_radius_percent = self.pill_radius_percent.clamp(20, 50);
         self.clipboard_capture_delay = self.clipboard_capture_delay.clamp(100, 2000);
         self.clamp_clipboard_quota();
-        self.clamp_translation_bounds();
         self.ai_usage_bar_height = self.ai_usage_bar_height.clamp(3, 10);
         self.ai_usage_motion_intensity = self.ai_usage_motion_intensity.clamp(0, 100);
         self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
@@ -1071,22 +1004,6 @@ impl NotchSettings {
             self.hide_on_exclusive_fullscreen = true;
             self.hide_on_windowed_fullscreen = true;
         }
-    }
-
-    fn clamp_translation_bounds(&mut self) {
-        self.translation_model_idle_minutes = self.translation_model_idle_minutes.clamp(0, 60);
-        self.translation_cache_minutes = self.translation_cache_minutes.clamp(1, 240);
-        self.translation_cache_entries = self.translation_cache_entries.clamp(0, 512);
-        self.translation_gpu_layers = self.translation_gpu_layers.clamp(0, 128);
-        self.translation_threads = self.translation_threads.clamp(0, 64);
-        self.translation_batch_threads = self.translation_batch_threads.clamp(0, 64);
-        self.translation_context_size = self.translation_context_size.clamp(2048, 8192);
-        self.translation_batch_size = self.translation_batch_size.clamp(32, 512);
-        self.translation_output_tokens = self.translation_output_tokens.clamp(128, 1024);
-        self.translation_temperature_percent = self.translation_temperature_percent.clamp(0, 100);
-        self.translation_top_p_percent = self.translation_top_p_percent.clamp(1, 100);
-        self.translation_top_k = self.translation_top_k.clamp(1, 100);
-        self.translation_timeout_seconds = self.translation_timeout_seconds.clamp(15, 600);
     }
 
     fn clamp_clipboard_quota(&mut self) {
@@ -1211,25 +1128,6 @@ impl NotchSettings {
             && self.clipboard_max_entries == o.clipboard_max_entries
             && self.clipboard_max_size_mb == o.clipboard_max_size_mb
             && self.clipboard_retention_days == o.clipboard_retention_days
-            && self.enable_live_translation == o.enable_live_translation
-            && self.translation_ignore_fullscreen == o.translation_ignore_fullscreen
-            && self.auto_live_translation == o.auto_live_translation
-            && self.format_translation_text == o.format_translation_text
-            && self.enable_translation_humanizer == o.enable_translation_humanizer
-            && self.enable_currency_conversion == o.enable_currency_conversion
-            && self.translation_model_idle_minutes == o.translation_model_idle_minutes
-            && self.translation_cache_minutes == o.translation_cache_minutes
-            && self.translation_cache_entries == o.translation_cache_entries
-            && self.translation_gpu_layers == o.translation_gpu_layers
-            && self.translation_threads == o.translation_threads
-            && self.translation_batch_threads == o.translation_batch_threads
-            && self.translation_context_size == o.translation_context_size
-            && self.translation_batch_size == o.translation_batch_size
-            && self.translation_output_tokens == o.translation_output_tokens
-            && self.translation_temperature_percent == o.translation_temperature_percent
-            && self.translation_top_p_percent == o.translation_top_p_percent
-            && self.translation_top_k == o.translation_top_k
-            && self.translation_timeout_seconds == o.translation_timeout_seconds
     }
 
     fn behavior_notif_scalars_eq(&self, o: &Self) -> bool {
@@ -1318,6 +1216,8 @@ impl NotchSettings {
             && self.speech_to_text_model == o.speech_to_text_model
             && self.speech_to_text_microphone == o.speech_to_text_microphone
             && self.speech_to_text_input_gain.to_bits() == o.speech_to_text_input_gain.to_bits()
+            && self.speech_to_text_custom_model == o.speech_to_text_custom_model
+            && self.speech_to_text_output == o.speech_to_text_output
     }
 
     fn ai_usage_flags_eq(&self, o: &Self) -> bool {
@@ -1379,25 +1279,8 @@ impl NotchSettings {
                 &o.clipboard_plain_paste_hotkey,
             )
             && str_bytes_eq(&self.clipboard_excluded_apps, &o.clipboard_excluded_apps)
-            && str_bytes_eq(&self.translation_model_id, &o.translation_model_id)
-            && str_bytes_eq(
-                &self.translation_excluded_apps,
-                &o.translation_excluded_apps,
-            )
             && str_bytes_eq(&self.search_url, &o.search_url)
             && str_bytes_eq(&self.spotlight_hotkey, &o.spotlight_hotkey)
-            && str_bytes_eq(
-                &self.translation_source_language,
-                &o.translation_source_language,
-            )
-            && str_bytes_eq(
-                &self.translation_target_language,
-                &o.translation_target_language,
-            )
-            && str_bytes_eq(
-                &self.translation_target_currency,
-                &o.translation_target_currency,
-            )
     }
 
     fn look_strings_eq(&self, o: &Self) -> bool {
@@ -1674,7 +1557,7 @@ mod tests {
     fn clamping_and_ai_color_normalization_match_baseline() {
         let mut s = make_out_of_range_settings();
         s.apply_property_constraints();
-        assert_clamped_translation_and_geometry(&s);
+        assert_clamped_and_geometry(&s);
 
         s.interaction_sound_volume = f64::NAN;
         s.apply_property_constraints();
@@ -1711,19 +1594,6 @@ mod tests {
             clipboard_max_entries: 99_999,
             clipboard_max_size_mb: 1,
             clipboard_retention_days: 0,
-            translation_model_idle_minutes: 99,
-            translation_cache_minutes: 0,
-            translation_cache_entries: 9999,
-            translation_gpu_layers: 999,
-            translation_threads: -1,
-            translation_batch_threads: 999,
-            translation_context_size: 100,
-            translation_batch_size: 9999,
-            translation_output_tokens: 10,
-            translation_temperature_percent: 150,
-            translation_top_p_percent: 0,
-            translation_top_k: 500,
-            translation_timeout_seconds: 1,
             ai_usage_bar_height: 1,
             ai_usage_motion_intensity: 200,
             ai_usage_codex_color: "#12abef".to_owned(),
@@ -1732,7 +1602,7 @@ mod tests {
         }
     }
 
-    fn assert_clamped_translation_and_geometry(s: &NotchSettings) {
+    fn assert_clamped_and_geometry(s: &NotchSettings) {
         assert!((s.interaction_sound_volume - 0.0).abs() < f64::EPSILON);
         assert_eq!(s.width, 1);
         assert_eq!(s.height, 8192);
@@ -1743,19 +1613,6 @@ mod tests {
         assert_eq!(s.clipboard_max_entries, 10_000);
         assert_eq!(s.clipboard_max_size_mb, 64);
         assert_eq!(s.clipboard_retention_days, 1);
-        assert_eq!(s.translation_model_idle_minutes, 60);
-        assert_eq!(s.translation_cache_minutes, 1);
-        assert_eq!(s.translation_cache_entries, 512);
-        assert_eq!(s.translation_gpu_layers, 128);
-        assert_eq!(s.translation_threads, 0);
-        assert_eq!(s.translation_batch_threads, 64);
-        assert_eq!(s.translation_context_size, 2048);
-        assert_eq!(s.translation_batch_size, 512);
-        assert_eq!(s.translation_output_tokens, 128);
-        assert_eq!(s.translation_temperature_percent, 100);
-        assert_eq!(s.translation_top_p_percent, 1);
-        assert_eq!(s.translation_top_k, 100);
-        assert_eq!(s.translation_timeout_seconds, 15);
         assert_eq!(s.ai_usage_bar_height, 3);
         assert_eq!(s.ai_usage_motion_intensity, 100);
         assert_eq!(s.ai_usage_codex_color, "#12ABEF");
@@ -1958,5 +1815,23 @@ mod tests {
         );
         let round = NotchSettings::from_protected_json_str(&raw, &FixedPlusProtector).unwrap();
         assert_eq!(round.you_tube_api_key.as_deref(), Some("decoded-secret"));
+    }
+
+    #[test]
+    fn speech_output_falls_back_to_type() {
+        for raw in ["", "x", "COPY"] {
+            let mut s = NotchSettings {
+                speech_to_text_output: raw.to_owned(),
+                ..NotchSettings::default()
+            };
+            s.apply_property_constraints();
+            assert_eq!(s.speech_to_text_output, "type", "raw {raw:?}");
+        }
+        let mut s = NotchSettings {
+            speech_to_text_output: "copy".to_owned(),
+            ..NotchSettings::default()
+        };
+        s.apply_property_constraints();
+        assert_eq!(s.speech_to_text_output, "copy");
     }
 }

@@ -112,6 +112,8 @@ export global NotchBridge {
     // `busy`: the final transcription runs (no buttons, pulsing bars); `l0` is the newest microphone level, 0 to 1.
     in property <bool> dictating;
     in property <bool> dictation-busy;
+    in property <bool> dictation-done;
+    in property <bool> dictation-copied;
     in property <string> dictation-text;
     in property <float> dictation-pulse: 1;
     in property <float> dictation-l0;
@@ -264,7 +266,7 @@ component DictationStrip {
     property <length> buttons: NotchBridge.dictation-busy ? 8px : 62px;
     Rectangle {
         border-radius: self.height / 2;
-        background: Midnight.danger-soft;
+        background: NotchBridge.dictation-done ? Midnight.ok-soft : Midnight.danger-soft;
     }
     press-shield := TouchArea { }
     Path {
@@ -277,7 +279,7 @@ component DictationStrip {
         viewbox-width: 256;
         viewbox-height: 256;
         commands: "M128 176a48.05 48.05 0 0 0 48-48V64a48 48 0 0 0-96 0v64a48.05 48.05 0 0 0 48 48M96 64a32 32 0 0 1 64 0v64a32 32 0 0 1-64 0Zm40 143.6V240a8 8 0 0 1-16 0v-32.4A80.11 80.11 0 0 1 48 128a8 8 0 0 1 16 0a64 64 0 0 0 128 0a8 8 0 0 1 16 0a80.11 80.11 0 0 1-72 79.6";
-        fill: Midnight.danger;
+        fill: NotchBridge.dictation-done ? Midnight.ok : Midnight.danger;
     }
     for i in [0, 1, 2, 3, 4]: Rectangle {
         property <float> level: i == 2 ? NotchBridge.dictation-l0 : (i == 1 || i == 3) ? NotchBridge.dictation-l1 : NotchBridge.dictation-l2;
@@ -288,7 +290,7 @@ component DictationStrip {
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
         background: Midnight.danger;
-        opacity: NotchBridge.dictation-pulse;
+        opacity: NotchBridge.dictation-done ? 0 : NotchBridge.dictation-pulse;
     }
     Rectangle {
         x: text-left;
@@ -330,7 +332,19 @@ component DictationStrip {
         clicked => {
             NotchBridge.dictation-stop();
         }
-        Rectangle {
+        if NotchBridge.dictation-done: Path {
+            x: (parent.width - 14px) / 2;
+            y: (parent.height - 14px) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 256;
+            viewbox-height: 256;
+            commands: NotchBridge.dictation-copied ? "M229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32" : "M216 32H88a8 8 0 0 0-8 8v40H40a8 8 0 0 0-8 8v128a8 8 0 0 0 8 8h128a8 8 0 0 0 8-8v-40h40a8 8 0 0 0 8-8V40a8 8 0 0 0-8-8m-56 176H48V96h112Zm48-48h-32V88a8 8 0 0 0-8-8H96V48h112Z";
+            fill: NotchBridge.dictation-copied ? Midnight.ok : Midnight.ink2;
+        }
+        if !NotchBridge.dictation-done: Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: 9px;

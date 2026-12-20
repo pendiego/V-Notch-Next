@@ -29,11 +29,10 @@ pub(crate) const EMBEDDED_LOCALES: &[(&str, &[u8])] = &[
     ("id", include_bytes!("../../../../../Locales/id.json")),
 ];
 
-const DEFAULT_KEYS: [&str; 11] = [
+const DEFAULT_KEYS: [&str; 10] = [
     "common.new",
     "common.close",
     "setup.uninstall.invalidDir",
-    "settings.translation.modelDownloadProgress",
     "update.preparingDownload",
     "media.nowPlaying",
     "media.noMedia",

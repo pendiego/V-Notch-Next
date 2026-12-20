@@ -966,8 +966,15 @@ pub fn model(id: &str) -> &'static SpeechModel {
         .or_else(|| MODELS.iter().find(|m| m.id == DEFAULT_MODEL))
         .unwrap_or(&MODELS[0])
 }
+/// Settings value of `SpeechToTextModel` that means the user's own model file.
+pub const CUSTOM_MODEL_ID: &str = "custom";
 /// Folder name under the V-Notch local data folder.
 pub const DIR_NAME: &str = "speech";
+/// Whether the first bytes of a file are the whisper.cpp ggml magic (`GGML_FILE_MAGIC`, little-endian).
+#[must_use]
+pub fn is_ggml_model(header: &[u8]) -> bool {
+    header.starts_with(b"lmgg")
+}
 /// File written once the engine is unpacked.
 pub const INSTALLED_MARKER: &str = "installed.txt";
 /// Sample rate Whisper expects.
@@ -1657,5 +1664,13 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn is_ggml_model_checks_the_magic_header() {
+        assert!(is_ggml_model(b"lmgg\x01"));
+        assert!(!is_ggml_model(b"GGUF"));
+        assert!(!is_ggml_model(b""));
+        assert!(!is_ggml_model(b"lmg"));
     }
 }

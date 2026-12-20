@@ -262,7 +262,7 @@ pub struct VnAiWindowVisualRequest {
 
 const _: () = assert!(size_of::<VnAiWindowVisualRequest>() == 40);
 
-/// Naturally aligned request POD for `vn_netprivacy_allows_v2` (`sizeof == 12`, `align == 1`).
+/// Naturally aligned request POD for `vn_netprivacy_allows_v2` (`sizeof == 11`, `align == 1`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct VnNetPrivacyFlagsV2 {
@@ -284,14 +284,12 @@ pub struct VnNetPrivacyFlagsV2 {
     pub allow_online_weather: u8,
     /// Online AI lookup toggle (`0`/`1`).
     pub allow_online_ai: u8,
-    /// Currency rate lookup toggle (`0`/`1`).
-    pub enable_currency_conversion: u8,
     /// Explicit tail alignment padding (`0`).
     pub reserved: [u8; 2],
 }
 
 const _: () =
-    assert!(size_of::<VnNetPrivacyFlagsV2>() == 12 && align_of::<VnNetPrivacyFlagsV2>() == 1);
+    assert!(size_of::<VnNetPrivacyFlagsV2>() == 11 && align_of::<VnNetPrivacyFlagsV2>() == 1);
 
 /// Naturally aligned output POD for `vn_ai_usage_compute_window_visual_v2` (`sizeof == 40`).
 #[repr(C)]

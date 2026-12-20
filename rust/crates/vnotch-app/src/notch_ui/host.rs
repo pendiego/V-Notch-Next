@@ -1452,7 +1452,6 @@ impl Host {
         crate::speech::apply_settings(&cfg);
         super::hotkeys::apply(self.hwnd.get(), &self.hotkeys, &cfg);
         self.sync_timers(&cfg);
-        crate::hub::apply_settings();
         log::info("NOTCH", "live settings applied (slint)");
     }
 

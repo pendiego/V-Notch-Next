@@ -23,7 +23,7 @@ const WAV_HEADER: usize = 44;
 #[ignore = "downloads ~70 MB and runs the speech engine"]
 fn install_then_transcribe() {
     let base = model("base");
-    assert_eq!(install::start(base), Ok(()));
+    assert_eq!(install::start(install::Target::Model(base)), Ok(()));
     let started = Instant::now();
     while matches!(install::state(base), InstallState::Downloading { .. }) {
         assert!(started.elapsed() < INSTALL_WAIT, "install still running");
@@ -38,19 +38,34 @@ fn install_then_transcribe() {
     let Some(layout) = layout() else {
         panic!("LOCALAPPDATA is not set");
     };
-    let options = transcribe::Options {
-        model: base,
-        language: "auto".to_owned(),
-    };
+    let options = options(&layout, base, backend::detect());
     let pending = transcribe::prepare(&layout, &options);
     let text = transcribe::finish(&layout, pending, &samples, 16_000, &options);
     let Ok(text) = text else {
         panic!("engine failed: {text:?}");
     };
     assert!(text.to_lowercase().contains(JFK), "{text}");
-    assert_eq!(install::remove(base), Ok(()));
+    assert_eq!(install::remove(base, false), Ok(()));
     assert_eq!(install::state(base), InstallState::Missing);
     assert!(!layout.root().exists(), "engine kept after its last model");
+}
+
+fn options(
+    layout: &vnotch_core::speech::Layout,
+    model: &'static vnotch_core::speech::SpeechModel,
+    backend: Backend,
+) -> transcribe::Options {
+    let model_path = if backend.uses_ggml() {
+        layout.model_path(model)
+    } else {
+        layout.ov_model_dir(model)
+    };
+    transcribe::Options {
+        backend,
+        model_path,
+        model_bytes: model.asset.size_bytes,
+        language: "auto".to_owned(),
+    }
 }
 
 const JFK: &str = "ask not what your country can do for you";
@@ -99,10 +114,7 @@ fn run_partials_smoke(backend_env: &str, expected: Backend, ready: Option<&str>)
     let Some(layout) = layout() else {
         panic!("LOCALAPPDATA is not set");
     };
-    let options = transcribe::Options {
-        model: small,
-        language: "auto".to_owned(),
-    };
+    let options = options(&layout, small, expected);
     let mut pending = transcribe::prepare(&layout, &options);
     let transcribe::Pending::Worker { worker, .. } = &mut pending else {
         panic!("worker did not start");
@@ -146,7 +158,7 @@ fn run_partials_smoke(backend_env: &str, expected: Backend, ready: Option<&str>)
     };
     println!("final: {}ms text={text:?}", finished.elapsed().as_millis());
     assert!(text.to_lowercase().contains(JFK), "{text}");
-    assert_eq!(install::remove(small), Ok(()));
+    assert_eq!(install::remove(small, false), Ok(()));
 }
 
 #[test]
@@ -181,10 +193,7 @@ fn run_latency_smoke(backend_env: Option<&str>, expected: Backend) {
     let Some(layout) = layout() else {
         panic!("LOCALAPPDATA is not set");
     };
-    let options = transcribe::Options {
-        model: small,
-        language: "auto".to_owned(),
-    };
+    let options = options(&layout, small, expected);
     for run in 1..=3 {
         let begun = Instant::now();
         let mut pending = transcribe::prepare(&layout, &options);
@@ -209,13 +218,13 @@ fn run_latency_smoke(backend_env: Option<&str>, expected: Backend) {
         );
         assert!(text.to_lowercase().contains(JFK), "{text}");
     }
-    assert_eq!(install::remove(small), Ok(()));
+    assert_eq!(install::remove(small, false), Ok(()));
 }
 
 #[allow(clippy::panic, reason = "ignored manual latency smoke test helper")]
 fn install_small_model() -> &'static vnotch_core::speech::SpeechModel {
     let small = model("small");
-    assert_eq!(install::start(small), Ok(()));
+    assert_eq!(install::start(install::Target::Model(small)), Ok(()));
     let started = Instant::now();
     while matches!(install::state(small), InstallState::Downloading { .. }) {
         assert!(started.elapsed() < INSTALL_WAIT, "install still running");

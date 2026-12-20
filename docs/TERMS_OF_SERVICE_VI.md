@@ -3,7 +3,7 @@
 **Ngày hiệu lực:** 20 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
-**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.2 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
+**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.3 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
 
 > **Lưu ý:** V-Notch Next là dự án độc lập, miễn phí và mã nguồn mở. Đây không phải dịch vụ trả phí hay dịch vụ lưu trữ. Văn bản này không sửa đổi Apache-2.0 hay bất kỳ giấy phép bên thứ ba nào, không tước các quyền mà pháp luật bảo đảm và không thể từ bỏ, không cấp quyền nào đối với nội dung của bên thứ ba và không thay thế sự cho phép của bất kỳ dịch vụ trực tuyến nào. Văn bản này không cam kết bảo vệ khỏi bất kỳ khiếu nại pháp lý nào.
 
@@ -45,7 +45,7 @@ Một số tính năng kết nối trực tiếp từ thiết bị của bạn t
 - Các điểm cuối web của Spotify, để tìm bản nhạc Spotify khớp với bài hát khi tra cứu lời bài hát từ AMLL TTML DB.
 - Các điểm cuối Spotify Canvas (`open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co`), khi Spotify Canvas được bật rõ ràng, để tải các video lặp phía sau lời bài hát.
 - YouTube, cho phụ đề (qua giao diện trình phát Innertube) và cho ảnh bìa của bản nhạc phát trên trình duyệt (ảnh thu nhỏ và một trang kết quả tìm kiếm).
-- Hugging Face, để tải các mô hình dịch hoặc mô hình Whisper giọng nói mà bạn chọn.
+- Hugging Face, để tải mô hình Whisper giọng nói mà bạn chọn.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) hoặc GitHub, để tải bộ máy nhập liệu bằng giọng nói cục bộ khi bạn xác nhận cài đặt trong Cài đặt.
 - Các nguồn lịch iCal tại địa chỉ bạn nhập.
 
@@ -55,7 +55,7 @@ Một số tính năng kết nối trực tiếp từ thiết bị của bạn t
 
 **Nội dung phương tiện và nội dung thu được.** Siêu dữ liệu bài hát, lời bài hát, phụ đề và ảnh bìa thuộc về chủ sở hữu của chúng. Việc hiển thị trong ứng dụng không cho bạn phép sao chép, phân phối lại, sửa đổi, khai thác thương mại hay trình diễn công khai vượt quá mức chủ sở hữu và pháp luật cho phép. Cả các Điều khoản này lẫn giấy phép mã nguồn mở đều không cho phép truy cập tài khoản trái pháp luật, vượt qua biện pháp bảo mật hay vi phạm bản quyền. Điều này không thu hẹp quyền tương tác hợp pháp nào.
 
-**Mô hình và bộ máy dịch thuật, giọng nói.** Khi bạn nhấn tải xuống hoặc cài đặt, ứng dụng lấy các mô hình dịch từ Hugging Face, hoặc bộ máy nhập liệu bằng giọng nói và mô hình Whisper từ OpenVINO, NuGet, GitHub và Hugging Face. Mỗi bộ máy và mô hình có giấy phép và điều kiện sử dụng riêng do tác giả đặt ra; hãy đọc chúng trước khi dùng. Các tệp đó không thuộc dự án và không được dự án cấp phép.
+**Mô hình và bộ máy giọng nói.** Khi bạn nhấn tải xuống hoặc cài đặt, ứng dụng lấy bộ máy nhập liệu bằng giọng nói và mô hình Whisper từ OpenVINO, NuGet, GitHub và Hugging Face. Mỗi bộ máy và mô hình có giấy phép và điều kiện sử dụng riêng do tác giả đặt ra; hãy đọc chúng trước khi dùng. Các tệp đó không thuộc dự án và không được dự án cấp phép. Tệp mô hình do bạn tự chọn là trách nhiệm của bạn, kể cả giấy phép của nó.
 
 **Nguồn lịch.** Bạn chịu trách nhiệm về các địa chỉ nguồn lịch bạn thêm và về quyền đọc các lịch đó. Hãy coi địa chỉ nguồn lịch như mật khẩu.
 

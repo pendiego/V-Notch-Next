@@ -51,7 +51,6 @@ V-Notch Next dùng trình khách HTTP riêng (TLS SChannel của Windows, tuân 
 | `www.youtube.com` (`/youtubei/v1/player`, `/api/timedtext`) | Lớp phủ phụ đề YouTube | ID video YouTube và ngữ cảnh máy khách; sau đó là URL rãnh phụ đề mà YouTube trả về | **Bật**, chỉ khi trang Media đang mở và phát hiện có video YouTube | Phụ đề, phụ đề YouTube, kiểm tra URL trình duyệt, chế độ chỉ cục bộ |
 | `i.ytimg.com`, `www.youtube.com/results`, `/favicon.ico` của trang đang hoạt động trong trình duyệt | Ảnh bìa cho bài hát từ trình duyệt/YouTube: ảnh thu nhỏ YouTube được ưu tiên khi biết ID video; nếu không, favicon của trang thay thế biểu tượng trình duyệt (hoặc ảnh bìa bị thiếu) | ID video; nếu không biết, dùng tên bài hát (và nghệ sĩ) làm truy vấn tìm kiếm YouTube; tên máy chủ của trang | **Bật** | `enable_online_artwork_lookup` (không có dòng trong Settings; chỉnh sửa `settings.json`), chế độ chỉ cục bộ |
 | Máy chủ bạn nhập (`https://`, `webcal://`, `http://`) | Tab Calendar: nguồn cấp iCal | `GET` với `If-None-Match` / `If-Modified-Since`; chính URL của nguồn cấp | Chưa cấu hình nguồn cấp nào | Nguồn lịch. **Không bị chế độ chỉ cục bộ chặn.** |
-| `huggingface.co` (+ CDN `*.huggingface.co`, `*.hf.co`) | Tải mô hình dịch | `GET` với `Range`; không có văn bản nào của bạn | Không tải gì | Bạn bấm Download; chế độ chỉ cục bộ |
 | LAN: multicast `224.0.0.167:53317`, mọi địa chỉ trong mạng /24 cục bộ của bạn trên cổng 53317, IP và cổng của điện thoại | LocalSend (gửi tới điện thoại) | Xem mục 7 | Tắt | `clipboard_localsend`. **Không bị chế độ chỉ cục bộ chặn.** |
 | Chỉ `127.0.0.1` | Máy chủ hook cho coding agent; máy khách OBS WebSocket | Xem mục 6 và 8 | Tắt | `agents_status` / `agents_ask`; `pill_status_obs`. **Không bị chế độ chỉ cục bộ chặn.** |
 | Trình duyệt mặc định của bạn | Liên kết bạn bấm (trang mô hình Hugging Face, trang mức sử dụng của nhà cung cấp, trang dự án, tìm kiếm web Spotlight) | Trình duyệt, không phải V-Notch Next, liên hệ với trang web. Với tìm kiếm web Spotlight, truy vấn bạn gõ được đặt trong URL tìm kiếm (mặc định `https://www.google.com/search?q=%s`). | Chỉ khi bấm | Chế độ chỉ cục bộ chặn V-Notch Next mở URL |
@@ -107,9 +106,6 @@ Các tệp bạn thả lên notch đang thu gọn ("shelf") được giữ dư�
 ### 3.15 Coding agent
 Khi trang Agents đang hiển thị hoặc **agents status** bật, V-Notch Next đếm các tiến trình tên `codex`, `claude`, `agy` và `omp` mỗi 2 giây, và đọc 4 KiB đầu và 16 KiB cuối của tệp phiên mới nhất (`*.jsonl`) trong `~/.claude/projects`, `~/.codex/sessions` và `~/.omp/agent/sessions` để suy ra tên dự án. Chỉ trong bộ nhớ. Xem thêm mục 6.
 
-### 3.16 Dữ liệu đầu vào của bản dịch
-Cửa sổ Translation tự điền sẵn **văn bản clipboard hiện tại** khi bạn mở, hoặc dùng văn bản bạn gõ. Việc dịch chạy cục bộ bằng mô hình bạn đã tải. Văn bản không được lưu và không gửi đi đâu; kết quả được lưu đệm trong bộ nhớ 30 phút (tối đa 128 mục).
-
 ### 3.17 Danh tính hệ thống
 Tên máy tính được dùng làm tên thiết bị của bạn trong LocalSend (mục 7). Các biến môi trường như `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `CLAUDE_CONFIG_DIR` được đọc để xác định vị trí tệp và chương trình. SID của người dùng Windows được dùng để đặt tên khóa phiên bản đơn. Ghi chú và lời nhắc bạn gõ được giữ cục bộ (mục 4).
 
@@ -133,7 +129,6 @@ Cài đặt nằm trong `%APPDATA%\V-Notch`; mọi thứ khác nằm trong `%LOC
 | Màu đã chụp | 12 màu chọn gần nhất | – |
 | Ảnh chụp màn hình | Trong thư mục Pictures của bạn (hoặc thư mục bạn chọn) | Do bạn quản lý. |
 | Chứng chỉ LocalSend | `localsend-client.pfx`: tự ký, xác định PC này với điện thoại; mật khẩu là chuỗi cố định `vnotch` (không phải bí mật) | Tạo một lần khi dùng LocalSend lần đầu bằng cách chạy PowerShell `New-SelfSignedCertificate`; mục tạm trong kho Windows được xóa sau đó. |
-| Mô hình dịch | `translation-models\`: các tệp bạn đã tải | Xóa từ Settings hoặc xóa thư mục. |
 | Tệp cầu nối Claude | `ai-usage\claude.json`: chỉ phần trăm mức sử dụng và thời điểm đặt lại đã quan sát được. `claude-statusline-chain.json`: lệnh status-line Claude trước đó của bạn. | Xem mục 6. |
 | Điểm cuối agents | `agents-endpoint.json`: cổng loopback, token theo từng lần chạy, ID tiến trình | Ghi lại mỗi lần khởi động. |
 | Tệp tạm | `%TEMP%\V-Notch\updates\` (trình cài đặt đã tải), `%TEMP%\vnotch-claude-usage` (thư mục làm việc trống) | – |
@@ -188,7 +183,7 @@ Các kết nối này không rời khỏi PC của bạn.
 
 ## 9. Chế độ chỉ cục bộ
 
-**Chế độ chỉ cục bộ** (mặc định tắt) chặn: thời tiết, kiểm tra cập nhật và nhật ký thay đổi, tải trình cài đặt, thăm dò mức sử dụng AI, tra cứu ảnh bìa, lời bài hát và phụ đề, tải mô hình dịch, và mở URL từ ứng dụng. Nếu không đọc được `settings.json`, V-Notch Next khởi động với chế độ chỉ cục bộ bật.
+**Chế độ chỉ cục bộ** (mặc định tắt) chặn: thời tiết, kiểm tra cập nhật và nhật ký thay đổi, tải trình cài đặt, thăm dò mức sử dụng AI, tra cứu ảnh bìa, lời bài hát và phụ đề, và mở URL từ ứng dụng. Nếu không đọc được `settings.json`, V-Notch Next khởi động với chế độ chỉ cục bộ bật.
 
 Chế độ này **không** chặn: các nguồn cấp iCal lịch bạn đã cấu hình, LocalSend (khám phá và gửi qua mạng), các kết nối loopback của OBS và coding agent, và các chương trình bạn đã cài tự chạy (ví dụ hook bên trong Claude Code hoặc Codex). Hãy tắt riêng từng tính năng đó nếu bạn cần thiết lập hoàn toàn ngoại tuyến.
 
@@ -196,8 +191,7 @@ Chế độ này **không** chặn: các nguồn cấp iCal lịch bạn đã c�
 
 ## 10. Tải xuống tùy chọn và điều khoản của bên thứ ba
 
-- **Mô hình dịch.** Khi bạn bấm Download, các mô hình được tải từ Hugging Face (`huggingface.co` và các CDN của nó) kèm xác minh checksum. Mô hình mặc định là SMaLL-100 INT8 (khoảng 344 MB); danh mục cũng liệt kê các mô hình mở khác do bên thứ ba phát hành trên Hugging Face. Mỗi mô hình có **giấy phép và điều khoản riêng** (ví dụ Apache-2.0, Gemma hoặc điều khoản tùy chỉnh khác) mà bạn phải đọc và chấp nhận; V-Notch Next không cấp phép lại cho chúng. Sau đó việc dịch chạy cục bộ.
-- **Thư viện runtime tùy chọn.** Cắt ảnh bìa thông minh dùng ONNX Runtime và một mô hình phát hiện đối tượng, và một số mô hình dịch dùng thêm thư viện runtime. V-Notch Next không tải xuống hay đi kèm các tệp này. Nếu bạn đặt chúng cạnh ứng dụng, V-Notch Next sẽ nạp chúng; giấy phép của chúng là của nhà phát hành tương ứng.
+- **Thư viện runtime tùy chọn.** Cắt ảnh bìa thông minh dùng ONNX Runtime và một mô hình phát hiện đối tượng. V-Notch Next không tải xuống hay đi kèm các tệp này. Nếu bạn đặt chúng cạnh ứng dụng, V-Notch Next sẽ nạp chúng; giấy phép của chúng là của nhà phát hành tương ứng.
 - **Cập nhật.** Trình cài đặt được tải từ GitHub Releases và chỉ được chấp nhận nếu kích thước và SHA-256 khớp với manifest được ký bằng khóa của dự án nhúng trong ứng dụng. Sau khi bạn xác nhận, ứng dụng thoát và chạy trình cài đặt.
 
 ---
@@ -214,8 +208,8 @@ Chế độ này **không** chặn: các nguồn cấp iCal lịch bạn đã c�
 ## 12. Quyền kiểm soát, xóa dữ liệu và gỡ cài đặt
 
 - **Settings → Privacy:** chế độ chỉ cục bộ, lời bài hát trực tuyến, AI trực tuyến, phụ đề, thời tiết, chỉ báo quyền riêng tư, kiểm tra URL trình duyệt, xóa nhật ký. **Settings → Update:** tự động kiểm tra cập nhật. Các công tắc khác nằm trong trang cài đặt của từng tính năng (loại clipboard và danh sách loại trừ, LocalSend, nguồn lịch, agents, OBS, v.v.).
-- **Xóa dữ liệu:** dùng "Clear log" và "Clear cache" trong Settings; xóa các mục clipboard trong trang clipboard; xóa tệp trong `%APPDATA%\V-Notch` và `%LOCALAPPDATA%\V-Notch` cho mọi thứ còn lại (cài đặt, ghi chú, lời nhắc, bộ nhớ đệm lịch, mức sử dụng Spotlight, chứng chỉ, mô hình dịch).
-- **Gỡ cài đặt:** trình gỡ cài đặt xóa các tệp đã cài, lối tắt, các mục registry tự khởi động và gỡ cài đặt, toàn bộ thư mục `%APPDATA%\V-Notch` và `%LOCALAPPDATA%\V-Notch` (cài đặt, bản sao lưu, lịch sử clipboard, ghi chú, lời nhắc, bộ nhớ đệm, nhật ký, chứng chỉ, mô hình đã tải), các tệp trình cài đặt tạm, và mục cầu nối status-line Claude. Trình gỡ cài đặt không xóa ảnh chụp màn hình (chúng nằm trong thư mục Pictures của bạn) hay các mục hook đã thêm vào `hooks.json` của Codex và `settings.json` của Claude Code: hãy dùng "Remove" trong Settings trước khi gỡ cài đặt.
+- **Xóa dữ liệu:** dùng "Clear log" và "Clear cache" trong Settings; xóa các mục clipboard trong trang clipboard; xóa tệp trong `%APPDATA%\V-Notch` và `%LOCALAPPDATA%\V-Notch` cho mọi thứ còn lại (cài đặt, ghi chú, lời nhắc, bộ nhớ đệm lịch, mức sử dụng Spotlight, chứng chỉ).
+- **Gỡ cài đặt:** trình gỡ cài đặt xóa các tệp đã cài, lối tắt, các mục registry tự khởi động và gỡ cài đặt, toàn bộ thư mục `%APPDATA%\V-Notch` và thư mục `%LOCALAPPDATA%\V-Notch` trừ thư mục con `speech\` khi ô giữ vẫn được chọn (cài đặt, bản sao lưu, lịch sử clipboard, ghi chú, lời nhắc, bộ nhớ đệm, nhật ký, chứng chỉ, mô hình nhập liệu bằng giọng nói đã tải khi không được giữ), các tệp trình cài đặt tạm, và mục cầu nối status-line Claude. Trình gỡ cài đặt giữ thư mục `speech\` chứa mô hình nhập liệu bằng giọng nói đã tải, trừ khi bạn bỏ chọn ô "Keep downloaded voice typing models"; gỡ cài đặt im lặng cũng giữ chúng. Trình gỡ cài đặt không xóa ảnh chụp màn hình (chúng nằm trong thư mục Pictures của bạn) hay các mục hook đã thêm vào `hooks.json` của Codex và `settings.json` của Claude Code: hãy dùng "Remove" trong Settings trước khi gỡ cài đặt.
 - **Tự khởi động bật theo mặc định** sau khi cài đặt; tắt trong Settings.
 
 ---

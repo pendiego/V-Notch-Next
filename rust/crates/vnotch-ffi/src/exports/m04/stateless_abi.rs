@@ -10,16 +10,15 @@ use vnotch_core::foundation::text_policy::{
     build_font_spec, resolve_rendering_policy, snap_bundled_weight,
 };
 use vnotch_core::platform::{
-    CenteredBoundsRequest, CoalescingPostInput, DragPositionRequest, DragReleaseInput,
+    CenteredBoundsRequest, CoalescingPostInput, DragReleaseInput,
     DragStepInput, ExpandedWidthFlags, FullscreenHidePolicy, GestureEndInput, GestureMoveInput,
     NavTabTokenSlice, NotchGeometryRequest, NotchPosition, NotificationDragState, PointI32,
     RectI32, RoundedRegionRequest, ScreenPositionRequest, ShellVisibilityFlags, TopEdgeZoneInput,
-    TranslationClampRequest, VolumeWheelState, calc_rounded_window_region, calc_scaled_pixels,
+    VolumeWheelState, calc_rounded_window_region, calc_scaled_pixels,
     calculate_centered_bounds, calculate_neighbor_offset, calculate_target_slot_hysteresis,
-    can_probe_local_filesystem_path, clamp_translation_placement, classify_file_icon_extension,
+    can_probe_local_filesystem_path, classify_file_icon_extension,
     compute_due_timestamp, compute_expanded_width, compute_file_icon_evict_count,
-    compute_notch_geometry, compute_screen_position, compute_translation_drag_position,
-    compute_translation_popup_limits, compute_translation_viewport_height, compute_wakeup_delay_ms,
+    compute_notch_geometry, compute_screen_position, compute_wakeup_delay_ms,
     compute_zorder_burst_delays, eval_notification_drag_release, evaluate_coalescing_post,
     evaluate_gesture_end, evaluate_gesture_move, greeting_uses_english_handwriting,
     greeting_uses_vietnamese, is_blocked_window_class, is_effectively_notch_visible,
@@ -48,15 +47,15 @@ use crate::sys::m04::shell_icons::extract_icon_or_thumbnail_bgra8;
 
 use super::pods::{
     VnAppNotifyDragStateV2, VnCenteredBoundsOut, VnCenteredBoundsRequest,
-    VnCleanupCandidateRequest, VnDragPositionRequest, VnDragReleaseOut, VnDragReleaseRequest,
+    VnCleanupCandidateRequest, VnDragReleaseOut, VnDragReleaseRequest,
     VnDragStepOut, VnDragStepRequest, VnFileIconExtensionFlagsV2, VnGestureEndRequest,
     VnGestureMoveOut, VnGestureMoveRequest, VnHotkeyParseOut, VnMscIconParseOut,
     VnNavNeighborOffsetRequest, VnNavSlotHysteresisRequest, VnNavTabTokenSliceV2,
     VnNavTokenSliceBuffer, VnNotchGeometryRequest, VnNotchGeometryV2, VnNotchPositionRequest,
     VnProcessEntry, VnProcessInfoOut, VnRoundedRegionRequest, VnRoundedWindowRegionV2,
     VnScreenPosOut, VnScreenPosRequest, VnShellIconHeader, VnShellIconRequest,
-    VnTextRenderingPolicyV2, VnTopEdgeZoneRequest, VnTranslationClampRequest,
-    VnTwoUtf8SlicesRequest, VnViewportHeightRequest, VnVolumeWheelStateV2, VnVolumeWheelStepOut,
+    VnTextRenderingPolicyV2, VnTopEdgeZoneRequest,
+    VnTwoUtf8SlicesRequest, VnVolumeWheelStateV2, VnVolumeWheelStepOut,
     VnVolumeWheelStepRequest, VnZOrderThrottleRequest, ensure_out_ptr, ensure_out_u8, read_mut,
     read_req, read_utf8, to_status, write_out, write_out_bool,
 };
@@ -189,102 +188,6 @@ pub extern "system" fn vn_shell_calc_rounded_region_v2(
                 corner_diameter: r.corner_diameter,
             },
         )?;
-        Ok(())
-    })
-}
-
-/// Clamps translation popup placement inside monitor work bounds.
-#[unsafe(no_mangle)]
-pub extern "system" fn vn_shell_translation_clamp_placement_v2(
-    req: *const VnTranslationClampRequest,
-    out_x: *mut f64,
-    out_y: *mut f64,
-) -> i32 {
-    ffi_guard(|| {
-        ensure_out_ptr(out_x)?;
-        ensure_out_ptr(out_y)?;
-        let p = read_req(req)?;
-        let (x, y) = clamp_translation_placement(TranslationClampRequest {
-            sel_left: p.sel_left,
-            sel_top: p.sel_top,
-            sel_bottom: p.sel_bottom,
-            work_left: p.work_left,
-            work_top: p.work_top,
-            work_right: p.work_right,
-            work_bottom: p.work_bottom,
-            width: p.width,
-            height: p.height,
-        });
-        write_out(out_x, x)?;
-        write_out(out_y, y)?;
-        Ok(())
-    })
-}
-
-/// Computes maximum translation popup and panel heights in DIPs.
-#[unsafe(no_mangle)]
-pub extern "system" fn vn_shell_translation_compute_popup_limits_v2(
-    work_height: f64,
-    dpi_scale_y: f64,
-    out_max_height: *mut f64,
-    out_panel_max_height: *mut f64,
-) -> i32 {
-    ffi_guard(|| {
-        ensure_out_ptr(out_max_height)?;
-        ensure_out_ptr(out_panel_max_height)?;
-        let (max_h, panel_max_h) =
-            compute_translation_popup_limits(work_height, dpi_scale_y).map_err(to_status)?;
-        write_out(out_max_height, max_h)?;
-        write_out(out_panel_max_height, panel_max_h)?;
-        Ok(())
-    })
-}
-
-/// Computes translation viewport height and change flag.
-#[unsafe(no_mangle)]
-pub extern "system" fn vn_shell_translation_compute_viewport_height_v2(
-    req: *const VnViewportHeightRequest,
-    out_height: *mut f64,
-    out_changed: *mut u8,
-) -> i32 {
-    ffi_guard(|| {
-        ensure_out_ptr(out_height)?;
-        ensure_out_u8(out_changed)?;
-        let p = read_req(req)?;
-        let (h, changed) = compute_translation_viewport_height(
-            p.panel_max_height,
-            p.chrome_height,
-            p.current_max_height,
-        )
-        .map_err(to_status)?;
-        write_out(out_height, h)?;
-        write_out_bool(out_changed, changed)?;
-        Ok(())
-    })
-}
-
-/// Computes updated translation drag position in screen pixels.
-#[unsafe(no_mangle)]
-pub extern "system" fn vn_shell_translation_compute_drag_position_v2(
-    req: *const VnDragPositionRequest,
-    out_x: *mut i32,
-    out_y: *mut i32,
-) -> i32 {
-    ffi_guard(|| {
-        ensure_out_ptr(out_x)?;
-        ensure_out_ptr(out_y)?;
-        let p = read_req(req)?;
-        let (x, y) = compute_translation_drag_position(DragPositionRequest {
-            origin_x: p.origin_x,
-            origin_y: p.origin_y,
-            start_x: p.start_x,
-            start_y: p.start_y,
-            screen_x: p.screen_x,
-            screen_y: p.screen_y,
-        })
-        .map_err(to_status)?;
-        write_out(out_x, x)?;
-        write_out(out_y, y)?;
         Ok(())
     })
 }

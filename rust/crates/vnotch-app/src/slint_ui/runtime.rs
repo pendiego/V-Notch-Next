@@ -115,7 +115,6 @@ pub(crate) fn stop() {
         crate::settings_ui::close_slint_for_shutdown();
         crate::changelog_window::close_for_shutdown();
         crate::capture::close_overlay_for_shutdown();
-        crate::translation::close_for_shutdown();
         crate::spotlight_ui::close_for_shutdown();
         crate::notch_ui::close_for_shutdown();
         let _ = tx.send(());

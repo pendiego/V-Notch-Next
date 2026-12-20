@@ -177,8 +177,25 @@ fn parts(mods: Mods) -> Vec<&'static str> {
     .collect()
 }
 
-/// Interprets a key press `vk` with `mods` held while the shortcut box has focus. `lone_key_ok` (push-to-talk)
-/// also accepts a standalone key such as `F13`, alone or with Shift.
+/// The side-specific virtual key of a modifier press from `lparam` (the extended bit or scan code), so
+/// Right Ctrl is told from Left Ctrl and Left Alt from Right Alt. Other keys are returned unchanged.
+#[must_use]
+pub fn side_vk(vk: u32, lparam: isize) -> u32 {
+    let bits = lparam as usize;
+    let extended = bits & (1 << 24) != 0;
+    match vk {
+        0x11 if extended => 0xA3,
+        0x11 => 0xA2,
+        0x12 if extended => 0xA5,
+        0x12 => 0xA4,
+        0x10 if (bits >> 16) & 0xFF == 0x36 => 0xA1,
+        0x10 => 0xA0,
+        other => other,
+    }
+}
+
+/// Interprets a key press `vk` with `mods` held while the shortcut box has focus. `lone_key_ok` (a
+/// voice-typing shortcut) also accepts a standalone key such as `F13`, alone or with Shift.
 #[must_use]
 pub fn capture(vk: u32, mods: Mods, lone_key_ok: bool) -> Capture {
     let has_command = mods.ctrl || mods.alt || mods.win;
@@ -206,6 +223,17 @@ mod tests {
         shift: false,
         win: false,
     };
+
+    #[test]
+    fn right_modifiers_keep_their_side() {
+        assert_eq!(side_vk(0x11, 1 << 24), 0xA3);
+        assert_eq!(side_vk(0x11, 0), 0xA2);
+        assert_eq!(side_vk(0x12, 1 << 24), 0xA5);
+        assert_eq!(side_vk(0x12, 0), 0xA4);
+        assert_eq!(side_vk(0x10, 0x36 << 16), 0xA1);
+        assert_eq!(side_vk(0x10, 0x2A << 16), 0xA0);
+        assert_eq!(side_vk(0x41, 1 << 24), 0x41);
+    }
 
     #[test]
     fn letters_digits_and_function_keys_use_wpf_names() {

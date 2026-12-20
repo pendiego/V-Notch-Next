@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::Value;
 use vnotch_core::VnCoreError;
 use vnotch_core::security::paths::{
-    SafeDeleteMode, is_reparse_point_attr, paths_overlap, safe_delete_path,
+    SafeDeleteMode, is_directory_attr, is_reparse_point_attr, paths_overlap, safe_delete_path,
 };
 use vnotch_core::setup::claude_cleanup::remove_claude_usage_bridge;
 use vnotch_core::setup::cleanup::{
@@ -185,7 +185,7 @@ fn run_interactive_or_silent(args: &[String]) -> ExitCode {
     let folders = query_known_setup_folders();
     let loc = LocCatalog::load(&resolve_saved_language(&folders));
     if silent {
-        return ExitCode::from(run_flow(&folders, &loc, &|_, _| {}).code);
+        return ExitCode::from(run_flow(&folders, &loc, &|_, _| {}, true).code);
     }
     ui::run_interactive(loc, folders)
 }
@@ -222,6 +222,7 @@ fn run_flow(
     folders: &KnownSetupFolders,
     loc: &LocCatalog,
     progress: &dyn Fn(u8, String),
+    keep_models: bool,
 ) -> Outcome {
     let Ok((current_exe, exe_dir)) = current_exe_and_dir() else {
         return Outcome::quiet(2);
@@ -239,7 +240,7 @@ fn run_flow(
         return outcome;
     }
     let mut errors = Vec::new();
-    run_best_effort_cleanup(&install_dir, folders, loc, progress, &mut errors);
+    run_best_effort_cleanup(&install_dir, folders, loc, progress, keep_models, &mut errors);
     report(progress, 5, loc, "uninstall.action.removeInstallFolder");
     record_err(
         &mut errors,
@@ -313,6 +314,7 @@ fn run_best_effort_cleanup(
     folders: &KnownSetupFolders,
     loc: &LocCatalog,
     progress: &dyn Fn(u8, String),
+    keep_models: bool,
     errors: &mut Vec<String>,
 ) {
     report(progress, 1, loc, "uninstall.action.removeStartup");
@@ -334,7 +336,7 @@ fn run_best_effort_cleanup(
     record_err(
         errors,
         loc.get("uninstall.action.removeData"),
-        remove_app_data_and_temp(install_dir, folders),
+        remove_app_data_and_temp(install_dir, folders, keep_models),
     );
 }
 
@@ -371,6 +373,7 @@ fn remove_claude_bridge_best_effort(
 fn remove_app_data_and_temp(
     install_dir: &str,
     folders: &KnownSetupFolders,
+    keep_models: bool,
 ) -> Result<(), VnCoreError> {
     let allowed_unc = [
         folders.roaming_app_data.clone(),
@@ -380,12 +383,19 @@ fn remove_app_data_and_temp(
             .to_string_lossy()
             .into_owned(),
     ];
+    let local_app = Path::new(&folders.local_app_data).join(APP_NAME);
+    let keep_speech = keep_models && local_app.join(vnotch_core::speech::DIR_NAME).is_dir();
     for dir in [
         Path::new(&folders.roaming_app_data).join(APP_NAME),
-        Path::new(&folders.local_app_data).join(APP_NAME),
+        local_app.clone(),
         Path::new(&folders.local_app_data).join("VNotch"),
     ] {
-        if !paths_overlap(&dir.to_string_lossy(), install_dir) {
+        if paths_overlap(&dir.to_string_lossy(), install_dir) {
+            continue;
+        }
+        if keep_speech && dir == local_app {
+            clear_dir_except(&dir, vnotch_core::speech::DIR_NAME, &allowed_unc)?;
+        } else {
             retry_delete_dir(&dir, &allowed_unc)?;
         }
     }
@@ -395,6 +405,81 @@ fn remove_app_data_and_temp(
         &is_network_drive,
     )?;
     remove_temp_installer_artifacts(Path::new(&folders.temp_dir), &Win32ReparseInspector)
+}
+
+/// Deletes every entry of `dir` except `keep`; returns the first error after it tried every entry.
+fn clear_dir_except(dir: &Path, keep: &str, allowed_unc: &[String]) -> Result<(), VnCoreError> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(VnCoreError::Failure(format!("read {}: {e}", dir.display()))),
+    };
+    let mut first_error = None;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                first_error.get_or_insert(VnCoreError::Failure(e.to_string()));
+                continue;
+            }
+        };
+        if entry.file_name().to_string_lossy() == keep {
+            continue;
+        }
+        let path = entry.path();
+        let plain_dir = vnotch_core::seam::FileReparseInspector::inspect_entry(
+            &Win32ReparseInspector,
+            &path,
+        )
+        .ok()
+        .flatten()
+        .is_some_and(|meta| {
+            !is_reparse_point_attr(meta.attributes) && is_directory_attr(meta.attributes)
+        });
+        let result = if plain_dir {
+            retry_delete_dir(&path, allowed_unc)
+        } else {
+            safe_delete_path(
+                &path,
+                SafeDeleteMode::File,
+                allowed_unc,
+                &Win32ReparseInspector,
+            )
+        };
+        if let Err(e) = result {
+            first_error.get_or_insert(e);
+        }
+    }
+    if let Some(err) = first_error {
+        return Err(err);
+    }
+    Ok(())
+}
+
+/// Recursive sum of file sizes under `<local_app_data>/V-Notch/speech`, without following links.
+pub(crate) fn speech_models_bytes(folders: &KnownSetupFolders) -> u64 {
+    fn walk(dir: &Path) -> u64 {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut total = 0_u64;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                total = total.saturating_add(walk(&path));
+            } else if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+        total
+    }
+    walk(&Path::new(&folders.local_app_data).join(APP_NAME).join(vnotch_core::speech::DIR_NAME))
 }
 
 fn retry_delete_dir(dir: &Path, allowed_unc: &[String]) -> Result<(), VnCoreError> {
@@ -491,6 +576,57 @@ fn record_err(errors: &mut Vec<String>, action: &str, res: Result<(), VnCoreErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch_folders(tag: &str) -> (PathBuf, KnownSetupFolders) {
+        let root = std::env::temp_dir().join(format!("vn-uns-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let local = root.join("Local");
+        fs::create_dir_all(local.join("V-Notch").join("speech").join("engine-x")).unwrap();
+        fs::write(local.join("V-Notch").join("speech").join("a.bin"), vec![0_u8; 10]).unwrap();
+        fs::write(
+            local.join("V-Notch").join("speech").join("engine-x").join("w.dll"),
+            vec![0_u8; 20],
+        )
+        .unwrap();
+        fs::write(local.join("V-Notch").join("notes.json"), b"{}").unwrap();
+        let clip = local.join("V-Notch").join("clipboard");
+        fs::create_dir_all(&clip).unwrap();
+        fs::write(clip.join("c.txt"), b"x").unwrap();
+        let folders = KnownSetupFolders {
+            windows: String::new(),
+            program_files: String::new(),
+            program_files_x86: String::new(),
+            program_data: String::new(),
+            local_app_data: local.to_string_lossy().into_owned(),
+            roaming_app_data: root.join("Roaming").to_string_lossy().into_owned(),
+            desktop: String::new(),
+            programs: String::new(),
+            user_profile: String::new(),
+            temp_dir: root.join("Temp").to_string_lossy().into_owned(),
+        };
+        (root, folders)
+    }
+
+    #[test]
+    fn speech_models_bytes_sums_the_speech_folder() {
+        let (root, folders) = scratch_folders("bytes");
+        assert_eq!(speech_models_bytes(&folders), 30);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_dir_except_keeps_only_the_named_folder() {
+        let (root, folders) = scratch_folders("clear");
+        let local_app = Path::new(&folders.local_app_data).join(APP_NAME);
+        let allowed = [folders.local_app_data.clone()];
+        clear_dir_except(&local_app, vnotch_core::speech::DIR_NAME, &allowed).unwrap();
+        assert!(local_app.join("speech").join("a.bin").is_file());
+        assert!(local_app.join("speech").join("engine-x").join("w.dll").is_file());
+        assert!(!local_app.join("notes.json").exists());
+        assert!(!local_app.join("clipboard").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn filtered_locales_contain_all_17_languages_with_only_uninstaller_keys() {

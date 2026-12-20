@@ -37,7 +37,6 @@ pub mod settings;
 pub mod setup;
 pub mod speech;
 pub mod spotlight;
-pub mod translation;
 pub mod updater;
 
-pub use error::{TranslationError, VnCoreError};
+pub use error::VnCoreError;

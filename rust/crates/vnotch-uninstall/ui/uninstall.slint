@@ -2,7 +2,7 @@
 // Tokens and buttons come from the app's Midnight theme, shared with the notch and setup windows.
 import { ScrollView } from "std-widgets.slint";
 import { Midnight } from "../../vnotch-app/ui/theme/midnight.slint";
-import { MButton, MProgress } from "../../vnotch-app/ui/theme/components.slint";
+import { MButton, MProgress, MToggle } from "../../vnotch-app/ui/theme/components.slint";
 
 // phase: 0 confirm (Cancel, Uninstall), 1 working (progress and the current step), 2 done (Finish).
 export component UninstallWindow inherits Window {
@@ -24,6 +24,9 @@ export component UninstallWindow inherits Window {
     in property <string> cancel-label;
     in property <string> confirm-label;
     in property <string> finish-label;
+    in property <bool> has-models;
+    in property <string> keep-models-label;
+    in-out property <bool> keep-models: true;
     callback cancel();
     callback confirm();
     callback finish();
@@ -112,6 +115,23 @@ export component UninstallWindow inherits Window {
                 color: Midnight.ink2;
                 font-size: Midnight.label;
                 overflow: elide;
+            }
+        }
+
+        if root.phase == 0 && root.has-models : HorizontalLayout {
+            spacing: Midnight.sp-10;
+            MToggle {
+                on: root.keep-models;
+                toggled => {
+                    root.keep-models = !root.keep-models;
+                }
+            }
+            Text {
+                text: root.keep-models-label;
+                color: Midnight.ink2;
+                font-size: Midnight.body;
+                wrap: word-wrap;
+                vertical-alignment: center;
             }
         }
 

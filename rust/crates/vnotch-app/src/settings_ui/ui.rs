@@ -134,6 +134,8 @@ pub struct Ui {
     pub revealed: Vec<Entry>,
     /// Feedback under rows, with when it was posted.
     pub notices: Vec<(Entry, Notice, Instant)>,
+    /// The lone modifier of a voice-typing shortcut held down in a shortcut field, accepted on key up.
+    pub lone: Option<u32>,
     /// Selected item of ordered lists.
     pub selected: Vec<(Entry, usize)>,
     /// Open confirmation dialog.
@@ -165,6 +167,7 @@ impl Ui {
             key_focus: None,
             revealed: Vec::new(),
             notices: Vec::new(),
+            lone: None,
             selected: Vec::new(),
             confirm: None,
             close_refused: false,

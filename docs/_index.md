@@ -10,7 +10,6 @@
 - [V-Notch Next - Termos de Uso](TERMS_OF_SERVICE_PT.md)
 - [V-Notch Next - Điều khoản sử dụng](TERMS_OF_SERVICE_VI.md)
 - [Third-party notices - V-Notch Next](THIRD_PARTY_NOTICES.md)
-- [Lightweight offline translation](TRANSLATION_LITE.md)
 - [Native boundary and runtime contract — 2026-11-16](native-boundary-and-runtime-contract.md)
 - [Palette and encrypted clipboard optimization — 2026-11-02](native-hotpath-optimizations.md)
 - [Native pipeline benchmark — 2026-11-02](native-pipeline-benchmark.md)

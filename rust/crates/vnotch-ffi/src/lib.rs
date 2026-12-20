@@ -41,8 +41,6 @@ pub use exports::m09::*;
 #[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m10::*;
 #[cfg(all(windows, feature = "ffi-exports"))]
-pub use exports::m11::*;
-#[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m12::*;
 #[cfg(all(windows, feature = "ffi-exports"))]
 pub use exports::m14::*;

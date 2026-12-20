@@ -30,6 +30,7 @@ pub(crate) mod commands;
 pub(crate) mod drag;
 pub(crate) mod hotkey;
 pub(crate) mod hover;
+pub(crate) mod lone_key;
 pub(crate) mod pill_flow;
 pub(crate) mod pin;
 pub(crate) mod status;

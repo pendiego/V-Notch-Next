@@ -8,7 +8,8 @@ these exports. The version descriptor lives in
 `Native/vnotch_abi.h`. ABI 2 retires `vn_backdrop_composite`,
 `vn_translation_compute_character_fades`, and
 `vn_translation_selection_can_preserve_recent_snapshot`. External clients that
-use these exports require the 1.x DLL.
+use these exports require the 1.x DLL. The translation exports were removed;
+the Live translation feature no longer exists.
 
 | Domain | Native ownership | Managed boundary / consumer |
 | --- | --- | --- |
@@ -17,7 +18,7 @@ use these exports require the 1.x DLL.
 | Clipboard | `Native/Services/Clipboard/*` | `Services/Clipboard/Native*`; handle/arena ownership |
 | UI math | `Native/Controls/*`, animation/layout services | Existing control/presenter adapters; migration remains |
 | Inference | `Native/Services/SmartCropInference.cpp` | `SmartThumbnailCropService`; serialized session lifetime |
-| Translation | Native translation policy plus LLama runtime | `Services/Translation/*`; separate LLama runtime contract |
+| Translation (removed) | Removed with the Live translation feature; no longer part of the current contract | — |
 
 New media policy imports belong in `Interop/MediaPolicyNative.*`, not in
 UI classes or the policy facades. Native boundary tests prohibit imports and
@@ -108,8 +109,9 @@ shared replacement primitive check release order, allocation failure and retry;
 bundled-model tests exercise actual ONNX inference and idle unloading. This does
 not simulate a real DirectML device-loss failure.
 
-LLama translation already unloads before GPU-to-CPU retry and waits for previous
-engine disposal. Artwork crop cache has a byte budget and weak references. None
+The removed LLama translation path unloaded before GPU-to-CPU retry and waited
+for previous engine disposal. Artwork crop cache has a byte budget and weak
+references. None
 of those facts prove the simultaneous peak of weights, KV context, DirectML,
 glass textures, decoder scratch and WPF. No forced GC, working-set trim, automatic
 quality reduction or new model download is introduced here.

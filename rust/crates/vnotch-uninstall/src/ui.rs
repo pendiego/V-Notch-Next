@@ -12,7 +12,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Timer, Weak};
 use vnotch_rust::sys::setup_fs::KnownSetupFolders;
 use vnotch_rust::sys::uninstall_ui::apply_dark_caption;
 
-use crate::{Dialog, LocCatalog, Outcome, STEP_COUNT, run_flow};
+use crate::{Dialog, LocCatalog, Outcome, STEP_COUNT, run_flow, speech_models_bytes};
 
 mod generated {
     #![allow(
@@ -42,7 +42,7 @@ pub(crate) fn run_interactive(loc: LocCatalog, folders: KnownSetupFolders) -> Ex
     let Ok(view) = UninstallWindow::new() else {
         return ExitCode::from(1);
     };
-    set_confirm(&view, &loc);
+    set_confirm(&view, &loc, speech_models_bytes(&folders));
     let worker: Rc<RefCell<Option<JoinHandle<Outcome>>>> = Rc::default();
     let pending = Rc::new(RefCell::new(Some((loc, folders))));
 
@@ -52,10 +52,12 @@ pub(crate) fn run_interactive(loc: LocCatalog, folders: KnownSetupFolders) -> Ex
         let Some((loc, folders)) = pending.borrow_mut().take() else {
             return;
         };
-        if weak.upgrade().is_none() {
+        let Some(open) = weak.upgrade() else {
             return;
-        }
-        *slot.borrow_mut() = Some(spawn_uninstall(weak.clone(), loc, folders));
+        };
+        let keep_models = open.get_keep_models();
+        drop(open);
+        *slot.borrow_mut() = Some(spawn_uninstall(weak.clone(), loc, folders, keep_models));
         if let Some(view) = weak.upgrade() {
             set_step(&view, 0, "");
         }
@@ -90,13 +92,14 @@ fn spawn_uninstall(
     weak: Weak<UninstallWindow>,
     loc: LocCatalog,
     folders: KnownSetupFolders,
+    keep_models: bool,
 ) -> JoinHandle<Outcome> {
     thread::spawn(move || {
         let progress_weak = weak.clone();
         let progress = move |step: u8, label: String| {
             let _ = progress_weak.upgrade_in_event_loop(move |view| set_step(&view, step, &label));
         };
-        let outcome = run_flow(&folders, &loc, &progress);
+        let outcome = run_flow(&folders, &loc, &progress, keep_models);
         let dialog = outcome.dialog.clone();
         let _ = weak.upgrade_in_event_loop(move |view| match dialog {
             Some(dialog) => set_done(&view, dialog),
@@ -114,10 +117,20 @@ fn hide(weak: &Weak<UninstallWindow>) {
     }
 }
 
-fn set_confirm(view: &UninstallWindow, loc: &LocCatalog) {
+fn set_confirm(view: &UninstallWindow, loc: &LocCatalog, models_bytes: u64) {
     view.set_window_title(loc.get("uninstall.title").into());
     view.set_heading(loc.get("uninstall.title").into());
     view.set_body(loc.get("uninstall.confirmMessage").into());
+    view.set_has_models(models_bytes > 0);
+    if models_bytes > 0 {
+        view.set_keep_models_label(
+            loc.format(
+                "uninstall.keepModels",
+                &vnotch_core::pill_status::format_bytes(models_bytes),
+            )
+            .into(),
+        );
+    }
     view.set_cancel_label(loc.get("dialog.cancel").into());
     view.set_confirm_label(loc.get("setup.uninstall.title").into());
     view.set_finish_label(loc.get("setup.btn.finish").into());
@@ -234,8 +247,11 @@ mod tests {
         let out = out_dir.as_ref();
         let view = UninstallWindow::new().unwrap();
 
-        set_confirm(&view, &loc);
+        set_confirm(&view, &loc, 0);
         check_state(&window, &view, "confirm", out);
+
+        set_confirm(&view, &loc, 2_400_000_000);
+        check_state(&window, &view, "confirm-keep-models", out);
 
         set_step(&view, 3, loc.get("aiUsage.remove"));
         check_state(&window, &view, "working", out);

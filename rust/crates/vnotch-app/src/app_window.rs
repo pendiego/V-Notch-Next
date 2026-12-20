@@ -1,5 +1,5 @@
 //! Invisible mode for the app's windows other than the notch (C# `WindowAnimationPolicy.Attach` and
-//! `SetInvisibleMode`): settings, changelog, setup, translation and the other popups. While the mode is on, each
+//! `SetInvisibleMode`): settings, changelog, setup and the other popups. While the mode is on, each
 //! window leaves screen captures and the taskbar; turning it off restores the shell style the window was created with.
 
 #[cfg(windows)]

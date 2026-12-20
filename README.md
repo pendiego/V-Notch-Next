@@ -80,9 +80,9 @@ long as at least one remains enabled.
 - **Folded pill:** displays glanceable status (music, timer, charging, weather, privacy indicators, and active voice-dictation time) with a liquid animation. Swipe left or right to skip tracks, double-tap to play or pause, swipe down to open the clipboard, or hover the artwork to show the track title.
 - **Appearance and visibility:** includes a Dynamic Island mode and a Liquid Glass skin that blurs and refracts the desktop behind the notch, with grain, rim lighting, and a highlight that follows the pointer. Automatically hides over fullscreen games and apps, and excludes the notch window from screen capture (`WDA_EXCLUDEFROMCAPTURE`; see [screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md)).
 - **Motion:** expand, collapse, tab switches, cards, and menus follow the original V-Notch timings and easing curves; battery saver shortens them.
-- **Spotlight search (`Alt+Space`):** expands out of the notch with `Ctrl+1..9` quick selection, inline completion, pinned apps, quick actions (open, run as administrator, show in folder, copy path), offline CPU-only [live translation](docs/TRANSLATION_LITE.md), and an agent card to answer Claude Code and Codex permission requests directly from the notch.
+- **Spotlight search (`Alt+Space`):** expands out of the notch with `Ctrl+1..9` quick selection, inline completion, pinned apps, quick actions (open, run as administrator, show in folder, copy path), and an agent card to answer Claude Code and Codex permission requests directly from the notch.
 - **Screen capture:** configurable global hotkeys for area screenshots, full-monitor screenshots, OCR text recognition, a screen colour picker, and QR code scanning.
-- **Voice typing:** press a shortcut, speak, and the transcribed text is typed into the focused window. Runs locally using OpenVINO on an Intel NPU (from `storage.openvinotoolkit.org`), `whisper.cpp` with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` (from `api.nuget.org` on Vulkan 1.2+ GPUs), or topology-tuned `whisper.cpp` on CPU (from GitHub), with models from Hugging Face (Tiny to Large v3 Turbo, 30 to 570 MB) installed from Settings only after you confirm. Settings also let you pick the microphone, adjust input gain, and test its level.
+- **Voice typing:** press a shortcut, speak, and the transcribed text is typed into the focused window. Runs locally using OpenVINO on an Intel NPU (from `storage.openvinotoolkit.org`), `whisper.cpp` with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` (from `api.nuget.org` on Vulkan 1.2+ GPUs), or topology-tuned `whisper.cpp` on CPU (from GitHub), with models from Hugging Face (Tiny to Large v3 Turbo, 30 to 570 MB) installed from Settings only after you confirm. You can also use your own Whisper ggml `.bin` model file, set a single-key shortcut such as Right Ctrl, and choose whether the transcript goes to the active window, the clipboard, or both, with a Copy button on the notch. Settings also let you pick the microphone, adjust input gain, and test its level. Downloaded models keep working across in-app updates, and the uninstaller keeps them by default.
 - **Settings window:** includes backup and transfer, accent colour customization, and per-feature privacy switches.
 - **17 languages:** Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish, and Vietnamese.
 
@@ -172,7 +172,7 @@ cargo clippy -p vnotch-core -p vnotch-app --all-targets
 | Path | Contents |
 |---|---|
 | `rust/crates/vnotch-app` | The `vnotch.exe` shell: windows, Slint UI, widgets, capture, speech, and settings UI. |
-| `rust/crates/vnotch-core` | Platform-independent logic: settings, parsers, policies, AI usage, clipboard, and translation. |
+| `rust/crates/vnotch-core` | Platform-independent logic: settings, parsers, policies, AI usage, and clipboard. |
 | `rust/crates/vnotch-ffi` | Win32 and system integration (audio, power, Bluetooth, SIMD paths). |
 | `rust/crates/vnotch-uninstall` | Uninstaller, run in-process by `vnotch.exe --uninstall`. |
 | `rust/crates/vnotch-bench` | Criterion benchmarks. |
@@ -203,7 +203,6 @@ Pull requests and pushes to other branches run `.github/workflows/ci.yml`, which
 | Document | Topic |
 |---|---|
 | [AI account usage](docs/AI_ACCOUNT_USAGE.md) | Codex and Claude Code limits, bridge setup, and privacy. |
-| [Lightweight translation](docs/TRANSLATION_LITE.md) | Offline SMaLL-100 INT8 translation model. |
 | [Wireless protocol sources](docs/wireless-protocol-sources.md) | Sources for the 2.4 GHz and HID battery protocols. |
 | [Screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md) | How screen capture exclusion and dismissal behaviour are validated. |
 | [Performance notes](docs/performance-audit-status.md) | Hot paths, pipeline benchmarks, and optimizations. |

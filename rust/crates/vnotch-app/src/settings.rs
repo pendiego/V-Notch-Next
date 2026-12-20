@@ -38,3 +38,23 @@ pub(crate) fn xdg_base(var: &str, fallback: &str) -> Option<PathBuf> {
         .filter(|dir| dir.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(fallback)))
 }
+
+const RETIRED_DIRS: [&str; 2] = ["translation-models", "currency-rates"];
+
+/// Deletes the data folders of the removed Live translation feature, ignoring folders that are already gone.
+pub fn remove_retired_data() {
+    let Some(local) = local_dir() else {
+        return;
+    };
+    for name in RETIRED_DIRS {
+        let dir = local.join(name);
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => crate::log::info("SETTINGS", &format!("removed retired data {}", dir.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => crate::log::error(
+                "SETTINGS",
+                &format!("could not remove retired data {}: {e}", dir.display()),
+            ),
+        }
+    }
+}
