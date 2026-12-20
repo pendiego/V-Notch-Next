@@ -15,6 +15,7 @@ const UNINSTALLER_KEYS: &[&str] = &[
     "uninstall.action.removeStartup",
     "uninstall.action.stopApp",
     "uninstall.confirmMessage",
+    "uninstall.keepModels",
     "uninstall.successMessage",
     "uninstall.successTitle",
     "uninstall.title",

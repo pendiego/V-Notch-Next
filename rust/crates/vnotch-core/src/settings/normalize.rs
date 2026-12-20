@@ -180,23 +180,6 @@ fn normalize_extended_ranges(s: &mut NotchSettings, changed: &mut bool) {
     clamp_i32(&mut s.gpu_preference, 0, 2, changed);
 }
 
-fn normalize_translation_languages(s: &mut NotchSettings, changed: &mut bool) {
-    // The translation engine falls back to "auto"/"vi" for a code it does not know; keep the stored value equal to what it uses.
-    for (lang, is_source) in [
-        (&mut s.translation_source_language, true),
-        (&mut s.translation_target_language, false),
-    ] {
-        let wanted = crate::translation::normalize_language(
-            Some(&lang.trim().to_ascii_lowercase()),
-            is_source,
-        )
-        .to_owned();
-        if *lang != wanted {
-            *lang = wanted;
-            *changed = true;
-        }
-    }
-}
 
 fn normalize_text_policies(s: &mut NotchSettings, changed: &mut bool) {
     let mode = s.clipboard_capture_mode.trim().to_ascii_lowercase();
@@ -223,7 +206,6 @@ fn normalize_text_policies(s: &mut NotchSettings, changed: &mut bool) {
         s.manual_city = clean_city;
         *changed = true;
     }
-    normalize_translation_languages(s, changed);
     // Every consumer (skin dropdown, GPU rule, notch look) reads one of two ids; the C# spellings and odd cases map onto them.
     let glass = ["liquidglass", "liquid-glass"]
         .iter()
@@ -436,8 +418,6 @@ pub struct NetworkPrivacyFlags {
     pub allow_online_weather: bool,
     /// Online AI lookup toggle.
     pub allow_online_ai: bool,
-    /// Currency rate lookup toggle.
-    pub enable_currency_conversion: bool,
 }
 
 /// Evaluates whether `feature` is permitted under `flags` (`vn_netprivacy_allows`).
@@ -457,7 +437,6 @@ pub const fn network_privacy_allows(feature: i32, flags: NetworkPrivacyFlags) ->
         }
         5 => flags.allow_online_weather,
         6 => flags.allow_online_ai,
-        9 => flags.enable_currency_conversion,
         _ => true,
     }
 }
@@ -565,22 +544,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn translation_languages_become_the_codes_the_engine_uses() {
-        for (source, target, want_source, want_target) in [
-            (" PT ", "Ja", "pt", "ja"),
-            ("xx", "xx", "auto", "vi"),
-            ("", "auto", "auto", "vi"),
-            ("auto", "pt", "auto", "pt"),
-        ] {
-            let mut s = NotchSettings {
-                translation_source_language: source.to_owned(),
-                translation_target_language: target.to_owned(),
-                ..NotchSettings::default()
-            };
-            normalize_settings(&mut s);
-            assert_eq!(s.translation_source_language, want_source, "{source:?}");
-            assert_eq!(s.translation_target_language, want_target, "{target:?}");
-        }
-    }
 }

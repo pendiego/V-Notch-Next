@@ -10,7 +10,7 @@ use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result, Vector2};
 
 use super::canvas::Canvas;
 use super::pill_layout::{INSET_DIP, font_dip, mid_y};
-use crate::draw::{Anchor, Color, FitText, TextOptions, Weight};
+use crate::draw::{Anchor, CHECK_GLYPH, Color, FitText, TextOptions, Weight};
 use crate::localsend::{SendPill, SendState};
 use crate::{i18n, icon_data, theme};
 use std::f32::consts::TAU;
@@ -53,8 +53,7 @@ const BAR_DIP: f32 = 3.0;
 const DOT_R_DIP: f32 = 2.0;
 const DOT_PITCH_DIP: f32 = 6.0;
 const DOTS_DIP: f32 = 16.0;
-/// Check and cross icons on a 256 unit canvas.
-const CHECK: &str = "M229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32";
+/// Cross icon on a 256 unit canvas.
 const CROSS: &str = "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
 
 /// How the send chip moves this frame.
@@ -244,7 +243,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
         }
         SendState::Done => {
             logo(cx, chip, g, 0.0)?;
-            badge(cx, chip, s, (CHECK, theme::ok(), pop))?;
+            badge(cx, chip, s, (CHECK_GLYPH, theme::ok(), pop))?;
             let message = i18n::tr("clipboard.sendDone").replace("{0}", &pill.alias);
             body(cx, &message, (name_x, mid), right - name_x)
         }

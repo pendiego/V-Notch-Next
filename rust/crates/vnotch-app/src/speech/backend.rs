@@ -51,6 +51,16 @@ pub(super) fn detect() -> Backend {
     })
 }
 
+/// The ggml engine for a user-provided model file: Vulkan on a hardware GPU, else whisper.cpp on the CPU;
+/// never OpenVINO, which only runs its own converted models.
+pub(super) fn ggml() -> Backend {
+    match detect() {
+        Backend::OpenVino if hardware::has_vulkan_gpu().is_some() => Backend::WhisperVulkan,
+        Backend::OpenVino => Backend::WhisperCpp,
+        other => other,
+    }
+}
+
 /// Whether a present compute accelerator has an Intel hardware id.
 fn has_intel_npu() -> bool {
     let class = COMPUTE_ACCELERATOR;

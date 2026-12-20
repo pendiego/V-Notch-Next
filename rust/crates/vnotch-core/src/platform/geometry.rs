@@ -7,12 +7,6 @@ pub const DEFAULT_EXPANDED_WIDTH: f64 = 480.0;
 /// Compact expanded notch width in DIPs when no-widget mode is active without lyrics/music.
 pub const COMPACT_NO_WIDGET_EXPANDED_WIDTH: f64 = 328.0;
 
-const PLACEMENT_GAP_PX: f64 = 8.0;
-const POPUP_MAX_HEIGHT_MIN: f64 = 60.0;
-const POPUP_WORK_MARGIN_DIP: f64 = 16.0;
-const POPUP_HEADER_CHROME_DIP: f64 = 90.0;
-const VIEWPORT_MAX_HEIGHT_DIP: f64 = 260.0;
-const VIEWPORT_CHANGE_EPSILON_DIP: f64 = 0.5;
 
 /// Integer rectangle in screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,29 +58,6 @@ pub struct ScreenPosition {
     pub is_finite: bool,
 }
 
-/// Input for [`clamp_translation_placement`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TranslationClampRequest {
-    /// Selection bounding box left edge.
-    pub sel_left: f64,
-    /// Selection bounding box top edge.
-    pub sel_top: f64,
-    /// Selection bounding box bottom edge.
-    pub sel_bottom: f64,
-    /// Monitor work-area left edge.
-    pub work_left: f64,
-    /// Monitor work-area top edge.
-    pub work_top: f64,
-    /// Monitor work-area right edge.
-    pub work_right: f64,
-    /// Monitor work-area bottom edge.
-    pub work_bottom: f64,
-    /// Popup width.
-    pub width: f64,
-    /// Popup height.
-    pub height: f64,
-}
-
 /// Input for [`calc_rounded_window_region`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoundedRegionRequest {
@@ -115,23 +86,6 @@ pub struct RoundedWindowRegion {
     pub bottom: i32,
     /// Rounded corner ellipse diameter in pixels.
     pub corner_diameter: i32,
-}
-
-/// Input for [`compute_translation_drag_position`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DragPositionRequest {
-    /// Window origin X at drag start.
-    pub origin_x: f64,
-    /// Window origin Y at drag start.
-    pub origin_y: f64,
-    /// Pointer start X.
-    pub start_x: f64,
-    /// Pointer start Y.
-    pub start_y: f64,
-    /// Current pointer X.
-    pub screen_x: f64,
-    /// Current pointer Y.
-    pub screen_y: f64,
 }
 
 /// Input for [`compute_notch_geometry`].
@@ -330,21 +284,6 @@ pub fn compute_screen_position(req: ScreenPositionRequest) -> ScreenPosition {
     }
 }
 
-/// Clamps translation popup placement inside the monitor work area, flipping above selection if clipped below.
-#[must_use]
-pub fn clamp_translation_placement(req: TranslationClampRequest) -> (f64, f64) {
-    let max_x = math_f64_max(req.work_left, req.work_right - req.width);
-    let x = clamp_f64_compat(req.sel_left, req.work_left, max_x);
-
-    let mut y = req.sel_bottom + PLACEMENT_GAP_PX;
-    if y + req.height > req.work_bottom {
-        y = req.sel_top - req.height - PLACEMENT_GAP_PX;
-    }
-    let max_y = math_f64_max(req.work_top, req.work_bottom - req.height);
-    let clamped_y = clamp_f64_compat(y, req.work_top, max_y);
-    (x, clamped_y)
-}
-
 /// Computes physical pixel rounded-rectangle window region from DIP dimensions and DPI scale.
 #[must_use]
 pub fn calc_rounded_window_region(req: RoundedRegionRequest) -> RoundedWindowRegion {
@@ -371,66 +310,6 @@ pub fn calc_rounded_window_region(req: RoundedRegionRequest) -> RoundedWindowReg
         bottom,
         corner_diameter,
     }
-}
-
-/// Computes translation popup maximum height and panel maximum height in DIPs.
-///
-/// # Errors
-/// Returns [`VnCoreError::InvalidArg`] if inputs are non-finite or `dpi_scale_y <= 0.0`.
-pub fn compute_translation_popup_limits(
-    work_height: f64,
-    dpi_scale_y: f64,
-) -> Result<(f64, f64), VnCoreError> {
-    if dpi_scale_y <= 0.0 || !work_height.is_finite() || !dpi_scale_y.is_finite() {
-        return Err(VnCoreError::InvalidArg(
-            "popup limits require finite work_height and positive finite dpi_scale_y",
-        ));
-    }
-    let max_height = POPUP_MAX_HEIGHT_MIN.max(work_height / dpi_scale_y - POPUP_WORK_MARGIN_DIP);
-    let panel_max_height = 1.0_f64.max(max_height - POPUP_HEADER_CHROME_DIP);
-    Ok((max_height, panel_max_height))
-}
-
-/// Computes translation scroll viewport height and whether it changed by at least `0.5` DIP.
-///
-/// # Errors
-/// Returns [`VnCoreError::InvalidArg`] if `panel_max_height` or `chrome_height` is `NaN`.
-pub fn compute_translation_viewport_height(
-    panel_max_height: f64,
-    chrome_height: f64,
-    current_max_height: f64,
-) -> Result<(f64, bool), VnCoreError> {
-    if panel_max_height.is_nan() || chrome_height.is_nan() {
-        return Err(VnCoreError::InvalidArg(
-            "viewport height inputs cannot be NaN",
-        ));
-    }
-    let height = (panel_max_height - chrome_height).clamp(1.0, VIEWPORT_MAX_HEIGHT_DIP);
-    let changed = (current_max_height - height).abs() >= VIEWPORT_CHANGE_EPSILON_DIP;
-    Ok((height, changed))
-}
-
-/// Computes rounded target window position during translation popup drag.
-///
-/// # Errors
-/// Returns [`VnCoreError::InvalidArg`] if any coordinate is non-finite.
-pub fn compute_translation_drag_position(
-    req: DragPositionRequest,
-) -> Result<(i32, i32), VnCoreError> {
-    if !req.origin_x.is_finite()
-        || !req.origin_y.is_finite()
-        || !req.start_x.is_finite()
-        || !req.start_y.is_finite()
-        || !req.screen_x.is_finite()
-        || !req.screen_y.is_finite()
-    {
-        return Err(VnCoreError::InvalidArg(
-            "drag position inputs must all be finite",
-        ));
-    }
-    let pos_x = req.origin_x + (req.screen_x - req.start_x);
-    let pos_y = req.origin_y + (req.screen_y - req.start_y);
-    Ok((round_to_i32_ties_even(pos_x), round_to_i32_ties_even(pos_y)))
 }
 
 /// Computes notch pixel bounds and expanded safe-area bounds on the target monitor.

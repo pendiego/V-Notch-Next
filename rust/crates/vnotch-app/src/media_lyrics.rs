@@ -80,7 +80,6 @@ pub(crate) fn network_allows(cfg: &NotchSettings, feature: i32) -> bool {
                 == SPOTIFY_CANVAS_CONSENT_VERSION,
             allow_online_weather: cfg.allow_online_weather,
             allow_online_ai: cfg.allow_online_ai,
-            enable_currency_conversion: cfg.enable_currency_conversion,
         },
     )
 }

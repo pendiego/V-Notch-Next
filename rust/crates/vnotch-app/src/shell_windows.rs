@@ -1,4 +1,4 @@
-//! The Windows shell: single-instance startup, the Slint notch, hub windows and every CLI mode.
+//! The Windows shell: single-instance startup, the Slint notch and every CLI mode.
 
 use super::*;
 
@@ -88,7 +88,7 @@ fn run_shell(options: &cli::ShellLaunch, args: &[String]) -> ExitCode {
     let cfg = settings_ui::live::current();
     log::info("I18N", &format!("language {}", i18n::language()));
     log::info("SETTINGS", &how);
-    hub::install(&cfg);
+    std::thread::spawn(settings::remove_retired_data);
     run_slint_shell(options, args, &cfg)
 }
 
@@ -108,16 +108,10 @@ fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSetti
         log::error("SETTINGS", &e);
     }
     notch::run_message_loop();
-    shutdown_services();
+    slint_ui::runtime::stop();
     log::info("SYSTEM", "shutdown");
     log::shutdown();
     ExitCode::SUCCESS
-}
-
-/// Stops the services that outlive the message loop: the hub.
-fn shutdown_services() {
-    slint_ui::runtime::stop();
-    hub::shutdown();
 }
 
 /// Starts the update service, the automatic check when enabled, the coding-agent server when its settings are on, and the
@@ -170,10 +164,6 @@ fn notch_snapshot(args: &[String], path: &std::path::Path, scale: f32) -> Result
     )
 }
 
-/// `--snapshot-window <window> <png> [--scale <n>] [--page <key>] [--text <text>]`: renders a
-/// window offscreen to a PNG and exits. `setup`, `changelog` and `capture` are the top-level windows (`--page`
-/// picks the setup page); `translation` is a hub window (`--text` fills the input). Failures are
-/// written next to the PNG as `.err`.
 fn snapshot_window_main(args: &[String]) -> ExitCode {
     let (Some(kind), Some(path)) = (args.first(), args.get(1)) else {
         return ExitCode::from(2);
@@ -214,10 +204,7 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
             message_dialog::write_snapshot(&path, scale, buttons)
         }
         "notch" => notch_snapshot(args, &path, scale),
-        key => match hub::Window::from_key(key) {
-            Some(window) => hub_snapshot(window, &path, scale, args),
-            None => Err(format!("unknown window '{key}'")),
-        },
+        _ => Err(format!("unknown window '{kind}'")),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -228,27 +215,11 @@ fn snapshot_window_main(args: &[String]) -> ExitCode {
     }
 }
 
-fn hub_snapshot(
-    window: hub::Window,
-    path: &std::path::Path,
-    scale: f32,
-    args: &[String],
-) -> Result<(), String> {
-    settings_ui::live::init();
-    let cfg = settings_ui::live::current();
-    i18n::init(&cfg.language);
-    let text = flag_value(args, "--text").map(String::as_str);
-    let fixture = flag_value(args, "--fixture").map(String::as_str);
-    match window {
-        hub::Window::Translation => translation::write_snapshot(&cfg, path, scale, (text, fixture)),
-    }
-}
-
 fn is_window_snapshot(key: &str) -> bool {
     matches!(
         key,
         "setup" | "changelog" | "capture" | "spotlight" | "notch" | "tray" | "dialog"
-    ) || hub::Window::from_key(key).is_some()
+    )
 }
 
 pub(crate) fn main() -> ExitCode {

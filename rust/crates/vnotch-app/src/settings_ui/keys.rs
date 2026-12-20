@@ -138,10 +138,23 @@ impl Ui {
         }
     }
 
+    /// Whether the focused shortcut field accepts a lone key or side-specific modifier (voice typing).
+    fn lone_key_ok(&self) -> bool {
+        matches!(
+            self.focus,
+            Focus::Field(e) if matches!(e.row().label, "settings.speech.ptt" | "settings.speech.hotkey")
+        )
+    }
+
     /// C# `ClipboardHotkey_LostFocus` validation, done at capture time.
     fn capture(&mut self, key: Key) -> Reaction {
-        let lone_key_ok =
-            matches!(self.focus, Focus::Field(e) if e.row().label == "settings.speech.ptt");
+        let lone_key_ok = self.lone_key_ok();
+        let lone = (0xA0..=0xA5).contains(&key.vk);
+        let held = [key.mods.ctrl, key.mods.alt, key.mods.shift, key.mods.win]
+            .into_iter()
+            .filter(|on| *on)
+            .count();
+        self.lone = (lone_key_ok && lone && held == 1).then_some(key.vk);
         match hotkey::capture(key.vk, key.mods, lone_key_ok) {
             Capture::Pending => {
                 if key.mods == hotkey::Mods::default() {
@@ -151,17 +164,7 @@ impl Ui {
                 return Reaction::Redraw;
             }
             Capture::Clear => self.field = TextBuf::default(),
-            Capture::Shortcut(s) => {
-                if let Some(why) = self.unusable_shortcut(&s) {
-                    let note = match why {
-                        Unusable::Reserved => tr("settings.hotkey.reserved"),
-                        Unusable::Taken(label) => tr_fmt("settings.hotkey.taken", &[&tr(label)]),
-                    };
-                    self.refuse_field_text(note);
-                    return Reaction::Redraw;
-                }
-                self.field = TextBuf::new(&s);
-            }
+            Capture::Shortcut(s) => return self.accept_shortcut(&s),
             Capture::Invalid if key.vk == vk::RETURN => {
                 self.blur_field();
                 return Reaction::Redraw;
@@ -173,6 +176,32 @@ impl Ui {
         }
         self.sync_field(true);
         Reaction::Redraw
+    }
+
+    /// Accepts gesture `s` in the focused shortcut field, unless it is unusable.
+    fn accept_shortcut(&mut self, s: &str) -> Reaction {
+        if let Some(why) = self.unusable_shortcut(s) {
+            let note = match why {
+                Unusable::Reserved => tr("settings.hotkey.reserved"),
+                Unusable::Taken(label) => tr_fmt("settings.hotkey.taken", &[&tr(label)]),
+            };
+            self.refuse_field_text(note);
+            return Reaction::Redraw;
+        }
+        self.field = TextBuf::new(s);
+        self.sync_field(true);
+        Reaction::Redraw
+    }
+
+    /// Handles a key release in a shortcut field: a lone modifier held since the key down is accepted.
+    pub fn key_up(&mut self, vk: u32) -> Reaction {
+        if self.lone.take() != Some(vk) || !self.lone_key_ok() {
+            return Reaction::None;
+        }
+        let Some(name) = crate::notch::hotkey::lone_modifier_name(vk) else {
+            return Reaction::None;
+        };
+        self.accept_shortcut(name)
     }
 
     /// Why `gesture` cannot go into the focused shortcut field: reserved by Windows or used by another shortcut.
@@ -361,6 +390,15 @@ mod tests {
         Entry { page, row }
     }
 
+    fn any_entry(label: &str) -> Entry {
+        for (page, p) in PAGES.iter().enumerate() {
+            if let Some(row) = p.rows.iter().position(|r| r.label == label) {
+                return Entry { page, row };
+            }
+        }
+        panic!("no row {label}");
+    }
+
     fn type_shortcut(label: &str, vk: u32) -> (Ui, Entry) {
         let entry = behavior_entry(label);
         let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
@@ -426,5 +464,49 @@ mod tests {
         let (ui, entry) = type_shortcut("settings.capture.areaHotkey", 0x42);
         assert_eq!(ui.draft.capture_area_hotkey, "Ctrl+Alt+Shift+B");
         assert!(ui.notice(entry).is_none());
+    }
+
+    #[test]
+    fn a_lone_right_ctrl_is_stored_on_release_for_voice_typing() {
+        let entry = any_entry("settings.speech.ptt");
+        let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
+        ui.focus = Focus::Field(entry);
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        ui.key(Key { vk: 0xA3, mods: ctrl });
+        assert_eq!(ui.key_up(0xA3), Reaction::Redraw);
+        assert_eq!(ui.draft.speech_to_text_ptt_hotkey, "RightCtrl");
+    }
+
+    #[test]
+    fn a_key_during_right_ctrl_makes_an_ordinary_chord() {
+        let entry = any_entry("settings.speech.ptt");
+        let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
+        ui.focus = Focus::Field(entry);
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        ui.key(Key { vk: 0xA3, mods: ctrl });
+        ui.key(Key { vk: 0x44, mods: ctrl });
+        assert_eq!(ui.key_up(0xA3), Reaction::None);
+        assert_eq!(ui.draft.speech_to_text_ptt_hotkey, "Ctrl+D");
+    }
+
+    #[test]
+    fn a_lone_right_ctrl_is_ignored_outside_voice_typing() {
+        let entry = any_entry("settings.clipboardHotkey");
+        let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
+        ui.focus = Focus::Field(entry);
+        let before = ui.draft.clipboard_hotkey.clone();
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        ui.key(Key { vk: 0xA3, mods: ctrl });
+        assert_eq!(ui.key_up(0xA3), Reaction::None);
+        assert_eq!(ui.draft.clipboard_hotkey, before);
     }
 }

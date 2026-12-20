@@ -13,13 +13,13 @@ use std::hint::black_box;
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, criterion_group, criterion_main};
 use vnotch_core::platform::{
-    CompactPillArbiter, CompactPillSlot, DragPositionRequest, DragReleaseInput, DragStepInput,
+    CompactPillArbiter, CompactPillSlot, DragReleaseInput, DragStepInput,
     GestureMoveInput, HoverState, NavTabTokenSlice, NotchGeometryRequest, NotchView,
     NotificationDragState, RoundedRegionRequest, ScreenPositionRequest, ShellCoordinator,
     SpotlightKeyEvent, SpotlightKeyboardConfig, SpotlightKeyboardState, TopEdgeZoneInput,
-    TranslationClampRequest, VolumeWheelState, calc_rounded_window_region,
-    can_probe_local_filesystem_path, clamp_translation_placement, classify_file_icon_extension,
-    compute_notch_geometry, compute_screen_position, compute_translation_drag_position,
+    VolumeWheelState, calc_rounded_window_region,
+    can_probe_local_filesystem_path, classify_file_icon_extension,
+    compute_notch_geometry, compute_screen_position,
     eval_notification_drag_release, evaluate_gesture_move, greeting_uses_vietnamese,
     is_high_process_priority, is_in_top_edge_reveal_zone, is_raw_mouse_left_button_down,
     parse_hotkey_modifiers_utf8, parse_msc_icon_xml, parse_unique_tokens_utf8_into,
@@ -286,32 +286,7 @@ fn bench_rounded_region_op(group: &mut BenchmarkGroup<'_, WallTime>) {
     });
 }
 
-fn bench_translation_and_nav_tabs(group: &mut BenchmarkGroup<'_, WallTime>) {
-    group.bench_function("clamp_translation_and_drag", |b| {
-        b.iter(|| {
-            let clamped = clamp_translation_placement(black_box(TranslationClampRequest {
-                sel_left: 420.0,
-                sel_top: 300.0,
-                sel_bottom: 324.0,
-                work_left: 0.0,
-                work_top: 0.0,
-                work_right: 1920.0,
-                work_bottom: 1040.0,
-                width: 340.0,
-                height: 220.0,
-            }));
-            let drag = compute_translation_drag_position(black_box(DragPositionRequest {
-                origin_x: 400.0,
-                origin_y: 280.0,
-                start_x: 100.0,
-                start_y: 100.0,
-                screen_x: 520.0,
-                screen_y: 350.0,
-            }));
-            let _ = black_box((clamped, drag));
-        });
-    });
-
+fn bench_nav_tabs(group: &mut BenchmarkGroup<'_, WallTime>) {
     let twenty_tokens = "Media, Timer, media, Secondary, AudioMixer, Camera, AIUsage, Notes, Translator, Clipboard, Timer, Calendar, Battery, Bluetooth, Volume, Display, Hotkey, Rules, Focus, Widgets";
     group.bench_function("nav_tabs_parse_20_unique_tokens_utf8", |b| {
         let mut slices = [NavTabTokenSlice::default(); 32];
@@ -328,7 +303,7 @@ fn bench_geometry_and_nav_tabs(c: &mut Criterion) {
     let mut group = c.benchmark_group("m04_geometry_and_nav_tabs");
     bench_screen_and_notch_geometry(&mut group);
     bench_rounded_region_op(&mut group);
-    bench_translation_and_nav_tabs(&mut group);
+    bench_nav_tabs(&mut group);
     group.finish();
 }
 

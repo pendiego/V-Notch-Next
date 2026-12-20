@@ -17,7 +17,8 @@ use slint::{
 use super::super::HWND;
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MSG, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_KEYDOWN, WM_SYSKEYDOWN,
+    MSG, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP,
 };
 
 use super::super::devices;
@@ -282,14 +283,24 @@ pub(crate) fn msg_hook(msg: *const MSG) -> bool {
     let Some(msg) = (unsafe { msg.as_ref() }) else {
         return false;
     };
-    if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {
+    let down = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    let up = matches!(msg.message, WM_KEYUP | WM_SYSKEYUP);
+    if !down && !up {
         return false;
     }
-    let vk = u32::try_from(msg.wParam).unwrap_or(0);
+    let vk = hotkey::side_vk(u32::try_from(msg.wParam).unwrap_or(0), msg.lParam);
     with_session(|s| {
         let hotkey_focused = matches!(s.ui.focus, Focus::Field(e) if keys::is_hotkey(e));
         if s.closed || msg.hwnd != s.hwnd || !hotkey_focused {
             return false;
+        }
+        if up {
+            let reaction = s.ui.key_up(vk);
+            if reaction == Reaction::None {
+                return false;
+            }
+            react(s, reaction);
+            return true;
         }
         let mods = hotkey::held_mods();
         // A bare Tab or Shift+Tab leaves the field (Slint moves the focus); it is no shortcut.

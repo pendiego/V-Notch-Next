@@ -474,8 +474,6 @@ fn cache_dirs(app_data: &Path) -> Vec<PathBuf> {
 
 /// The forecast and the update feed this shell caches under `%LOCALAPPDATA%\V-Notch`.
 const LOCAL_CACHE_FILES: [&str; 2] = ["weather-cache.json", "update-cache.json"];
-/// The currency rates the translation window caches under `%LOCALAPPDATA%\V-Notch`.
-const LOCAL_CACHE_DIR: &str = "currency-rates";
 
 /// Deletes the shell's own caches under `local`; notes, clipboard history, models and usage stay.
 fn delete_local_cache(local: &Path, roots: &[String]) -> usize {
@@ -487,7 +485,7 @@ fn delete_local_cache(local: &Path, roots: &[String]) -> usize {
                 && safe_delete_path(file, SafeDeleteMode::File, roots, &INSPECTOR).is_ok()
         })
         .count();
-    files + delete_cache_dir(&local.join(LOCAL_CACHE_DIR), roots)
+    files
 }
 
 fn cache_files(app_data: &Path, exe_dir: &Path) -> [PathBuf; 2] {
@@ -975,8 +973,7 @@ mod tests {
     #[test]
     fn local_cache_clearing_keeps_the_users_own_files() {
         let local = std::env::temp_dir().join(format!("vnotch-cache-test-{}", std::process::id()));
-        let rates = local.join(LOCAL_CACHE_DIR);
-        fs::create_dir_all(&rates).expect("scratch folders");
+        fs::create_dir_all(&local).expect("scratch folder");
         for name in [
             "weather-cache.json",
             "update-cache.json",
@@ -985,7 +982,6 @@ mod tests {
         ] {
             fs::write(local.join(name), "{}").expect("scratch file");
         }
-        fs::write(rates.join("usd.json"), "{}").expect("scratch file");
         let roots = [local.to_string_lossy().into_owned()];
         let deleted = delete_local_cache(&local, &roots);
         let kept: Vec<bool> = ["notes.json", "spotlight-usage.json"]
@@ -993,10 +989,9 @@ mod tests {
             .map(|name| local.join(name).is_file())
             .collect();
         let gone = !local.join("weather-cache.json").exists()
-            && !local.join("update-cache.json").exists()
-            && !rates.join("usd.json").exists();
+            && !local.join("update-cache.json").exists();
         let _ = fs::remove_dir_all(&local);
-        assert_eq!(deleted, 3);
+        assert_eq!(deleted, 2);
         assert!(gone);
         assert_eq!(kept, [true, true]);
     }

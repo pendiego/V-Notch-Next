@@ -3,7 +3,7 @@
 **Data de vigência:** 20 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
-**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.4.2 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
+**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.4.3 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
 
 > **Importante:** o V-Notch Next é um projeto independente, gratuito e de código aberto. Não é um serviço pago nem hospedado. Este documento não altera a Apache-2.0 nem qualquer licença de terceiros, não retira direitos que a lei garante e que não podem ser renunciados, não concede direito algum sobre conteúdo de terceiros e não dá autorização de nenhum serviço online. Ele não promete proteção contra nenhuma reclamação jurídica.
 
@@ -45,7 +45,7 @@ Alguns recursos conectam o seu dispositivo diretamente a serviços operados por 
 - Endpoints web do Spotify, para encontrar a faixa do Spotify que corresponde à música na busca de letras do AMLL TTML DB.
 - Endpoints do Spotify Canvas (`open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co`), quando o Spotify Canvas estiver explicitamente ativado, para buscar vídeos em loop exibidos atrás das letras.
 - YouTube, para legendas (pela interface de player Innertube) e para capas de faixas do navegador (imagens em miniatura e uma página de resultados de busca).
-- Hugging Face, para baixar os modelos de tradução ou modelos Whisper de voz que você escolher.
+- Hugging Face, para baixar os modelos Whisper de voz que você escolher.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) ou GitHub, para baixar o motor local de digitação por voz quando você confirmar a instalação nas Configurações.
 - Feeds de calendário iCal nos endereços que você informar.
 
@@ -55,7 +55,7 @@ Alguns recursos conectam o seu dispositivo diretamente a serviços operados por 
 
 **Mídia e conteúdo obtido.** Metadados de músicas, letras, legendas e capas pertencem aos seus titulares. Exibi-los no aplicativo não lhe dá permissão para copiá-los, redistribuí-los, alterá-los, explorá-los comercialmente ou executá-los publicamente além do que os titulares e a lei permitirem. Nem estes Termos nem a licença de código aberto autorizam acesso ilícito a contas, contornação de medidas de segurança ou violação de direitos autorais. Isso não reduz nenhum direito lícito de interoperabilidade.
 
-**Modelos e motores de tradução e voz.** Quando você pressiona baixar ou instalar, o aplicativo busca modelos de tradução no Hugging Face, ou motores de digitação por voz e modelos Whisper no OpenVINO, NuGet, GitHub e Hugging Face. Cada motor e modelo tem sua própria licença e condições de uso, definidas pelos autores; leia-as antes de usá-los. Esses arquivos não fazem parte do projeto e não são licenciados por ele.
+**Modelos e motores de voz.** Quando você pressiona baixar ou instalar, o aplicativo busca motores de digitação por voz e modelos Whisper no OpenVINO, NuGet, GitHub e Hugging Face. Cada motor e modelo tem sua própria licença e condições de uso, definidas pelos autores; leia-as antes de usá-los. Esses arquivos não fazem parte do projeto e não são licenciados por ele. Um arquivo de modelo que você escolher por conta própria é sua responsabilidade, inclusive quanto à licença.
 
 **Feeds de calendário.** Você é responsável pelos endereços de feed que adicionar e pelo direito de ler esses calendários. Trate o endereço de um feed como uma senha.
 

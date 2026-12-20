@@ -70,13 +70,8 @@ launched or used as a source of code.
 These are not part of the release package. They are loaded or downloaded only when the user sets them up, and they are
 covered by their own licences, which the user should read before use.
 
-- **Translation models** from Hugging Face (for example the default SMaLL-100 INT8 CTranslate2 model and the optional GGUF
-  models of the Qwen, Gemma and other families), downloaded when the user presses Download in the translation settings.
-  The model card of each repository states its licence and terms.
 - **ONNX Runtime**, with optional DirectML, and a YOLOX-Nano ONNX model (Apache-2.0, Megvii), for smart thumbnail cropping:
   the app loads `onnxruntime.dll` and `Models\yolox_nano.onnx` from next to the executable if present. Neither is shipped.
-- **Translation and llama runtimes** (`VNotch.Translation.dll`, `llama.dll`): loaded from next to the executable if present.
-  Not shipped.
 
 ## External services
 

@@ -50,7 +50,6 @@ V-Notch Next uses its own HTTP client (Windows SChannel TLS, honoring the system
 | `open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co` | Spotify Canvas: the short looping video shown behind the lyrics (section 5) | Anonymous token request as for Spotify lyrics; title, artist and duration to find the Spotify track (Musixmatch is asked when the Spotify search finds nothing); the Spotify track URI to ask for its Canvas; then a plain download of the video file | **Off**; turning it on shows a notice you must accept. Only while the Media page is open, Spotify plays and Spotify lyrics are on | Spotify Canvas (Settings → Advanced or Privacy), Spotify lyrics, Online lyrics, local-only mode |
 | `i.ytimg.com`, `www.youtube.com/results`, the active browser tab's site `/favicon.ico` | Cover art for browser/YouTube tracks: the YouTube thumbnail takes priority when the video ID is known; otherwise a site favicon replaces the browser icon (or missing cover) | The video ID; if unknown, the track title (and artist) as a YouTube search query; the site host | **On** | `enable_online_artwork_lookup` (no Settings row; edit `settings.json`), local-only mode |
 | Hosts you enter (`https://`, `webcal://`, `http://`) | Calendar tab: iCal feeds | `GET` with `If-None-Match` / `If-Modified-Since`; the feed URL itself | No feeds configured | Calendar sources. **Not blocked by local-only mode.** |
-| `huggingface.co` (+ `*.huggingface.co`, `*.hf.co` CDNs) | Translation model download | `GET` with `Range`; no text from you | Nothing downloaded | You press Download; local-only mode |
 | `storage.openvinotoolkit.org` (Intel NPU PCs), `api.nuget.org` (`Whisper.net.Runtime.Vulkan`, Vulkan GPU PCs) or `github.com` (whisper.cpp, other PCs), plus `huggingface.co` | Voice typing: one-time speech engine and Whisper model download (section 3.7) | `GET` requests; no audio or text from you | Nothing downloaded | You press Install; local-only mode |
 | LAN: multicast `224.0.0.167:53317`, every address of your local /24 on port 53317, phone IP and port | LocalSend (send to phones) | See section 7 | Off | `clipboard_localsend`. **Not blocked by local-only mode.** |
 | `127.0.0.1` only | Coding-agent hooks server; OBS WebSocket client | See sections 6 and 8 | Off | `agents_status` / `agents_ask`; `pill_status_obs`. **Not blocked by local-only mode.** |
@@ -83,7 +82,7 @@ Only when you press a capture hotkey. Screenshots, OCR (Windows built-in OCR, lo
 ### 3.6 Audio
 The audio mixer reads the device list, master volume, per-app sessions (names, icons, peak meters) while the Audio page is open. The music visualizer analyzes system output (loopback) in memory only. Nothing is stored or sent.
 
-**Voice typing** (default off) records the default microphone only between two presses of its shortcut, while you hold its push-to-talk shortcut, or until you press stop or cancel on the notch. The audio is transcribed on this PC by a Whisper engine running in a separate V-Notch Next process, which receives it through a pipe; the text is typed into the focused window. Voice typing does not upload audio or text and does not save either to disk. If the focused window refuses the typed text, the transcript is put on the Windows clipboard instead so it is not lost; from there it is handled like anything else you copy, so V-Notch Next clipboard history (section 3.4) and Windows clipboard history or cloud sync, when you have them on, can keep it. The engine and model you install stay in `%LOCALAPPDATA%\V-Notch\speech\`.
+**Voice typing** (default off) records the default microphone only between two presses of its shortcut, while you hold its push-to-talk shortcut, or until you press stop or cancel on the notch. The audio is transcribed on this PC by a Whisper engine running in a separate V-Notch Next process, which receives it through a pipe; the text is typed into the focused window. Voice typing does not upload audio or text and does not save either to disk. If the focused window refuses the typed text, the transcript is put on the Windows clipboard instead so it is not lost; from there it is handled like anything else you copy, so V-Notch Next clipboard history (section 3.4) and Windows clipboard history or cloud sync, when you have them on, can keep it. The engine and model you install stay in `%LOCALAPPDATA%\V-Notch\speech\`. The "Send the text to" setting can also put a transcript on the Windows clipboard by choice; from there it is handled like any other copy. A model file that you choose yourself stays in its own folder and is only read.
 
 ### 3.7 Bluetooth, batteries, power
 Paired Bluetooth devices, their battery levels and radio state; the system battery; and batteries of 2.4 GHz receivers and cabled HID devices (currently AULA and Logitech receivers and generic HID battery reports). For HID devices V-Notch Next sends one battery-level query report to the device and reads the answer; it never writes device settings. Polled only while the Battery page is shown. Device names and levels are cached (section 4).
@@ -109,9 +108,6 @@ Installed apps (Start Menu and shell apps folder), files via Windows Search (and
 ### 3.15 Coding agents
 When the Agents page is shown or **agents status** is on, V-Notch Next counts processes named `codex`, `claude`, `agy` and `omp` every 2 seconds, and reads the first 4 KiB and last 16 KiB of the newest session file (`*.jsonl`) under `~/.claude/projects`, `~/.codex/sessions` and `~/.omp/agent/sessions` to derive a project name. Memory only. See also section 6.
 
-### 3.16 Translation input
-The Translation window pre-fills the **current clipboard text** when you open it, or uses text you type. Translation runs locally with a model you downloaded. The text is not stored and not sent anywhere; results are cached in memory for 30 minutes (up to 128 entries).
-
 ### 3.17 System identity
 The computer name is used as your device name in LocalSend (section 7). Environment variables such as `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `CLAUDE_CONFIG_DIR` are read to locate files and programs. Your Windows user's SID is used to name the single-instance lock. Notes and reminders you type are kept locally (section 4).
 
@@ -135,7 +131,6 @@ Settings are in `%APPDATA%\V-Notch`; everything else is in `%LOCALAPPDATA%\V-Not
 | Capture colours | Last 12 picked colours | – |
 | Screenshots | In your Pictures folder (or a folder you chose) | Managed by you. |
 | LocalSend certificate | `localsend-client.pfx`: self-signed, identifies this PC to phones; password is the fixed text `vnotch` (not a secret) | Created once on first LocalSend use by running PowerShell `New-SelfSignedCertificate`; the temporary Windows store entry is removed afterwards. |
-| Translation models | `translation-models\`: files you downloaded | Delete from Settings or the folder. |
 | Spotify Canvas cache (`%APPDATA%\V-Notch\canvas_cache`) | Downloaded Canvas videos (`.mp4`), named by a hash of their URL | At most 8 files and 64 MiB; files older than 12 h are deleted. "Clear cache" in Settings deletes them. |
 | Claude bridge files | `ai-usage\claude.json`: only observed usage percentages and reset times. `claude-statusline-chain.json`: your previous Claude status-line command. | See section 6. |
 | Agents endpoint | `agents-endpoint.json`: loopback port, per-run token, process ID | Rewritten at each start. |
@@ -192,7 +187,7 @@ These connections do not leave your PC.
 
 ## 9. Local-only mode
 
-**Local-only mode** (default off) blocks: weather, update check and changelog, installer download, AI usage polling, artwork lookup, lyrics, subtitles and Spotify Canvas, translation model downloads, and opening URLs from the application. If `settings.json` cannot be read, V-Notch Next starts with local-only mode on.
+**Local-only mode** (default off) blocks: weather, update check and changelog, installer download, AI usage polling, artwork lookup, lyrics, subtitles and Spotify Canvas, and opening URLs from the application. If `settings.json` cannot be read, V-Notch Next starts with local-only mode on.
 
 It does **not** block: calendar iCal feeds you configured, LocalSend (network discovery and sending), the OBS and coding-agent loopback connections, and programs you already installed that run on their own (for example hooks inside Claude Code or Codex). Turn those features off individually if you need a fully offline setup.
 
@@ -200,8 +195,7 @@ It does **not** block: calendar iCal feeds you configured, LocalSend (network di
 
 ## 10. Optional downloads and third-party terms
 
-- **Translation models.** When you press Download, models are fetched from Hugging Face (`huggingface.co` and its CDNs) with checksum verification. The default model is SMaLL-100 INT8 (about 344 MB); the catalogue also lists other open models published by third parties on Hugging Face. Each model comes under its **own licence and terms** (for example Apache-2.0, Gemma or other custom terms) which you must read and accept; V-Notch Next does not sublicense them. Translation then runs locally.
-- **Optional runtime libraries.** Smart cover cropping uses ONNX Runtime and an object-detection model, and some translation models use extra runtime libraries. V-Notch Next does not download or ship these files. If you place them next to the application, V-Notch Next loads them; their licences are those of their publishers.
+- **Optional runtime libraries.** Smart cover cropping uses ONNX Runtime and an object-detection model. V-Notch Next does not download or ship these files. If you place them next to the application, V-Notch Next loads them; their licences are those of their publishers.
 - **Updates.** Installers are downloaded from GitHub Releases and are accepted only if their size and SHA-256 match a manifest signed with the project's key embedded in the application. After you confirm, the application quits and runs the installer.
 
 ---
@@ -218,8 +212,8 @@ It does **not** block: calendar iCal feeds you configured, LocalSend (network di
 ## 12. Your controls, deletion and uninstalling
 
 - **Settings → Privacy:** local-only mode, online lyrics, online AI, subtitles, Spotify Canvas, weather, privacy indicators, browser URL inspection, clear log. **Settings → Update:** automatic update check. Other switches are in each feature's settings page (clipboard kinds and exclusions, LocalSend, calendar sources, agents, OBS and so on).
-- **Delete data:** use "Clear log" and "Clear cache" in Settings; delete clipboard entries in the clipboard page; delete files in `%APPDATA%\V-Notch` and `%LOCALAPPDATA%\V-Notch` for everything else (settings, notes, reminders, calendar cache, Spotlight usage, certificate, translation models).
-- **Uninstall:** the uninstaller removes the installed files, shortcuts, the autostart and uninstall registry entries, the whole `%APPDATA%\V-Notch` and `%LOCALAPPDATA%\V-Notch` folders (settings, backups, clipboard history, notes, reminders, caches, logs, certificate, downloaded models), temporary installer files, and the Claude status-line bridge entry. It does not delete screenshots (they are in your Pictures folder) or the hook entries added to Codex `hooks.json` and Claude Code `settings.json`: use "Remove" in Settings before uninstalling.
+- **Delete data:** use "Clear log" and "Clear cache" in Settings; delete clipboard entries in the clipboard page; delete files in `%APPDATA%\V-Notch` and `%LOCALAPPDATA%\V-Notch` for everything else (settings, notes, reminders, calendar cache, Spotlight usage, certificate).
+- **Uninstall:** the uninstaller removes the installed files, shortcuts, the autostart and uninstall registry entries, the whole `%APPDATA%\V-Notch` folder and the `%LOCALAPPDATA%\V-Notch` folder except the `speech\` subfolder when the keep checkbox stays on (settings, backups, clipboard history, notes, reminders, caches, logs, certificate, downloaded voice typing models when not kept), temporary installer files, and the Claude status-line bridge entry. It keeps the `speech\` folder that holds downloaded voice typing models unless you clear the "Keep downloaded voice typing models" checkbox; the silent uninstall also keeps them. It does not delete screenshots (they are in your Pictures folder) or the hook entries added to Codex `hooks.json` and Claude Code `settings.json`: use "Remove" in Settings before uninstalling.
 - **Autostart is on by default** after installation; turn it off in Settings.
 
 ---

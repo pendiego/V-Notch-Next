@@ -491,7 +491,7 @@ fn provider_caption(provider: &str, key: &str) -> String {
 }
 
 fn codex_auto_caption(_settings: &NotchSettings) -> String {
-    provider_caption("Codex", "translation.autoDetect")
+    provider_caption("Codex", "aiUsage.autoDetect")
 }
 
 fn codex_manage_caption(_settings: &NotchSettings) -> String {
@@ -797,7 +797,7 @@ pub const ROWS: &[Row] = &[
     action(Button::new("aiUsage.resetAppearance", reset_appearance)),
     Row::section("Codex"),
     action(Button::new("aiUsage.browse", browse_codex)).child(),
-    action(Button::new("translation.autoDetect", detect_codex).caption_fn(codex_auto_caption))
+    action(Button::new("aiUsage.autoDetect", detect_codex).caption_fn(codex_auto_caption))
         .child(),
     action(Button::new("aiUsage.manage", open_codex_manage).caption_fn(codex_manage_caption))
         .child(),

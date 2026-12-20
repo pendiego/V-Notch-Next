@@ -3,14 +3,15 @@
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vnotch_core::speech::{Backend, Layout, SAMPLE_RATE, SpeechModel, clean_transcript, to_mono_16k};
+use vnotch_core::speech::{Backend, Layout, SAMPLE_RATE, clean_transcript, to_mono_16k};
 
-use super::{backend, hardware};
+use super::hardware;
 use crate::log;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -35,7 +36,11 @@ const PARTIAL_WINDOW_SECS: usize = 30;
 const PARTIAL_MIN: usize = 8_000;
 
 pub(super) struct Options {
-    pub(super) model: &'static SpeechModel,
+    pub(super) backend: Backend,
+    /// The ggml model file (Whisper engines) or the OpenVINO model folder.
+    pub(super) model_path: PathBuf,
+    /// The model's size in bytes; it scales the transcription timeout.
+    pub(super) model_bytes: u64,
     /// Spoken language code, or `auto`.
     pub(super) language: String,
 }
@@ -82,7 +87,7 @@ impl Drop for Worker {
 
 /// Starts the engine for a dictation that is about to record.
 pub(super) fn prepare(layout: &Layout, options: &Options) -> Pending {
-    let backend = backend::detect();
+    let backend = options.backend;
     let started = match backend {
         Backend::OpenVino => spawn_worker(layout, options, true),
         Backend::WhisperVulkan => {
@@ -103,7 +108,7 @@ pub(super) fn spawn_worker(
         [
             OsStr::new(super::openvino::WORKER_FLAG),
             layout.engine_dir(Backend::OpenVino).as_os_str(),
-            layout.ov_model_dir(options.model).as_os_str(),
+            options.model_path.as_os_str(),
             layout.ov_cache_dir().as_os_str(),
             OsStr::new(&options.language),
         ],
@@ -124,7 +129,7 @@ fn spawn_whisper_worker(
         [
             OsStr::new(super::whisper_worker::WORKER_FLAG),
             layout.engine_dir(backend).as_os_str(),
-            layout.model_path(options.model).as_os_str(),
+            options.model_path.as_os_str(),
             OsStr::new(&options.language),
             OsStr::new(mode),
             OsStr::new(&threads),
@@ -425,32 +430,28 @@ pub(super) fn finish(
     else {
         return Err("speech.error.engine");
     };
-    match run_worker(&mut worker, &pcm, options.model) {
+    match run_worker(&mut worker, &pcm, options.model_bytes) {
         Ok(text) => Ok(text),
         Err("speech.error.engine") if backend == Backend::WhisperVulkan => {
             drop(worker);
             log::error("SPEECH", "Vulkan worker failed; retrying on CPU");
             let mut fallback = spawn_whisper_worker(layout, options, Backend::WhisperVulkan, false)?;
-            run_worker(&mut fallback, &pcm, options.model)
+            run_worker(&mut fallback, &pcm, options.model_bytes)
         }
         Err(err) => Err(err),
     }
 }
 
-fn run_worker(
-    worker: &mut Worker,
-    pcm: &[i16],
-    model: &SpeechModel,
-) -> Result<String, &'static str> {
+fn run_worker(worker: &mut Worker, pcm: &[i16], model_bytes: u64) -> Result<String, &'static str> {
     let device = worker.wait_ready(LOAD_TIMEOUT)?;
     log::info("SPEECH", &format!("worker {device}"));
-    worker.transcribe(pcm, timeout(model, pcm))
+    worker.transcribe(pcm, timeout(model_bytes, pcm))
 }
 
-fn timeout(model: &SpeechModel, pcm: &[i16]) -> Duration {
+fn timeout(model_bytes: u64, pcm: &[i16]) -> Duration {
     let audio_seconds = u32::try_from(pcm.len() / usize::try_from(SAMPLE_RATE).unwrap_or(16_000))
         .unwrap_or(u32::MAX);
-    let slowdown = u32::try_from((model.asset.size_bytes / TIMEOUT_MODEL_STEP).max(1)).unwrap_or(1);
+    let slowdown = u32::try_from((model_bytes / TIMEOUT_MODEL_STEP).max(1)).unwrap_or(1);
     TIMEOUT_BASE.saturating_add(
         TIMEOUT_PER_AUDIO_SECOND
             .saturating_mul(slowdown)

@@ -10,7 +10,7 @@ use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, text};
 use super::pill_layout::{PRIMARY_DIP, font_dip};
 use super::pill_width::PillContent;
-use crate::draw::{Anchor, Color, FitText, Weight};
+use crate::draw::{Anchor, CHECK_GLYPH, COPY_GLYPH, Color, FitText, Weight};
 use crate::speech::{Live, LivePhase};
 use crate::{audio_common, debug_samples, i18n, speech, theme};
 
@@ -40,6 +40,7 @@ fn sample_voice() -> Live {
         } else {
             "ask not what your country can do for you".to_owned()
         },
+        copied: false,
     }
 }
 
@@ -78,13 +79,13 @@ const MIC_ARC_Y: f32 = 17.6;
 const MIC_ARC_R: f32 = 4.93;
 const MIC_STEM_END: f32 = 26.1;
 
-/// Whether the voice glance is showing: a voice sample, else a running dictation.
+/// Whether the voice glance is showing: a voice sample, else the speech state.
 #[must_use]
 pub fn active() -> bool {
     match debug_samples::pill_sample() {
         Some(PillContent::Voice) => true,
         Some(_) => false,
-        None => speech::is_live(),
+        None => speech::is_showing(),
     }
 }
 
@@ -99,11 +100,19 @@ pub fn click_stop(x: f32, y: f32, size: (f32, f32)) -> bool {
         (x - (size.0 - right_inset)).hypot(y - row) <= radius
     };
     if within(DISC_RIGHT_INSET, DISC_RADIUS) {
-        speech::stop();
+        if speech::transcript_done() {
+            speech::copy_transcript();
+        } else {
+            speech::stop();
+        }
         return true;
     }
     if within(CROSS_RIGHT_INSET, CROSS_DISC_RADIUS) {
-        speech::cancel();
+        if speech::transcript_done() {
+            speech::dismiss_transcript();
+        } else {
+            speech::cancel();
+        }
         return true;
     }
     false
@@ -191,6 +200,12 @@ impl<'c> Frame<'c> {
         self.cx.circle(self.at(center), radius * self.scale, color)
     }
 
+    fn icon(&self, data: &str, center: (f32, f32), size: f32, color: Color) -> Result<()> {
+        let (x, y) = self.at(center);
+        let side = size * self.scale;
+        self.cx.icon(data, (x - side / 2.0, y - side / 2.0, side, side), color)
+    }
+
     fn square(&self, center: (f32, f32), color: Color) -> Result<()> {
         let half = SQUARE / 2.0;
         self.fill_rect(
@@ -253,35 +268,38 @@ impl<'c> Frame<'c> {
 fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
     let row = f.mid + VOICE_ROW;
     let transcribing = live.phase == LivePhase::Transcribing;
-    draw_mic(f)?;
-    // The newest level in the middle bar, older ones rippling outwards; at rest the bars keep their sample heights.
-    let [now, older, oldest] = live.levels;
-    let Color(r, g, b, _) = red();
-    let bar_ink = if transcribing {
-        let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
-        let pulse = if still {
-            0.5
+    let done = live.phase == LivePhase::Done;
+    draw_mic(f, if done { theme::ok() } else { red() })?;
+    if !done {
+        // The newest level in the middle bar, older ones rippling outwards; at rest the bars keep their sample heights.
+        let [now, older, oldest] = live.levels;
+        let Color(r, g, b, _) = red();
+        let bar_ink = if transcribing {
+            let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
+            let pulse = if still {
+                0.5
+            } else {
+                phase.sin().mul_add(0.5, 0.5)
+            };
+            Color(r, g, b, (255.0 * pulse.mul_add(0.45, 0.35)) as u8)
         } else {
-            phase.sin().mul_add(0.5, 0.5)
+            red()
         };
-        Color(r, g, b, (255.0 * pulse.mul_add(0.45, 0.35)) as u8)
-    } else {
-        red()
-    };
-    for ((x, tall), level) in BARS.into_iter().zip([oldest, older, now, older, oldest]) {
-        let height = if still || transcribing {
-            tall
-        } else {
-            (tall - BAR_WIDTH).mul_add(level.clamp(0.0, 1.0), BAR_WIDTH)
-        };
-        f.fill_rect(
-            (x - BAR_WIDTH / 2.0, row - height / 2.0, BAR_WIDTH, height),
-            BAR_WIDTH / 2.0,
-            bar_ink,
-        )?;
+        for ((x, tall), level) in BARS.into_iter().zip([oldest, older, now, older, oldest]) {
+            let height = if still || transcribing {
+                tall
+            } else {
+                (tall - BAR_WIDTH).mul_add(level.clamp(0.0, 1.0), BAR_WIDTH)
+            };
+            f.fill_rect(
+                (x - BAR_WIDTH / 2.0, row - height / 2.0, BAR_WIDTH, height),
+                BAR_WIDTH / 2.0,
+                bar_ink,
+            )?;
+        }
     }
     let room = f.width - CROSS_RIGHT_INSET - CROSS_DISC_RADIUS - TEXT_GAP - VOICE_TIME_LEFT;
-    let words = if !live.partial.is_empty() {
+    let words = if done || !live.partial.is_empty() {
         f.tail(&live.partial, room)
     } else if transcribing {
         i18n::tr("speech.transcribing")
@@ -298,15 +316,25 @@ fn draw_voice(f: &Frame<'_>, live: &Live, still: bool) -> Result<()> {
     let cross = (f.width - CROSS_RIGHT_INSET, row);
     f.disc(cross, CROSS_DISC_RADIUS, disc())?;
     draw_cross(f, cross)?;
-    f.disc((f.width - DISC_RIGHT_INSET, row), DISC_RADIUS, disc())?;
-    f.square((f.width - DISC_RIGHT_INSET, row), red())
+    let right = (f.width - DISC_RIGHT_INSET, row);
+    f.disc(right, DISC_RADIUS, disc())?;
+    if done {
+        let (glyph, color) = if live.copied {
+            (CHECK_GLYPH, theme::ok())
+        } else {
+            (COPY_GLYPH, theme::ink())
+        };
+        f.icon(glyph, right, 13.0, color)
+    } else {
+        f.square(right, red())
+    }
 }
 
 /// The microphone outline: a capsule, its stand arc and the stem.
-fn draw_mic(f: &Frame<'_>) -> Result<()> {
+fn draw_mic(f: &Frame<'_>, ink: Color) -> Result<()> {
     let (left, top, width, height) = MIC_CAPSULE;
     let (px_left, px_top) = f.at((left, top));
-    let stroke = (STROKE * f.scale, red());
+    let stroke = (STROKE * f.scale, ink);
     stroke_rounded_rect(
         f.cx,
         (px_left, px_top, width * f.scale, height * f.scale),
@@ -321,11 +349,11 @@ fn draw_mic(f: &Frame<'_>) -> Result<()> {
         )
     };
     for i in 1..=8 {
-        f.line((arc(i - 1), arc(i)), (STROKE, red()))?;
+        f.line((arc(i - 1), arc(i)), (STROKE, ink))?;
     }
     f.line(
         ((MIC_X, MIC_ARC_Y + MIC_ARC_R), (MIC_X, MIC_STEM_END)),
-        (STROKE, red()),
+        (STROKE, ink),
     )
 }
 

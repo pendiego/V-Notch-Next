@@ -101,7 +101,6 @@ pub extern "system" fn vn_netprivacy_allows_v2(
                 canvas_consent_accepted: raw.canvas_consent_accepted != 0,
                 allow_online_weather: raw.allow_online_weather != 0,
                 allow_online_ai: raw.allow_online_ai != 0,
-                enable_currency_conversion: raw.enable_currency_conversion != 0,
             },
         );
         // SAFETY: `write_u8_flag` validates non-null `out_allowed`.

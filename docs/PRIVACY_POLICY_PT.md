@@ -52,7 +52,6 @@ O V-Notch Next usa seu próprio cliente HTTP (TLS SChannel do Windows, respeitan
 | `open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co` | Spotify Canvas: o vídeo curto em loop mostrado atrás da letra (seção 5) | Pedido de token anônimo como nas letras do Spotify; título, artista e duração para achar a faixa no Spotify (o Musixmatch é consultado quando a busca do Spotify não acha nada); o URI da faixa para pedir o Canvas; depois o download simples do vídeo | **Desativado**; ao ativar aparece um aviso que você precisa aceitar. Só com a página Mídia aberta, o Spotify tocando e as letras do Spotify ativadas | Spotify Canvas (Configurações → Avançado ou Privacidade), letras do Spotify, letras online, modo somente local |
 | `i.ytimg.com`, `www.youtube.com/results`, o `/favicon.ico` do site da aba ativa do navegador | Capa de faixas do navegador/YouTube: a miniatura do YouTube tem prioridade quando o ID do vídeo é conhecido; caso contrário, o favicon do site substitui o ícone do navegador (ou capa ausente) | O ID do vídeo; se desconhecido, o título da faixa (e o artista) como consulta de busca no YouTube; o host do site | **Ativado** | `enable_online_artwork_lookup` (sem linha em Configurações; edite `settings.json`), modo somente local |
 | Hosts que você informa (`https://`, `webcal://`, `http://`) | Aba Calendário: feeds iCal | `GET` com `If-None-Match` / `If-Modified-Since`; a própria URL do feed | Nenhum feed configurado | Fontes do calendário. **Não é bloqueado pelo modo somente local.** |
-| `huggingface.co` (+ CDNs `*.huggingface.co`, `*.hf.co`) | Download de modelo de tradução | `GET` com `Range`; nenhum texto seu | Nada é baixado | Você pressiona Baixar; modo somente local |
 | LAN: multicast `224.0.0.167:53317`, todos os endereços da sua /24 local na porta 53317, IP e porta do celular | LocalSend (envio para celulares) | Veja a seção 7 | Desativado | `clipboard_localsend`. **Não é bloqueado pelo modo somente local.** |
 | Somente `127.0.0.1` | Servidor de hooks de agentes de programação; cliente WebSocket do OBS | Veja as seções 6 e 8 | Desativado | `agents_status` / `agents_ask`; `pill_status_obs`. **Não é bloqueado pelo modo somente local.** |
 | Seu navegador padrão | Links em que você clica (páginas de modelos do Hugging Face, páginas de uso dos provedores, página do projeto, busca na web do Spotlight) | O navegador, e não o V-Notch Next, contata o site. Na busca na web do Spotlight, o texto digitado é colocado na URL de busca (padrão `https://www.google.com/search?q=%s`). | Somente ao clicar | O modo somente local impede o V-Notch Next de abrir URLs |
@@ -108,9 +107,6 @@ Aplicativos instalados (Menu Iniciar e pasta de aplicativos do shell), arquivos 
 ### 3.15 Agentes de programação
 Quando a página Agentes é exibida ou o **status dos agentes** está ativado, o V-Notch Next conta processos chamados `codex`, `claude`, `agy` e `omp` a cada 2 segundos e lê os primeiros 4 KiB e os últimos 16 KiB do arquivo de sessão mais recente (`*.jsonl`) em `~/.claude/projects`, `~/.codex/sessions` e `~/.omp/agent/sessions` para obter o nome de um projeto. Apenas na memória. Veja também a seção 6.
 
-### 3.16 Entrada de tradução
-A janela de Tradução preenche previamente com o **texto atual da área de transferência** quando você a abre, ou usa o texto que você digitar. A tradução é executada localmente com um modelo que você baixou. O texto não é armazenado nem enviado a lugar nenhum; os resultados ficam em cache na memória por 30 minutos (até 128 entradas).
-
 ### 3.17 Identidade do sistema
 O nome do computador é usado como o nome do seu dispositivo no LocalSend (seção 7). Variáveis de ambiente como `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `CLAUDE_CONFIG_DIR` são lidas para localizar arquivos e programas. O SID do seu usuário do Windows é usado para nomear o bloqueio de instância única. As notas e os lembretes que você digita são mantidos localmente (seção 4).
 
@@ -134,7 +130,6 @@ As configurações ficam em `%APPDATA%\V-Notch`; todo o resto fica em `%LOCALAPP
 | Cores capturadas | Últimas 12 cores escolhidas | – |
 | Capturas de tela | Na sua pasta Imagens (ou em uma pasta que você escolheu) | Gerenciadas por você. |
 | Certificado do LocalSend | `localsend-client.pfx`: autoassinado, identifica este PC para os celulares; a senha é o texto fixo `vnotch` (não é um segredo) | Criado uma vez no primeiro uso do LocalSend executando o PowerShell `New-SelfSignedCertificate`; a entrada temporária no repositório do Windows é removida depois. |
-| Modelos de tradução | `translation-models\`: arquivos que você baixou | Exclua em Configurações ou pela pasta. |
 | Cache do Spotify Canvas (`%APPDATA%\V-Notch\canvas_cache`) | Vídeos de Canvas baixados (`.mp4`), com nome derivado de um hash da URL | No máximo 8 arquivos e 64 MiB; arquivos com mais de 12 h são apagados. "Limpar cache" nas Configurações os apaga. |
 | Arquivos da ponte do Claude | `ai-usage\claude.json`: apenas porcentagens de uso observadas e horários de redefinição. `claude-statusline-chain.json`: seu comando anterior de linha de status do Claude. | Veja a seção 6. |
 | Endpoint dos agentes | `agents-endpoint.json`: porta de loopback, token por execução, ID do processo | Reescrito a cada inicialização. |
@@ -191,7 +186,7 @@ Essas conexões não saem do seu PC.
 
 ## 9. Modo somente local
 
-O **modo somente local** (padrão desativado) bloqueia: clima, verificação de atualização e changelog, download do instalador, consulta de uso de IA, busca de capas, letras e legendas, downloads de modelos de tradução e a abertura de URLs pelo aplicativo. Se o `settings.json` não puder ser lido, o V-Notch Next inicia com o modo somente local ativado.
+O **modo somente local** (padrão desativado) bloqueia: clima, verificação de atualização e changelog, download do instalador, consulta de uso de IA, busca de capas, letras e legendas e a abertura de URLs pelo aplicativo. Se o `settings.json` não puder ser lido, o V-Notch Next inicia com o modo somente local ativado.
 
 Ele **não** bloqueia: os feeds iCal do calendário que você configurou, o LocalSend (descoberta na rede e envio), as conexões de loopback do OBS e dos agentes de programação, e programas que você já instalou e que funcionam por conta própria (por exemplo, hooks dentro do Claude Code ou do Codex). Desative esses recursos individualmente se precisar de uma configuração totalmente offline.
 
@@ -199,8 +194,7 @@ Ele **não** bloqueia: os feeds iCal do calendário que você configurou, o Loca
 
 ## 10. Downloads opcionais e termos de terceiros
 
-- **Modelos de tradução.** Quando você pressiona Baixar, os modelos são obtidos do Hugging Face (`huggingface.co` e suas CDNs) com verificação de checksum. O modelo padrão é o SMaLL-100 INT8 (cerca de 344 MB); o catálogo também lista outros modelos abertos publicados por terceiros no Hugging Face. Cada modelo vem sob a **sua própria licença e termos** (por exemplo, Apache-2.0, Gemma ou outros termos personalizados), que você deve ler e aceitar; o V-Notch Next não os sublicencia. A tradução então é executada localmente.
-- **Bibliotecas de runtime opcionais.** O recorte inteligente de capas usa o ONNX Runtime e um modelo de detecção de objetos, e alguns modelos de tradução usam bibliotecas de runtime adicionais. O V-Notch Next não baixa nem distribui esses arquivos. Se você os colocar ao lado do aplicativo, o V-Notch Next os carrega; as licenças deles são as de seus editores.
+- **Bibliotecas de runtime opcionais.** O recorte inteligente de capas usa o ONNX Runtime e um modelo de detecção de objetos. O V-Notch Next não baixa nem distribui esses arquivos. Se você os colocar ao lado do aplicativo, o V-Notch Next os carrega; as licenças deles são as de seus editores.
 - **Atualizações.** Os instaladores são baixados do GitHub Releases e só são aceitos se o tamanho e o SHA-256 corresponderem a um manifesto assinado com a chave do projeto embutida no aplicativo. Depois que você confirma, o aplicativo é encerrado e executa o instalador.
 
 ---
@@ -217,8 +211,8 @@ Ele **não** bloqueia: os feeds iCal do calendário que você configurou, o Loca
 ## 12. Seus controles, exclusão e desinstalação
 
 - **Configurações → Privacidade:** modo somente local, letras online, IA online, legendas, clima, indicadores de privacidade, inspeção de URL do navegador, limpar log. **Configurações → Atualização:** verificação automática de atualização. Outras chaves estão na página de configurações de cada recurso (tipos e exclusões da área de transferência, LocalSend, fontes do calendário, agentes, OBS e assim por diante).
-- **Excluir dados:** use "Limpar log" e "Limpar cache" em Configurações; exclua itens da área de transferência na página da área de transferência; exclua arquivos em `%APPDATA%\V-Notch` e `%LOCALAPPDATA%\V-Notch` para todo o resto (configurações, notas, lembretes, cache do calendário, uso do Spotlight, certificado, modelos de tradução).
-- **Desinstalar:** o desinstalador remove os arquivos instalados, atalhos, as entradas de registro de inicialização automática e de desinstalação, as pastas `%APPDATA%\V-Notch` e `%LOCALAPPDATA%\V-Notch` inteiras (configurações, backups, histórico da área de transferência, notas, lembretes, caches, logs, certificado, modelos baixados), os arquivos temporários do instalador e a entrada da ponte da linha de status do Claude. Ele não exclui capturas de tela (estão na sua pasta Imagens) nem as entradas de hook adicionadas ao `hooks.json` do Codex e ao `settings.json` do Claude Code: use "Remover" em Configurações antes de desinstalar.
+- **Excluir dados:** use "Limpar log" e "Limpar cache" em Configurações; exclua itens da área de transferência na página da área de transferência; exclua arquivos em `%APPDATA%\V-Notch` e `%LOCALAPPDATA%\V-Notch` para todo o resto (configurações, notas, lembretes, cache do calendário, uso do Spotlight, certificado).
+- **Desinstalar:** o desinstalador remove os arquivos instalados, atalhos, as entradas de registro de inicialização automática e de desinstalação, a pasta `%APPDATA%\V-Notch` e a pasta `%LOCALAPPDATA%\V-Notch`, exceto a subpasta `speech\` quando a caixa de manter fica marcada (configurações, backups, histórico da área de transferência, notas, lembretes, caches, logs, certificado, modelos de digitação por voz baixados quando não mantidos), os arquivos temporários do instalador e a entrada da ponte da linha de status do Claude. Ele mantém a pasta `speech\` com os modelos de digitação por voz baixados, a menos que você desmarque a caixa "Manter os modelos de digitação por voz baixados"; a desinstalação silenciosa também os mantém. Ele não exclui capturas de tela (estão na sua pasta Imagens) nem as entradas de hook adicionadas ao `hooks.json` do Codex e ao `settings.json` do Claude Code: use "Remover" em Configurações antes de desinstalar.
 - **A inicialização automática vem ativada por padrão** após a instalação; desative em Configurações.
 
 ---

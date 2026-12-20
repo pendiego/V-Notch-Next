@@ -25,7 +25,6 @@ mod slint;
 mod speech_page;
 mod store;
 mod textbuf;
-mod translation_page;
 mod ui;
 mod value;
 #[cfg(windows)]

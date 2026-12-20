@@ -3,7 +3,7 @@
 **Effective date:** December 20, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
-**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.2 and later changes). The open-source licenses named below always prevail over this document.
+**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.3 and later changes). The open-source licenses named below always prevail over this document.
 
 > **Important:** V-Notch Next is an independent, free and open-source project. It is not a paid or hosted service. This document does not change Apache-2.0 or any third-party license, does not remove rights that the law gives you and cannot be waived, does not give you any right to third-party content, and does not give you permission from any online service. It does not promise protection against any legal claim.
 
@@ -45,7 +45,7 @@ Some features connect directly from your device to services that other parties o
 - Spotify web endpoints, to find the Spotify track that matches the song for the AMLL TTML DB lyrics lookup.
 - Spotify Canvas endpoints (`open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co`), when Spotify Canvas is explicitly enabled, to fetch looping Canvas videos behind lyrics.
 - YouTube, for subtitles (through its Innertube player interface) and for cover art of browser tracks (thumbnail images and a search results page).
-- Hugging Face, to download the translation models or Whisper speech models that you choose.
+- Hugging Face, to download the Whisper speech models that you choose.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) or GitHub, to download the local voice-typing engine when you confirm installation in Settings.
 - iCal calendar feeds at the addresses that you enter.
 
@@ -55,7 +55,7 @@ Some features connect directly from your device to services that other parties o
 
 **Media and retrieved content.** Song metadata, lyrics, subtitles and cover art belong to their owners. Showing them in the app does not give you permission to copy, redistribute, change, commercially use or publicly perform them beyond what the owners and the law allow. Neither these Terms nor the open-source license authorize unlawful access to an account, the circumvention of security measures or copyright infringement. This does not reduce any lawful right of interoperability.
 
-**Translation and speech models and engines.** When you press download or install, the app fetches translation models from Hugging Face, or voice-typing engines and Whisper models from OpenVINO, NuGet, GitHub and Hugging Face. Each engine and model has its own license and use conditions, set by its authors; read them before you use them. Those files are not part of the project and are not licensed by it.
+**Speech models and engines.** When you press download or install, the app fetches voice-typing engines and Whisper models from OpenVINO, NuGet, GitHub and Hugging Face. Each engine and model has its own license and use conditions, set by its authors; read them before you use them. Those files are not part of the project and are not licensed by it. A model file that you choose yourself is your responsibility, including its licence.
 
 **Calendar feeds.** You are responsible for the feed addresses that you add and for the right to read those calendars. Treat a feed address like a password.
 

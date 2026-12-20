@@ -14,13 +14,11 @@ pub use arbiter::{
 };
 pub use geometry::{
     COMPACT_NO_WIDGET_EXPANDED_WIDTH, CenteredBoundsRequest, DEFAULT_EXPANDED_WIDTH,
-    DragPositionRequest, ExpandedWidthFlags, NotchGeometry, NotchGeometryRequest, NotchPosition,
+    ExpandedWidthFlags, NotchGeometry, NotchGeometryRequest, NotchPosition,
     PointI32, RectI32, RoundedRegionRequest, RoundedWindowRegion, ScreenPosition,
-    ScreenPositionRequest, ShellVisibilityFlags, TranslationClampRequest,
-    calc_rounded_window_region, calc_scaled_pixels, calculate_centered_bounds,
-    clamp_translation_placement, compute_expanded_width, compute_notch_geometry,
-    compute_screen_position, compute_translation_drag_position, compute_translation_popup_limits,
-    compute_translation_viewport_height, is_effectively_notch_visible,
+    ScreenPositionRequest, ShellVisibilityFlags, calc_rounded_window_region, calc_scaled_pixels, calculate_centered_bounds,
+    compute_expanded_width, compute_notch_geometry,
+    compute_screen_position, is_effectively_notch_visible,
     notch_position_ratio_from_anchor, round_to_i32_ties_even,
 };
 pub use input_policies::{

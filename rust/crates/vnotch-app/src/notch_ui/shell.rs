@@ -252,12 +252,20 @@ impl Shell {
         bridge.set_ear_right(icon_data::EAR_RIGHT.into());
         let request = frames.clone();
         bridge.on_dictation_stop(move || {
-            crate::speech::stop();
+            if crate::speech::transcript_done() {
+                crate::speech::copy_transcript();
+            } else {
+                crate::speech::stop();
+            }
             request.request();
         });
         let request = frames.clone();
         bridge.on_dictation_cancel(move || {
-            crate::speech::cancel();
+            if crate::speech::transcript_done() {
+                crate::speech::dismiss_transcript();
+            } else {
+                crate::speech::cancel();
+            }
             request.request();
         });
         self.overlays.bind(ui, frames);
@@ -1371,12 +1379,15 @@ fn push_dictation(bridge: &NotchBridge<'_>, content: bool, still: bool) -> Wake 
     let strip = dictation::strip(&live, still);
     bridge.set_dictating(true);
     bridge.set_dictation_busy(strip.busy);
+    bridge.set_dictation_done(strip.done);
+    bridge.set_dictation_copied(strip.copied);
     bridge.set_dictation_text(strip.text.into());
     bridge.set_dictation_pulse(strip.opacity);
     bridge.set_dictation_l0(strip.levels[0]);
     bridge.set_dictation_l1(strip.levels[1]);
     bridge.set_dictation_l2(strip.levels[2]);
-    Wake::After(Duration::from_millis(if still { 100 } else { 33 }))
+    let slow = still || strip.done;
+    Wake::After(Duration::from_millis(if slow { 100 } else { 33 }))
 }
 
 /// Pushes the glass skin's look to the notch body, or switches the skin off.

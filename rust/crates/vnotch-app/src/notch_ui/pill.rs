@@ -442,9 +442,8 @@ impl PillModel {
         self.bounce.replace(false)
     }
 
-    /// Whether dictation, the music or a timer keeps the pill from idling away (`autohide`).
     pub(crate) fn keeps_awake(&self) -> bool {
-        self.media_playing() || timer_text().is_some() || speech::is_live() || self.send().is_some()
+        self.media_playing() || timer_text().is_some() || speech::is_showing() || self.send().is_some()
     }
 
     /// Whether `(x, y)` (pill DIPs) is on the compact artwork while the music pill shows.
@@ -463,7 +462,7 @@ impl PillModel {
             return sample;
         }
         if let Some(kind) = early_content(
-            speech::is_live(),
+            speech::is_showing(),
             self.bluetooth.borrow().is_visible() || self.sensors.glance_visible(),
         ) {
             return kind;
@@ -711,7 +710,7 @@ impl PillModel {
             || self.content() == PillContent::Garland
             || self.pet_gaze_live(input)
             || self.send_moving(input, now_ms)
-            || (speech::is_live() && !self.voice_still(input))
+            || (speech::is_showing() && !speech::transcript_done() && !self.voice_still(input))
         {
             wake = wake.min(Wake::After(Duration::from_millis(33)));
         }

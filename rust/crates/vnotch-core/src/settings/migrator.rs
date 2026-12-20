@@ -272,6 +272,7 @@ fn apply_migration_step(root: &mut Map<String, Value>, version: i32) {
         13 => migrate_v13(root),
         14 => migrate_v14(root),
         15 => migrate_v15(root),
+        16 => migrate_v16(root),
         _ => {}
     }
 }
@@ -366,6 +367,38 @@ fn migrate_v15(root: &mut Map<String, Value>) {
         root.remove(key);
     }
     root.insert("ClipboardCaptureMode".to_owned(), json!(mode));
+}
+
+/// V16 -> V17: Live translation was removed; its settings go.
+fn migrate_v16(root: &mut Map<String, Value>) {
+    for key in [
+        "TranslationModelId",
+        "EnableLiveTranslation",
+        "TranslationIgnoreFullscreen",
+        "TranslationExcludedApps",
+        "AutoLiveTranslation",
+        "FormatTranslationText",
+        "EnableTranslationHumanizer",
+        "TranslationSourceLanguage",
+        "TranslationTargetLanguage",
+        "EnableCurrencyConversion",
+        "TranslationTargetCurrency",
+        "TranslationModelIdleMinutes",
+        "TranslationCacheMinutes",
+        "TranslationCacheEntries",
+        "TranslationGpuLayers",
+        "TranslationThreads",
+        "TranslationBatchThreads",
+        "TranslationContextSize",
+        "TranslationBatchSize",
+        "TranslationOutputTokens",
+        "TranslationTemperaturePercent",
+        "TranslationTopPPercent",
+        "TranslationTopK",
+        "TranslationTimeoutSeconds",
+    ] {
+        root.remove(key);
+    }
 }
 
 fn protect_plaintext_secrets(

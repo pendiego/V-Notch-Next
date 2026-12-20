@@ -1,5 +1,6 @@
-//! What the folded pill shows while voice typing runs: the phase, the elapsed time, the microphone level and, on a
-//! fast engine, the live partial transcript. Written by the speech session thread, read by the pill each frame.
+//! What the folded pill shows for a voice-typing dictation: while it runs, the phase, elapsed time, microphone level
+//! and, on a fast engine, the live partial transcript; after it ends, the finished transcript with its Copy button.
+//! Written by the speech session thread, read by the pill each frame.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -8,7 +9,14 @@ use std::time::{Duration, Instant};
 pub enum LivePhase {
     Listening,
     Transcribing,
+    /// The transcript is ready and the notch shows its Copy button for a few seconds.
+    Done,
 }
+
+/// How long the Copy button stays after a dictation ends.
+const DONE_FOR: Duration = Duration::from_secs(6);
+/// How long the copied check stays after the user copies.
+const COPIED_FOR: Duration = Duration::from_millis(1_500);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Live {
@@ -18,6 +26,8 @@ pub struct Live {
     pub levels: [f32; 3],
     /// What was recognised so far; empty when the engine is too slow for partials.
     pub partial: String,
+    /// In the `Done` phase: the transcript is already on the clipboard.
+    pub copied: bool,
 }
 
 struct State {
@@ -25,6 +35,9 @@ struct State {
     started: Instant,
     levels: [f32; 3],
     partial: String,
+    copied: bool,
+    /// When a `Done` state expires.
+    until: Option<Instant>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -33,20 +46,45 @@ fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Drops a `Done` state whose time is up, so the pill and strip go away by themselves.
+fn prune(state: &mut Option<State>, now: Instant) {
+    if state
+        .as_ref()
+        .is_some_and(|s| s.until.is_some_and(|until| until <= now))
+    {
+        *state = None;
+    }
+}
+
 #[must_use]
 pub fn live() -> Option<Live> {
-    state().as_ref().map(|s| Live {
+    let mut guard = state();
+    prune(&mut guard, Instant::now());
+    guard.as_ref().map(|s| Live {
         phase: s.phase,
         elapsed: s.started.elapsed(),
         levels: s.levels,
         partial: s.partial.clone(),
+        copied: s.copied,
     })
 }
 
-/// Whether a dictation runs (cheaper than [`live`]).
 #[must_use]
-pub fn is_live() -> bool {
-    state().is_some()
+pub fn is_showing() -> bool {
+    let mut guard = state();
+    prune(&mut guard, Instant::now());
+    guard.is_some()
+}
+
+/// The finished transcript while the `Done` state is showing.
+#[must_use]
+pub fn transcript() -> Option<String> {
+    let mut guard = state();
+    prune(&mut guard, Instant::now());
+    guard
+        .as_ref()
+        .filter(|s| s.phase == LivePhase::Done)
+        .map(|s| s.partial.clone())
 }
 
 #[cfg(windows)]
@@ -56,6 +94,8 @@ pub(super) fn begin() {
         started: Instant::now(),
         levels: [0.0; 3],
         partial: String::new(),
+        copied: false,
+        until: None,
     });
 }
 
@@ -80,6 +120,32 @@ pub(super) fn transcribing() {
 #[cfg(windows)]
 pub(super) fn end() {
     *state() = None;
+}
+
+/// Shows the finished transcript with its Copy button for a few seconds.
+#[cfg(windows)]
+pub(super) fn done(text: String, copied: bool) {
+    *state() = Some(State {
+        phase: LivePhase::Done,
+        started: Instant::now(),
+        levels: [0.0; 3],
+        partial: text,
+        copied,
+        until: Some(Instant::now() + DONE_FOR),
+    });
+}
+
+/// Turns the Copy button into a check and keeps it up at least [`COPIED_FOR`] longer.
+#[cfg(windows)]
+pub(super) fn mark_copied() {
+    let now = Instant::now();
+    if let Some(s) = state().as_mut()
+        && s.phase == LivePhase::Done
+    {
+        s.copied = true;
+        let until = s.until.unwrap_or(now).max(now + COPIED_FOR);
+        s.until = Some(until);
+    }
 }
 
 /// Each update a level keeps at least this fraction of the previous one, so the bars sink smoothly.
@@ -130,5 +196,32 @@ impl Meter {
             self.pushed = Instant::now();
         }
         [self.level, self.history[0], self.history[1]]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn done_state(until: Instant) -> Option<State> {
+        Some(State {
+            phase: LivePhase::Done,
+            started: Instant::now(),
+            levels: [0.0; 3],
+            partial: "hello".to_owned(),
+            copied: false,
+            until: Some(until),
+        })
+    }
+
+    #[test]
+    fn done_state_expires_at_its_until_time() {
+        let until = Instant::now() + DONE_FOR;
+        let mut early = done_state(until);
+        prune(&mut early, Instant::now());
+        assert!(early.is_some());
+        let mut late = done_state(until);
+        prune(&mut late, until + Duration::from_millis(1));
+        assert!(late.is_none());
     }
 }

@@ -13,16 +13,18 @@ const PULSE_SECS: f32 = 1.2;
 /// The most characters of a live transcript pushed to the strip: only its tail can fit.
 const TAIL_CHARS: usize = 80;
 
-/// The snapshot fixture: `0` none, else the variant's index + 1 (see [`set_fixture`]).
+/// The snapshot fixture: `0` none, else the variant's code (see [`set_fixture`]).
 static FIXTURE: AtomicU8 = AtomicU8::new(0);
 
 /// Forces a fake dictation for the offscreen snapshot (`VNOTCH_DICTATION`): `time` (listening, no partial),
-/// `transcribing`, or anything else non-empty for listening with a partial. `None` or empty leaves the real state.
+/// `transcribing`, `done` (finished transcript with its Copy button), or anything else non-empty for listening
+/// with a partial. `None` or empty leaves the real state.
 pub(crate) fn set_fixture(variant: Option<&str>) {
     let value = match variant {
         None | Some("") => 0,
         Some("time") => 2,
         Some("transcribing") => 3,
+        Some("done") => 4,
         Some(_) => 1,
     };
     FIXTURE.store(value, Ordering::Relaxed);
@@ -35,10 +37,10 @@ pub(crate) fn current() -> Option<Live> {
         return speech::live();
     }
     Some(Live {
-        phase: if variant == 3 {
-            LivePhase::Transcribing
-        } else {
-            LivePhase::Listening
+        phase: match variant {
+            3 => LivePhase::Transcribing,
+            4 => LivePhase::Done,
+            _ => LivePhase::Listening,
         },
         elapsed: Duration::from_secs(7),
         levels: [0.85, 0.55, 0.3],
@@ -47,6 +49,7 @@ pub(crate) fn current() -> Option<Live> {
         } else {
             "ask not what your country can do for you".to_owned()
         },
+        copied: false,
     })
 }
 
@@ -59,19 +62,26 @@ pub(crate) struct Strip {
     pub opacity: f32,
     /// The transcript's tail, or the state, or the elapsed time.
     pub text: String,
+    /// The finished transcript shows with its Copy button.
+    pub done: bool,
+    /// The finished transcript is already on the clipboard: show the check.
+    pub copied: bool,
 }
 
 /// The strip for `live`. `still` keeps the bars at rest (reduced motion, battery saver).
 pub(crate) fn strip(live: &Live, still: bool) -> Strip {
     let busy = live.phase == LivePhase::Transcribing;
-    let resting = still || busy;
+    let done = live.phase == LivePhase::Done;
+    let resting = still || busy || done;
     let opacity = if busy && !still {
         let phase = live.elapsed.as_secs_f32() / PULSE_SECS * std::f32::consts::TAU;
         phase.sin().mul_add(0.5, 0.5).mul_add(0.45, 0.35)
     } else {
         1.0
     };
-    let text = if live.partial.is_empty() {
+    let text = if done {
+        tail(&live.partial)
+    } else if live.partial.is_empty() {
         if busy {
             i18n::tr("speech.transcribing")
         } else {
@@ -85,6 +95,8 @@ pub(crate) fn strip(live: &Live, still: bool) -> Strip {
         levels: if resting { [1.0; 3] } else { live.levels },
         opacity,
         text,
+        done,
+        copied: live.copied,
     }
 }
 

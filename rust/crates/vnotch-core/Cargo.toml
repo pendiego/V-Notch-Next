@@ -33,7 +33,6 @@ zeroize.workspace = true
 crossbeam-channel.workspace = true
 jiff.workspace = true
 parking_lot.workspace = true
-whatlang.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

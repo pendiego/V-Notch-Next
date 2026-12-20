@@ -3,17 +3,16 @@
 
 use serde_json::Value;
 use vnotch_core::platform::{
-    CenteredBoundsRequest, CompactPillArbiter, CompactPillSlot, DragPositionRequest,
+    CenteredBoundsRequest, CompactPillArbiter, CompactPillSlot,
     DragReleaseInput, DragStepInput, ExpandedWidthFlags, GestureEndInput, GestureMoveInput,
     NavTabTokenSlice, NotchGeometryRequest, NotchPosition, NotificationDragState, PointI32,
     RectI32, RoundedRegionRequest, ScreenPositionRequest, ShellVisibilityFlags, TopEdgeZoneInput,
-    TranslationClampRequest, VolumeWheelState, calc_rounded_window_region,
+    VolumeWheelState, calc_rounded_window_region,
     calculate_centered_bounds, calculate_neighbor_offset, calculate_target_slot_hysteresis,
     can_probe_local_filesystem_path, can_probe_local_filesystem_path_u16,
-    clamp_translation_placement, classify_file_icon_extension, classify_file_icon_extension_u16,
+    classify_file_icon_extension, classify_file_icon_extension_u16,
     compute_expanded_width, compute_file_icon_evict_count, compute_notch_geometry,
-    compute_screen_position, compute_translation_drag_position, compute_translation_popup_limits,
-    compute_translation_viewport_height, compute_zorder_burst_delays,
+    compute_screen_position, compute_zorder_burst_delays,
     eval_notification_drag_release, evaluate_gesture_end, evaluate_gesture_move,
     greeting_uses_english_handwriting, greeting_uses_vietnamese, greeting_uses_vietnamese_u16,
     is_blocked_window_class, is_blocked_window_class_u16, is_effectively_notch_visible,
@@ -104,21 +103,6 @@ fn verify_screen_and_clamp(doc: &Value) -> TestResult {
         assert_near(pos.y, jf64(item, "expectedY")?, 1e-12, "screenGeo.y");
         assert_eq!(pos.is_finite, jbool(item, "expectedFinite")?);
     }
-    for item in jarr(doc, "translationClampPlacement")? {
-        let (x, y) = clamp_translation_placement(TranslationClampRequest {
-            sel_left: jf64(item, "selLeft")?,
-            sel_top: jf64(item, "selTop")?,
-            sel_bottom: jf64(item, "selBottom")?,
-            work_left: jf64(item, "workLeft")?,
-            work_top: jf64(item, "workTop")?,
-            work_right: jf64(item, "workRight")?,
-            work_bottom: jf64(item, "workBottom")?,
-            width: jf64(item, "width")?,
-            height: jf64(item, "height")?,
-        });
-        assert_near(x, jf64(item, "expectedX")?, 1e-12, "clamp.x");
-        assert_near(y, jf64(item, "expectedY")?, 1e-12, "clamp.y");
-    }
     Ok(())
 }
 
@@ -137,42 +121,10 @@ fn verify_region_and_popup_math(doc: &Value) -> TestResult {
         assert_eq!(r.bottom, ji32(item, "bottom")?);
         assert_eq!(r.corner_diameter, ji32(item, "cornerDiameter")?);
     }
-    for item in jarr(doc, "translationPopupLimits")? {
-        let (max_h, panel_max_h) =
-            compute_translation_popup_limits(jf64(item, "workHeight")?, jf64(item, "dpiScaleY")?)?;
-        assert_near(max_h, jf64(item, "maxHeight")?, 1e-12, "maxHeight");
-        assert_near(
-            panel_max_h,
-            jf64(item, "panelMaxHeight")?,
-            1e-12,
-            "panelMax",
-        );
-    }
     Ok(())
 }
 
 fn verify_viewport_and_drag_math(doc: &Value) -> TestResult {
-    for item in jarr(doc, "translationViewportHeight")? {
-        let (h, changed) = compute_translation_viewport_height(
-            jf64(item, "panelMaxHeight")?,
-            jf64(item, "chromeHeight")?,
-            jf64(item, "currentMaxHeight")?,
-        )?;
-        assert_near(h, jf64(item, "expectedHeight")?, 1e-12, "vpHeight");
-        assert_eq!(changed, jbool(item, "expectedChanged")?);
-    }
-    for item in jarr(doc, "translationDragPosition")? {
-        let (dx, dy) = compute_translation_drag_position(DragPositionRequest {
-            origin_x: jf64(item, "originX")?,
-            origin_y: jf64(item, "originY")?,
-            start_x: jf64(item, "startX")?,
-            start_y: jf64(item, "startY")?,
-            screen_x: jf64(item, "screenX")?,
-            screen_y: jf64(item, "screenY")?,
-        })?;
-        assert_eq!(dx, ji32(item, "expectedX")?);
-        assert_eq!(dy, ji32(item, "expectedY")?);
-    }
     Ok(())
 }
 

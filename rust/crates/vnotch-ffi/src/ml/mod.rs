@@ -1,24 +1,18 @@
-//! Dynamic ML runtime loaders: ONNX Runtime + DirectML (`ort_api`, `ort_dml`)
-//! and optional native translation runtimes (`ct2_lite`, `llama_qwen`).
-//!
-//! Neither `VNotch.Translation.dll` (`ct2_lite`) nor `llama.dll` (`llama_qwen`) is
-//! statically linked into `vnotch_rust.dll`, avoiding build-time C++/SDK dependencies
-//! and mapping absent runtimes cleanly to `TranslationError::RuntimeMissing`.
+//! Dynamic ML runtime loaders: ONNX Runtime + DirectML (`ort_api`, `ort_dml`), loaded at runtime
+//! so a missing DLL maps to a clean error instead of a build-time dependency.
 
 #![allow(
     clippy::missing_errors_doc,
-    reason = "Runtime loaders map all missing-DLL and loader failures to VnCoreError::Translation(RuntimeMissing)"
+    reason = "Runtime loaders map all missing-DLL and loader failures to VnCoreError::Failure"
 )]
 
-pub mod ct2_lite;
-pub mod llama_qwen;
 pub mod ort_api;
 pub mod ort_dml;
 
 use std::ffi::CStr;
 use std::path::PathBuf;
 
-use vnotch_core::{TranslationError, VnCoreError};
+use vnotch_core::VnCoreError;
 use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -27,7 +21,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 
 pub(crate) fn runtime_missing(detail: impl Into<String>) -> VnCoreError {
-    VnCoreError::Translation(TranslationError::RuntimeMissing(detail.into()))
+    VnCoreError::Failure(detail.into())
 }
 
 /// Converts a UTF-8 string into a null-terminated UTF-16 buffer for Win32 APIs.

@@ -893,7 +893,7 @@ fn matches_acronym_initials(source_words: &[&str], qw: PreparedQueryWord<'_>) ->
     })
 }
 
-const SYNONYM_GROUPS: [&[&str]; 12] = [
+const SYNONYM_GROUPS: [&[&str]; 11] = [
     &[
         "hotkey", "shortcut", "keybind", "phim", "tat", "alt", "space",
     ],
@@ -956,15 +956,6 @@ const SYNONYM_GROUPS: [&[&str]; 12] = [
         "khoi",
     ],
     &[
-        "translate",
-        "translation",
-        "language",
-        "dictionary",
-        "currency",
-        "dich",
-        "ngon",
-    ],
-    &[
         "update",
         "version",
         "changelog",
@@ -988,7 +979,7 @@ const SYNONYM_GROUPS: [&[&str]; 12] = [
     ],
 ];
 
-const SYNONYM_FIRST_BYTE_MASKS: [u32; 12] = [
+const SYNONYM_FIRST_BYTE_MASKS: [u32; 11] = [
     group_first_byte_mask(SYNONYM_GROUPS[0]),
     group_first_byte_mask(SYNONYM_GROUPS[1]),
     group_first_byte_mask(SYNONYM_GROUPS[2]),
@@ -1000,7 +991,6 @@ const SYNONYM_FIRST_BYTE_MASKS: [u32; 12] = [
     group_first_byte_mask(SYNONYM_GROUPS[8]),
     group_first_byte_mask(SYNONYM_GROUPS[9]),
     group_first_byte_mask(SYNONYM_GROUPS[10]),
-    group_first_byte_mask(SYNONYM_GROUPS[11]),
 ];
 
 const fn group_first_byte_mask(group: &[&str]) -> u32 {
@@ -1016,7 +1006,7 @@ const fn group_first_byte_mask(group: &[&str]) -> u32 {
     mask
 }
 
-const SYNONYM_LEN_MASKS: [u32; 12] = [
+const SYNONYM_LEN_MASKS: [u32; 11] = [
     group_len_mask(SYNONYM_GROUPS[0]),
     group_len_mask(SYNONYM_GROUPS[1]),
     group_len_mask(SYNONYM_GROUPS[2]),
@@ -1028,7 +1018,6 @@ const SYNONYM_LEN_MASKS: [u32; 12] = [
     group_len_mask(SYNONYM_GROUPS[8]),
     group_len_mask(SYNONYM_GROUPS[9]),
     group_len_mask(SYNONYM_GROUPS[10]),
-    group_len_mask(SYNONYM_GROUPS[11]),
 ];
 
 const fn group_len_mask(group: &[&str]) -> u32 {

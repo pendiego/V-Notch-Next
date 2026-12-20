@@ -105,6 +105,16 @@ fn assert_expected_fields(
             "HasPaxSenixExtensionRemoved" if v.as_bool() == Some(true) => {
                 assert!(!extension_data.contains_key("PaxSenixApiKey"), "{name}");
             }
+            "HasLiveTranslationRemoved" if v.as_bool() == Some(true) => {
+                for key in [
+                    "EnableLiveTranslation",
+                    "TranslationModelId",
+                    "EnableCurrencyConversion",
+                ] {
+                    assert!(!actual.contains_key(key), "{name}: {key} stayed");
+                    assert!(!extension_data.contains_key(key), "{name}: {key} stayed in extension data");
+                }
+            }
             "PreservesUnknownExtensionData" if v.as_bool() == Some(true) => {
                 assert!(extension_data.contains_key("FutureFlag"), "{name}");
             }
