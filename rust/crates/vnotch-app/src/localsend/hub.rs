@@ -111,6 +111,10 @@ pub struct Transfer {
 pub enum TransferState {
     /// Waiting for the phone's user to accept.
     Waiting,
+    /// The device asked for its PIN and the try ended: [`Hub::send_pin`] tries again with the one the user typed.
+    /// `wrong` after a try the device refused.
+    // SCAFFOLD(localsend-receive): the sender's PIN retry replaces the stub of `Hub::send_pin`.
+    PinNeeded { wrong: bool },
     /// Uploading, in percent.
     Progress(u8),
     Done,
@@ -123,7 +127,7 @@ impl TransferState {
     /// Whether the transfer is over.
     #[must_use]
     pub const fn ended(self) -> bool {
-        matches!(self, Self::Done | Self::Failed(_) | Self::Cancelled)
+        matches!(self, Self::Done | Self::Failed(_) | Self::Cancelled | Self::PinNeeded { .. })
     }
 }
 
@@ -356,6 +360,14 @@ impl Hub {
     /// Clears an ended receive from the snapshot.
     pub fn dismiss_incoming(&self) {}
 
+    /// Sends again to the device that asked for a PIN, with `pin`.
+    ///
+    /// # Errors
+    /// An `i18n` key, as [`Self::send`].
+    pub fn send_pin(&self, _pin: &str) -> Result<(), &'static str> {
+        Ok(())
+    }
+
     /// Clears an ended transfer from the snapshot.
     pub fn dismiss(&self) {
         let mut i = lock(&self.shared.inner);
@@ -511,7 +523,7 @@ impl Shared {
 /// Shows the transfer on the folded pill.
 fn publish(transfer: &Transfer) {
     let state = match transfer.state {
-        TransferState::Waiting => SendState::Waiting,
+        TransferState::Waiting | TransferState::PinNeeded { .. } => SendState::Waiting,
         TransferState::Progress(pct) => SendState::Progress(pct),
         TransferState::Done => SendState::Done,
         TransferState::Failed(_) => SendState::Failed,

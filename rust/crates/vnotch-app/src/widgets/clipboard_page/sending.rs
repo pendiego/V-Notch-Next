@@ -76,6 +76,10 @@ impl ClipboardPage {
                 with_alias("clipboard.sendDone", &alias),
             )),
             TransferState::Failed(key) => Some(Toast::new(tone_of(key), with_alias(key, &alias))),
+            TransferState::PinNeeded { .. } => Some(Toast::new(
+                tone_of("clipboard.sendPin"),
+                with_alias("clipboard.sendPin", &alias),
+            )),
             TransferState::Cancelled => None,
         };
         if let Some(toast) = toast {

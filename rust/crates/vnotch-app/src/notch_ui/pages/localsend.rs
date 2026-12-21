@@ -224,6 +224,7 @@ fn transfer_view(t: &Transfer) -> (String, f32, i32, bool) {
         ),
         TransferState::Done => (with_alias("clipboard.sendDone", &t.alias), -1.0, 1, false),
         TransferState::Failed(key) => (with_alias(key, &t.alias), -1.0, 2, false),
+        TransferState::PinNeeded { .. } => (with_alias("clipboard.sendPin", &t.alias), -1.0, 2, false),
         TransferState::Cancelled => (with_alias("localsend.cancelled", &t.alias), -1.0, 2, false),
     }
 }
