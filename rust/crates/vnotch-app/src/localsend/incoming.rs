@@ -6,7 +6,7 @@ use std::time::Instant;
 use super::DeviceKind;
 
 /// How many file names an [`Offer`] lists.
-pub const NAMES_SHOWN: usize = 3;
+pub use vnotch_core::localsend::NAMES_SHOWN;
 
 /// What a device offers to send.
 #[derive(Debug, Clone, PartialEq, Eq)]

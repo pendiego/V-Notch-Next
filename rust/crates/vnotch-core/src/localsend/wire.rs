@@ -1,0 +1,425 @@
+//! The HTTP/1.1 subset LocalSend devices send: one request per connection, a body sized by `Content-Length` or sent
+//! `chunked`, and an answer that closes the connection.
+
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+/// Largest request head read, in bytes.
+const MAX_HEAD: usize = 16 * 1024;
+/// Longest chunk-size or trailer line of a chunked body.
+const MAX_LINE: usize = 4096;
+/// How much of a body is read at once.
+const READ_SIZE: usize = 64 * 1024;
+
+/// A connection the server answers on.
+pub trait Conn: Read + Write {
+    /// Lets a read wait up to `timeout` for data, for a long body after a short head.
+    fn idle(&mut self, timeout: Duration);
+}
+
+impl Conn for TcpStream {
+    fn idle(&mut self, timeout: Duration) {
+        let _ = self.set_read_timeout(Some(timeout));
+    }
+}
+
+/// How a request's body is delimited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Length {
+    /// `Content-Length` bytes (0 without a body).
+    Fixed(u64),
+    /// `Transfer-Encoding: chunked`.
+    Chunked,
+}
+
+/// A request head and the body bytes read along with it.
+#[derive(Debug)]
+pub struct Request {
+    /// The method, as sent.
+    pub method: String,
+    /// The path without its query.
+    pub path: String,
+    /// The decoded query pairs, in order.
+    pub query: Vec<(String, String)>,
+    /// How the body is delimited.
+    pub length: Length,
+    rest: Vec<u8>,
+}
+
+impl Request {
+    /// The first query value named `name`.
+    #[must_use]
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.query
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The body, read from `conn` as it is consumed.
+    pub fn body<'a, S: Read>(&'a mut self, conn: &'a mut S) -> Body<'a, S> {
+        Body {
+            conn,
+            buf: std::mem::take(&mut self.rest),
+            pos: 0,
+            state: match self.length {
+                Length::Fixed(len) => State::Fixed(len),
+                Length::Chunked => State::Size,
+            },
+        }
+    }
+}
+
+/// Reads a request head from `conn`.
+///
+/// # Errors
+/// The status to answer with: 400 for a malformed head or a closed connection, 413 for an oversized head, 501 for a
+/// transfer coding other than `chunked`.
+pub fn read_request<S: Read>(conn: &mut S) -> Result<Request, u16> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 2048];
+    let end = loop {
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break end;
+        }
+        if buf.len() > MAX_HEAD {
+            return Err(413);
+        }
+        let n = conn.read(&mut chunk).map_err(|_| 400_u16)?;
+        if n == 0 {
+            return Err(400);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let rest = buf.split_off(end + 4);
+    let head = std::str::from_utf8(&buf[..end]).map_err(|_| 400_u16)?;
+    let mut request = parse_head(head)?;
+    request.rest = rest;
+    Ok(request)
+}
+
+fn parse_head(head: &str) -> Result<Request, u16> {
+    let mut lines = head.split("\r\n");
+    let mut parts = lines.next().unwrap_or_default().split(' ');
+    let (Some(method), Some(target), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(400);
+    };
+    if method.is_empty() || !target.starts_with('/') || !version.starts_with("HTTP/1.") {
+        return Err(400);
+    }
+    let (mut fixed, mut chunked) = (None, false);
+    for line in lines {
+        let (name, value) = line.split_once(':').ok_or(400_u16)?;
+        let value = value.trim();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "content-length" => fixed = Some(value.parse::<u64>().map_err(|_| 400_u16)?),
+            "transfer-encoding" if value.eq_ignore_ascii_case("chunked") => chunked = true,
+            "transfer-encoding" => return Err(501),
+            _ => {}
+        }
+    }
+    let length = match (fixed, chunked) {
+        // Both at once is how requests get smuggled: refused.
+        (Some(_), true) => return Err(400),
+        (_, true) => Length::Chunked,
+        (len, false) => Length::Fixed(len.unwrap_or(0)),
+    };
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    Ok(Request {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        query: parse_query(query),
+        length,
+        rest: Vec::new(),
+    })
+}
+
+fn parse_query(query: &str) -> Vec<(String, String)> {
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode(key), decode(value))
+        })
+        .collect()
+}
+
+/// Percent-decodes a query component, `+` as a space.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+            (b'+', _) => out.push(b' '),
+            (byte, _) => out.push(byte),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A complete response that closes the connection: JSON `body`, or nothing for 204.
+#[must_use]
+pub fn response(code: u16, body: &str) -> Vec<u8> {
+    let reason = match code {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
+        501 => "Not Implemented",
+        503 => "Service Unavailable",
+        _ => "Internal Server Error",
+    };
+    if code == 204 {
+        return format!("HTTP/1.1 204 {reason}\r\nConnection: close\r\n\r\n").into_bytes();
+    }
+    format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+#[derive(Debug, Clone, Copy)]
+enum State {
+    /// Bytes left of a `Content-Length` body or of the current chunk.
+    Fixed(u64),
+    /// Expecting a chunk-size line.
+    Size,
+    /// Inside a chunk, with this many bytes left before its CRLF.
+    Chunk(u64),
+    Done,
+}
+
+/// A request body as a reader; it ends at the body's end and fails on a short or malformed one.
+pub struct Body<'a, S> {
+    conn: &'a mut S,
+    buf: Vec<u8>,
+    pos: usize,
+    state: State,
+}
+
+impl<S: Read> Body<'_, S> {
+    /// Reads and drops up to `max` bytes of the body, so an answer sent before it is read is not lost to a reset.
+    pub fn skip(mut self, max: u64) {
+        let _ = io::copy(&mut (&mut self).take(max), &mut io::sink());
+    }
+
+    /// The whole body, at most `limit` bytes.
+    ///
+    /// # Errors
+    /// 413 past `limit`, 400 for a short or malformed body.
+    pub fn read_all(mut self, limit: usize) -> Result<Vec<u8>, u16> {
+        if let State::Fixed(len) = self.state
+            && usize::try_from(len).map_or(true, |len| len > limit)
+        {
+            return Err(413);
+        }
+        let mut out = Vec::new();
+        let mut chunk = vec![0u8; READ_SIZE];
+        loop {
+            let n = self.read(&mut chunk).map_err(|_| 400_u16)?;
+            if n == 0 {
+                return Ok(out);
+            }
+            if out.len() + n > limit {
+                return Err(413);
+            }
+            out.extend_from_slice(&chunk[..n]);
+        }
+    }
+
+    /// Reads into `out` from the buffered bytes first, then from the connection; 0 only at the connection's end.
+    fn raw(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.pos < self.buf.len() {
+            let n = out.len().min(self.buf.len() - self.pos);
+            out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+            self.pos += n;
+            return Ok(n);
+        }
+        self.conn.read(out)
+    }
+
+    fn byte(&mut self) -> io::Result<u8> {
+        let mut one = [0u8; 1];
+        match self.raw(&mut one)? {
+            0 => Err(ErrorKind::UnexpectedEof.into()),
+            _ => Ok(one[0]),
+        }
+    }
+
+    /// One CRLF-ended line, without the CRLF.
+    fn line(&mut self) -> io::Result<String> {
+        let mut line = Vec::new();
+        loop {
+            match self.byte()? {
+                b'\n' if line.last() == Some(&b'\r') => {
+                    line.pop();
+                    return String::from_utf8(line).map_err(|_| ErrorKind::InvalidData.into());
+                }
+                _ if line.len() >= MAX_LINE => return Err(ErrorKind::InvalidData.into()),
+                byte => line.push(byte),
+            }
+        }
+    }
+
+    /// Reads a chunk-size line; at the last chunk, skips the trailers.
+    fn next_chunk(&mut self) -> io::Result<State> {
+        let line = self.line()?;
+        let size = line.split(';').next().unwrap_or_default().trim();
+        let size =
+            u64::from_str_radix(size, 16).map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
+        if size > 0 {
+            return Ok(State::Chunk(size));
+        }
+        while !self.line()?.is_empty() {}
+        Ok(State::Done)
+    }
+
+    /// Up to `left` bytes of data into `out`.
+    fn data(&mut self, out: &mut [u8], left: u64) -> io::Result<usize> {
+        let want = usize::try_from(left).map_or(out.len(), |left| left.min(out.len()));
+        match self.raw(&mut out[..want])? {
+            0 => Err(ErrorKind::UnexpectedEof.into()),
+            n => Ok(n),
+        }
+    }
+}
+
+impl<S: Read> Read for Body<'_, S> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            match self.state {
+                State::Done | State::Fixed(0) => return Ok(0),
+                State::Fixed(left) => {
+                    let n = self.data(out, left)?;
+                    self.state = State::Fixed(left - n as u64);
+                    return Ok(n);
+                }
+                State::Size => self.state = self.next_chunk()?,
+                State::Chunk(left) => {
+                    let n = self.data(out, left)?;
+                    self.state = State::Chunk(left - n as u64);
+                    if left == n as u64 {
+                        if !self.line()?.is_empty() {
+                            return Err(ErrorKind::InvalidData.into());
+                        }
+                        self.state = State::Size;
+                    }
+                    return Ok(n);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    fn request(raw: &[u8]) -> (Request, Cursor<Vec<u8>>) {
+        let mut conn = Cursor::new(raw.to_vec());
+        (read_request(&mut conn).expect("head"), conn)
+    }
+
+    #[test]
+    fn a_head_gives_path_query_and_length() {
+        let (req, _) = request(
+            b"POST /api/x?sessionId=a%20b&pin=1+2&flag HTTP/1.1\r\nContent-Length: 3\r\n\r\n",
+        );
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.path, "/api/x");
+        assert_eq!(req.param("sessionId"), Some("a b"));
+        assert_eq!(req.param("pin"), Some("1 2"));
+        assert_eq!(req.param("flag"), Some(""));
+        assert_eq!(req.param("token"), None);
+        assert_eq!(req.length, Length::Fixed(3));
+    }
+
+    #[test]
+    fn bad_heads_are_refused() {
+        let code = |raw: &[u8]| {
+            read_request(&mut Cursor::new(raw.to_vec()))
+                .map(|_| ())
+                .unwrap_err()
+        };
+        assert_eq!(code(b"GET\r\n\r\n"), 400);
+        assert_eq!(code(b"GET / HTTP/1.1\r\nno colon\r\n\r\n"), 400);
+        assert_eq!(
+            code(b"GET / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n"),
+            501
+        );
+        assert_eq!(
+            code(b"POST / HTTP/1.1\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n"),
+            400
+        );
+        assert_eq!(code(b"GET / HTTP/1.1\r\n"), 400);
+        assert_eq!(code(&vec![b'a'; MAX_HEAD + 4096]), 413);
+    }
+
+    #[test]
+    fn a_sized_body_stops_at_its_length_and_fails_short() {
+        let (mut req, mut conn) =
+            request(b"POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\nhelloEXTRA");
+        assert_eq!(req.body(&mut conn).read_all(10), Ok(b"hello".to_vec()));
+        let (mut req, mut conn) = request(b"POST / HTTP/1.1\r\nContent-Length: 9\r\n\r\nhello");
+        assert_eq!(req.body(&mut conn).read_all(10), Err(400));
+        let (mut req, mut conn) = request(b"POST / HTTP/1.1\r\nContent-Length: 11\r\n\r\nhello");
+        assert_eq!(req.body(&mut conn).read_all(10), Err(413));
+    }
+
+    #[test]
+    fn a_chunked_body_is_decoded_and_bounded() {
+        let raw = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-T: 1\r\n\r\n";
+        let (mut req, mut conn) = request(raw);
+        assert_eq!(
+            req.body(&mut conn).read_all(100),
+            Ok(b"hello world".to_vec())
+        );
+        let (mut req, mut conn) = request(raw);
+        assert_eq!(req.body(&mut conn).read_all(4), Err(413));
+        let (mut req, mut conn) =
+            request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX");
+        assert_eq!(req.body(&mut conn).read_all(100), Err(400));
+        let (mut req, mut conn) =
+            request(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n");
+        assert_eq!(req.body(&mut conn).read_all(100), Err(400));
+    }
+
+    #[test]
+    fn responses_close_and_size_their_body() {
+        let ok = String::from_utf8(response(429, "{}")).expect("utf8");
+        assert!(ok.starts_with("HTTP/1.1 429 Too Many Requests\r\n"), "{ok}");
+        assert!(
+            ok.ends_with("Content-Length: 2\r\nConnection: close\r\n\r\n{}"),
+            "{ok}"
+        );
+        let none = String::from_utf8(response(204, "x")).expect("utf8");
+        assert_eq!(none, "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+    }
+}

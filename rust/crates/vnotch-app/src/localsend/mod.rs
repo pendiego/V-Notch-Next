@@ -1,7 +1,7 @@
-//! Sending tray items to a phone that runs the LocalSend app (protocol v2), with no LocalSend installed on this PC:
-//! multicast discovery, the small HTTP server phones answer an announcement with (`register`), the /24 scan in
-//! [`scan`] for when the firewall drops both, and the upload in [`send`]. Receiving is out of scope:
-//! `prepare-upload` from a phone is declined.
+//! LocalSend (protocol v2) with phones and PCs that run the LocalSend app, with no LocalSend installed on this PC:
+//! multicast discovery, the server devices answer an announcement with (`register`) and send files to (the receive
+//! side lives in [`vnotch_core::localsend`]), the /24 scan in [`scan`] for when the firewall drops both, and the
+//! upload in [`send`].
 
 mod cert;
 mod dto;
@@ -170,8 +170,9 @@ impl Discovery {
             .map_err(|_| NO_NETWORK)?;
         listener.set_nonblocking(true).map_err(|_| NO_NETWORK)?;
         let port = listener.local_addr().map_err(|_| NO_NETWORK)?.port();
+        let (me, tls) = identity(port).ok_or(NO_NETWORK)?;
         let discovery = Self {
-            me: identity(port).ok_or(NO_NETWORK)?,
+            me,
             socket,
             lans,
             store: Arc::default(),
@@ -179,21 +180,28 @@ impl Discovery {
             udp_stop: Arc::default(),
             scanning: Arc::default(),
         };
-        discovery.spawn_threads(listener)?;
+        discovery.spawn_threads(listener, tls)?;
         log::info(
             "LOCALSEND",
-            &format!("discovery on {:?}, http port {port}", discovery.lans),
+            &format!(
+                "discovery on {:?}, {} port {port}",
+                discovery.lans, discovery.me.protocol
+            ),
         );
         Ok(discovery)
     }
 
-    fn spawn_threads(&self, listener: TcpListener) -> Result<(), &'static str> {
+    fn spawn_threads(
+        &self,
+        listener: TcpListener,
+        tls: Option<native_tls::TlsAcceptor>,
+    ) -> Result<(), &'static str> {
         self.spawn_listen()?;
-        let me = self.me.clone();
-        let (store, stop) = (Arc::clone(&self.store), Arc::clone(&self.stop));
+        let server = server::Server::new(self.me.clone(), Arc::clone(&self.store), tls);
+        let stop = Arc::clone(&self.stop);
         thread::Builder::new()
             .name("vnotch-localsend-http".to_owned())
-            .spawn(move || server::run(&listener, &me, &store, &stop))
+            .spawn(move || server::run(&listener, &server, &stop))
             .map_err(|_| NO_NETWORK)?;
         Ok(())
     }
@@ -386,35 +394,41 @@ fn bind_group(lans: &[Ipv4Addr]) -> Result<UdpSocket, &'static str> {
     Ok(socket)
 }
 
-/// This PC's device info on `port`; its fingerprint is the client certificate's SHA-256 once that exists.
-fn identity(port: u16) -> Option<DeviceInfo> {
-    let fingerprint = match cert::load() {
-        Some(cert) => cert.fingerprint,
-        None => {
-            // First use: make the certificate off this thread so the first send finds it.
-            let _ = thread::Builder::new()
-                .name("vnotch-localsend-cert".to_owned())
-                .spawn(|| drop(cert::load_or_create()));
-            let mut bytes = [0u8; 16];
-            getrandom::fill(&mut bytes).ok()?;
-            token_hex(&bytes)
-        }
+/// This PC's device info on `port`, and the TLS acceptor that serves its certificate. With a usable certificate this
+/// PC announces HTTPS and its fingerprint is that certificate's SHA-256, which a phone checks against the certificate
+/// the acceptor serves; without one it announces plain HTTP with a random fingerprint.
+fn identity(port: u16) -> Option<(DeviceInfo, Option<native_tls::TlsAcceptor>)> {
+    let secure = cert::load().and_then(|cert| Some((server::acceptor(&cert)?, cert.fingerprint)));
+    let (fingerprint, tls) = if let Some((tls, fingerprint)) = secure {
+        (fingerprint, Some(tls))
+    } else {
+        // Made off this thread, so the next start announces HTTPS.
+        let _ = thread::Builder::new()
+            .name("vnotch-localsend-cert".to_owned())
+            .spawn(|| drop(cert::load_or_create()));
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).ok()?;
+        (token_hex(&bytes), None)
     };
     let alias = std::env::var("COMPUTERNAME")
         .ok()
         .filter(|a| !a.trim().is_empty())
         .unwrap_or_else(|| "V-Notch".to_owned());
-    Some(DeviceInfo {
-        alias,
-        version: "2.1".to_owned(),
-        device_model: Some("Windows".to_owned()),
-        device_type: Some("desktop".to_owned()),
-        fingerprint,
-        port,
-        protocol: "http".to_owned(),
-        download: false,
-        announce: None,
-    })
+    let protocol = if tls.is_some() { "https" } else { "http" };
+    Some((
+        DeviceInfo {
+            alias,
+            version: "2.1".to_owned(),
+            device_model: Some("Windows".to_owned()),
+            device_type: Some("desktop".to_owned()),
+            fingerprint,
+            port,
+            protocol: protocol.to_owned(),
+            download: false,
+            announce: None,
+        },
+        tls,
+    ))
 }
 
 /// The multicast listener: every datagram until `stop`.
@@ -562,7 +576,6 @@ pub enum Direction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendState {
     /// Receive only: the device's offer waits for the user to accept or decline.
-    // SCAFFOLD(localsend-receive): drawn like `Waiting` until the pill draws the receive states.
     Asking,
     /// Waiting for the phone to accept.
     Waiting,
@@ -580,6 +593,17 @@ static PILL: Mutex<Option<(SendPill, Instant)>> = Mutex::new(None);
 /// The hub publishes its send for the folded pill (`None` clears it).
 fn set_pill(pill: Option<SendPill>) {
     *PILL.lock().unwrap_or_else(PoisonError::into_inner) = pill.map(|p| (p, Instant::now()));
+}
+
+/// Clears the folded pill when it shows a transfer going `direction`.
+fn clear_pill(direction: Direction) {
+    let mut slot = PILL.lock().unwrap_or_else(PoisonError::into_inner);
+    if slot
+        .as_ref()
+        .is_some_and(|(pill, _)| pill.direction == direction)
+    {
+        *slot = None;
+    }
 }
 
 /// The send the folded pill shows; a finished or failed send goes away [`PILL_HOLD`] after it ended.

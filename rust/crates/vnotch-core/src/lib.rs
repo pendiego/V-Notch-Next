@@ -19,6 +19,7 @@ pub mod glass;
 pub mod i18n;
 pub mod imaging;
 pub mod json_store;
+pub mod localsend;
 pub mod log;
 pub mod lyrics;
 pub mod media;
