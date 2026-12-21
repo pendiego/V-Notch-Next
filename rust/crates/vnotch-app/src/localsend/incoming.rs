@@ -61,6 +61,9 @@ pub struct Saved {
 /// dismissed yet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Incoming {
+    /// The receive engine's id of the offer: answers name it, so one meant for an offer that is gone never applies to
+    /// the next.
+    pub id: u64,
     /// The sender's name.
     pub alias: String,
     /// What kind of device it says it is.

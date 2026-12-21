@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use super::*;
 
 thread_local! {
-    static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
+    static ANSWERS: RefCell<Vec<(u64, Answer)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn on() -> bool {
@@ -31,11 +31,11 @@ fn idle(_: Order, _: Arc<AtomicBool>) -> Receiver<Event> {
     mpsc::channel().1
 }
 
-fn record(answer: Answer) {
-    ANSWERS.with(|a| a.borrow_mut().push(answer));
+fn record(id: u64, answer: Answer) {
+    ANSWERS.with(|a| a.borrow_mut().push((id, answer)));
 }
 
-fn answers() -> Vec<Answer> {
+fn answers() -> Vec<(u64, Answer)> {
     ANSWERS.with(|a| a.borrow().clone())
 }
 
@@ -71,6 +71,15 @@ fn begin(
     release: Option<Release>,
 ) -> Result<(), &'static str> {
     hub.shared.begin(id, items, label, release).map(drop)
+}
+
+/// Applies `event` to the running send.
+fn apply(hub: &Hub, event: Event) -> bool {
+    let id = lock(&hub.shared.inner)
+        .running
+        .as_ref()
+        .map_or(0, |run| run.id);
+    hub.shared.apply(id, event)
 }
 
 fn text() -> Vec<Item> {
@@ -172,10 +181,10 @@ fn the_generation_moves_only_when_the_snapshot_does() {
     begin(&hub, 7, text(), "Text".to_owned(), None).expect("send");
     let waiting = hub.generation();
     assert!(waiting > start);
-    assert!(!hub.shared.apply(Event::Progress(10)));
+    assert!(!apply(&hub, Event::Progress(10)));
     let progress = hub.generation();
     assert!(progress > waiting);
-    hub.shared.apply(Event::Progress(10));
+    apply(&hub, Event::Progress(10));
     assert_eq!(hub.generation(), progress);
 }
 
@@ -195,7 +204,7 @@ fn a_second_send_is_refused_until_the_first_ends() {
         "a refused send releases at once"
     );
     assert_eq!(first.load(Ordering::SeqCst), 0);
-    hub.shared.apply(Event::Done);
+    apply(&hub, Event::Done);
     assert_eq!(first.load(Ordering::SeqCst), 1);
     assert!(begin(&hub, 7, text(), "Text".to_owned(), None).is_ok());
 }
@@ -224,33 +233,39 @@ fn release_runs_once_whatever_the_end() {
         let hub = seeded();
         let (count, release) = counter();
         begin(&hub, 7, text(), "Text".to_owned(), release).expect("send");
-        assert!(hub.shared.apply(end));
-        hub.shared.apply(Event::Done);
+        assert!(apply(&hub, end));
+        apply(&hub, Event::Done);
         assert_eq!(count.load(Ordering::SeqCst), 1);
     }
 }
 
 #[test]
-fn cancel_flags_the_thread_and_releases_when_it_ends() {
+fn cancel_frees_the_slot_at_once_and_releases_when_the_thread_ends() {
     let hub = seeded();
     let (count, release) = counter();
     begin(&hub, 7, text(), "Text".to_owned(), release).expect("send");
-    let flag = lock(&hub.shared.inner)
+    let (id, flag) = lock(&hub.shared.inner)
         .running
         .as_ref()
-        .map(|r| Arc::clone(&r.cancel))
+        .map(|r| (r.id, Arc::clone(&r.cancel)))
         .expect("running");
     hub.cancel();
     assert!(flag.load(Ordering::SeqCst));
     assert_eq!(transfer_state(&hub), Some(TransferState::Cancelled));
-    // The thread is still winding down: no new send yet, and a late progress does not revive the state.
-    assert!(begin(&hub, 7, text(), String::new(), None).is_err());
-    hub.shared.apply(Event::Progress(50));
+    // A stalled thread's late progress does not revive the state, and its files stay until it ends.
+    assert!(!hub.shared.apply(id, Event::Progress(50)));
     assert_eq!(transfer_state(&hub), Some(TransferState::Cancelled));
     assert_eq!(count.load(Ordering::SeqCst), 0);
-    hub.shared.apply(Event::Cancelled);
+    begin(&hub, 7, text(), String::new(), None).expect("the slot is free at once");
+    assert!(hub.shared.apply(id, Event::Failed(FAILED)));
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    assert!(begin(&hub, 7, text(), String::new(), None).is_ok());
+    assert_eq!(
+        transfer_state(&hub),
+        Some(TransferState::Waiting),
+        "the old thread's end leaves the new send alone"
+    );
+    hub.shared.apply(id, Event::Done);
+    assert_eq!(count.load(Ordering::SeqCst), 1, "released once");
 }
 
 #[test]
@@ -259,7 +274,7 @@ fn dismiss_clears_only_an_ended_transfer() {
     begin(&hub, 7, text(), "Text".to_owned(), None).expect("send");
     hub.dismiss();
     assert!(hub.snapshot().transfer.is_some());
-    hub.shared.apply(Event::Failed("clipboard.sendBusy"));
+    apply(&hub, Event::Failed("clipboard.sendBusy"));
     assert_eq!(
         transfer_state(&hub),
         Some(TransferState::Failed("clipboard.sendBusy"))
@@ -273,7 +288,7 @@ fn a_pin_prompt_keeps_the_send_until_retried_or_given_up() {
     let hub = seeded();
     let (count, release) = counter();
     begin(&hub, 7, text(), "Text".to_owned(), release).expect("send");
-    assert!(hub.shared.apply(Event::PinNeeded));
+    assert!(apply(&hub, Event::PinNeeded));
     assert_eq!(
         transfer_state(&hub),
         Some(TransferState::PinNeeded { wrong: false })
@@ -290,7 +305,7 @@ fn a_pin_prompt_keeps_the_send_until_retried_or_given_up() {
         .as_ref()
         .and_then(|r| r.order.pin.clone());
     assert_eq!(pin.as_deref(), Some("1234"));
-    hub.shared.apply(Event::PinNeeded);
+    apply(&hub, Event::PinNeeded);
     assert_eq!(
         transfer_state(&hub),
         Some(TransferState::PinNeeded { wrong: true })
@@ -305,7 +320,7 @@ fn a_new_send_releases_the_one_parked_for_a_pin() {
     let hub = seeded();
     let (count, release) = counter();
     begin(&hub, 7, text(), "Text".to_owned(), release).expect("send");
-    hub.shared.apply(Event::PinNeeded);
+    apply(&hub, Event::PinNeeded);
     begin(&hub, 7, text(), "Text".to_owned(), None).expect("second");
     assert_eq!(count.load(Ordering::SeqCst), 1);
 }
@@ -361,8 +376,13 @@ fn an_offer_asks_then_receives_and_shows_the_saved_files() {
         Err(BUSY),
         "one transfer at a time"
     );
-    hub.accept_incoming();
-    assert_eq!(answers(), [Answer::Accept]);
+    hub.accept_incoming(2);
+    assert!(
+        matches!(incoming_state(&hub), Some(IncomingState::Asking { .. })),
+        "a stale card's answer does nothing"
+    );
+    hub.accept_incoming(3);
+    assert_eq!(answers(), [(3, Answer::Accept)]);
     assert_eq!(
         incoming_state(&hub),
         Some(IncomingState::Receiving {
@@ -406,12 +426,14 @@ fn an_offer_asks_then_receives_and_shows_the_saved_files() {
 fn declining_or_stopping_clears_the_card_at_once() {
     let hub = seeded();
     hub.offered(&offer(1, true));
-    hub.cancel_incoming();
+    hub.cancel_incoming(1);
     assert!(
         hub.snapshot().incoming.is_some(),
         "only a running receive can be stopped"
     );
-    hub.decline_incoming();
+    hub.decline_incoming(9);
+    assert!(hub.snapshot().incoming.is_some(), "only the offer shown");
+    hub.decline_incoming(1);
     assert!(hub.snapshot().incoming.is_none());
     hub.ended(1, End::Declined);
     assert!(
@@ -419,9 +441,9 @@ fn declining_or_stopping_clears_the_card_at_once() {
         "the late report changes nothing"
     );
     hub.offered(&offer(2, false));
-    hub.cancel_incoming();
+    hub.cancel_incoming(2);
     assert!(hub.snapshot().incoming.is_none());
-    assert_eq!(answers(), [Answer::Decline, Answer::Stop]);
+    assert_eq!(answers(), [(1, Answer::Decline), (2, Answer::Stop)]);
 }
 
 #[test]
@@ -429,7 +451,7 @@ fn an_offer_is_refused_while_a_send_runs_and_a_message_ends_done() {
     let hub = seeded();
     begin(&hub, 7, text(), "Text".to_owned(), None).expect("send");
     assert!(!hub.offered(&offer(1, true)));
-    hub.shared.apply(Event::Done);
+    apply(&hub, Event::Done);
     let message = OfferView {
         files: 0,
         names: Vec::new(),
@@ -437,7 +459,7 @@ fn an_offer_is_refused_while_a_send_runs_and_a_message_ends_done() {
         ..offer(2, true)
     };
     assert!(hub.offered(&message));
-    hub.accept_incoming();
+    hub.accept_incoming(2);
     hub.ended(2, End::Message("oi".to_owned()));
     let Some(IncomingState::Done(saved)) = incoming_state(&hub) else {
         panic!("not done")

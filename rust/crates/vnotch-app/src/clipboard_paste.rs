@@ -163,6 +163,7 @@ mod tests {
             files: vec!["C:\\x.txt".to_owned()],
             png: Some(vec![1, 2, 3]),
             private: true,
+            no_history: false,
         };
         let plain = plain_payload(&rich).expect("text present");
         assert_eq!(plain.text.as_deref(), Some("a\tb"));

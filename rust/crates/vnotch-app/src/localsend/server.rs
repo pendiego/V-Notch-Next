@@ -7,14 +7,15 @@ use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use native_tls::{Identity, TlsAcceptor, TlsStream};
 use vnotch_core::localsend::{
-    Conn, End, Host, OfferView, Peer, Receiver, Request, Settings, Stopped, read_request, response,
+    Conn, Deadline, End, Gate, Host, IDLE, OfferView, Pass, Peer, Receiver, Refused, Request,
+    Settings, Stopped, read_request, response,
 };
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::UI::Shell::FOLDERID_Downloads;
@@ -26,10 +27,17 @@ use crate::log;
 
 /// How long an idle accept loop sleeps before it checks whether to stop.
 const ACCEPT_PAUSE: Duration = Duration::from_millis(200);
-/// How long a connection may stay idle while its request is read or its answer written.
-const IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the TLS handshake of a connection may take in all.
+const HANDSHAKE_FOR: Duration = Duration::from_secs(10);
+/// How long a request head may take to arrive in all.
+const HEAD_FOR: Duration = Duration::from_secs(10);
+/// How long a small body (`register`) may take to arrive in all.
+const SMALL_BODY_FOR: Duration = Duration::from_secs(30);
 /// Connections served at once; more are answered 503 and closed.
 const MAX_CONNECTIONS: usize = 32;
+/// Connections one address may hold at once; more are closed unanswered (an answer would be plain text on what may
+/// be a TLS connection).
+const MAX_PER_PEER: usize = 8;
 /// Largest `register` body.
 const SMALL_BODY: usize = 64 * 1024;
 /// How long telling a sender that the user stopped its transfer may take.
@@ -39,9 +47,11 @@ const TLS_HANDSHAKE: u8 = 0x16;
 /// The receive engine of the process; it outlives any one server.
 static RECEIVER: LazyLock<Receiver<AppHost>> = LazyLock::new(|| Receiver::new(AppHost));
 /// Connections being served.
-static OPEN: AtomicUsize = AtomicUsize::new(0);
+static GATE: Gate = Gate::new(MAX_CONNECTIONS, MAX_PER_PEER);
 /// Whether the running server announces HTTPS.
 static HTTPS_ONLY: AtomicBool = AtomicBool::new(false);
+/// Set once the log says a server started without a certificate.
+static NO_TLS_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// What every connection of one server shares.
 pub(super) struct Server {
@@ -59,7 +69,14 @@ impl Server {
         store: Arc<Mutex<Store>>,
         tls: Option<TlsAcceptor>,
     ) -> Arc<Self> {
-        HTTPS_ONLY.store(me.protocol == "https", Ordering::Release);
+        let https = me.protocol == "https";
+        HTTPS_ONLY.store(https, Ordering::Release);
+        if !https && !NO_TLS_LOGGED.swap(true, Ordering::AcqRel) {
+            log::error(
+                "LOCALSEND",
+                "no usable certificate: receiving stays off (transfers need HTTPS); sending still works",
+            );
+        }
         Arc::new(Self {
             json: serde_json::to_string(&me).unwrap_or_else(|_| "{}".to_owned()),
             me,
@@ -100,48 +117,30 @@ pub(super) fn run(listener: &TcpListener, server: &Arc<Server>, stop: &AtomicBoo
     }
 }
 
-/// Counts a connection being served while it lives.
-struct Open;
-
-impl Open {
-    fn take() -> Option<Self> {
-        if OPEN.fetch_add(1, Ordering::AcqRel) < MAX_CONNECTIONS {
-            Some(Self)
-        } else {
-            OPEN.fetch_sub(1, Ordering::AcqRel);
-            None
-        }
-    }
-}
-
-impl Drop for Open {
-    fn drop(&mut self) {
-        OPEN.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
-/// Serves one connection on its own thread, or answers 503 when too many are open.
+/// Serves one connection on its own thread; one over the caps is closed (503 when the server is full).
 fn spawn(mut stream: TcpStream, peer: SocketAddr, server: &Arc<Server>) {
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
-    let Some(open) = Open::take() else {
-        let _ = stream.write_all(&response(503, "{}"));
-        return;
+    let _ = stream.set_read_timeout(Some(IDLE));
+    let _ = stream.set_write_timeout(Some(IDLE));
+    let pass = match GATE.enter(peer.ip()) {
+        Ok(pass) => pass,
+        Err(Refused::Full) => {
+            let _ = stream.write_all(&response(503, "{}"));
+            return;
+        }
+        Err(Refused::PeerFull) => return,
     };
     let server = Arc::clone(server);
     let spawned = thread::Builder::new()
         .name("vnotch-localsend-conn".to_owned())
-        .spawn(move || {
-            serve(stream, peer, &server);
-            drop(open);
-        });
+        .spawn(move || serve(stream, peer, &server, pass));
     if let Err(e) = spawned {
         log::info("LOCALSEND", &format!("connection thread failed: {e}"));
     }
 }
 
-fn serve(stream: TcpStream, peer: SocketAddr, server: &Server) {
+/// Serves `stream` while `_pass` holds its place.
+fn serve(stream: TcpStream, peer: SocketAddr, server: &Server, _pass: Pass<'static>) {
     let mut first = [0u8; 1];
     if !matches!(stream.peek(&mut first), Ok(1) if first[0] == TLS_HANDSHAKE) {
         answer_on(&mut { stream }, peer, false, server);
@@ -150,14 +149,53 @@ fn serve(stream: TcpStream, peer: SocketAddr, server: &Server) {
     let Some(acceptor) = server.acceptor() else {
         return;
     };
-    match acceptor.accept(stream) {
-        Ok(stream) => answer_on(&mut Tls(stream), peer, true, server),
+    let socket = Socket {
+        tcp: stream,
+        until: Some(Instant::now() + HANDSHAKE_FOR),
+    };
+    match acceptor.accept(socket) {
+        Ok(mut stream) => {
+            stream.get_mut().until = None;
+            let _ = stream.get_ref().tcp.set_read_timeout(Some(IDLE));
+            answer_on(&mut Tls(stream), peer, true, server);
+        }
         Err(e) => log::info("LOCALSEND", &format!("tls handshake failed: {e}")),
     }
 }
 
+/// The socket under a TLS connection: until the handshake is done, every read ends by `until`.
+#[derive(Debug)]
+struct Socket {
+    tcp: TcpStream,
+    until: Option<Instant>,
+}
+
+impl Read for Socket {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(until) = self.until {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.tcp
+                .set_read_timeout(Some(left.max(Duration::from_millis(1))))?;
+        }
+        self.tcp.read(buf)
+    }
+}
+
+impl Write for Socket {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.tcp.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.tcp.flush()
+    }
+}
+
 /// A TLS connection as the receive engine reads it.
-struct Tls(TlsStream<TcpStream>);
+struct Tls(TlsStream<Socket>);
 
 impl Read for Tls {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -177,13 +215,32 @@ impl Write for Tls {
 
 impl Conn for Tls {
     fn idle(&mut self, timeout: Duration) {
-        let _ = self.0.get_ref().set_read_timeout(Some(timeout));
+        let _ = self.0.get_ref().tcp.set_read_timeout(Some(timeout));
+    }
+
+    // Read through TLS without blocking, so a close alert counts as an end; a peek at the socket would see the
+    // alert as data. Any byte it takes comes after the request, which nothing else reads.
+    fn closed(&mut self) -> bool {
+        if self.0.get_ref().tcp.set_nonblocking(true).is_err() {
+            return false;
+        }
+        let mut past = [0u8; 64];
+        let gone = match self.0.read(&mut past) {
+            Ok(n) => n == 0,
+            Err(e) => !matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+            ),
+        };
+        let _ = self.0.get_ref().tcp.set_nonblocking(false);
+        gone
     }
 }
 
 /// Answers the one request on `conn`.
 fn answer_on<S: Conn>(conn: &mut S, peer: SocketAddr, tls: bool, server: &Server) {
-    let req = match read_request(conn) {
+    let head = read_request(&mut Deadline::new(conn, HEAD_FOR));
+    let req = match head {
         Ok(req) => req,
         Err(code) => return send_all(conn, &response(code, "{}")),
     };
@@ -208,7 +265,9 @@ fn route<S: Conn>(
 ) -> Result<Vec<u8>, u16> {
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/api/localsend/v2/register") => {
-            let body = req.body(conn).read_all(SMALL_BODY)?;
+            let body = req
+                .body(&mut Deadline::new(conn, SMALL_BODY_FOR))
+                .read_all(SMALL_BODY)?;
             let info: DeviceInfo = serde_json::from_slice(&body).map_err(|_| 400_u16)?;
             let SocketAddr::V4(peer) = peer else {
                 return Err(400);
@@ -264,19 +323,19 @@ fn pair(peer: SocketAddr, server: &Server) -> Vec<u8> {
 }
 
 /// Passes the user's answer to the receive engine; a stopped session's sender is told on its own thread.
-pub(super) fn answer(answer: Answer) {
+pub(super) fn answer(id: u64, answer: Answer) {
     match answer {
-        Answer::Accept => RECEIVER.answer(true),
-        Answer::Decline => RECEIVER.answer(false),
+        Answer::Accept => RECEIVER.answer(id, true),
+        Answer::Decline => RECEIVER.answer(id, false),
         Answer::Stop => {
-            if let Some(stopped) = RECEIVER.stop() {
+            if let Some(stopped) = RECEIVER.stop(id) {
                 tell(stopped);
             }
         }
     }
 }
 
-/// Ends a transfer whose sender went quiet; called by the keeper.
+/// Ends a transfer whose sender went quiet, or any while receiving is off; called by the keeper.
 pub(super) fn tick() {
     RECEIVER.tick();
 }
@@ -305,7 +364,11 @@ fn tell(stopped: Stopped) {
             if let Err(e) = sent {
                 log::info(
                     "LOCALSEND",
-                    &format!("telling {} of the stop failed: {e}", stopped.ip),
+                    &format!(
+                        "telling {} of the stop failed: {}",
+                        stopped.ip,
+                        e.without_url()
+                    ),
                 );
             }
         });
@@ -320,8 +383,17 @@ struct AppHost;
 impl Host for AppHost {
     fn settings(&self) -> Settings {
         let s = crate::settings_ui::live::baseline();
+        // The offer is answered on the LocalSend tab: with it hidden only an auto-accepting PC can take one.
+        let answerable = s.localsend_auto_accept
+            || crate::settings_ui::live::visible_nav_tabs(&s)
+                .split(',')
+                .any(|tab| tab.trim().eq_ignore_ascii_case("LocalSend"));
         Settings {
-            enabled: s.clipboard_localsend && s.localsend_receive,
+            // Transfers are HTTPS only: a server without a usable certificate takes none.
+            enabled: s.clipboard_localsend
+                && s.localsend_receive
+                && answerable
+                && HTTPS_ONLY.load(Ordering::Acquire),
             auto_accept: s.localsend_auto_accept,
             pin: s.localsend_pin.clone(),
             dir: save_dir(&s.localsend_save_dir),
@@ -361,6 +433,14 @@ impl Host for AppHost {
 
     fn https_only(&self) -> bool {
         HTTPS_ONLY.load(Ordering::Acquire)
+    }
+
+    fn mark_downloaded(&self, file: &Path) {
+        let mut stream = file.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        if let Err(e) = std::fs::write(&stream, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            log::info("LOCALSEND", &format!("could not mark a received file: {e}"));
+        }
     }
 }
 

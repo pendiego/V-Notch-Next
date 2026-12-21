@@ -63,6 +63,8 @@ struct Shared {
     gone: Vec<u64>,
     selected: Option<u64>,
     page: usize,
+    /// The receive the card shows, by id: its buttons answer that one and no later offer.
+    incoming: Option<u64>,
     /// What the receive that is done left, for the card's Open, Show in folder and Copy.
     done: Option<Saved>,
     /// Why the PIN just typed was not sent.
@@ -136,8 +138,10 @@ pub(crate) struct LocalSend {
     /// When the received message was copied, for the button's "Copied".
     copied_at: Rc<Cell<Option<Instant>>>,
     visible: Cell<bool>,
-    /// A PIN field is up, which holds the keyboard while the page shows.
+    /// A PIN field is up.
     pin_keys: Cell<bool>,
+    /// The user clicked into the PIN field: only then does it take the keyboard, never by just appearing.
+    pin_armed: Rc<Cell<bool>>,
     /// Whether the PIN card was up at the last push and how many tries it had refused, to empty the field when a
     /// new try is asked for.
     pin_seen: Cell<Option<bool>>,
@@ -170,6 +174,7 @@ impl Default for LocalSend {
             copied_at: Rc::new(Cell::new(None)),
             visible: Cell::new(false),
             pin_keys: Cell::new(false),
+            pin_armed: Rc::new(Cell::new(false)),
             pin_seen: Cell::new(None),
             ticking: Cell::new(false),
         }
@@ -301,6 +306,7 @@ fn sample_incoming(name: &str) -> Option<Incoming> {
         _ => return None,
     };
     Some(Incoming {
+        id: 1,
         alias: "Pixel 8 Pro".to_owned(),
         kind: DeviceKind::Mobile,
         offer,
@@ -606,13 +612,15 @@ impl LocalSend {
         );
 
         let has_transfer = snap.transfer.is_some();
+        // As the hub decides: only an offer that waits or is being saved holds the slot, not an ended card.
+        let receiving = snap.incoming.as_ref().is_some_and(|x| !x.state.ended());
         self.busy.set(
-            snap.incoming.is_some()
+            receiving
                 || snap.transfer.as_ref().is_some_and(|t| {
                     !t.state.ended() || matches!(t.state, TransferState::PinNeeded { .. })
                 }),
         );
-        bridge.set_can_send(target.is_some() && !has_transfer && snap.incoming.is_none());
+        bridge.set_can_send(target.is_some() && !has_transfer && !receiving);
         let fallback = if target.is_some() {
             "localsend.dropHint"
         } else {
@@ -643,6 +651,7 @@ impl LocalSend {
         let card = incoming::view(snap.incoming.as_ref(), Instant::now());
         let copied = self.copied_at.get().is_some_and(|at| at.elapsed() < COPIED_FOR);
         self.ticking.set(card.kind == incoming::ASKING || copied);
+        sh.incoming = snap.incoming.as_ref().map(|i| i.id);
         sh.done = match snap.incoming.as_ref().map(|i| &i.state) {
             Some(IncomingState::Done(saved)) => Some(saved.clone()),
             _ => None,
@@ -680,6 +689,9 @@ impl LocalSend {
             sh.pin_error = None;
         }
         self.pin_keys.set(pin.is_some() && self.sample.is_none());
+        if pin.is_none() {
+            self.pin_armed.set(false);
+        }
         bridge.set_pin_on(pin.is_some());
         bridge.set_pin_hint(text("localsend.pinHint"));
         bridge.set_pin_send_label(text("localsend.pinSend"));
@@ -771,9 +783,24 @@ impl NotchPage for LocalSend {
         });
         bridge.on_cancel(|| hub().cancel());
         bridge.on_dismiss(|| hub().dismiss());
-        bridge.on_incoming_accept(|| hub().accept_incoming());
-        bridge.on_incoming_decline(|| hub().decline_incoming());
-        bridge.on_incoming_cancel(|| hub().cancel_incoming());
+        let shared = Rc::clone(&self.shared);
+        bridge.on_incoming_accept(move || {
+            if let Some(id) = shared.borrow().incoming {
+                hub().accept_incoming(id);
+            }
+        });
+        let shared = Rc::clone(&self.shared);
+        bridge.on_incoming_decline(move || {
+            if let Some(id) = shared.borrow().incoming {
+                hub().decline_incoming(id);
+            }
+        });
+        let shared = Rc::clone(&self.shared);
+        bridge.on_incoming_cancel(move || {
+            if let Some(id) = shared.borrow().incoming {
+                hub().cancel_incoming(id);
+            }
+        });
         bridge.on_incoming_dismiss(|| hub().dismiss_incoming());
         let shared = Rc::clone(&self.shared);
         bridge.on_incoming_open(move || {
@@ -824,6 +851,11 @@ impl NotchPage for LocalSend {
             dirty.set(true);
             frames.request();
         });
+        let (armed, frames) = (Rc::clone(&self.pin_armed), cx.frames.clone());
+        bridge.on_pin_armed(move || {
+            armed.set(true);
+            frames.request();
+        });
         let ui = cx.ui.as_weak();
         bridge.on_pin_cancel(move || {
             if let Some(ui) = ui.upgrade() {
@@ -834,11 +866,15 @@ impl NotchPage for LocalSend {
     }
 
     fn wants_keys(&self) -> bool {
-        self.visible.get() && self.pin_keys.get()
+        self.visible.get() && self.pin_keys.get() && self.pin_armed.get()
     }
 
     fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
         self.visible.set(shown);
+        if !shown {
+            // A hover-open later must not take the keyboard: the field waits for a click again.
+            self.pin_armed.set(false);
+        }
         let target = self.shared.borrow().target().map(|p| p.id);
         clipboard_drop::set_localsend_accepting(shown && self.sample.is_none(), target);
         let live = shown && self.sample.is_none();
@@ -868,9 +904,13 @@ impl NotchPage for LocalSend {
             }
             drag.is_some()
         };
-        let drag_ended = std::mem::replace(&mut self.dragging, dragging) && !dragging;
-        if drag_ended {
+        let dragged = std::mem::replace(&mut self.dragging, dragging);
+        if dragged && !dragging {
             self.dirty.set(true);
+        }
+        if !dragged && dragging && self.sample.is_none() {
+            // A drag is a new send, which an ended receive does not block: its card gives the tiles back.
+            hub().dismiss_incoming();
         }
         if let Some((id, files)) = clipboard_drop::take_localsend_drops() {
             let drops: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();

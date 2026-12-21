@@ -210,10 +210,10 @@ struct Host {
     drag_opened: Cell<Option<u64>>,
     drag_gone_at: Cell<Option<Instant>>,
     drag_timer: Timer,
-    /// The LocalSend hub generation and the ask (an offer, a PIN request) the notch last opened itself for.
+    /// The LocalSend hub generation and the id of the offer the notch last opened itself for.
     offer_gen: Cell<Option<u64>>,
-    offer_opened: Cell<Option<(Instant, bool)>>,
-    /// An ask is waiting for the notch to be free to open.
+    offer_opened: Cell<Option<u64>>,
+    /// An offer is waiting for the notch to be free to open.
     offer_retry: Cell<bool>,
     offer_timer: Timer,
     behind: Cell<Behind>,
@@ -1544,7 +1544,7 @@ impl Host {
         self.pacer.request();
     }
 
-    /// What the notch does about a LocalSend ask that waits for the user (an offer, a PIN request).
+    /// What the notch does about a LocalSend offer that waits for the user.
     fn offer_gate(&self) -> OfferGate {
         let shell = self.shell.borrow();
         let there = shell.is_expanded() && shell.view() == NotchView::LocalSend;
@@ -1563,10 +1563,9 @@ impl Host {
         }
     }
 
-    /// An offer from a LocalSend device waits for an answer, or a device asked for the PIN of a send: opens the notch
-    /// on the LocalSend page once for that ask, so the user can answer. While the notch cannot open (hidden, a banner
-    /// on screen, a text field in use on another page) the ask is tried again at the next poll; the folded pill shows
-    /// it meanwhile.
+    /// An offer from a LocalSend device waits for an answer: opens the notch on the LocalSend page once for that offer,
+    /// so the user can answer. While the notch cannot open (hidden, a banner on screen, a text field in use on another
+    /// page) it is tried again at the next poll; the folded pill shows it meanwhile.
     fn offer_tick(&self) {
         let hub = crate::localsend::hub::hub();
         let generation = hub.generation();

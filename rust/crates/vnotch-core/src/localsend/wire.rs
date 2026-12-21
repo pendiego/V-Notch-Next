@@ -1,26 +1,162 @@
 //! The HTTP/1.1 subset LocalSend devices send: one request per connection, a body sized by `Content-Length` or sent
-//! `chunked`, and an answer that closes the connection.
+//! `chunked`, and an answer that closes the connection. Also what keeps one sender from tying the server up: absolute
+//! read deadlines and a cap on connections per address.
 
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::TcpStream;
-use std::time::Duration;
+use std::net::{IpAddr, TcpStream};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Largest request head read, in bytes.
 const MAX_HEAD: usize = 16 * 1024;
 /// Longest chunk-size or trailer line of a chunked body.
 const MAX_LINE: usize = 4096;
+/// Chunk extensions and trailers one body may carry in all, in bytes.
+const MAX_FRAMING: usize = 64 * 1024;
+/// Hex digits of the largest chunk size (`u64`).
+const MAX_SIZE_DIGITS: usize = 16;
 /// How much of a body is read at once.
 const READ_SIZE: usize = 64 * 1024;
+/// How long one read may wait outside a [`Deadline`].
+pub const IDLE: Duration = Duration::from_secs(5);
+/// The shortest read timeout set: a zero one means none.
+const MIN_WAIT: Duration = Duration::from_millis(1);
 
 /// A connection the server answers on.
 pub trait Conn: Read + Write {
     /// Lets a read wait up to `timeout` for data, for a long body after a short head.
     fn idle(&mut self, timeout: Duration);
+
+    /// Whether the sender is gone, checked without blocking and without taking any request byte. An end of stream
+    /// counts as gone, also from a sender that only shut down its side after its request: LocalSend's own server
+    /// (hyper without half-close) drops such a request too, and stock senders stop a waiting offer by closing it.
+    /// Bytes waiting past the request keep it open.
+    fn closed(&mut self) -> bool;
 }
 
 impl Conn for TcpStream {
     fn idle(&mut self, timeout: Duration) {
         let _ = self.set_read_timeout(Some(timeout));
+    }
+
+    fn closed(&mut self) -> bool {
+        peer_gone(self)
+    }
+}
+
+/// [`Conn::closed`] on a socket: peeks one byte without blocking.
+fn peer_gone(socket: &TcpStream) -> bool {
+    if socket.set_nonblocking(true).is_err() {
+        return false;
+    }
+    let mut one = [0u8; 1];
+    let gone = match socket.peek(&mut one) {
+        Ok(n) => n == 0,
+        Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+    };
+    let _ = socket.set_nonblocking(false);
+    gone
+}
+
+/// `conn` read against a clock: every read ends by a fixed time, however the bytes trickle in. Once dropped, a read
+/// waits [`IDLE`] again.
+pub struct Deadline<'a, S: Conn> {
+    conn: &'a mut S,
+    until: Instant,
+}
+
+impl<'a, S: Conn> Deadline<'a, S> {
+    /// Reads of `conn` that all end within `within` from now.
+    pub fn new(conn: &'a mut S, within: Duration) -> Self {
+        Self {
+            conn,
+            until: Instant::now() + within,
+        }
+    }
+}
+
+impl<S: Conn> Read for Deadline<'_, S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        self.conn.idle(left.max(MIN_WAIT));
+        self.conn.read(buf)
+    }
+}
+
+impl<S: Conn> Drop for Deadline<'_, S> {
+    fn drop(&mut self) {
+        self.conn.idle(IDLE);
+    }
+}
+
+/// Why [`Gate::enter`] turned a connection away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// The server serves as many connections as it takes.
+    Full,
+    /// The address already holds as many connections as one may.
+    PeerFull,
+}
+
+/// The connections being served: at most `total` in all and `per_peer` from one address, so one sender cannot take
+/// every worker.
+pub struct Gate {
+    open: Mutex<Vec<(IpAddr, usize)>>,
+    total: usize,
+    per_peer: usize,
+}
+
+/// One connection let in by a [`Gate`]; it counts while it lives.
+pub struct Pass<'a> {
+    gate: &'a Gate,
+    ip: IpAddr,
+}
+
+impl Gate {
+    /// A gate for `total` connections, `per_peer` of them from one address.
+    #[must_use]
+    pub const fn new(total: usize, per_peer: usize) -> Self {
+        Self {
+            open: Mutex::new(Vec::new()),
+            total,
+            per_peer,
+        }
+    }
+
+    /// Lets a connection from `ip` in.
+    ///
+    /// # Errors
+    /// Why it is turned away.
+    pub fn enter(&self, ip: IpAddr) -> Result<Pass<'_>, Refused> {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if open.iter().map(|(_, n)| n).sum::<usize>() >= self.total {
+            return Err(Refused::Full);
+        }
+        match open.iter_mut().find(|(at, _)| *at == ip) {
+            Some((_, n)) if *n >= self.per_peer => return Err(Refused::PeerFull),
+            Some((_, n)) => *n += 1,
+            None => open.push((ip, 1)),
+        }
+        Ok(Pass { gate: self, ip })
+    }
+}
+
+impl Drop for Pass<'_> {
+    fn drop(&mut self) {
+        let mut open = self
+            .gate
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = open.iter().position(|(ip, _)| *ip == self.ip) {
+            open[at].1 -= 1;
+            if open[at].1 == 0 {
+                open.swap_remove(at);
+            }
+        }
     }
 }
 
@@ -63,6 +199,7 @@ impl Request {
             conn,
             buf: std::mem::take(&mut self.rest),
             pos: 0,
+            framing: 0,
             state: match self.length {
                 Length::Fixed(len) => State::Fixed(len),
                 Length::Chunked => State::Size,
@@ -80,9 +217,11 @@ pub fn read_request<S: Read>(conn: &mut S) -> Result<Request, u16> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 2048];
     let end = loop {
-        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+        let end = buf.windows(4).position(|w| w == b"\r\n\r\n");
+        if let Some(end) = end.filter(|end| end + 4 <= MAX_HEAD) {
             break end;
         }
+        // Also when the last read carried the head's end past the limit along with body bytes.
         if buf.len() > MAX_HEAD {
             return Err(413);
         }
@@ -110,23 +249,7 @@ fn parse_head(head: &str) -> Result<Request, u16> {
     if method.is_empty() || !target.starts_with('/') || !version.starts_with("HTTP/1.") {
         return Err(400);
     }
-    let (mut fixed, mut chunked) = (None, false);
-    for line in lines {
-        let (name, value) = line.split_once(':').ok_or(400_u16)?;
-        let value = value.trim();
-        match name.trim().to_ascii_lowercase().as_str() {
-            "content-length" => fixed = Some(value.parse::<u64>().map_err(|_| 400_u16)?),
-            "transfer-encoding" if value.eq_ignore_ascii_case("chunked") => chunked = true,
-            "transfer-encoding" => return Err(501),
-            _ => {}
-        }
-    }
-    let length = match (fixed, chunked) {
-        // Both at once is how requests get smuggled: refused.
-        (Some(_), true) => return Err(400),
-        (_, true) => Length::Chunked,
-        (len, false) => Length::Fixed(len.unwrap_or(0)),
-    };
+    let length = framing(lines)?;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     Ok(Request {
         method: method.to_owned(),
@@ -135,6 +258,32 @@ fn parse_head(head: &str) -> Result<Request, u16> {
         length,
         rest: Vec::new(),
     })
+}
+
+/// How the body of a request with these header `lines` is delimited. 400 for a second framing header or both kinds
+/// at once (how requests get smuggled), 501 for a transfer coding other than `chunked`.
+fn framing<'a>(lines: impl Iterator<Item = &'a str>) -> Result<Length, u16> {
+    let (mut fixed, mut chunked) = (None, false);
+    for line in lines {
+        let (name, value) = line.split_once(':').ok_or(400_u16)?;
+        let value = value.trim();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "content-length" if fixed.is_none() => {
+                fixed = Some(value.parse::<u64>().map_err(|_| 400_u16)?);
+            }
+            "transfer-encoding" if !chunked && value.eq_ignore_ascii_case("chunked") => {
+                chunked = true;
+            }
+            "transfer-encoding" if !chunked => return Err(501),
+            "content-length" | "transfer-encoding" => return Err(400),
+            _ => {}
+        }
+    }
+    match (fixed, chunked) {
+        (Some(_), true) => Err(400),
+        (_, true) => Ok(Length::Chunked),
+        (len, false) => Ok(Length::Fixed(len.unwrap_or(0))),
+    }
 }
 
 fn parse_query(query: &str) -> Vec<(String, String)> {
@@ -217,6 +366,8 @@ pub struct Body<'a, S> {
     buf: Vec<u8>,
     pos: usize,
     state: State,
+    /// Chunk-extension and trailer bytes read so far, against [`MAX_FRAMING`].
+    framing: usize,
 }
 
 impl<S: Read> Body<'_, S> {
@@ -283,17 +434,36 @@ impl<S: Read> Body<'_, S> {
         }
     }
 
+    /// Counts `n` bytes of chunk extensions or trailers; fails once the body carried more than [`MAX_FRAMING`].
+    fn framed(&mut self, n: usize) -> io::Result<()> {
+        self.framing += n;
+        if self.framing > MAX_FRAMING {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+
     /// Reads a chunk-size line; at the last chunk, skips the trailers.
     fn next_chunk(&mut self) -> io::Result<State> {
         let line = self.line()?;
-        let size = line.split(';').next().unwrap_or_default().trim();
+        let (size, extension) = line.split_once(';').unwrap_or((&line, ""));
+        self.framed(extension.len())?;
+        let size = size.trim();
+        if size.len() > MAX_SIZE_DIGITS {
+            return Err(ErrorKind::InvalidData.into());
+        }
         let size =
             u64::from_str_radix(size, 16).map_err(|_| io::Error::from(ErrorKind::InvalidData))?;
         if size > 0 {
             return Ok(State::Chunk(size));
         }
-        while !self.line()?.is_empty() {}
-        Ok(State::Done)
+        loop {
+            let trailer = self.line()?;
+            if trailer.is_empty() {
+                return Ok(State::Done);
+            }
+            self.framed(trailer.len() + 2)?;
+        }
     }
 
     /// Up to `left` bytes of data into `out`.
@@ -421,5 +591,136 @@ mod tests {
         );
         let none = String::from_utf8(response(204, "x")).expect("utf8");
         assert_eq!(none, "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+    }
+
+    #[test]
+    fn a_second_framing_header_and_a_head_ending_past_the_limit_are_refused() {
+        let code = |raw: &[u8]| {
+            read_request(&mut Cursor::new(raw.to_vec()))
+                .map(|_| ())
+                .unwrap_err()
+        };
+        assert_eq!(
+            code(b"POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n"),
+            400
+        );
+        assert_eq!(
+            code(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n"),
+            400
+        );
+        // A head that ends just past the limit, read in one go with its body.
+        let mut raw = b"GET / HTTP/1.1\r\nX: ".to_vec();
+        raw.resize(MAX_HEAD - 2, b'a');
+        raw.extend_from_slice(b"\r\n\r\nbody");
+        assert_eq!(code(&raw), 413);
+    }
+
+    #[test]
+    fn chunk_extensions_and_trailers_share_one_budget() {
+        let mut raw = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        let ext = format!(";{}", "e".repeat(MAX_LINE - 8));
+        for _ in 0..=MAX_FRAMING / (MAX_LINE - 8) {
+            raw.extend_from_slice(format!("1{ext}\r\nx\r\n").as_bytes());
+        }
+        raw.extend_from_slice(b"0\r\n\r\n");
+        let (mut req, mut conn) = request(&raw);
+        assert_eq!(req.body(&mut conn).read_all(1 << 20), Err(400));
+
+        let mut raw = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n".to_vec();
+        for _ in 0..=MAX_FRAMING / 100 {
+            raw.extend_from_slice(format!("X-T: {}\r\n", "t".repeat(95)).as_bytes());
+        }
+        raw.extend_from_slice(b"\r\n");
+        let (mut req, mut conn) = request(&raw);
+        assert_eq!(req.body(&mut conn).read_all(100), Err(400));
+
+        let (mut req, mut conn) = request(
+            b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n00000000000000001\r\nx\r\n0\r\n\r\n",
+        );
+        assert_eq!(
+            req.body(&mut conn).read_all(100),
+            Err(400),
+            "17 size digits"
+        );
+    }
+
+    /// A loopback server like the app's: a gate of `total` connections, `per_peer` from one address, and a head that
+    /// must arrive within `head`. Its port.
+    fn gated(total: usize, per_peer: usize, head: Duration) -> u16 {
+        use std::net::TcpListener;
+        use std::sync::Arc;
+
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let gate = Arc::new(Gate::new(total, per_peer));
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let ip = stream.peer_addr().expect("peer").ip();
+                let gate = Arc::clone(&gate);
+                std::thread::spawn(move || {
+                    let Ok(_pass) = gate.enter(ip) else {
+                        return;
+                    };
+                    let code = read_request(&mut Deadline::new(&mut stream, head))
+                        .map_or_else(|c| c, |_| 200);
+                    let _ = stream.write_all(&response(code, "{}"));
+                });
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn a_stalled_sender_holds_no_more_than_its_share_and_not_for_long() {
+        use std::net::{Ipv4Addr, Shutdown};
+
+        let port = gated(32, 8, Duration::from_millis(600));
+        let connect = || TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+        let mut stalled: Vec<TcpStream> = (0..8).map(|_| connect()).collect();
+        std::thread::sleep(Duration::from_millis(100));
+        let mut ninth = connect();
+        ninth
+            .set_read_timeout(Some(Duration::from_millis(400)))
+            .expect("timeout");
+        let mut out = Vec::new();
+        assert!(
+            matches!(ninth.read_to_end(&mut out), Ok(0)),
+            "turned away at once, without an answer: {out:?}"
+        );
+        // A byte every 100 ms (the read's wait) does not stretch the deadline.
+        let mut slow = stalled.remove(0);
+        slow.set_read_timeout(Some(Duration::from_millis(100)))
+            .expect("timeout");
+        let (started, mut buf) = (std::time::Instant::now(), [0u8; 64]);
+        let n = (0..20)
+            .find_map(|_| {
+                let _ = slow.write_all(b"G");
+                slow.read(&mut buf).ok().filter(|n| *n > 0)
+            })
+            .expect("answered");
+        assert!(buf[..n].starts_with(b"HTTP/1.1 400"), "{:?}", &buf[..n]);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let _ = slow.shutdown(Shutdown::Both);
+        // The other seven are still open but past their deadline: their places are free again.
+        std::thread::sleep(Duration::from_millis(700));
+        let mut fresh = connect();
+        fresh.write_all(b"GET / HTTP/1.1\r\n\r\n").expect("write");
+        let mut reply = String::new();
+        fresh.read_to_string(&mut reply).expect("read");
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        drop(stalled);
+    }
+
+    #[test]
+    fn the_gate_counts_per_address_and_in_all() {
+        let gate = Gate::new(3, 2);
+        let (a, b) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let one = gate.enter(a).expect("first");
+        let _two = gate.enter(a).expect("second");
+        assert_eq!(gate.enter(a).err(), Some(Refused::PeerFull));
+        let _three = gate.enter(b).expect("another address");
+        assert_eq!(gate.enter(b).err(), Some(Refused::Full));
+        drop(one);
+        assert!(gate.enter(a).is_ok());
     }
 }

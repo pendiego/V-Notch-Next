@@ -1,12 +1,12 @@
 //! What the LocalSend page shows of a receive: the strings and numbers of the incoming card (`LocalSendBridge.in-*`),
-//! the actions of its buttons, and the answer the notch auto-opens for. All of it is derived from the hub's
+//! the actions of its buttons, and the offer the notch auto-opens for. All of it is derived from the hub's
 //! [`Incoming`], so the page only pushes and routes.
 
 use std::path::Path;
 use std::time::Instant;
 
 use crate::i18n;
-use crate::localsend::hub::{Snapshot, TransferState};
+use crate::localsend::hub::Snapshot;
 use crate::localsend::incoming::{Incoming, IncomingState, Offer, Saved};
 
 /// The longest message text pushed to the card; the card elides what does not fit its lines.
@@ -19,10 +19,11 @@ pub(super) const DONE: i32 = 3;
 /// Failed or cancelled: a message and the dismiss ×.
 pub(super) const ENDED: i32 = 4;
 
-/// Extensions the Open button never starts: a file from another device must not run by one click.
-const NOT_OPENED: [&str; 16] = [
-    "exe", "bat", "cmd", "com", "scr", "msi", "ps1", "vbs", "vbe", "js", "jse", "wsf", "lnk",
-    "hta", "reg", "dll",
+/// The only extensions the Open button starts: passive media and documents. Anything else from another device (a
+/// program, a script, a shortcut, an installer, a scriptable image like SVG) gets Show in folder alone.
+const OPENED: [&str; 26] = [
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "heic", "avif", "mp4", "mkv", "mov", "webm",
+    "avi", "mp3", "flac", "wav", "ogg", "m4a", "opus", "pdf", "txt", "md", "csv", "json", "log",
 ];
 
 /// The incoming card in the page's terms.
@@ -114,11 +115,11 @@ fn countdown(started: Instant, until: Instant, now: Instant) -> f32 {
     (until.saturating_duration_since(now).as_secs_f32() / total).clamp(0.0, 1.0)
 }
 
-/// Whether the Open button may start `path`.
+/// Whether the Open button may start `path`: only by its last extension, and only from [`OPENED`].
 pub(super) fn openable(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_none_or(|e| !NOT_OPENED.iter().any(|bad| bad.eq_ignore_ascii_case(e)))
+        .is_some_and(|e| OPENED.iter().any(|ok| ok.eq_ignore_ascii_case(e)))
 }
 
 fn saved_view(inc: &Incoming, saved: &Saved) -> View {
@@ -213,19 +214,15 @@ pub(super) fn view(incoming: Option<&Incoming>, now: Instant) -> View {
     }
 }
 
-/// What the notch opens itself for, so the user can answer: an offer that waits, or a send the device asked a PIN
-/// for. The key tells one such ask from the next, so each opens the notch once.
-pub(crate) fn answer_key(snapshot: &Snapshot) -> Option<(Instant, bool)> {
-    if let Some(inc) = &snapshot.incoming
-        && matches!(inc.state, IncomingState::Asking { .. })
-    {
-        return Some((inc.started, false));
-    }
-    let transfer = snapshot.transfer.as_ref()?;
-    match transfer.state {
-        TransferState::PinNeeded { wrong } => Some((transfer.started, wrong)),
-        _ => None,
-    }
+/// What the notch opens itself for, so the user can answer: an offer that waits, by its id, so each opens the notch
+/// once. A PIN a device asked for does not: it comes back while the user may be typing elsewhere, and the pill shows
+/// it.
+pub(crate) fn answer_key(snapshot: &Snapshot) -> Option<u64> {
+    snapshot
+        .incoming
+        .as_ref()
+        .filter(|inc| matches!(inc.state, IncomingState::Asking { .. }))
+        .map(|inc| inc.id)
 }
 
 /// Starts `path` with its default program.
@@ -252,7 +249,7 @@ pub(super) fn open_file(path: &Path) {
         )
     };
     if (result as isize) <= 32 {
-        crate::log::error("LOCALSEND", &format!("could not open {}", path.display()));
+        crate::log::error("LOCALSEND", "could not open a received file");
     }
 }
 
@@ -297,7 +294,7 @@ mod tests {
 
     use super::*;
     use crate::localsend::DeviceKind;
-    use crate::localsend::hub::Transfer;
+    use crate::localsend::hub::{Transfer, TransferState};
 
     fn offer(files: usize, names: &[&str], text: Option<&str>) -> Offer {
         Offer {
@@ -310,6 +307,7 @@ mod tests {
 
     fn incoming(offer: Offer, state: IncomingState) -> Incoming {
         Incoming {
+            id: 4,
             alias: "Pixel".to_owned(),
             kind: DeviceKind::Mobile,
             offer,
@@ -425,6 +423,7 @@ mod tests {
         assert!(photo.can_open && photo.can_show && !photo.can_copy);
         assert_eq!(photo.summary, "a.png");
         assert!(!done(&["/d/setup.EXE"], 0, None).can_open);
+        assert!(done(&["/d/A.PDF"], 0, None).can_open);
         assert!(!done(&["/d/a.png", "/d/b.png"], 0, None).can_open);
         assert_ne!(done(&["/d/a.png", "/d/b.png"], 1, None).summary, "b.png");
         let msg = done(&[], 0, Some("hi"));
@@ -444,6 +443,38 @@ mod tests {
     }
 
     #[test]
+    fn open_starts_only_passive_types_by_the_last_extension() {
+        for ok in [
+            "a.png",
+            "b.JPG",
+            "c.pdf",
+            "notes.txt",
+            "x.tar.mp3",
+            "song.Opus",
+        ] {
+            assert!(openable(Path::new(ok)), "{ok}");
+        }
+        for no in [
+            "a.pdf.exe",
+            "a.txt.lnk",
+            "a.url",
+            "a.svg",
+            "a.html",
+            "a.jar",
+            "a.cpl",
+            "a.appref-ms",
+            "a.settingcontent-ms",
+            "a.docm",
+            "noext",
+            "trailing.pdf.",
+            "a.pdf ",
+            ".pdf.scr",
+        ] {
+            assert!(!openable(Path::new(no)), "{no}");
+        }
+    }
+
+    #[test]
     fn only_an_offer_that_waits_makes_the_notch_open() {
         let saving = IncomingState::Receiving {
             percent: 1,
@@ -453,26 +484,18 @@ mod tests {
         assert_eq!(answer_key(&snapshot(Some(saving), None)), None);
         let until = Instant::now() + Duration::from_secs(5);
         let asking = incoming(offer(1, &["a"], None), IncomingState::Asking { until });
-        let key = Some((asking.started, false));
-        assert_eq!(answer_key(&snapshot(Some(asking), None)), key);
+        assert_eq!(answer_key(&snapshot(Some(asking), None)), Some(4));
     }
 
     #[test]
-    fn a_pin_request_makes_the_notch_open_and_a_refused_try_asks_again() {
-        let now = Instant::now();
-        let transfer = |state| Transfer {
+    fn a_pin_request_does_not_open_the_notch() {
+        let pin = Transfer {
             phone_id: 1,
             alias: "P".to_owned(),
             label: String::new(),
-            state,
-            started: now,
+            state: TransferState::PinNeeded { wrong: true },
+            started: Instant::now(),
         };
-        let pin = |wrong| snapshot(None, Some(transfer(TransferState::PinNeeded { wrong })));
-        assert_eq!(answer_key(&pin(false)), Some((now, false)));
-        assert_eq!(answer_key(&pin(true)), Some((now, true)));
-        assert_eq!(
-            answer_key(&snapshot(None, Some(transfer(TransferState::Done)))),
-            None
-        );
+        assert_eq!(answer_key(&snapshot(None, Some(pin))), None);
     }
 }

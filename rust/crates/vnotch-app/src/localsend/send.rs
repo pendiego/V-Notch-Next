@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Url;
 use reqwest::blocking::{Body, Client};
@@ -31,6 +31,10 @@ const ACCEPT_TIMEOUT: Duration = Duration::from_secs(180);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often a send waiting for the phone checks for a cancel.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
+/// How long an upload may move no byte before the send fails.
+const STALL_FOR: Duration = Duration::from_secs(60);
+/// How long telling the device that the session is over may take.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Largest text sent inline as a message (upstream `maxMessagePreviewBytes`); longer text goes as a `.txt` file.
 const MESSAGE_MAX: usize = 16 * 1024;
 
@@ -112,7 +116,7 @@ pub(super) fn client(
             ),
         }
     }
-    builder.build().map_err(|e| failed("client", &e))
+    builder.build().map_err(|e| failed("client", e))
 }
 
 /// The client for `order`'s device, its API base URL, and the order as this PC signs it (with the certificate's
@@ -185,7 +189,7 @@ fn send(
 /// Tells the phone the session is over; its answer does not matter.
 fn cancel(client: &Client, base: &str, session: &str) {
     if let Some(url) = url(base, "cancel", &[("sessionId", session)]) {
-        let _ = client.post(url).send();
+        let _ = client.post(url).timeout(CANCEL_TIMEOUT).send();
     }
 }
 
@@ -268,12 +272,12 @@ fn prepare_request(
         .timeout(ACCEPT_TIMEOUT)
         .json(body)
         .send()
-        .map_err(|e| failed("prepare-upload", &e))?;
+        .map_err(|e| failed("prepare-upload", e))?;
     match reply.status().as_u16() {
         200 => reply
             .json::<PrepareResponse>()
             .map(Some)
-            .map_err(|e| failed("prepare-upload answer", &e)),
+            .map_err(|e| failed("prepare-upload answer", e)),
         204 => Ok(None),
         401 => Err(PIN),
         403 => Err("clipboard.sendRejected"),
@@ -286,9 +290,12 @@ fn prepare_request(
     }
 }
 
-/// Uploads one item through `counting`, which reports the progress as the body is read.
+/// Uploads one item through `counting`, which reports the progress as the body is read. Fails once the send is
+/// cancelled or no byte moved for [`STALL_FOR`]; the request runs apart so a device that stops reading cannot hold
+/// the send.
 fn upload(client: &Client, url: Option<Url>, item: Item, counting: Counting<()>) -> Result<(), ()> {
     let url = url.ok_or(())?;
+    let (sent, cancel) = (Arc::clone(&counting.sent), Arc::clone(&counting.cancel));
     let body = match item {
         Item::File { path, size, .. } => {
             let file = File::open(&path).map_err(|e| {
@@ -301,8 +308,49 @@ fn upload(client: &Client, url: Option<Url>, item: Item, counting: Counting<()>)
             Body::sized(counting.over(Cursor::new(text.into_bytes())), len)
         }
     };
-    let reply = client.post(url).body(body).send().map_err(|e| {
-        log::error("LOCALSEND", &format!("upload: {}", chain(&e)));
+    let request = client.post(url).body(body);
+    let (tx, rx) = mpsc::channel();
+    // shortcut: a request whose device stopped reading is left to its thread until the socket gives up; blocking
+    // reqwest cannot abort it from here. Async I/O would end it at once.
+    thread::Builder::new()
+        .name("vnotch-localsend-upload".to_owned())
+        .spawn(move || {
+            let _ = tx.send(answered(request.send()));
+        })
+        .map_err(|e| log::error("LOCALSEND", &format!("upload thread failed: {e}")))?;
+    watch(&rx, &sent, &cancel)
+}
+
+/// Waits for the upload's answer on `rx`; fails at a cancel or once `sent` stood still for [`STALL_FOR`].
+fn watch(rx: &Receiver<Result<(), ()>>, sent: &AtomicU64, cancel: &AtomicBool) -> Result<(), ()> {
+    let (mut moved, mut at) = (sent.load(Ordering::Relaxed), Instant::now());
+    loop {
+        match rx.recv_timeout(CANCEL_POLL) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
+            Err(mpsc::RecvTimeoutError::Timeout) if cancel.load(Ordering::Acquire) => {
+                return Err(());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let now = sent.load(Ordering::Relaxed);
+                if now != moved {
+                    (moved, at) = (now, Instant::now());
+                } else if at.elapsed() >= STALL_FOR {
+                    log::error(
+                        "LOCALSEND",
+                        "upload stalled: the device stopped taking data",
+                    );
+                    return Err(());
+                }
+            }
+        }
+    }
+}
+
+/// Whether an upload request was answered 200; the reason is logged otherwise.
+fn answered(reply: reqwest::Result<reqwest::blocking::Response>) -> Result<(), ()> {
+    let reply = reply.map_err(|e| {
+        log::error("LOCALSEND", &format!("upload: {}", chain(&e.without_url())));
     })?;
     if reply.status().as_u16() != 200 {
         log::error("LOCALSEND", &format!("upload answered {}", reply.status()));
@@ -374,8 +422,9 @@ fn percent(sent: u64, total: u64) -> u8 {
     u8::try_from(sent.saturating_mul(100) / total.max(1)).map_or(100, |p| p.min(100))
 }
 
-fn failed(what: &str, e: &reqwest::Error) -> &'static str {
-    log::error("LOCALSEND", &format!("{what}: {}", chain(e)));
+/// Logs `e` without its URL, which can carry the device's PIN or a session token.
+fn failed(what: &str, e: reqwest::Error) -> &'static str {
+    log::error("LOCALSEND", &format!("{what}: {}", chain(&e.without_url())));
     FAILED
 }
 

@@ -57,19 +57,18 @@ fn part(raw: &str) -> Option<String> {
     if cleaned.is_empty() {
         return None;
     }
-    let stem = cleaned
+    Some(fit(cleaned, PART_MAX))
+}
+
+/// Whether Windows maps `name` to a device, whatever its extension.
+fn is_reserved(name: &str) -> bool {
+    let stem = name
         .split('.')
         .next()
         .unwrap_or_default()
         .trim_end_matches(' ')
         .to_uppercase();
-    let reserved = RESERVED.contains(&stem.as_str());
-    let cleaned = if reserved {
-        format!("_{cleaned}")
-    } else {
-        cleaned.to_owned()
-    };
-    Some(fit(&cleaned, PART_MAX))
+    RESERVED.contains(&stem.as_str())
 }
 
 fn units(text: &str) -> usize {
@@ -84,8 +83,20 @@ fn split_ext(name: &str) -> (&str, &str) {
     }
 }
 
-/// `name` cut to `max` UTF-16 units, keeping its extension.
+/// `name` cut to `max` UTF-16 units, keeping its extension, and kept off the device names (checked after the cut,
+/// which can leave one: `CONSOLE.abcd` cut to 8 is `CON.abcd`).
 fn fit(name: &str, max: usize) -> String {
+    let short = cut(name, max);
+    if is_reserved(&short) {
+        // A leading `_` never starts a device name, so the second cut cannot make one.
+        cut(&format!("_{short}"), max)
+    } else {
+        short
+    }
+}
+
+/// `name` cut to `max` UTF-16 units, keeping its extension.
+fn cut(name: &str, max: usize) -> String {
     if units(name) <= max {
         return name.to_owned();
     }
@@ -134,23 +145,82 @@ pub struct Reserved {
     pub part: PathBuf,
     /// The open `.part`.
     pub file: File,
+    /// The folders made for it, outermost first.
+    made: Vec<PathBuf>,
 }
 
 impl Reserved {
-    /// Removes both files after a failed upload.
-    pub fn discard(self) {
+    /// Closes the `.part` once it is written.
+    #[must_use]
+    pub fn close(self) -> Written {
         drop(self.file);
+        Written {
+            path: self.path,
+            part: self.part,
+            made: self.made,
+        }
+    }
+
+    /// Removes both files, and the folders made for them that are left empty, after a failed upload.
+    pub fn discard(self) {
+        self.close().discard();
+    }
+}
+
+/// A reserved file whose `.part` is written and closed.
+#[derive(Debug)]
+pub struct Written {
+    /// Where the file ends up.
+    pub path: PathBuf,
+    /// The written file.
+    pub part: PathBuf,
+    made: Vec<PathBuf>,
+}
+
+impl Written {
+    /// Moves the `.part` over the reserved name; false, after [`Self::discard`], when that fails.
+    #[must_use]
+    pub fn publish(&self) -> bool {
+        let moved = fs::rename(&self.part, &self.path).is_ok();
+        if !moved {
+            self.discard();
+        }
+        moved
+    }
+
+    /// Removes both files and the folders made for them that are left empty.
+    pub fn discard(&self) {
         let _ = fs::remove_file(&self.part);
         let _ = fs::remove_file(&self.path);
+        remove_empty(&self.made);
+    }
+}
+
+/// Removes the folders `made` (outermost first) that are empty, innermost first.
+fn remove_empty(made: &[PathBuf]) {
+    for dir in made.iter().rev() {
+        let _ = fs::remove_dir(dir);
     }
 }
 
 /// Reserves a file for the sender's `name` under `dir` (which must exist): its folders are made, a taken name gets
-/// ` (1)`, ` (2)`, … Folders that are links are refused.
+/// ` (1)`, ` (2)`, … Folders that are links are refused. Folders made on the way are removed again on failure.
 ///
 /// # Errors
 /// When `dir` is unusable, the name cannot fit or be made, or a folder on the way leads out of `dir`.
 pub fn reserve(dir: &Path, name: &str) -> io::Result<Reserved> {
+    let mut made = Vec::new();
+    match place(dir, name, &mut made) {
+        Ok(reserved) => Ok(Reserved { made, ..reserved }),
+        Err(e) => {
+            remove_empty(&made);
+            Err(e)
+        }
+    }
+}
+
+/// [`reserve`], noting each folder it makes in `made`.
+fn place(dir: &Path, name: &str, made: &mut Vec<PathBuf>) -> io::Result<Reserved> {
     let root = dir.canonicalize()?;
     let parts =
         plan(units(&dir.to_string_lossy()), sanitize(name)).ok_or(ErrorKind::InvalidFilename)?;
@@ -159,8 +229,9 @@ pub fn reserve(dir: &Path, name: &str) -> io::Result<Reserved> {
     for folder in folders {
         at.push(folder);
         match fs::create_dir(&at) {
+            Ok(()) => made.push(at.clone()),
             Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e),
-            _ => {}
+            Err(_) => {}
         }
         let meta = fs::symlink_metadata(&at)?;
         if !meta.is_dir() || meta.file_type().is_symlink() {
@@ -194,7 +265,12 @@ fn claim(path: PathBuf, part: PathBuf) -> io::Result<Option<Reserved>> {
         return if taken(&e, &path) { Ok(None) } else { Err(e) };
     }
     match new(&part) {
-        Ok(file) => Ok(Some(Reserved { path, part, file })),
+        Ok(file) => Ok(Some(Reserved {
+            path,
+            part,
+            file,
+            made: Vec::new(),
+        })),
         Err(e) => {
             let _ = fs::remove_file(&path);
             if taken(&e, &part) { Ok(None) } else { Err(e) }
@@ -283,5 +359,36 @@ mod tests {
         assert_eq!(fs::read_dir(&outside).expect("read").count(), 0);
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn a_shortened_name_never_becomes_a_device_name() {
+        assert_eq!(
+            cut("CONSOLE.abcd", 8),
+            "CON.abcd",
+            "the cut alone would make one"
+        );
+        assert_eq!(fit("CONSOLE.abcd", 8), "_CO.abcd");
+        assert_eq!(fit("COM1x.txt", 8), "_COM.txt");
+        assert!(!is_reserved(&fit("AUXILIARY.abcd", 8)));
+        assert_eq!(fit("photo.jpeg", 120), "photo.jpeg");
+    }
+
+    #[test]
+    fn a_discarded_file_takes_the_empty_folders_made_for_it() {
+        let dir = temp("cleanup");
+        fs::create_dir_all(dir.join("kept")).expect("existing folder");
+        reserve(&dir, "kept/new/deeper/a.txt")
+            .expect("reserved")
+            .discard();
+        assert!(dir.join("kept").exists(), "a folder that was there stays");
+        assert!(!dir.join("kept").join("new").exists());
+        let kept = reserve(&dir, "x/a.txt").expect("first");
+        reserve(&dir, "x/b.txt").expect("second").discard();
+        assert!(kept.part.exists(), "a folder still in use stays");
+        let written = kept.close();
+        assert!(written.publish());
+        assert_eq!(fs::read_dir(dir.join("x")).expect("x").count(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

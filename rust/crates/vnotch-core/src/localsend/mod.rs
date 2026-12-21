@@ -11,9 +11,11 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub use name::{Reserved, reserve, sanitize};
+pub use name::{Reserved, Written, reserve, sanitize};
 pub use receiver::{Peer, Receiver, Stopped};
-pub use wire::{Body, Conn, Length, Request, read_request, response};
+pub use wire::{
+    Body, Conn, Deadline, Gate, IDLE, Length, Pass, Refused, Request, read_request, response,
+};
 
 /// The `i18n` key when the save folder cannot be made or written.
 pub const SAVE_DIR_FAILED: &str = "localsend.saveDirFailed";
@@ -104,4 +106,7 @@ pub trait Host: Send + Sync {
     fn remote_cancel(&self, ip: IpAddr, session: &str);
     /// Whether this PC announces HTTPS; transfers that arrive over plain HTTP are then refused.
     fn https_only(&self) -> bool;
+    /// A received file, complete but not yet in place under its name: mark it as downloaded from another device
+    /// (Mark-of-the-Web), so the programs that open it treat it as such. Best effort.
+    fn mark_downloaded(&self, file: &Path);
 }

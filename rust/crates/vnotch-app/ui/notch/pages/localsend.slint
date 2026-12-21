@@ -137,6 +137,8 @@ export global LocalSendBridge {
     callback incoming-copy();
     callback pin-submit();
     callback pin-cancel();
+    // The user clicked into the PIN field: only now may the notch take the keyboard.
+    callback pin-armed();
 }
 
 // The page's own roles, after designs.here's dark theme.
@@ -397,25 +399,19 @@ global LsIcons {
     out property <string> down: "m205.66 149.66l-72 72a8 8 0 0 1-11.32 0l-72-72a8 8 0 0 1 11.32-11.32L120 196.69V40a8 8 0 0 1 16 0v156.69l58.34-58.35a8 8 0 0 1 11.32 11.32";
 }
 
-// A one-line text field for the PIN: takes the keyboard when it appears, Enter sends and Escape cancels.
+// A one-line text field for the PIN: it takes the keyboard only once clicked (`armed`, never by just appearing), Enter
+// sends and Escape cancels.
 component PinField inherits Rectangle {
     in property <string> hint;
     in-out property <string> text <=> input.text;
     callback accepted();
     callback cancelled();
+    callback armed();
 
     border-radius: Ls.r-control;
     background: Ls.well;
     border-width: Midnight.bw;
     border-color: input.has-focus ? Midnight.accent : Ls.edge;
-    init => {
-        input.focus();
-    }
-    TouchArea {
-        clicked => {
-            input.focus();
-        }
-    }
     if input.text == "": Text {
         x: 12px;
         y: 0px;
@@ -454,6 +450,14 @@ component PinField inherits Rectangle {
             accepted => {
                 root.accepted();
             }
+        }
+    }
+    // Over the field, so every click arms it first; the caret stays at the end, which a PIN field never misses.
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            root.armed();
+            input.focus();
         }
     }
 }
@@ -508,6 +512,9 @@ component PinCard inherits Raised {
             }
             cancelled => {
                 LocalSendBridge.pin-cancel();
+            }
+            armed => {
+                LocalSendBridge.pin-armed();
             }
         }
         LsButton {

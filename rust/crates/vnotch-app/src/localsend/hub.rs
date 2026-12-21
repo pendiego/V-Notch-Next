@@ -40,7 +40,7 @@ static CERT_TRIED: AtomicBool = AtomicBool::new(false);
 
 type Release = Box<dyn FnOnce() + Send>;
 type Spawn = fn(Order, Arc<AtomicBool>) -> Receiver<Event>;
-type Reply = fn(Answer);
+type Reply = fn(u64, Answer);
 
 /// What the user tells the receive engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,8 +179,9 @@ impl TransferState {
     }
 }
 
-/// The send thread's handle: its cancel flag, what to run when it ends, and what it sends (for a PIN retry).
+/// The send thread's handle: its id, its cancel flag, what to run when it ends, and what it sends (for a PIN retry).
 struct Run {
+    id: u64,
     cancel: Arc<AtomicBool>,
     release: Option<Release>,
     order: Order,
@@ -206,10 +207,13 @@ struct Inner {
     transfer: Option<Transfer>,
     finished: Option<Instant>,
     running: Option<Run>,
+    /// Sends cancelled while their thread still winds down, by id, with what to run once it ends. They no longer hold
+    /// the transfer slot.
+    detached: Vec<(u64, Option<Release>)>,
+    /// The last send id given out.
+    runs: u64,
     parked: Option<Parked>,
     incoming: Option<Incoming>,
-    /// The receive engine's id of [`Self::incoming`].
-    incoming_id: u64,
     /// When the receive ended.
     incoming_ended: Option<Instant>,
 }
@@ -280,9 +284,10 @@ impl Hub {
                     transfer: None,
                     finished: None,
                     running: None,
+                    detached: Vec::new(),
+                    runs: 0,
                     parked: None,
                     incoming: None,
-                    incoming_id: 0,
                     incoming_ended: None,
                 }),
                 generation: AtomicU64::new(0),
@@ -381,8 +386,8 @@ impl Hub {
         label: String,
         release: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<(), &'static str> {
-        let rx = self.shared.begin(phone_id, items, label, release)?;
-        self.pump(rx);
+        let (id, rx) = self.shared.begin(phone_id, items, label, release)?;
+        self.pump(id, rx);
         Ok(())
     }
 
@@ -391,47 +396,53 @@ impl Hub {
     /// # Errors
     /// An `i18n` key, as [`Self::send`].
     pub fn send_pin(&self, pin: &str) -> Result<(), &'static str> {
-        let rx = self.shared.retry(pin)?;
-        self.pump(rx);
+        let (id, rx) = self.shared.retry(pin)?;
+        self.pump(id, rx);
         Ok(())
     }
 
-    /// Applies the send's events on their own thread.
-    fn pump(&self, rx: Receiver<Event>) {
+    /// Applies the events of send `id` on their own thread.
+    fn pump(&self, id: u64, rx: Receiver<Event>) {
         let shared = Arc::clone(&self.shared);
         let pump = thread::Builder::new()
             .name("vnotch-localsend-pump".to_owned())
-            .spawn(move || shared.pump(&rx));
+            .spawn(move || shared.pump(id, &rx));
         if let Err(e) = pump {
             log::error("LOCALSEND", &format!("pump thread failed: {e}"));
             // The receiver went down with the closure; the send thread ends by itself.
-            self.shared.apply(Event::Failed(FAILED));
+            self.shared.apply(id, Event::Failed(FAILED));
         }
     }
 
-    /// Cancels the running transfer: stops the send thread, ends the phone's session; the state becomes `Cancelled`.
+    /// Cancels the running transfer: stops the send thread, which ends the phone's session; the state becomes
+    /// `Cancelled` and the transfer slot is free at once, however long the thread takes to wind down (its release runs
+    /// when it does).
     pub fn cancel(&self) {
         let shared = &self.shared;
         let mut i = lock(&shared.inner);
-        let Some(run) = &i.running else {
+        if i.running.is_none() {
             return;
-        };
-        let flag = Arc::clone(&run.cancel);
+        }
         let Some(transfer) = i.transfer.as_mut().filter(|t| !t.state.ended()) else {
             return;
         };
-        flag.store(true, Ordering::Release);
         transfer.state = TransferState::Cancelled;
+        if let Some(run) = i.running.take() {
+            run.cancel.store(true, Ordering::Release);
+            i.detached.push((run.id, run.release));
+        }
+        i.finished = Some(Instant::now());
         shared.bump();
         set_pill(None);
     }
 
-    /// Clears an ended transfer from the snapshot; a send that waited for a PIN is given up.
+    /// Clears an ended transfer from the snapshot and the pill; a send that waited for a PIN is given up.
     pub fn dismiss(&self) {
         let mut i = lock(&self.shared.inner);
         if i.transfer.as_ref().is_some_and(|t| t.state.ended()) {
             i.transfer = None;
             i.finished = None;
+            clear_pill(Direction::Send);
             self.shared.bump();
         }
         let parked = i.parked.take();
@@ -439,13 +450,13 @@ impl Hub {
         run_release(parked.and_then(|p| p.release));
     }
 
-    /// Accepts the offer that waits for the user's answer; nothing happens when none waits.
-    pub fn accept_incoming(&self) {
+    /// Accepts the offer `id` (the one the user saw) while it waits for the answer; nothing happens otherwise.
+    pub fn accept_incoming(&self, id: u64) {
         let mut i = lock(&self.shared.inner);
         let Some(incoming) = i
             .incoming
             .as_mut()
-            .filter(|x| matches!(x.state, IncomingState::Asking { .. }))
+            .filter(|x| x.id == id && matches!(x.state, IncomingState::Asking { .. }))
         else {
             return;
         };
@@ -456,30 +467,37 @@ impl Hub {
         publish_incoming(incoming);
         self.shared.bump();
         drop(i);
-        (self.shared.reply)(Answer::Accept);
+        (self.shared.reply)(id, Answer::Accept);
     }
 
-    /// Declines the offer that waits for the user's answer (the sender hears no); the card goes away at once.
-    pub fn decline_incoming(&self) {
+    /// Declines the offer `id` (the one the user saw) while it waits for the answer (the sender hears no); the card
+    /// goes away at once.
+    pub fn decline_incoming(&self, id: u64) {
         self.drop_incoming(
+            id,
             |s| matches!(s, IncomingState::Asking { .. }),
             Answer::Decline,
         );
     }
 
-    /// Stops the receive that is being saved (the sender is told); the card goes away at once. Files already saved
-    /// stay.
-    pub fn cancel_incoming(&self) {
+    /// Stops the receive `id` (the one the user saw) while it is being saved (the sender is told); the card goes away
+    /// at once. Files already saved stay.
+    pub fn cancel_incoming(&self, id: u64) {
         self.drop_incoming(
+            id,
             |s| matches!(s, IncomingState::Receiving { .. }),
             Answer::Stop,
         );
     }
 
-    /// Clears the receive whose state passes `which` and tells the engine `answer`.
-    fn drop_incoming(&self, which: fn(&IncomingState) -> bool, answer: Answer) {
+    /// Clears the receive `id` when its state passes `which` and tells the engine `answer`.
+    fn drop_incoming(&self, id: u64, which: fn(&IncomingState) -> bool, answer: Answer) {
         let mut i = lock(&self.shared.inner);
-        if !i.incoming.as_ref().is_some_and(|x| which(&x.state)) {
+        if !i
+            .incoming
+            .as_ref()
+            .is_some_and(|x| x.id == id && which(&x.state))
+        {
             return;
         }
         i.incoming = None;
@@ -487,7 +505,7 @@ impl Hub {
         clear_pill(Direction::Receive);
         self.shared.bump();
         drop(i);
-        (self.shared.reply)(answer);
+        (self.shared.reply)(id, answer);
     }
 
     /// Clears an ended receive from the snapshot.
@@ -508,6 +526,7 @@ impl Hub {
             return false;
         }
         let incoming = Incoming {
+            id: view.id,
             alias: view.alias.clone(),
             kind: DeviceKind::parse(view.device_type.as_deref()),
             offer: Offer {
@@ -528,7 +547,6 @@ impl Hub {
         };
         publish_incoming(&incoming);
         i.incoming = Some(incoming);
-        i.incoming_id = view.id;
         i.incoming_ended = None;
         self.shared.bump();
         true
@@ -537,13 +555,10 @@ impl Hub {
     /// The receive `id` moved on.
     pub(super) fn progressed(&self, id: u64, percent: u8, done: usize) {
         let mut i = lock(&self.shared.inner);
-        if i.incoming_id != id {
-            return;
-        }
         let Some(incoming) = i
             .incoming
             .as_mut()
-            .filter(|x| matches!(x.state, IncomingState::Receiving { .. }))
+            .filter(|x| x.id == id && matches!(x.state, IncomingState::Receiving { .. }))
         else {
             return;
         };
@@ -558,7 +573,10 @@ impl Hub {
     /// The receive `id` ended.
     pub(super) fn ended(&self, id: u64, end: End) {
         let mut i = lock(&self.shared.inner);
-        if i.incoming_id != id || i.incoming.as_ref().is_none_or(|x| x.state.ended()) {
+        if i.incoming
+            .as_ref()
+            .is_none_or(|x| x.id != id || x.state.ended())
+        {
             return;
         }
         let state = match end {
@@ -582,10 +600,8 @@ impl Hub {
             End::Failed(key) => IncomingState::Failed(key),
         };
         if let Some(incoming) = i.incoming.as_mut() {
-            log::info(
-                "LOCALSEND",
-                &format!("receive from {} ended: {state:?}", incoming.alias),
-            );
+            // Names and counts only: the text of a message and the saved paths stay out of the log.
+            log::info("LOCALSEND", &format!("receive ended: {}", outcome(&state)));
             incoming.state = state;
             publish_incoming(incoming);
         }
@@ -692,7 +708,7 @@ impl Shared {
         items: Vec<Item>,
         label: String,
         release: Option<Release>,
-    ) -> Result<Receiver<Event>, &'static str> {
+    ) -> Result<(u64, Receiver<Event>), &'static str> {
         let mut i = lock(&self.inner);
         self.refresh(&mut i);
         let (target, me) = match admit(&i, phone_id, items.is_empty()) {
@@ -719,13 +735,13 @@ impl Shared {
             me,
             pin: None,
         };
-        let rx = self.launch(i, order, release);
+        let launched = self.launch(i, order, release);
         run_release(superseded.and_then(|p| p.release));
-        Ok(rx)
+        Ok(launched)
     }
 
     /// Takes the send parked for a PIN up again with `pin`.
-    fn retry(&self, pin: &str) -> Result<Receiver<Event>, &'static str> {
+    fn retry(&self, pin: &str) -> Result<(u64, Receiver<Event>), &'static str> {
         let mut i = lock(&self.inner);
         if i.running.is_some() || receiving(i.incoming.as_ref()) {
             return Err(BUSY);
@@ -748,15 +764,18 @@ impl Shared {
         Ok(self.launch(i, order, parked.release))
     }
 
-    /// Marks the send running and starts its thread.
+    /// Marks the send running and starts its thread; its id and events.
     fn launch(
         &self,
         mut i: MutexGuard<'_, Inner>,
         order: Order,
         release: Option<Release>,
-    ) -> Receiver<Event> {
+    ) -> (u64, Receiver<Event>) {
         let cancel = Arc::new(AtomicBool::new(false));
+        i.runs += 1;
+        let id = i.runs;
         i.running = Some(Run {
+            id,
             cancel: Arc::clone(&cancel),
             release,
             order: order.clone(),
@@ -764,37 +783,43 @@ impl Shared {
         i.finished = None;
         self.bump();
         drop(i);
-        (self.spawn)(order, cancel)
+        (id, (self.spawn)(order, cancel))
     }
 
-    /// Applies the send's events until it ends.
-    fn pump(&self, rx: &Receiver<Event>) {
+    /// Applies the events of send `id` until it ends.
+    fn pump(&self, id: u64, rx: &Receiver<Event>) {
         loop {
             match rx.recv() {
                 Ok(event) => {
-                    if self.apply(event) {
+                    if self.apply(id, event) {
                         return;
                     }
                 }
                 Err(_) => {
-                    self.apply(Event::Failed(FAILED));
+                    self.apply(id, Event::Failed(FAILED));
                     return;
                 }
             }
         }
     }
 
-    /// Applies one event; true when it ended the send (the release has run then, unless the send waits for a PIN).
-    fn apply(&self, event: Event) -> bool {
+    /// Applies one event of send `id`; true when it ended the send (the release has run then, unless the send waits
+    /// for a PIN). A cancelled send's events change nothing but its end, which runs its release.
+    fn apply(&self, id: u64, event: Event) -> bool {
+        let ended = !matches!(event, Event::Progress(_));
         let mut i = lock(&self.inner);
-        let Some(run) = i.running.as_ref() else {
+        if let Some(at) = i.detached.iter().position(|(run, _)| *run == id) {
+            let release = ended.then(|| i.detached.swap_remove(at).1);
+            drop(i);
+            run_release(release.flatten());
+            return ended;
+        }
+        let Some(run) = i.running.as_ref().filter(|run| run.id == id) else {
             return true;
         };
-        let cancelled = run.cancel.load(Ordering::Acquire);
         let tried_pin = run.order.pin.is_some();
-        let ended = !matches!(event, Event::Progress(_));
         let pin = event == Event::PinNeeded;
-        if !cancelled && let Some(transfer) = i.transfer.as_mut() {
+        if let Some(transfer) = i.transfer.as_mut() {
             let state = state_of(event, tried_pin);
             if transfer.state != state {
                 transfer.state = state;
@@ -807,10 +832,7 @@ impl Shared {
         }
         i.finished = Some(Instant::now());
         let run = i.running.take();
-        if pin
-            && !cancelled
-            && let Some(Run { order, release, .. }) = run
-        {
+        if pin && let Some(Run { order, release, .. }) = run {
             i.parked = Some(Parked { order, release });
             return true;
         }
@@ -828,6 +850,23 @@ const fn state_of(event: Event, tried_pin: bool) -> TransferState {
         Event::Failed(key) => TransferState::Failed(key),
         Event::Cancelled => TransferState::Cancelled,
         Event::PinNeeded => TransferState::PinNeeded { wrong: tried_pin },
+    }
+}
+
+/// How a receive ended, for the log: the state's name and counts, never its text or paths.
+fn outcome(state: &IncomingState) -> String {
+    match state {
+        IncomingState::Done(saved) if saved.text.is_some() => "message".to_owned(),
+        IncomingState::Done(saved) => {
+            format!(
+                "saved {} file(s), {} failed",
+                saved.files.len(),
+                saved.failed
+            )
+        }
+        IncomingState::Failed(key) => format!("failed ({key})"),
+        IncomingState::Cancelled => "cancelled".to_owned(),
+        IncomingState::Asking { .. } | IncomingState::Receiving { .. } => "running".to_owned(),
     }
 }
 

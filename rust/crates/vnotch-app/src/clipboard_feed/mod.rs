@@ -16,12 +16,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(not(windows))]
+use store_stub::ClipboardStoreHost;
 use vnotch_core::clipboard::model::ClipboardKind;
 use vnotch_core::pill_status::shelf::Shelf;
 #[cfg(windows)]
 use vnotch_rust::sys::m08::store_host::ClipboardStoreHost;
-#[cfg(not(windows))]
-use store_stub::ClipboardStoreHost;
 
 use crate::clipboard_drop::{DropSink, DropState};
 use crate::clipboard_paste;
@@ -407,14 +407,15 @@ fn write_unrecorded(payload: &Payload) -> Result<u32, WriteError> {
     result
 }
 
-/// Puts `text` on the clipboard without the history recording it: a message received over LocalSend that the user
-/// chose to copy.
+/// Puts `text` on the clipboard without any history recording it, this app's or Windows' (nor its cloud sync): a
+/// message received over LocalSend that the user chose to copy.
 ///
 /// # Errors
 /// [`WriteError::Busy`] while another process holds the clipboard.
 pub fn copy_text_unrecorded(text: &str) -> Result<(), WriteError> {
     let payload = Payload {
         text: Some(text.to_owned()),
+        no_history: true,
         ..Payload::default()
     };
     write_unrecorded(&payload).map(|_| ())
