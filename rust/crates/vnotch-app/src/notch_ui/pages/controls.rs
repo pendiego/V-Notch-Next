@@ -672,7 +672,7 @@ fn push(
 struct Fixture {
     list: Option<List>,
     armed: bool,
-    /// No displays, no VPN and no error: the empty states.
+    /// No displays and no VPN: the empty states.
     bare: bool,
 }
 
@@ -711,18 +711,11 @@ impl Fixture {
             displays: if self.bare {
                 Vec::new()
             } else {
-                vec![
-                    Display {
-                        key: "0".to_owned(),
-                        name: "DELL U2723QE".to_owned(),
-                        percent: Some(65),
-                    },
-                    Display {
-                        key: "1".to_owned(),
-                        name: "Generic PnP Monitor".to_owned(),
-                        percent: None,
-                    },
-                ]
+                vec![Display {
+                    key: "0".to_owned(),
+                    name: "DELL U2723QE".to_owned(),
+                    percent: Some(65),
+                }]
             },
             vpn: (!self.bare).then(|| "Work".to_owned()),
             metrics: crate::controls::stats::Metrics {
@@ -732,7 +725,6 @@ impl Fixture {
                 down: 1_572_864.0,
                 up: 122_880.0,
             },
-            error: (!self.bare).then_some("controls.error.power"),
             battery_presence: crate::power::Presence::Present,
             ..Snapshot::default()
         }

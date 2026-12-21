@@ -31,9 +31,10 @@ V-Notch Next is a native Windows application with no .NET runtime. It is a fork 
 and release pipeline.
 
 > [!NOTE]
-> The application code is Rust. The only non-Rust sources are the HLSL shader for the glass effect, compiled at
-> runtime for Direct3D 11, and a small PowerShell launcher string for the Claude Code status line
-> ([see below](#ai-usage-monitoring)). The remaining files are assets (icons and locale files).
+> The application code is Rust, with its interface in Slint markup (`.slint` files). The only other code it runs is
+> a short PowerShell launcher string for the Claude Code status line ([see below](#ai-usage-monitoring)). The
+> remaining files are assets (icons and locale files) and the Python and TypeScript tooling under `docs/design/`
+> and `.github/scripts/`.
 
 ## Download
 
@@ -55,7 +56,7 @@ Requires Windows 10 or later (x64). Settings and user data are stored under your
 
 ## Features
 
-The notch collapses into a small pill at the top of the display and expands on hover or click into pages. In
+The notch collapses into a small pill at the top of the display and expands into pages when you click it (or on hover, with **Expand on hover** on). In
 **Settings -> Appearance**, you can choose which pages appear and drag to reorder them; any page can be hidden as
 long as at least one remains enabled.
 
@@ -64,21 +65,21 @@ long as at least one remains enabled.
 | Page | Capabilities |
 |---|---|
 | **Media** | Now-playing card with artwork, progress bar, transport controls, and a visualizer. Synced lyrics sit in their own column with word-by-word karaoke, and Spotify tracks can play their Canvas video behind them (opt-in; see the [privacy policy](docs/PRIVACY_POLICY.md)). |
-| **Timer** | Countdown timer and reminders, with a completion animation and notification. |
+| **Timer** | Clock, month calendar and countdown with a completion animation and sound, plus white-noise sounds that can follow the timer. |
 | **Audio mixer** | Per-application volume sliders and output / input device switching. |
 | **Clipboard tray** | Searchable clipboard history with category filters, pinning, a PIN-locked Private space, and sensitive-content filtering. Drag files onto the notch or onto a category chip; drag chips to reorder them. |
-| **Notes** | Short notes kept alongside the rest of your widgets. |
-| **Controls** | Wi-Fi, Bluetooth, and other quick system toggles. |
+| **Notes** | Notes in folders with search, plus reminders typed in plain language ("in 10 minutes", "at 15:00"). |
+| **Controls** | Wi-Fi, Bluetooth, dark theme, keep awake and always-on-top tiles, battery, CPU/memory/GPU/network load, external monitor brightness (DDC/CI), and lock, sleep, restart and shut down. |
 | **Battery** | System battery status, plus Bluetooth devices, 2.4 GHz receivers, and cabled HID devices that report a battery level (read natively; see [wireless protocol sources](docs/wireless-protocol-sources.md)). |
-| **Calendar** | Upcoming events from configured iCal feeds. |
+| **Calendar** | Upcoming events from configured iCal feeds (tab off by default). |
 | **LocalSend** | Send the clipboard or files to phones and PCs on your local network running [LocalSend](https://localsend.org). |
-| **AI Subscriptions** | Remaining allowance and reset times for your Codex, Claude Code, Antigravity, and OpenCode Go plans (off by default). |
+| **AI Subscriptions** | Remaining allowance and reset times for your Codex, Claude Code, Antigravity, OpenCode Go, and GitHub Copilot plans (off by default). |
 | **Agents** | Shows which coding-agent CLIs are running (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions are doing, on which project, and which one is active (off by default). |
 
 ### Beyond the pages
 
-- **Folded pill:** displays glanceable status (music, timer, charging, weather, privacy indicators, and active voice-dictation time) with a liquid animation. Swipe left or right to skip tracks, double-tap to play or pause, swipe down to open the clipboard, or hover the artwork to show the track title.
-- **Appearance and visibility:** includes a Dynamic Island mode and a Liquid Glass skin that blurs and refracts the desktop behind the notch, with grain, rim lighting, and a highlight that follows the pointer. Automatically hides over fullscreen games and apps, and excludes the notch window from screen capture (`WDA_EXCLUDEFROMCAPTURE`; see [screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md)).
+- **Folded pill:** displays glanceable status (music, timer, charging, weather, call time with a mute button, AI limits, voice-dictation time) and privacy dots for the microphone, camera, screen capture and location, with a liquid animation. While music plays, swipe left or right to skip tracks, double-tap to play or pause, or swipe down to open the clipboard; hover the artwork to show the track title.
+- **Appearance and visibility:** includes a Dynamic Island mode and a Liquid Glass skin that blurs and refracts the desktop behind the notch, with grain, rim lighting, and a highlight that follows the pointer. Automatically hides over fullscreen games and apps. **Invisible mode** hides the notch from screen captures (`WDA_EXCLUDEFROMCAPTURE`) and the tray icon (see [screen capture validation](docs/SCREEN_CAPTURE_VALIDATION.md)).
 - **Motion:** expand, collapse, tab switches, cards, and menus follow the original V-Notch timings and easing curves; battery saver shortens them.
 - **Spotlight search (`Alt+Space`):** expands out of the notch with `Ctrl+1..9` quick selection, inline completion, pinned apps, quick actions (open, run as administrator, show in folder, copy path), and an agent card to answer Claude Code and Codex permission requests directly from the notch.
 - **Screen capture:** configurable global hotkeys for area screenshots, full-monitor screenshots, OCR text recognition, a screen colour picker, and QR code scanning.
@@ -88,8 +89,8 @@ long as at least one remains enabled.
 
 ### AI usage monitoring
 
-Turn on **Settings -> AI Subscriptions -> Track my subscriptions** (off by default) to view the limits of your Codex,
-Claude Code, Antigravity, and OpenCode Go subscriptions in the expanded notch. It only reads usage limits; it never sends prompts or
+Turn on **Settings -> AI Subscriptions -> Track subscription limits** (off by default) to view the limits of your Codex,
+Claude Code, Antigravity, OpenCode Go, and GitHub Copilot subscriptions in the expanded notch. It only reads usage limits; it never sends prompts or
 opens a Claude Code session.
 
 - **Codex** is read from the local Codex CLI.
@@ -100,6 +101,8 @@ opens a Claude Code session.
 - **Antigravity** is read from the `/usage` report of the Antigravity CLI (`agy`), every 5 minutes.
 - **OpenCode Go** is read every 2 minutes from Oh My Pi (`omp usage`) or, without it, from opencode.ai using the key
   saved by the OpenCode CLI.
+- **GitHub Copilot** (off by default) is read every 5 minutes with `gh api /copilot_internal/user`, using the GitHub
+  CLI's sign-in.
 
 > [!TIP]
 > Only quota percentages, reset times, and observation timestamps are stored. See [docs/AI_ACCOUNT_USAGE.md](docs/AI_ACCOUNT_USAGE.md)
@@ -120,6 +123,10 @@ opens a Claude Code session.
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/pill_sensors.png" alt="Sensors pill" height="40"><br><sub>Sensors</sub></td>
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/pill_privacy.png" alt="Privacy indicator pill" height="40"><br><sub>Privacy indicators</sub></td>
   </tr>
+  <tr>
+    <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/pill_meeting.png" alt="Call pill" height="40"><br><sub>Call</sub></td>
+    <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/pill_voice.png" alt="Voice typing pill" height="40"><br><sub>Voice typing</sub></td>
+  </tr>
 </table>
 
 ### Expanded pages
@@ -138,7 +145,12 @@ opens a Claude Code session.
     <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_aiusage.png" alt="AI Subscriptions page"><br><sub>AI Subscriptions</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_notes.png" alt="Notes page"><br><sub>Notes</sub></td>
+    <td align="center" width="50%"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_notes.png" alt="Notes page"><br><sub>Notes</sub></td>
+    <td align="center" width="50%"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_localsend.png" alt="LocalSend page"><br><sub>LocalSend</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_calendar.png" alt="Calendar page"><br><sub>Calendar</sub></td>
+    <td align="center" width="50%"><img src="https://raw.githubusercontent.com/pendiego/V-Notch-Next/master/docs/design/assets/page_agents.png" alt="Agents page"><br><sub>Agents</sub></td>
   </tr>
 </table>
 

@@ -145,7 +145,7 @@ def clock(cx, mid=MID): return rl("15:48", cx, "title", INK, align="center", cy=
 
 def ends(bl, W, mid=MID):
     """Weather at the leading inset, temperature at the trailing inset: shared by every kind."""
-    return weather(bl + INSET, mid) + [rl("0°", bl + W - INSET, "label", INK, align="right", cy=mid, name="Temperature")]
+    return weather(bl + INSET, mid) + [rl("18°", bl + W - INSET, "label", INK, align="right", cy=mid, name="Temperature")]
 
 def battery(x, mid, ratio=.82, fill=OK):
     body = (20.0, 12.0)
@@ -161,7 +161,7 @@ def idle():
 
 def privacy():
     W, bl = WIDTH["privacy"], EAR_W
-    tl = bl + W - INSET - tw("0°", TYPE["label"][0])
+    tl = bl + W - INSET - tw("18°", TYPE["label"][0])
     out = []
     for nm, halo, col, c in (("Camera", WARN_SOFT, WARN, tl - 12), ("Mic", DANGER_SOFT, DANGER, tl - 24)):
         out += [dot(f"{nm} halo", c, MID, 5.2, halo), dot(f"{nm} dot", c, MID, 3.0, col)]
@@ -185,7 +185,7 @@ def music():
     ox = bl + W - INSET - bars_w
     bars = [rect(f"Bar {i + 1}", ox + 6.86 * i, MID - h * 17 / 2, 3.43, h * 17, ACCENT, 1.715)
             for i, h in enumerate((.568, .836, .702, .836))]
-    row, _ = lay([(WEATHER_W, GAP_IN, lambda x: weather(x)), T("15:48", "title", INK, GAP, "Clock"), T("0°", name="Temperature")],
+    row, _ = lay([(WEATHER_W, GAP_IN, lambda x: weather(x)), T("15:48", "title", INK, GAP, "Clock"), T("18°", name="Temperature")],
                  cx=bl + W / 2)
     return pill("Pill/music", W, [art] + row + bars, fh=44.0, ripple=2.90)
 
@@ -276,9 +276,9 @@ def pet():
         kids += [ellipse("Cheek", bx + s * 7.4 - 1.9, by + 4.2 - 1.3, 3.8, 2.6, "#ff9fc0aa"),
                  ellipse("Eye", bx + s * 4.9 - 2.2, by - .8 - 3, 4.4, 6, ink), dot("Eye spark", bx + s * 4.9 + .7, by - .8 - 1.0, .85, INK)]
     kids.append(vec("Mouth", f"M{bx - 2.2:.2f},{by + 5.2:.2f} Q{bx:.2f},{by + 7.4:.2f} {bx + 2.2:.2f},{by + 5.2:.2f}", stroke=ink, sw=.7, cap="round"))
-    temp_w = tw("0°", TYPE["label"][0])
+    temp_w = tw("18°", TYPE["label"][0])
     wx = W - INSET - temp_w - GAP_IN - WEATHER_W
-    kids += [clock(W / 2, mid), *weather(wx, mid), rl("0°", W - INSET, "label", INK, align="right", cy=mid, name="Temperature")]
+    kids += [clock(W / 2, mid), *weather(wx, mid), rl("18°", W - INSET, "label", INK, align="right", cy=mid, name="Temperature")]
     return pill("Pill/pet", W, kids, ears=False, fh=38.5, bottom=38.5, r=18.5, flat=True)
 
 BULBS = [(-71.14, -19.86, "#5ab8ff"), (-52.86, -19.86, "#69da93"), (-36.86, -19.86, "#fed25a"), (-19.71, -19.86, "#ff5b5b"),

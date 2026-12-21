@@ -1,4 +1,10 @@
-//! Win32 Privacy `ConsentStore`, Toolhelp32/`NtQueryInformationProcess`, `CoreAudio` `MicProbe`, and recorder polling.
+//! Win32 privacy sources: Core Audio capture sessions (microphone), Media Foundation sensor activity (camera), `ConsentStore` (camera, screen capture, location), `Toolhelp32`/`NtQueryInformationProcess` and recorder polling.
+
+#![allow(
+    clippy::inline_always,
+    clippy::ref_as_ptr,
+    reason = "the #[implement] macro generates COM vtable glue with these shapes"
+)]
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,8 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 use vnotch_core::privacy::{
-    ActiveAppItem, CapabilityUsage, CapabilityUsageCache, MICROPHONE_HOLD_TICKS,
-    MICROPHONE_SIGNAL_THRESHOLD, MicGatePresence, MicrophoneActivityGate, ObsLogTailer,
+    ActiveAppItem, CapabilityUsage, CapabilityUsageCache, ObsLogTailer,
     bandicam_is_supported_output_path, ffmpeg_is_screen_capture_command, has_min_active_duration,
     is_capture_overlay, is_ignored_mic_process, merge_active_apps, normalize_app_name_slice_utf8,
 };
@@ -109,15 +114,19 @@ pub fn contains_consumer_icase(haystack: &str, needle: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
 }
 use windows::Management::Deployment::PackageManager;
-use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    AudioSessionStateActive, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
-    IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eMultimedia,
+    AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
+    IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
+};
+use windows::Win32::Media::MediaFoundation::{
+    IMFSensorActivitiesReport, IMFSensorActivitiesReportCallback,
+    IMFSensorActivitiesReportCallback_Impl, IMFShutdown, MF_VERSION, MFCreateSensorActivityMonitor,
+    MFSTARTUP_LITE, MFShutdown, MFStartup,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows::core::{HSTRING, Interface};
+use windows::core::{HSTRING, Interface, Ref, Result as WinResult, implement};
 use windows_sys::Wdk::System::Threading::{
     NtQueryInformationProcess, ProcessCommandLineInformation,
 };
@@ -142,7 +151,8 @@ use windows_sys::Win32::System::Registry::{
     REG_SZ, RegEnumKeyExW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
+    CreateEventW, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId,
@@ -583,67 +593,88 @@ fn lookup_winrt_package_display(family: &str) -> Option<String> {
     None
 }
 
-/// `CoreAudio` capture session probe (stored inside `ImmortalRegistry` to avoid Loader Lock hazards).
-pub struct MicProbeHost {
-    last_pid: Mutex<u32>,
-    gate: Mutex<MicrophoneActivityGate>,
-}
-
-impl Default for MicProbeHost {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MicProbeHost {
-    /// Creates an idle microphone probe with canonical `0.005` peak threshold and `2.5s` hold.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            last_pid: Mutex::new(0),
-            gate: Mutex::new(MicrophoneActivityGate::new(
-                MICROPHONE_SIGNAL_THRESHOLD,
-                MICROPHONE_HOLD_TICKS,
-            )),
+#[allow(
+    clippy::too_many_lines,
+    reason = "one flat COM walk over every capture endpoint and session"
+)]
+fn active_capture_pids() -> Vec<u32> {
+    let Some(_com) = ComScope::enter() else {
+        return Vec::new();
+    };
+    let mut pids = Vec::new();
+    // SAFETY: Standard `CoreAudio` endpoint and session traversal on an initialized COM thread.
+    unsafe {
+        let Ok(enumerator) =
+            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return pids;
+        };
+        let Ok(devices) = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else {
+            return pids;
+        };
+        let count = devices.GetCount().unwrap_or(0);
+        for idx in 0..count {
+            let Ok(device) = devices.Item(idx) else {
+                continue;
+            };
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                continue;
+            };
+            let Ok(sessions) = manager.GetSessionEnumerator() else {
+                continue;
+            };
+            let Ok(session_count) = sessions.GetCount() else {
+                continue;
+            };
+            for sidx in 0..session_count {
+                let Ok(ctrl) = sessions.GetSession(sidx) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                if ctrl2.GetState() != Ok(AudioSessionStateActive) {
+                    continue;
+                }
+                if let Ok(pid) = ctrl2.GetProcessId()
+                    && pid != 0
+                {
+                    pids.push(pid);
+                }
+            }
         }
     }
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
 
-    /// Clears tracked PID and resets gate hold state.
-    pub fn clear(&self) {
-        *self.last_pid.lock() = 0;
-        self.gate.lock().reset();
+fn process_image_path(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
     }
-
-    /// Rebinds to the active `CoreAudio` capture session matching `candidate_pids`.
-    pub fn rebuild(&self, candidate_pids: &[u32]) -> u32 {
-        let matched = find_active_mic_session_pid(candidate_pids);
-        *self.last_pid.lock() = matched;
-        matched
+    // SAFETY: Request limited query access for `pid`; handle closed by `OwnedWinHandle`.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        return None;
     }
-
-    /// Returns the currently bound process ID (`0` if none).
-    #[must_use]
-    pub fn process_id(&self) -> u32 {
-        *self.last_pid.lock()
+    let proc_handle = OwnedWinHandle(raw);
+    let mut buf = [0u16; 1024];
+    let mut len = u32::try_from(buf.len()).ok()?;
+    // SAFETY: `buf` is valid for `len` UTF-16 code units and `proc_handle` is a live process handle.
+    if unsafe {
+        QueryFullProcessImageNameW(
+            proc_handle.0,
+            PROCESS_NAME_WIN32,
+            buf.as_mut_ptr(),
+            &raw mut len,
+        )
+    } == 0
+    {
+        return None;
     }
-
-    /// Samples `CoreAudio` peak meter for the currently bound PID and evaluates [`MicrophoneActivityGate`].
-    #[must_use]
-    pub fn sample(&self, now_utc_ticks: i64, has_candidate: bool) -> (bool, f32) {
-        let pid = *self.last_pid.lock();
-        let (has_session, peak) = if pid != 0 && has_candidate {
-            sample_coreaudio_capture_peak(pid)
-        } else {
-            (false, 0.0)
-        };
-        let presence = if has_candidate && has_session {
-            MicGatePresence::ActiveCandidate
-        } else {
-            MicGatePresence::Inactive
-        };
-        let active = self.gate.lock().evaluate(presence, peak, now_utc_ticks);
-        (active, peak)
-    }
+    let len = usize::try_from(len).ok()?;
+    Some(String::from_utf16_lossy(&buf[..len]))
 }
 
 struct ComScope {
@@ -673,89 +704,108 @@ impl Drop for ComScope {
     }
 }
 
-fn find_active_mic_session_pid(candidate_pids: &[u32]) -> u32 {
-    if candidate_pids.is_empty() {
-        return 0;
-    }
-    let Some(_com) = ComScope::enter() else {
-        return 0;
-    };
-    let mut found = 0u32;
-    visit_capture_sessions(|_ctrl, session_pid| {
-        if candidate_pids.contains(&session_pid) {
-            found = session_pid;
-            return true;
-        }
-        false
-    });
-    found
+struct CameraActivity {
+    streaming: Arc<Mutex<Vec<u32>>>,
+    stop: Option<crossbeam_channel::Sender<()>>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
-fn sample_coreaudio_capture_peak(target_pid: u32) -> (bool, f32) {
+impl CameraActivity {
+    fn start(wake: Arc<Notify>) -> Self {
+        let streaming = Arc::new(Mutex::new(Vec::new()));
+        let (stop, stop_rx) = crossbeam_channel::bounded::<()>(0);
+        let thread_streaming = Arc::clone(&streaming);
+        let worker = std::thread::Builder::new()
+            .name("vn-camera-activity".into())
+            .spawn(move || run_camera_monitor(&thread_streaming, &wake, &stop_rx))
+            .ok();
+        Self {
+            streaming,
+            stop: Some(stop),
+            worker,
+        }
+    }
+
+    fn streaming_pids(&self) -> Vec<u32> {
+        self.streaming.lock().clone()
+    }
+}
+
+impl Drop for CameraActivity {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn run_camera_monitor(
+    streaming: &Arc<Mutex<Vec<u32>>>,
+    wake: &Arc<Notify>,
+    stop: &crossbeam_channel::Receiver<()>,
+) {
     let Some(_com) = ComScope::enter() else {
-        return (false, 0.0);
+        return;
     };
-    let mut active_session = false;
-    let mut max_peak = 0.0f32;
-    visit_capture_sessions(|ctrl, pid| {
-        if pid == target_pid {
-            active_session = true;
-            if let Ok(meter) = ctrl.cast::<IAudioMeterInformation>()
-                // SAFETY: `meter` is a live COM `IAudioMeterInformation` pointer on an initialized COM thread.
-                && let Ok(val) = unsafe { meter.GetPeakValue() }
-                && val.is_finite()
-            {
-                max_peak = max_peak.max(val);
+    // SAFETY: Media Foundation startup is reference-counted and matched by `MFShutdown` below.
+    if unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }.is_err() {
+        return;
+    }
+    let sink: IMFSensorActivitiesReportCallback = ActivitySink {
+        streaming: Arc::clone(streaming),
+        wake: Arc::clone(wake),
+    }
+    .into();
+    // SAFETY: The sink outlives the monitor in this scope.
+    let monitor = unsafe { MFCreateSensorActivityMonitor(&sink) };
+    if let Ok(monitor) = monitor {
+        // SAFETY: Starts the live sensor activity monitor.
+        if unsafe { monitor.Start() }.is_ok() {
+            let _ = stop.recv();
+            // SAFETY: Stops the sensor activity monitor started above before this thread exits.
+            let _ = unsafe { monitor.Stop() };
+            if let Ok(shutdown) = monitor.cast::<IMFShutdown>() {
+                // SAFETY: `shutdown` is the live monitor's `IMFShutdown` interface.
+                let _ = unsafe { shutdown.Shutdown() };
             }
         }
-        false
-    });
-    (active_session, max_peak)
-}
-
-fn visit_capture_sessions<F>(mut visitor: F)
-where
-    F: FnMut(&IAudioSessionControl2, u32) -> bool,
-{
-    let Some(sessions) = open_capture_session_enumerator() else {
-        return;
-    };
-    // SAFETY: `sessions` is a live `IAudioSessionEnumerator` COM interface.
-    let Ok(count) = (unsafe { sessions.GetCount() }) else {
-        return;
-    };
-    for idx in 0..count {
-        // SAFETY: `idx` is bounded by `count` returned by `GetCount`.
-        let Ok(ctrl) = (unsafe { sessions.GetSession(idx) }) else {
-            continue;
-        };
-        let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
-            continue;
-        };
-        // SAFETY: `ctrl2` is a live `IAudioSessionControl2` interface.
-        if unsafe { ctrl2.GetState() } != Ok(AudioSessionStateActive) {
-            continue;
-        }
-        // SAFETY: `ctrl2` is a live `IAudioSessionControl2` interface.
-        let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
-        if visitor(&ctrl2, pid) {
-            break;
-        }
     }
+    // SAFETY: Balanced with the `MFStartup` above.
+    let _ = unsafe { MFShutdown() };
 }
 
-fn open_capture_session_enumerator() -> Option<IAudioSessionEnumerator> {
-    // SAFETY: Standard `CoreAudio` `IMMDeviceEnumerator` -> `IAudioSessionEnumerator` traversal on initialized COM thread.
-    unsafe {
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let device = enumerator
-            .GetDefaultAudioEndpoint(eCapture, eMultimedia)
-            .ok()?;
-        let mgr = device
-            .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
-            .ok()?;
-        mgr.GetSessionEnumerator().ok()
+#[implement(IMFSensorActivitiesReportCallback)]
+struct ActivitySink {
+    streaming: Arc<Mutex<Vec<u32>>>,
+    wake: Arc<Notify>,
+}
+
+impl IMFSensorActivitiesReportCallback_Impl for ActivitySink_Impl {
+    fn OnActivitiesReport(&self, report: Ref<'_, IMFSensorActivitiesReport>) -> WinResult<()> {
+        let report = report.ok()?;
+        let mut pids = Vec::new();
+        // SAFETY: `report` is a live Media Foundation report; the indexes are bounded by the reported counts.
+        unsafe {
+            for device_idx in 0..report.GetCount()? {
+                let device = report.GetActivityReport(device_idx)?;
+                for proc_idx in 0..device.GetProcessCount()? {
+                    let activity = device.GetProcessActivity(proc_idx)?;
+                    if activity.GetStreamingState()?.as_bool() {
+                        pids.push(activity.GetProcessId().unwrap_or(0));
+                    }
+                }
+            }
+        }
+        pids.retain(|pid| *pid != 0);
+        pids.sort_unstable();
+        pids.dedup();
+        let mut current = self.streaming.lock();
+        if *current != pids {
+            *current = pids;
+            self.wake.notify_one();
+        }
+        Ok(())
     }
 }
 
@@ -777,7 +827,7 @@ pub struct PrivacyStateSnapshot {
     pub screen_apps: Vec<String>,
     /// Active location consumer names (`ConsentStore\location`).
     pub location_apps: Vec<String>,
-    /// Whether any microphone audio signal is actively above threshold/hold.
+    /// Whether an app other than V-Notch has a microphone open (an active Core Audio capture session, audio daemons and Windows services excluded).
     pub mic_signal_active: bool,
     /// Whether any active screen/window recorder (OBS, Bandicam, `FFmpeg`, `ConsentStore`) was detected.
     pub screen_recording_active: bool,
@@ -1207,7 +1257,7 @@ struct PrivacyInner {
     consent_cache: PrivacyConsentCacheHost,
     consumers: PrivacyConsumersHost,
     usage_cache: Mutex<CapabilityUsageCache>,
-    mic_probe: MicProbeHost,
+    camera: Mutex<Option<CameraActivity>>,
     obs_log: Mutex<ObsIncrementalLog>,
     last_snapshot: Mutex<PrivacyStateSnapshot>,
     events: Arc<EventQueue<M05Event>>,
@@ -1216,11 +1266,9 @@ struct PrivacyInner {
 
 #[derive(Default)]
 struct CollectedCapabilities {
-    mic_apps: Vec<String>,
-    mic_raw_names: Vec<String>,
-    camera_apps: Vec<String>,
-    screen_apps: Vec<String>,
-    location_apps: Vec<String>,
+    camera: Vec<String>,
+    screen: Vec<String>,
+    location: Vec<String>,
 }
 
 impl PrivacyInner {
@@ -1228,30 +1276,25 @@ impl PrivacyInner {
         if !self.enabled.load(Ordering::Acquire) {
             return PrivacyStateSnapshot::default();
         }
-        let now_ticks = utc_now_dotnet_ticks();
         let now_ms = unix_now_ms();
         let reg_changed = self.consent_cache.check_and_rearm();
 
-        let mut collected = self.collect_capability_apps(reg_changed, now_ms, now_ticks);
+        let mut collected = self.collect_capability_apps(reg_changed, now_ms);
         let procs = take_process_snapshot();
         let rec = poll_screen_recorders_with_procs(&procs, &mut self.obs_log.lock());
-        append_recorder_names(&mut collected.screen_apps, rec);
-
-        let mic_pids =
-            collect_mic_candidate_pids(&procs, &collected.mic_raw_names, &collected.mic_apps);
-        let _ = self.mic_probe.rebuild(&mic_pids);
-        let (mic_signal_active, _) = self
-            .mic_probe
-            .sample(now_ticks, !collected.mic_apps.is_empty());
-        let screen_recording_active = !collected.screen_apps.is_empty() || rec.any_active();
-        let location_in_use = !collected.location_apps.is_empty();
+        append_recorder_names(&mut collected.screen, rec);
+        self.append_live_camera_apps(&mut collected.camera, &procs);
+        let mic_apps = Self::live_mic_apps(&procs);
+        let mic_signal_active = !mic_apps.is_empty();
+        let screen_recording_active = !collected.screen.is_empty() || rec.any_active();
+        let location_in_use = !collected.location.is_empty();
 
         let snap = PrivacyStateSnapshot {
             is_enabled: true,
-            camera_apps: collected.camera_apps,
-            mic_apps: collected.mic_apps,
-            screen_apps: collected.screen_apps,
-            location_apps: collected.location_apps,
+            camera_apps: collected.camera,
+            mic_apps,
+            screen_apps: collected.screen,
+            location_apps: collected.location,
             mic_signal_active,
             screen_recording_active,
             location_in_use,
@@ -1264,15 +1307,37 @@ impl PrivacyInner {
         snap
     }
 
-    fn collect_capability_apps(
-        &self,
-        reg_changed: bool,
-        now_ms: i64,
-        utc_now_ticks: i64,
-    ) -> CollectedCapabilities {
+    fn live_mic_apps(procs: &[ProcessSnapshotItem]) -> Vec<String> {
+        let own_pid = std::process::id();
+        consumer_names(&active_capture_pids(), procs, |p| {
+            p.pid == own_pid
+                || is_ignored_mic_exe(
+                    &process_image_path(p.pid).unwrap_or_else(|| p.exe_name.clone()),
+                )
+        })
+    }
+
+    fn append_live_camera_apps(&self, apps: &mut Vec<String>, procs: &[ProcessSnapshotItem]) {
+        let pids = match self.camera.lock().as_ref() {
+            Some(camera) => camera.streaming_pids(),
+            None => Vec::new(),
+        };
+        for name in consumer_names(&pids, procs, |_| false) {
+            if !apps.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+                apps.push(name);
+            }
+        }
+    }
+
+    fn collect_capability_apps(&self, reg_changed: bool, now_ms: i64) -> CollectedCapabilities {
         let now_sec = now_ms / 1_000;
+        let utc_now_ticks = utc_now_dotnet_ticks();
         let mut cache = self.usage_cache.lock();
         let Ok(slots) = cache.get_snapshot(reg_changed, now_ms, |cap_name| {
+            // Core Audio sessions are the microphone source: Windows 11 25H2/26H2 (builds 26200/26300) no longer updates ConsentStore.
+            if cap_name == "microphone" {
+                return Ok(Vec::new());
+            }
             Ok(scan_capability_usages(
                 cap_name,
                 utc_now_ticks,
@@ -1282,20 +1347,16 @@ impl PrivacyInner {
         }) else {
             return CollectedCapabilities::default();
         };
-        let mic_apps = merge_capability_names(&slots[0]);
-        let mic_raw_names = slots[0].iter().map(|u| u.raw_name.clone()).collect();
-        let camera_apps = merge_capability_names(&slots[1]);
+        let camera = merge_capability_names(&slots[1]);
         let mut screen_combined = Vec::with_capacity(slots[2].len() + slots[3].len());
         screen_combined.extend_from_slice(&slots[2]);
         screen_combined.extend_from_slice(&slots[3]);
-        let screen_apps = merge_capability_names(&screen_combined);
-        let location_apps = merge_capability_names(&slots[4]);
+        let screen = merge_capability_names(&screen_combined);
+        let location = merge_capability_names(&slots[4]);
         CollectedCapabilities {
-            mic_apps,
-            mic_raw_names,
-            camera_apps,
-            screen_apps,
-            location_apps,
+            camera,
+            screen,
+            location,
         }
     }
 }
@@ -1344,7 +1405,7 @@ impl PrivacyMonitorHost {
                 consent_cache: PrivacyConsentCacheHost::new(),
                 consumers: PrivacyConsumersHost::new(),
                 usage_cache: Mutex::new(CapabilityUsageCache::default()),
-                mic_probe: MicProbeHost::new(),
+                camera: Mutex::new(None),
                 obs_log: Mutex::new(ObsIncrementalLog::default()),
                 last_snapshot: Mutex::new(PrivacyStateSnapshot::default()),
                 events: acquire_m05_session_queue(session),
@@ -1366,10 +1427,14 @@ impl PrivacyMonitorHost {
         self.inner.enabled.store(enabled, Ordering::Release);
         if enabled {
             self.inner.consent_cache.mark_dirty();
+            self.inner
+                .camera
+                .lock()
+                .get_or_insert_with(|| CameraActivity::start(Arc::clone(&self.inner.wake)));
             self.try_schedule_restart();
             self.inner.wake.notify_one();
         } else {
-            self.inner.mic_probe.clear();
+            self.inner.camera.lock().take();
             let mut last = self.inner.last_snapshot.lock();
             if *last != PrivacyStateSnapshot::default() {
                 *last = PrivacyStateSnapshot::default();
@@ -1451,14 +1516,10 @@ fn scan_capability_usages(
     now_sec: i64,
     consumers: &PrivacyConsumersHost,
 ) -> Vec<CapabilityUsage> {
-    let is_mic = cap_name.eq_ignore_ascii_case("microphone");
     let is_screen = cap_name.starts_with("graphicsCapture");
     let raw_entries = scan_consent_store(cap_name);
     let mut parsed = Vec::with_capacity(raw_entries.len());
     for entry in raw_entries {
-        if is_mic && is_ignored_mic_consumer(&entry.app_name) {
-            continue;
-        }
         if is_screen && is_own_process_consumer(&entry.app_name) {
             continue;
         }
@@ -1489,33 +1550,23 @@ fn is_own_process_consumer(raw_consumer: &str) -> bool {
         .is_some_and(|(own, path)| path.eq_ignore_ascii_case(own))
 }
 
-fn is_ignored_mic_consumer(raw_consumer: &str) -> bool {
-    is_ignored_mic_consumer_with_services(raw_consumer, cached_normalized_service_paths())
+fn is_ignored_mic_exe(exe_path: &str) -> bool {
+    is_ignored_mic_exe_with_services(exe_path, cached_normalized_service_paths())
 }
 
-/// Evaluates whether a raw `ConsentStore` consumer key is an ignored mic daemon/service.
+/// Whether a microphone consumer executable is an ignored audio daemon or a Windows service.
 #[must_use]
-pub fn is_ignored_mic_consumer_with_services(
-    raw_consumer: &str,
+pub fn is_ignored_mic_exe_with_services(
+    exe_path: &str,
     normalized_service_paths: &[String],
 ) -> bool {
-    let decoded = decode_non_packaged_path(raw_consumer);
-    let proc_name = decoded.as_deref().map_or_else(
-        || {
-            let (s, l) = normalize_app_name_slice_utf8(raw_consumer);
-            strip_exe_suffix(&raw_consumer[s..s + l]).to_owned()
-        },
-        extract_file_stem,
-    );
-    if is_ignored_mic_process(&proc_name) {
+    if is_ignored_mic_process(&extract_file_stem(exe_path)) {
         return true;
     }
-    let Some(ref exe_path) = decoded else {
-        return false;
-    };
+    let path = normalize_win_executable_path(exe_path);
     normalized_service_paths
         .iter()
-        .any(|svc| svc.eq_ignore_ascii_case(exe_path))
+        .any(|svc| svc.eq_ignore_ascii_case(&path))
 }
 
 /// Decodes a `NonPackaged` `#`-delimited executable path into a normalized Win32 path.
@@ -1616,33 +1667,24 @@ fn strip_exe_suffix(name: &str) -> &str {
     }
 }
 
-fn collect_mic_candidate_pids(
+fn consumer_names(
+    pids: &[u32],
     procs: &[ProcessSnapshotItem],
-    raw_names: &[String],
-    display_names: &[String],
-) -> Vec<u32> {
-    if raw_names.is_empty() && display_names.is_empty() {
-        return Vec::new();
+    skip: impl Fn(&ProcessSnapshotItem) -> bool,
+) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for proc_item in procs {
+        if !pids.contains(&proc_item.pid) || skip(proc_item) {
+            continue;
+        }
+        if !names
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(&proc_item.exe_name))
+        {
+            names.push(proc_item.exe_name.clone());
+        }
     }
-    let needles: Vec<String> = raw_names
-        .iter()
-        .map(|raw| {
-            decode_non_packaged_path(raw)
-                .as_deref()
-                .map_or_else(|| strip_exe_suffix(raw).to_owned(), extract_file_stem)
-        })
-        .chain(display_names.iter().cloned())
-        .collect();
-    procs
-        .iter()
-        .filter(|p| {
-            let stem = strip_exe_suffix(&p.exe_name);
-            needles
-                .iter()
-                .any(|n| stem.eq_ignore_ascii_case(n) || contains_consumer_icase(stem, n))
-        })
-        .map(|p| p.pid)
-        .collect()
+    names
 }
 
 fn merge_capability_names(items: &[CapabilityUsage]) -> Vec<String> {
@@ -1678,4 +1720,27 @@ pub fn utc_now_dotnet_ticks() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_nanos() / 100).unwrap_or(0));
     WIN_TICKS_AT_UNIX_EPOCH + 504_911_232_000_000_000 + unix_100ns
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn consumers_are_named_once_without_unknown_or_skipped_processes() {
+        let item = |pid, name: &str| ProcessSnapshotItem {
+            pid,
+            exe_name: name.to_owned(),
+        };
+        let procs = [
+            item(10, "Discord.exe"),
+            item(11, "Discord.exe"),
+            item(12, "audiodg.exe"),
+            item(13, "V-Notch.exe"),
+        ];
+        let names = consumer_names(&[10, 11, 12, 13, 99], &procs, |p| {
+            p.pid == 13 || is_ignored_mic_exe_with_services(&p.exe_name, &[])
+        });
+        assert_eq!(names, ["Discord.exe"]);
+    }
 }
