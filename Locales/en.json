@@ -142,7 +142,7 @@
   "batteryHub.searching": "Searching for devices…",
   "nav.localsend": "LocalSend",
   "localsend.visibleAs": "Visible as {0}",
-  "localsend.offMessage": "Send files and text to phones on the same Wi-Fi. No app needed on this PC, the phone just needs LocalSend open.",
+  "localsend.offMessage": "Send and receive files and text with phones on the same Wi-Fi. No app needed on this PC, the phone just needs LocalSend open.",
   "localsend.turnOn": "Turn on",
   "localsend.searching": "Looking for devices…",
   "localsend.searchHint": "Open LocalSend on your phone, same Wi-Fi network",

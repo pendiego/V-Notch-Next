@@ -142,7 +142,7 @@
   "batteryHub.searching": "Procurando dispositivos…",
   "nav.localsend": "LocalSend",
   "localsend.visibleAs": "Visível como {0}",
-  "localsend.offMessage": "Envie arquivos e texto para celulares na mesma rede Wi-Fi. Não precisa de app neste PC, o celular só precisa estar com o LocalSend aberto.",
+  "localsend.offMessage": "Envie e receba arquivos e texto de celulares na mesma rede Wi-Fi. Não precisa de app neste PC, o celular só precisa estar com o LocalSend aberto.",
   "localsend.turnOn": "Ativar",
   "localsend.searching": "Procurando dispositivos…",
   "localsend.searchHint": "Abra o LocalSend no celular, na mesma rede Wi-Fi",
