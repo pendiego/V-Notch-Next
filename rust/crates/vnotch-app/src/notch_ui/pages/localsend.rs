@@ -1114,16 +1114,19 @@ mod tests {
     }
 
     #[test]
-    fn the_page_shrinks_back_when_the_last_device_leaves() {
+    fn the_page_sizes_follow_the_state_and_shrink_back_when_devices_leave() {
         use super::super::{NotchPage, PageCx};
         use super::LocalSend;
         use crate::notch_ui::bridge::FrameRequest;
         use crate::slint_ui::generated::NotchWindow;
 
+        // Slint's platform is bound to the thread that created the first window, and the test harness gives each
+        // test its own thread: one window test for the whole module.
         let ui = NotchWindow::new().expect("notch window");
         let frames = FrameRequest::new(|| {});
         let cx = PageCx { ui: &ui, frames: &frames };
-        let page = LocalSend::default();
+        let mut page = LocalSend::default();
+        page.bind(&cx);
         let height = |name| {
             page.push(&cx, &sample(name).expect("sample"));
             page.size(false).1
@@ -1134,30 +1137,16 @@ mod tests {
         assert_eq!(height("searching"), searching);
         assert!(height("nonet") < searching);
         assert_eq!(height("transfer"), ready);
-    }
-
-    #[test]
-    fn the_card_of_a_receive_sizes_the_page_to_what_it_lists() {
-        use super::super::{NotchPage, PageCx};
-        use super::LocalSend;
-        use crate::notch_ui::bridge::FrameRequest;
-        use crate::slint_ui::generated::NotchWindow;
-
-        let ui = NotchWindow::new().expect("notch window");
-        let frames = FrameRequest::new(|| {});
-        let cx = PageCx { ui: &ui, frames: &frames };
-        let page = LocalSend::default();
-        let height = |name| {
-            page.push(&cx, &sample(name).expect("sample"));
-            page.size(false).1
-        };
-        let ready = height("ready");
         let asking = height("incoming-asking");
         let receiving = height("incoming-receiving");
         let failed = height("incoming-failed");
-        assert!(asking > receiving && receiving > failed, "{asking} {receiving} {failed}");
+        assert!(
+            asking > receiving && receiving > failed,
+            "{asking} {receiving} {failed}"
+        );
         assert!(height("incoming-asking-text") > receiving);
-        assert!(height("incoming-done") < asking);
+        let done = height("incoming-done");
+        assert!(done < asking, "done {done} asking {asking}");
         assert!(height("pin") > ready);
         assert_eq!(height("pin-wrong"), height("pin"));
         assert_eq!(height("ready"), ready);
