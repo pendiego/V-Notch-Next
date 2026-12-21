@@ -33,11 +33,12 @@ pub const MAX_IMPORT_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 /// Standard `.vns` backup file name used by `PerformancePresetSession`.
 pub const PRESET_BACKUP_FILE_NAME: &str = "performance-user-backup.vns";
 const SAVE_MUTEX_TIMEOUT_MS: u32 = 5000;
-const PROTECTED_KEY_PLUS_PAX: [&str; 5] = [
+const PROTECTED_KEY_PLUS_PAX: [&str; 6] = [
     "YouTubeApiKey",
     "SpotifySpDc",
     "ObsWebsocketPassword",
     "CalendarSources",
+    "LocalsendPin",
     "PaxSenixApiKey",
 ];
 
@@ -280,6 +281,7 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
         target.spotify_sp_dc = Some(String::new());
         target.obs_websocket_password = Some(String::new());
         target.calendar_sources = Some(String::new());
+        target.localsend_pin = String::new();
         return;
     };
     target.enable_ai_usage_monitoring = c.enable_ai_usage_monitoring;
@@ -292,6 +294,7 @@ fn restore_local_secrets(target: &mut NotchSettings, current: Option<&NotchSetti
         .obs_websocket_password
         .clone_from(&c.obs_websocket_password);
     target.calendar_sources.clone_from(&c.calendar_sources);
+    target.localsend_pin.clone_from(&c.localsend_pin);
 }
 
 /// Merges live credentials and accepted consent into a backup snapshot during preset rollback.
@@ -312,6 +315,7 @@ pub fn merge_live_secrets_into_backup(
     target
         .calendar_sources
         .clone_from(&current.calendar_sources);
+    target.localsend_pin.clone_from(&current.localsend_pin);
     target
         .codex_usage_executable
         .clone_from(&current.codex_usage_executable);
@@ -1687,6 +1691,7 @@ mod tests {
             you_tube_api_key: Some("local-yt-secret".to_owned()),
             obs_websocket_password: Some("local-obs-secret".to_owned()),
             calendar_sources: Some("https://example.test/secret.ics".to_owned()),
+            localsend_pin: "local-pin-4821".to_owned(),
             enable_spotify_canvas: true,
             allow_online_canvas: true,
             spotify_canvas_consent_version: 1,
@@ -1705,6 +1710,8 @@ mod tests {
         assert!(!exported.contains("local-obs-secret"));
         assert!(!exported.contains("CalendarSources"));
         assert!(!exported.contains("secret.ics"));
+        assert!(!exported.contains("LocalsendPin"));
+        assert!(!exported.contains("local-pin-4821"));
     }
 
     #[test]
@@ -1727,6 +1734,7 @@ mod tests {
             imported.calendar_sources.as_deref(),
             Some("https://example.test/secret.ics")
         );
+        assert_eq!(imported.localsend_pin, "local-pin-4821");
         assert_eq!(imported.codex_usage_executable, r"C:\tools\codex.exe");
         assert!(imported.enable_ai_usage_monitoring);
         assert!(!imported.enable_spotify_canvas);

@@ -76,6 +76,13 @@ impl ClipboardPage {
                 with_alias("clipboard.sendDone", &alias),
             )),
             TransferState::Failed(key) => Some(Toast::new(tone_of(key), with_alias(key, &alias))),
+            TransferState::PinNeeded { .. } => {
+                // The PIN is typed on the LocalSend tab, which holds the send until it is answered.
+                let text = with_alias("clipboard.sendPin", &alias);
+                st.show_toast(Toast::new(tone_of("clipboard.sendPin"), text));
+                st.send.mine = false;
+                return;
+            }
             TransferState::Cancelled => None,
         };
         if let Some(toast) = toast {

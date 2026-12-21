@@ -70,6 +70,17 @@ const IDLE_POLL: Duration = Duration::from_millis(100);
 const HOVER_POLL: Duration = Duration::from_millis(50);
 /// Stay-behind poll period: the pointer's top-edge reveal and the idle demotion (C# `HoverService` ticks).
 const BEHIND_POLL: Duration = Duration::from_millis(50);
+const OFFER_POLL: Duration = Duration::from_millis(500);
+
+/// Whether the notch opens for a LocalSend ask now.
+enum OfferGate {
+    /// Nothing to open: LocalSend is off or its tab hidden, or the notch is on it already. The pill still shows the ask.
+    Skip,
+    /// Not now (hidden, a banner on screen, a text field in use): try again at the next poll.
+    Wait,
+    Open,
+}
+
 /// How long the notch must sit idle on top before it goes back behind the windows (`DesktopDemotionDelay`).
 const BEHIND_DEMOTE_AFTER_MS: i64 = 220;
 /// The lift waits this long, with the notch faded out, for the compositor to drop the old frame.
@@ -198,6 +209,12 @@ struct Host {
     drag_opened: Cell<Option<u64>>,
     drag_gone_at: Cell<Option<Instant>>,
     drag_timer: Timer,
+    /// The LocalSend hub generation and the id of the offer the notch last opened itself for.
+    offer_gen: Cell<Option<u64>>,
+    offer_opened: Cell<Option<u64>>,
+    /// An offer is waiting for the notch to be free to open.
+    offer_retry: Cell<bool>,
+    offer_timer: Timer,
     behind: Cell<Behind>,
     behind_timer: Timer,
     capture: Cell<ScreenCaptureActivityGate>,
@@ -352,6 +369,10 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         drag_opened: Cell::new(None),
         drag_gone_at: Cell::new(None),
         drag_timer: Timer::default(),
+        offer_gen: Cell::new(None),
+        offer_opened: Cell::new(None),
+        offer_retry: Cell::new(false),
+        offer_timer: Timer::default(),
         behind: Cell::default(),
         behind_timer: Timer::default(),
         capture: Cell::default(),
@@ -494,6 +515,7 @@ impl Host {
         self.hover_timer.stop();
         self.fullscreen_timer.stop();
         self.idle_timer.stop();
+        self.offer_timer.stop();
         self.pacer.schedule(Wake::Idle);
         if !hwnd.is_null() {
             super::hotkeys::release(hwnd);
@@ -704,6 +726,15 @@ impl Host {
 
     /// Arms the hover, fullscreen and idle timers the settings ask for.
     fn sync_timers(&self, cfg: &NotchSettings) {
+        if cfg.clipboard_localsend {
+            if !self.offer_timer.running() {
+                self.offer_timer.start(TimerMode::Repeated, OFFER_POLL, || {
+                    with_host(|h| h.offer_tick());
+                });
+            }
+        } else {
+            self.offer_timer.stop();
+        }
         if hover::wanted(cfg) {
             if !self.hover_timer.running() {
                 self.hover_timer.start(TimerMode::Repeated, HOVER_POLL, || {
@@ -1510,6 +1541,56 @@ impl Host {
         self.set_expanded(true);
         self.shell.borrow_mut().set_view(view);
         self.pacer.request();
+    }
+
+    fn offer_gate(&self) -> OfferGate {
+        let shell = self.shell.borrow();
+        let there = shell.is_expanded() && shell.view() == NotchView::LocalSend;
+        if !live::baseline().clipboard_localsend || !shell.has_tab(NotchView::LocalSend) || there {
+            return OfferGate::Skip;
+        }
+        let typing = shell.is_expanded() && shell.wants_keys();
+        if self.shown.get()
+            && !shell.overlay_blocks()
+            && !pages::timer::completion_active()
+            && !typing
+        {
+            OfferGate::Open
+        } else {
+            OfferGate::Wait
+        }
+    }
+
+    /// An offer from a LocalSend device waits for an answer: opens the notch on the LocalSend page once for that offer,
+    /// so the user can answer. While the notch cannot open (hidden, a banner on screen, a text field in use on another
+    /// page) it is tried again at the next poll; the folded pill shows it meanwhile.
+    fn offer_tick(&self) {
+        let hub = crate::localsend::hub::hub();
+        let generation = hub.generation();
+        let changed = self.offer_gen.replace(Some(generation)) != Some(generation);
+        if !changed && !self.offer_retry.get() {
+            return;
+        }
+        self.offer_retry.set(false);
+        let Some(key) = pages::localsend_incoming::answer_key(&hub.snapshot()) else {
+            return;
+        };
+        if self.offer_opened.get() == Some(key) {
+            return;
+        }
+        match self.offer_gate() {
+            OfferGate::Wait => self.offer_retry.set(true),
+            OfferGate::Skip => self.offer_opened.set(Some(key)),
+            OfferGate::Open => {
+                self.offer_opened.set(Some(key));
+                let mut due = self.hover.get();
+                due.collapse_at = None;
+                self.hover.set(due);
+                self.set_expanded(true);
+                self.shell.borrow_mut().set_view(NotchView::LocalSend);
+                self.pacer.request();
+            }
+        }
     }
 
     /// Closes the tray a file drag opened once the drag is gone, the pointer is off the notch and 150 ms passed.

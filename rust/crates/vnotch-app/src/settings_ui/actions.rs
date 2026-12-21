@@ -47,8 +47,8 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
     FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
-    FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog,
-    IFileSaveDialog, SIGDN_FILESYSPATH,
+    FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileDialog,
+    IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 #[cfg(windows)]
 use windows::core::{HRESULT, PCWSTR};
@@ -181,6 +181,24 @@ pub fn clear_log(_cx: &mut ActionCx<'_>) -> Option<Notice> {
         }
     }
     Some(cleared_notice())
+}
+
+/// Lets the user pick the folder LocalSend saves received files in.
+pub fn pick_localsend_dir(cx: &mut ActionCx<'_>) -> Option<Notice> {
+    match pick_folder_path(cx.hwnd, &tr("settings.trayLocalSend.saveDir.dialog")) {
+        Ok(Some(dir)) => {
+            cx.draft.localsend_save_dir = dir.to_string_lossy().into_owned();
+            None
+        }
+        Ok(None) => None,
+        Err(e) => Some(Notice::new(e, Tone::Error)),
+    }
+}
+
+/// Sends received LocalSend files back to the Downloads folder.
+pub fn reset_localsend_dir(cx: &mut ActionCx<'_>) -> Option<Notice> {
+    cx.draft.localsend_save_dir.clear();
+    None
 }
 
 /// Whether the `V-Notch` HKCU Run entry exists (C# `WindowsStartupManager.IsAutoStartEnabled`).
@@ -821,6 +839,27 @@ fn pick_open_path(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
     )
 }
 
+/// Shows a folder picker owned by `owner`; `None` when the user cancels.
+#[cfg(windows)]
+fn pick_folder_path(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
+    let _com = Com::enter()?;
+    // SAFETY: `FileOpenDialog` is a registered class id and the interface is released by its wrapper.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }
+            .map_err(|e| e.to_string())?;
+    show_dialog(
+        &dialog,
+        owner,
+        &DialogSpec {
+            title,
+            file_name: None,
+            filters: &[],
+            default_ext: "",
+            options: FOS_PICKFOLDERS.0 | FOS_PATHMUSTEXIST.0,
+        },
+    )
+}
+
 /// Shows an open dialog for one model file, filtered to `label` and `pattern`: `GGUF (*.gguf)` and
 /// `*.gguf` for a custom import, or a catalog model's own file name for a folder import. `None` when
 /// the user cancels.
@@ -853,6 +892,24 @@ pub fn pick_gguf_path(
     )
 }
 
+/// Applies the file-type filters and default extension; a folder picker has none.
+#[cfg(windows)]
+fn set_filters(dialog: &IFileDialog, table: &FilterTable, ext: &[u16]) -> Result<(), String> {
+    if table.specs.is_empty() {
+        return Ok(());
+    }
+    // SAFETY: the filter buffers and `ext` are NUL-terminated and outlive these calls; the dialog copies them.
+    unsafe {
+        dialog
+            .SetFileTypes(&table.specs)
+            .map_err(|e| e.to_string())?;
+        dialog.SetFileTypeIndex(1).map_err(|e| e.to_string())?;
+        dialog
+            .SetDefaultExtension(PCWSTR(ext.as_ptr()))
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[cfg(windows)]
 fn show_dialog(
     dialog: &IFileDialog,
@@ -863,15 +920,9 @@ fn show_dialog(
     let title = wide(spec.title);
     let ext = wide(spec.default_ext);
     let name = spec.file_name.map(wide);
-    // SAFETY: every buffer above is NUL-terminated and outlives these calls; the dialog copies what it keeps.
+    set_filters(dialog, &table, &ext)?;
+    // SAFETY: `name` and `title` are NUL-terminated and outlive these calls; the dialog copies what it keeps.
     unsafe {
-        dialog
-            .SetFileTypes(&table.specs)
-            .map_err(|e| e.to_string())?;
-        dialog.SetFileTypeIndex(1).map_err(|e| e.to_string())?;
-        dialog
-            .SetDefaultExtension(PCWSTR(ext.as_ptr()))
-            .map_err(|e| e.to_string())?;
         if let Some(name) = &name {
             dialog
                 .SetFileName(PCWSTR(name.as_ptr()))
@@ -912,6 +963,11 @@ fn pick_save_path(_owner: HWND, _title: &str, _file_name: &str) -> Result<Option
 
 #[cfg(not(windows))]
 fn pick_open_path(_owner: HWND, _title: &str) -> Result<Option<PathBuf>, String> {
+    Err(FILE_DIALOG_UNAVAILABLE.to_owned())
+}
+
+#[cfg(not(windows))]
+fn pick_folder_path(_owner: HWND, _title: &str) -> Result<Option<PathBuf>, String> {
     Err(FILE_DIALOG_UNAVAILABLE.to_owned())
 }
 

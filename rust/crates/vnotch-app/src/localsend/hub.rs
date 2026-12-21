@@ -1,15 +1,21 @@
-//! The app's one LocalSend: a single discovery and a single transfer shared by every surface (the clipboard tray, the
-//! LocalSend tab). Surfaces poll [`Hub::generation`] / [`Hub::snapshot`] from their ticks; nothing here blocks.
+//! The app's one LocalSend: a single discovery, a single send and a single receive shared by every surface (the
+//! clipboard tray, the LocalSend tab). Only one transfer runs at a time, either way. Surfaces poll
+//! [`Hub::generation`] / [`Hub::snapshot`] from their ticks; nothing here blocks.
 
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::send::{self, Event};
+use vnotch_core::localsend::{End, OfferView};
+
+use super::incoming::{Incoming, IncomingState, Offer, Saved};
+use super::send::{self, Event, Order};
 use super::{
-    DeviceInfo, Discovery, Item, NO_NETWORK, PORT_BUSY, Phone, SendPill, SendState, set_pill,
+    DeviceInfo, DeviceKind, Direction, Discovery, Item, NO_NETWORK, PORT_BUSY, Phone, SendPill,
+    SendState, cert, clear_pill, server, set_pill,
 };
 use crate::log;
 
@@ -19,16 +25,40 @@ const RETRY: Duration = Duration::from_secs(60);
 const KEEP_EVERY: Duration = Duration::from_secs(15);
 /// How long a finished transfer stays in the snapshot.
 const DONE_HOLD: Duration = Duration::from_secs(4);
+/// How long a finished receive stays in the snapshot.
+const RECEIVED_HOLD: Duration = Duration::from_secs(30);
+/// How long a failed or cancelled receive stays in the snapshot.
+const ENDED_HOLD: Duration = Duration::from_secs(10);
 const FAILED: &str = "clipboard.sendFailed";
 const GONE: &str = "clipboard.sendGone";
 const BUSY: &str = "clipboard.sendInProgress";
+/// Internal: discovery waits for the certificate, so this PC announces HTTPS from the first announcement.
+const NOT_READY: &str = "localsend.notReady";
+
+static CERT_TRIED: AtomicBool = AtomicBool::new(false);
 
 type Release = Box<dyn FnOnce() + Send>;
-type Spawn = fn(Phone, Vec<Item>, DeviceInfo, Arc<AtomicBool>) -> Receiver<Event>;
+type Spawn = fn(Order, Arc<AtomicBool>) -> Receiver<Event>;
+type Reply = fn(u64, Answer);
+
+/// What the user tells the receive engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Answer {
+    Accept,
+    Decline,
+    /// Stops the receive being saved.
+    Stop,
+}
 
 /// The hub of the process.
-static HUB: LazyLock<Hub> =
-    LazyLock::new(|| Hub::with(applied_setting, Discovery::start, send::spawn));
+static HUB: LazyLock<Hub> = LazyLock::new(|| {
+    Hub::with(
+        applied_setting,
+        start_when_ready,
+        send::spawn,
+        server::answer,
+    )
+});
 
 pub fn hub() -> &'static Hub {
     &HUB
@@ -36,17 +66,30 @@ pub fn hub() -> &'static Hub {
 
 /// Keeps discovery running for the whole session while the applied setting is on, so a phone can find this PC with no
 /// surface open: starts it, renews it on another network, announces it every minute, stops it when the setting goes off.
+/// The certificate is made first, so the very first announcement already offers HTTPS.
 pub fn keep_alive() {
     let spawned = thread::Builder::new()
         .name("vnotch-localsend-keep".to_owned())
         .spawn(|| {
+            drop(cert::load_or_create());
+            CERT_TRIED.store(true, Ordering::Release);
             loop {
                 hub().keep();
+                server::tick();
                 thread::sleep(KEEP_EVERY);
             }
         });
     if let Err(e) = spawned {
         log::error("LOCALSEND", &format!("keep-alive thread failed: {e}"));
+        CERT_TRIED.store(true, Ordering::Release);
+    }
+}
+
+fn start_when_ready() -> Result<Discovery, &'static str> {
+    if CERT_TRIED.load(Ordering::Acquire) {
+        Discovery::start()
+    } else {
+        Err(NOT_READY)
     }
 }
 
@@ -68,6 +111,8 @@ pub struct Snapshot {
     /// Most recent first.
     pub phones: Vec<Phone>,
     pub transfer: Option<Transfer>,
+    /// The offer from another device that waits for an answer, is being saved, or ended and was not dismissed yet.
+    pub incoming: Option<Incoming>,
 }
 
 /// Whether and how well discovery runs.
@@ -108,6 +153,11 @@ pub struct Transfer {
 pub enum TransferState {
     /// Waiting for the phone's user to accept.
     Waiting,
+    /// The device asked for its PIN and the try ended: [`Hub::send_pin`] tries again with the one the user typed,
+    /// [`Hub::dismiss`] gives up. `wrong` after a try the device refused.
+    PinNeeded {
+        wrong: bool,
+    },
     /// Uploading, in percent.
     Progress(u8),
     Done,
@@ -120,13 +170,24 @@ impl TransferState {
     /// Whether the transfer is over.
     #[must_use]
     pub const fn ended(self) -> bool {
-        matches!(self, Self::Done | Self::Failed(_) | Self::Cancelled)
+        matches!(
+            self,
+            Self::Done | Self::Failed(_) | Self::Cancelled | Self::PinNeeded { .. }
+        )
     }
 }
 
-/// The send thread's handle: its cancel flag and what to run when it ends.
+/// The send thread's handle: its id, its cancel flag, what to run when it ends, and what it sends (for a PIN retry).
 struct Run {
+    id: u64,
     cancel: Arc<AtomicBool>,
+    release: Option<Release>,
+    order: Order,
+}
+
+/// A send that stopped for a PIN: tried again by [`Hub::send_pin`], released when given up.
+struct Parked {
+    order: Order,
     release: Option<Release>,
 }
 
@@ -144,6 +205,14 @@ struct Inner {
     transfer: Option<Transfer>,
     finished: Option<Instant>,
     running: Option<Run>,
+    /// Sends cancelled while their thread still winds down, by id, with what to run once it ends. They no longer hold
+    /// the transfer slot.
+    detached: Vec<(u64, Option<Release>)>,
+    /// The last send id given out.
+    runs: u64,
+    parked: Option<Parked>,
+    incoming: Option<Incoming>,
+    incoming_ended: Option<Instant>,
 }
 
 struct Shared {
@@ -152,6 +221,7 @@ struct Shared {
     setting: fn() -> bool,
     start: fn() -> Result<Discovery, &'static str>,
     spawn: Spawn,
+    reply: Reply,
 }
 
 pub struct Hub {
@@ -180,11 +250,22 @@ fn run_release(release: Option<Release>) {
     }
 }
 
+/// Whether a receive holds the one transfer slot.
+fn receiving(incoming: Option<&Incoming>) -> bool {
+    incoming.is_some_and(|x| {
+        matches!(
+            x.state,
+            IncomingState::Asking { .. } | IncomingState::Receiving { .. }
+        )
+    })
+}
+
 impl Hub {
     fn with(
         setting: fn() -> bool,
         start: fn() -> Result<Discovery, &'static str>,
         spawn: Spawn,
+        reply: Reply,
     ) -> Self {
         Self {
             shared: Arc::new(Shared {
@@ -200,11 +281,17 @@ impl Hub {
                     transfer: None,
                     finished: None,
                     running: None,
+                    detached: Vec::new(),
+                    runs: 0,
+                    parked: None,
+                    incoming: None,
+                    incoming_ended: None,
                 }),
                 generation: AtomicU64::new(0),
                 setting,
                 start,
                 spawn,
+                reply,
             }),
         }
     }
@@ -220,8 +307,16 @@ impl Hub {
                 // Renewed in place: a fresh start would race the old server thread for port 53317.
                 match i.discovery.as_mut().map(Discovery::renew) {
                     Some(Ok(())) => {
-                        i.address = i.discovery.as_ref().map(Discovery::address).unwrap_or_default();
-                        i.pair_url = i.discovery.as_ref().map(Discovery::pair_url).unwrap_or_default();
+                        i.address = i
+                            .discovery
+                            .as_ref()
+                            .map(Discovery::address)
+                            .unwrap_or_default();
+                        i.pair_url = i
+                            .discovery
+                            .as_ref()
+                            .map(Discovery::pair_url)
+                            .unwrap_or_default();
                     }
                     _ => i.discovery = None,
                 }
@@ -229,22 +324,7 @@ impl Hub {
                 shared.bump();
             }
             if i.discovery.is_none() {
-                match (shared.start)() {
-                    Ok(discovery) => {
-                        i.me = Some(discovery.me());
-                        i.address = discovery.address();
-                        i.pair_url = discovery.pair_url();
-                        i.error = None;
-                        i.discovery = Some(discovery);
-                    }
-                    Err(key) => {
-                        i.error = Some(if key == PORT_BUSY {
-                            Status::PortBusy
-                        } else {
-                            Status::NoNetwork
-                        });
-                    }
-                }
+                shared.start_discovery(&mut i);
             }
             if let Some(discovery) = &i.discovery {
                 discovery.announce();
@@ -271,31 +351,28 @@ impl Hub {
     pub fn snapshot(&self) -> Snapshot {
         let mut i = lock(&self.shared.inner);
         self.shared.refresh(&mut i);
+        let on = i.status != Status::Off;
         Snapshot {
             status: i.status,
-            me: if i.status == Status::Off {
-                String::new()
-            } else {
-                i.me.as_ref()
-                    .map_or_else(String::new, |me| me.alias.clone())
-            },
-            address: if i.status == Status::Off {
-                String::new()
-            } else {
-                i.address.clone()
-            },
-            pair_url: if i.status == Status::Off {
-                String::new()
-            } else {
+            me: i
+                .me
+                .as_ref()
+                .filter(|_| on)
+                .map_or_else(String::new, |me| me.alias.clone()),
+            address: if on { i.address.clone() } else { String::new() },
+            pair_url: if on {
                 i.pair_url.clone()
+            } else {
+                String::new()
             },
             phones: i.phones.clone(),
             transfer: i.transfer.clone(),
+            incoming: i.incoming.clone(),
         }
     }
 
-    /// Starts a send to the device `phone_id`. `release` runs once when the transfer ends (success, failure or
-    /// cancel), or at once when the send is refused.
+    /// Starts a send to the device `phone_id`. `release` runs once when the transfer ends (success, failure, cancel,
+    /// or a PIN prompt given up), or at once when the send is refused.
     ///
     /// # Errors
     /// An `i18n` key: `clipboard.sendInProgress`, `clipboard.sendGone` or `clipboard.sendFailed`.
@@ -306,43 +383,233 @@ impl Hub {
         label: String,
         release: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<(), &'static str> {
-        let rx = self.shared.begin(phone_id, items, label, release)?;
-        let shared = Arc::clone(&self.shared);
-        let pump = thread::Builder::new()
-            .name("vnotch-localsend-pump".to_owned())
-            .spawn(move || shared.pump(&rx));
-        if let Err(e) = pump {
-            log::error("LOCALSEND", &format!("pump thread failed: {e}"));
-            // The receiver went down with the closure; the send thread ends by itself.
-            self.shared.apply(Event::Failed(FAILED));
-        }
+        let (id, rx) = self.shared.begin(phone_id, items, label, release)?;
+        self.pump(id, rx);
         Ok(())
     }
 
-    /// Cancels the running transfer: stops the send thread, ends the phone's session; the state becomes `Cancelled`.
+    /// Sends again, with `pin`, to the device that asked for one ([`TransferState::PinNeeded`]).
+    ///
+    /// # Errors
+    /// An `i18n` key, as [`Self::send`].
+    pub fn send_pin(&self, pin: &str) -> Result<(), &'static str> {
+        let (id, rx) = self.shared.retry(pin)?;
+        self.pump(id, rx);
+        Ok(())
+    }
+
+    fn pump(&self, id: u64, rx: Receiver<Event>) {
+        let shared = Arc::clone(&self.shared);
+        let pump = thread::Builder::new()
+            .name("vnotch-localsend-pump".to_owned())
+            .spawn(move || shared.pump(id, &rx));
+        if let Err(e) = pump {
+            log::error("LOCALSEND", &format!("pump thread failed: {e}"));
+            // The receiver went down with the closure; the send thread ends by itself.
+            self.shared.apply(id, Event::Failed(FAILED));
+        }
+    }
+
+    /// Cancels the running transfer: stops the send thread, which ends the phone's session; the state becomes
+    /// `Cancelled` and the transfer slot is free at once, however long the thread takes to wind down (its release runs
+    /// when it does).
     pub fn cancel(&self) {
         let shared = &self.shared;
         let mut i = lock(&shared.inner);
-        let Some(run) = &i.running else {
+        if i.running.is_none() {
             return;
-        };
-        let flag = Arc::clone(&run.cancel);
+        }
         let Some(transfer) = i.transfer.as_mut().filter(|t| !t.state.ended()) else {
             return;
         };
-        flag.store(true, Ordering::Release);
         transfer.state = TransferState::Cancelled;
+        if let Some(run) = i.running.take() {
+            run.cancel.store(true, Ordering::Release);
+            i.detached.push((run.id, run.release));
+        }
+        i.finished = Some(Instant::now());
         shared.bump();
         set_pill(None);
     }
 
-    /// Clears an ended transfer from the snapshot.
+    /// Clears an ended transfer from the snapshot and the pill; a send that waited for a PIN is given up.
     pub fn dismiss(&self) {
         let mut i = lock(&self.shared.inner);
         if i.transfer.as_ref().is_some_and(|t| t.state.ended()) {
             i.transfer = None;
             i.finished = None;
+            clear_pill(Direction::Send);
             self.shared.bump();
+        }
+        let parked = i.parked.take();
+        drop(i);
+        run_release(parked.and_then(|p| p.release));
+    }
+
+    /// Accepts the offer `id` (the one the user saw) while it waits for the answer; nothing happens otherwise.
+    pub fn accept_incoming(&self, id: u64) {
+        let mut i = lock(&self.shared.inner);
+        let Some(incoming) = i
+            .incoming
+            .as_mut()
+            .filter(|x| x.id == id && matches!(x.state, IncomingState::Asking { .. }))
+        else {
+            return;
+        };
+        incoming.state = IncomingState::Receiving {
+            percent: 0,
+            done: 0,
+        };
+        publish_incoming(incoming);
+        self.shared.bump();
+        drop(i);
+        (self.shared.reply)(id, Answer::Accept);
+    }
+
+    /// Declines the offer `id` (the one the user saw) while it waits for the answer (the sender hears no); the card
+    /// goes away at once.
+    pub fn decline_incoming(&self, id: u64) {
+        self.drop_incoming(
+            id,
+            |s| matches!(s, IncomingState::Asking { .. }),
+            Answer::Decline,
+        );
+    }
+
+    /// Stops the receive `id` (the one the user saw) while it is being saved (the sender is told); the card goes away
+    /// at once. Files already saved stay.
+    pub fn cancel_incoming(&self, id: u64) {
+        self.drop_incoming(
+            id,
+            |s| matches!(s, IncomingState::Receiving { .. }),
+            Answer::Stop,
+        );
+    }
+
+    fn drop_incoming(&self, id: u64, which: fn(&IncomingState) -> bool, answer: Answer) {
+        let mut i = lock(&self.shared.inner);
+        if !i
+            .incoming
+            .as_ref()
+            .is_some_and(|x| x.id == id && which(&x.state))
+        {
+            return;
+        }
+        i.incoming = None;
+        i.incoming_ended = None;
+        clear_pill(Direction::Receive);
+        self.shared.bump();
+        drop(i);
+        (self.shared.reply)(id, answer);
+    }
+
+    /// Clears an ended receive from the snapshot.
+    pub fn dismiss_incoming(&self) {
+        let mut i = lock(&self.shared.inner);
+        if i.incoming.as_ref().is_some_and(|x| x.state.ended()) {
+            i.incoming = None;
+            i.incoming_ended = None;
+            clear_pill(Direction::Receive);
+            self.shared.bump();
+        }
+    }
+
+    /// The receive engine has an offer. False when a send holds the transfer slot (the sender hears busy).
+    pub(super) fn offered(&self, view: &OfferView) -> bool {
+        let mut i = lock(&self.shared.inner);
+        if i.running.is_some() || receiving(i.incoming.as_ref()) {
+            return false;
+        }
+        let incoming = Incoming {
+            id: view.id,
+            alias: view.alias.clone(),
+            kind: DeviceKind::parse(view.device_type.as_deref()),
+            offer: Offer {
+                files: view.files,
+                bytes: view.bytes,
+                names: view.names.clone(),
+                text: view.text.clone(),
+            },
+            state: if view.asking {
+                IncomingState::Asking { until: view.until }
+            } else {
+                IncomingState::Receiving {
+                    percent: 0,
+                    done: 0,
+                }
+            },
+            started: Instant::now(),
+        };
+        publish_incoming(&incoming);
+        i.incoming = Some(incoming);
+        i.incoming_ended = None;
+        self.shared.bump();
+        true
+    }
+
+    /// The receive `id` moved on.
+    pub(super) fn progressed(&self, id: u64, percent: u8, done: usize) {
+        let mut i = lock(&self.shared.inner);
+        let Some(incoming) = i
+            .incoming
+            .as_mut()
+            .filter(|x| x.id == id && matches!(x.state, IncomingState::Receiving { .. }))
+        else {
+            return;
+        };
+        let state = IncomingState::Receiving { percent, done };
+        if incoming.state != state {
+            incoming.state = state;
+            publish_incoming(incoming);
+            self.shared.bump();
+        }
+    }
+
+    /// The receive `id` ended.
+    pub(super) fn ended(&self, id: u64, end: End) {
+        let mut i = lock(&self.shared.inner);
+        let Some(incoming) = i
+            .incoming
+            .as_mut()
+            .filter(|x| x.id == id && !x.state.ended())
+        else {
+            return;
+        };
+        let state = match end {
+            End::Declined | End::TimedOut => {
+                i.incoming = None;
+                clear_pill(Direction::Receive);
+                self.shared.bump();
+                return;
+            }
+            End::Cancelled => IncomingState::Cancelled,
+            End::Message(text) => IncomingState::Done(Saved {
+                text: Some(text),
+                ..Saved::default()
+            }),
+            End::Saved { dir, files, failed } => IncomingState::Done(Saved {
+                dir,
+                files,
+                failed,
+                text: None,
+            }),
+            End::Failed(key) => IncomingState::Failed(key),
+        };
+        log::info("LOCALSEND", &format!("receive ended: {}", outcome(&state)));
+        incoming.state = state;
+        publish_incoming(incoming);
+        i.incoming_ended = Some(Instant::now());
+        self.shared.bump();
+    }
+
+    /// The device at `ip` stopped what this PC was sending it.
+    pub(super) fn remote_cancel(&self, ip: IpAddr) {
+        let sending_to_it = lock(&self.shared.inner)
+            .running
+            .as_ref()
+            .is_some_and(|run| IpAddr::V4(run.order.target.ip) == ip);
+        if sending_to_it {
+            self.cancel();
         }
     }
 }
@@ -350,6 +617,27 @@ impl Hub {
 impl Shared {
     fn bump(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn start_discovery(&self, i: &mut Inner) {
+        match (self.start)() {
+            Ok(discovery) => {
+                i.me = Some(discovery.me());
+                i.address = discovery.address();
+                i.pair_url = discovery.pair_url();
+                i.error = None;
+                i.discovery = Some(discovery);
+            }
+            // Asked again on the next wake, with no error shown meanwhile.
+            Err(NOT_READY) => i.tried = None,
+            Err(key) => {
+                i.error = Some(if key == PORT_BUSY {
+                    Status::PortBusy
+                } else {
+                    Status::NoNetwork
+                });
+            }
+        }
     }
 
     /// Brings the state in line with the applied setting, the devices heard and the clock; true while the setting is
@@ -372,6 +660,16 @@ impl Shared {
             i.phones.clear();
             self.bump();
         }
+        self.expire(i);
+        let status = derive(on, i.error, i.phones.len());
+        if status != i.status {
+            i.status = status;
+            self.bump();
+        }
+        on
+    }
+
+    fn expire(&self, i: &mut Inner) {
         if let (Some(transfer), Some(at)) = (&i.transfer, i.finished)
             && transfer.state == TransferState::Done
             && at.elapsed() >= DONE_HOLD
@@ -380,12 +678,18 @@ impl Shared {
             i.finished = None;
             self.bump();
         }
-        let status = derive(on, i.error, i.phones.len());
-        if status != i.status {
-            i.status = status;
-            self.bump();
+        if let (Some(incoming), Some(at)) = (&i.incoming, i.incoming_ended) {
+            let hold = if matches!(incoming.state, IncomingState::Done(_)) {
+                RECEIVED_HOLD
+            } else {
+                ENDED_HOLD
+            };
+            if at.elapsed() >= hold {
+                i.incoming = None;
+                i.incoming_ended = None;
+                self.bump();
+            }
         }
-        on
     }
 
     /// Registers the transfer; the caller starts the thread with the returned receiver.
@@ -395,23 +699,10 @@ impl Shared {
         items: Vec<Item>,
         label: String,
         release: Option<Release>,
-    ) -> Result<Receiver<Event>, &'static str> {
+    ) -> Result<(u64, Receiver<Event>), &'static str> {
         let mut i = lock(&self.inner);
         self.refresh(&mut i);
-        let admitted = if i.running.is_some() {
-            Err(BUSY)
-        } else if items.is_empty() {
-            Err(FAILED)
-        } else {
-            match (
-                i.phones.iter().find(|p| p.id == phone_id).cloned(),
-                i.me.clone(),
-            ) {
-                (Some(phone), Some(me)) => Ok((phone, me)),
-                _ => Err(GONE),
-            }
-        };
-        let (phone, me) = match admitted {
+        let (target, me) = match admit(&i, phone_id, items.is_empty()) {
             Ok(found) => found,
             Err(key) => {
                 drop(i);
@@ -419,58 +710,105 @@ impl Shared {
                 return Err(key);
             }
         };
-        let cancel = Arc::new(AtomicBool::new(false));
-        i.running = Some(Run {
-            cancel: Arc::clone(&cancel),
-            release,
-        });
+        let superseded = i.parked.take();
         let transfer = Transfer {
             phone_id,
-            alias: phone.alias.clone(),
+            alias: target.alias.clone(),
             label,
             state: TransferState::Waiting,
             started: Instant::now(),
         };
         publish(&transfer);
         i.transfer = Some(transfer);
+        let order = Order {
+            target,
+            items,
+            me,
+            pin: None,
+        };
+        let launched = self.launch(i, order, release);
+        run_release(superseded.and_then(|p| p.release));
+        Ok(launched)
+    }
+
+    fn retry(&self, pin: &str) -> Result<(u64, Receiver<Event>), &'static str> {
+        let mut i = lock(&self.inner);
+        if i.running.is_some() || receiving(i.incoming.as_ref()) {
+            return Err(BUSY);
+        }
+        let waiting = i
+            .transfer
+            .as_ref()
+            .is_some_and(|t| matches!(t.state, TransferState::PinNeeded { .. }));
+        let Some(parked) = i.parked.take().filter(|_| waiting) else {
+            return Err(FAILED);
+        };
+        if let Some(transfer) = i.transfer.as_mut() {
+            transfer.state = TransferState::Waiting;
+            publish(transfer);
+        }
+        let order = Order {
+            pin: Some(pin.to_owned()),
+            ..parked.order
+        };
+        Ok(self.launch(i, order, parked.release))
+    }
+
+    fn launch(
+        &self,
+        mut i: MutexGuard<'_, Inner>,
+        order: Order,
+        release: Option<Release>,
+    ) -> (u64, Receiver<Event>) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        i.runs += 1;
+        let id = i.runs;
+        i.running = Some(Run {
+            id,
+            cancel: Arc::clone(&cancel),
+            release,
+            order: order.clone(),
+        });
         i.finished = None;
         self.bump();
         drop(i);
-        Ok((self.spawn)(phone, items, me, cancel))
+        (id, (self.spawn)(order, cancel))
     }
 
-    /// Applies the send's events until it ends.
-    fn pump(&self, rx: &Receiver<Event>) {
+    fn pump(&self, id: u64, rx: &Receiver<Event>) {
         loop {
             match rx.recv() {
                 Ok(event) => {
-                    if self.apply(event) {
+                    if self.apply(id, event) {
                         return;
                     }
                 }
                 Err(_) => {
-                    self.apply(Event::Failed(FAILED));
+                    self.apply(id, Event::Failed(FAILED));
                     return;
                 }
             }
         }
     }
 
-    /// Applies one event; true when it ended the send (the release has run then).
-    fn apply(&self, event: Event) -> bool {
-        let mut i = lock(&self.inner);
-        let cancelled = i
-            .running
-            .as_ref()
-            .is_some_and(|r| r.cancel.load(Ordering::Acquire));
+    /// Applies one event of send `id`; true when it ended the send (the release has run then, unless the send waits
+    /// for a PIN). A cancelled send's events change nothing but its end, which runs its release.
+    fn apply(&self, id: u64, event: Event) -> bool {
         let ended = !matches!(event, Event::Progress(_));
-        if !cancelled && let Some(transfer) = i.transfer.as_mut() {
-            let state = match event {
-                Event::Progress(pct) => TransferState::Progress(pct),
-                Event::Done => TransferState::Done,
-                Event::Failed(key) => TransferState::Failed(key),
-                Event::Cancelled => TransferState::Cancelled,
-            };
+        let mut i = lock(&self.inner);
+        if let Some(at) = i.detached.iter().position(|(run, _)| *run == id) {
+            let release = ended.then(|| i.detached.swap_remove(at).1);
+            drop(i);
+            run_release(release.flatten());
+            return ended;
+        }
+        let Some(run) = i.running.as_ref().filter(|run| run.id == id) else {
+            return true;
+        };
+        let tried_pin = run.order.pin.is_some();
+        let pin = event == Event::PinNeeded;
+        if let Some(transfer) = i.transfer.as_mut() {
+            let state = state_of(event, tried_pin);
             if transfer.state != state {
                 transfer.state = state;
                 publish(transfer);
@@ -481,289 +819,90 @@ impl Shared {
             return false;
         }
         i.finished = Some(Instant::now());
-        let release = i.running.take().and_then(|run| run.release);
+        let run = i.running.take();
+        if pin && let Some(Run { order, release, .. }) = run {
+            i.parked = Some(Parked { order, release });
+            return true;
+        }
         drop(i);
-        run_release(release);
+        run_release(run.and_then(|r| r.release));
         true
+    }
+}
+
+const fn state_of(event: Event, tried_pin: bool) -> TransferState {
+    match event {
+        Event::Progress(pct) => TransferState::Progress(pct),
+        Event::Done => TransferState::Done,
+        Event::Failed(key) => TransferState::Failed(key),
+        Event::Cancelled => TransferState::Cancelled,
+        Event::PinNeeded => TransferState::PinNeeded { wrong: tried_pin },
+    }
+}
+
+/// How a receive ended, for the log: the state's name and counts, never its text or paths.
+fn outcome(state: &IncomingState) -> String {
+    match state {
+        IncomingState::Done(saved) if saved.text.is_some() => "message".to_owned(),
+        IncomingState::Done(saved) => {
+            format!(
+                "saved {} file(s), {} failed",
+                saved.files.len(),
+                saved.failed
+            )
+        }
+        IncomingState::Failed(key) => format!("failed ({key})"),
+        IncomingState::Cancelled => "cancelled".to_owned(),
+        IncomingState::Asking { .. } | IncomingState::Receiving { .. } => "running".to_owned(),
     }
 }
 
 /// Shows the transfer on the folded pill.
 fn publish(transfer: &Transfer) {
     let state = match transfer.state {
-        TransferState::Waiting => SendState::Waiting,
+        TransferState::Waiting | TransferState::PinNeeded { .. } => SendState::Waiting,
         TransferState::Progress(pct) => SendState::Progress(pct),
         TransferState::Done => SendState::Done,
         TransferState::Failed(_) => SendState::Failed,
         TransferState::Cancelled => return set_pill(None),
     };
     set_pill(Some(SendPill {
+        direction: Direction::Send,
         alias: transfer.alias.clone(),
         state,
     }));
 }
 
-#[cfg(test)]
-mod tests {
-    use std::net::Ipv4Addr;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::mpsc;
+fn publish_incoming(incoming: &Incoming) {
+    let state = match incoming.state {
+        IncomingState::Asking { .. } => SendState::Asking,
+        IncomingState::Receiving { percent, .. } => SendState::Progress(percent),
+        IncomingState::Done(_) => SendState::Done,
+        IncomingState::Failed(_) => SendState::Failed,
+        IncomingState::Cancelled => return clear_pill(Direction::Receive),
+    };
+    set_pill(Some(SendPill {
+        direction: Direction::Receive,
+        alias: incoming.alias.clone(),
+        state,
+    }));
+}
 
-    use super::super::DeviceKind;
-    use super::*;
-
-    fn on() -> bool {
-        true
+fn admit(i: &Inner, phone_id: u64, nothing: bool) -> Result<(Phone, DeviceInfo), &'static str> {
+    if i.running.is_some() || receiving(i.incoming.as_ref()) {
+        return Err(BUSY);
     }
-
-    fn off() -> bool {
-        false
+    if nothing {
+        return Err(FAILED);
     }
-
-    fn no_network() -> Result<Discovery, &'static str> {
-        Err(NO_NETWORK)
-    }
-
-    fn port_busy() -> Result<Discovery, &'static str> {
-        Err(PORT_BUSY)
-    }
-
-    /// A send whose events the test applies itself.
-    fn idle(_: Phone, _: Vec<Item>, _: DeviceInfo, _: Arc<AtomicBool>) -> Receiver<Event> {
-        mpsc::channel().1
-    }
-
-    fn phone() -> Phone {
-        Phone {
-            id: 7,
-            alias: "Pixel".to_owned(),
-            ip: Ipv4Addr::LOCALHOST,
-            port: 1,
-            https: false,
-            kind: DeviceKind::Mobile,
-            model: None,
-        }
-    }
-
-    /// A hub with the setting on and one phone heard, as after a successful discovery.
-    fn seeded() -> Hub {
-        let hub = Hub::with(on, no_network, idle);
-        {
-            let mut i = lock(&hub.shared.inner);
-            i.phones = vec![phone()];
-            i.me = Some(DeviceInfo::default());
-        }
-        hub
-    }
-
-    /// Registers a transfer without a send thread: the tests apply its events themselves.
-    fn begin(
-        hub: &Hub,
-        id: u64,
-        items: Vec<Item>,
-        label: String,
-        release: Option<Release>,
-    ) -> Result<(), &'static str> {
-        hub.shared.begin(id, items, label, release).map(drop)
-    }
-
-    fn text() -> Vec<Item> {
-        vec![Item::Text("hi".to_owned())]
-    }
-
-    fn counter() -> (Arc<AtomicUsize>, Option<Release>) {
-        let count = Arc::new(AtomicUsize::new(0));
-        let seen = Arc::clone(&count);
-        (
-            count,
-            Some(Box::new(move || {
-                seen.fetch_add(1, Ordering::SeqCst);
-            })),
-        )
-    }
-
-    #[test]
-    fn status_follows_setting_error_and_devices() {
-        assert_eq!(derive(false, Some(Status::NoNetwork), 3), Status::Off);
-        assert_eq!(derive(true, Some(Status::PortBusy), 3), Status::PortBusy);
-        assert_eq!(derive(true, None, 0), Status::Searching);
-        assert_eq!(derive(true, None, 1), Status::Ready);
-        assert_eq!(Status::PortBusy.error_key(), Some("clipboard.sendPortBusy"));
-        assert_eq!(Status::Ready.error_key(), None);
-    }
-
-    #[test]
-    fn a_failed_start_shows_its_error_and_a_cleared_setting_shows_off() {
-        let hub = Hub::with(on, port_busy, idle);
-        hub.wake(false);
-        assert_eq!(hub.snapshot().status, Status::PortBusy);
-        let hub = Hub::with(on, no_network, idle);
-        hub.wake(false);
-        assert_eq!(hub.snapshot().status, Status::NoNetwork);
-        let hub = Hub::with(off, no_network, idle);
-        hub.wake(true);
-        assert_eq!(hub.snapshot().status, Status::Off);
-        assert_eq!(hub.snapshot().me, "");
-    }
-
-    #[test]
-    fn keep_starts_discovery_only_while_the_setting_is_on() {
-        static STARTS: AtomicUsize = AtomicUsize::new(0);
-        fn counted() -> Result<Discovery, &'static str> {
-            STARTS.fetch_add(1, Ordering::SeqCst);
-            Err(NO_NETWORK)
-        }
-        Hub::with(off, counted, idle).keep();
-        assert_eq!(STARTS.load(Ordering::SeqCst), 0);
-        let hub = Hub::with(on, counted, idle);
-        hub.keep();
-        assert_eq!(STARTS.load(Ordering::SeqCst), 1);
-        assert_eq!(hub.snapshot().status, Status::NoNetwork);
-    }
-
-    #[test]
-    fn the_generation_moves_only_when_the_snapshot_does() {
-        let hub = seeded();
-        assert_eq!(hub.snapshot().status, Status::Ready);
-        let start = hub.generation();
-        assert_eq!(hub.generation(), start);
-        begin(&hub, 7, text(), "Text".to_owned(), None).expect("send");
-        let waiting = hub.generation();
-        assert!(waiting > start);
-        assert!(!hub.shared.apply(Event::Progress(10)));
-        let progress = hub.generation();
-        assert!(progress > waiting);
-        hub.shared.apply(Event::Progress(10));
-        assert_eq!(hub.generation(), progress);
-    }
-
-    #[test]
-    fn a_second_send_is_refused_until_the_first_ends() {
-        let hub = seeded();
-        let (first, release) = counter();
-        begin(&hub, 7, text(), "Text".to_owned(), release).expect("first");
-        let (second, release) = counter();
-        assert_eq!(
-            begin(&hub, 7, text(), "Text".to_owned(), release),
-            Err("clipboard.sendInProgress")
-        );
-        assert_eq!(
-            second.load(Ordering::SeqCst),
-            1,
-            "a refused send releases at once"
-        );
-        assert_eq!(first.load(Ordering::SeqCst), 0);
-        hub.shared.apply(Event::Done);
-        assert_eq!(first.load(Ordering::SeqCst), 1);
-        assert!(begin(&hub, 7, text(), "Text".to_owned(), None).is_ok());
-    }
-
-    #[test]
-    fn an_unknown_device_and_nothing_to_send_are_refused() {
-        let hub = seeded();
-        assert_eq!(
-            begin(&hub, 99, text(), String::new(), None),
-            Err("clipboard.sendGone")
-        );
-        assert_eq!(
-            begin(&hub, 7, Vec::new(), String::new(), None),
-            Err("clipboard.sendFailed")
-        );
-        assert!(hub.snapshot().transfer.is_none());
-    }
-
-    #[test]
-    fn release_runs_once_whatever_the_end() {
-        for end in [
-            Event::Done,
-            Event::Failed("clipboard.sendRejected"),
-            Event::Cancelled,
-        ] {
-            let hub = seeded();
-            let (count, release) = counter();
-            begin(&hub, 7, text(), "Text".to_owned(), release).expect("send");
-            assert!(hub.shared.apply(end));
-            hub.shared.apply(Event::Done);
-            assert_eq!(count.load(Ordering::SeqCst), 1);
-        }
-    }
-
-    #[test]
-    fn cancel_flags_the_thread_and_releases_when_it_ends() {
-        let hub = seeded();
-        let (count, release) = counter();
-        begin(&hub, 7, text(), "Text".to_owned(), release).expect("send");
-        let flag = lock(&hub.shared.inner)
-            .running
-            .as_ref()
-            .map(|r| Arc::clone(&r.cancel))
-            .expect("running");
-        hub.cancel();
-        assert!(flag.load(Ordering::SeqCst));
-        assert_eq!(
-            hub.snapshot().transfer.map(|t| t.state),
-            Some(TransferState::Cancelled)
-        );
-        // The thread is still winding down: no new send yet, and a late progress does not revive the state.
-        assert!(begin(&hub, 7, text(), String::new(), None).is_err());
-        hub.shared.apply(Event::Progress(50));
-        assert_eq!(
-            hub.snapshot().transfer.map(|t| t.state),
-            Some(TransferState::Cancelled)
-        );
-        assert_eq!(count.load(Ordering::SeqCst), 0);
-        hub.shared.apply(Event::Cancelled);
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        assert!(begin(&hub, 7, text(), String::new(), None).is_ok());
-    }
-
-    #[test]
-    fn dismiss_clears_only_an_ended_transfer() {
-        let hub = seeded();
-        begin(&hub, 7, text(), "Text".to_owned(), None).expect("send");
-        hub.dismiss();
-        assert!(hub.snapshot().transfer.is_some());
-        hub.shared.apply(Event::Failed("clipboard.sendBusy"));
-        assert_eq!(
-            hub.snapshot().transfer.map(|t| t.state),
-            Some(TransferState::Failed("clipboard.sendBusy"))
-        );
-        hub.dismiss();
-        assert!(hub.snapshot().transfer.is_none());
-    }
-
-    #[test]
-    fn device_types_map_to_kinds() {
-        let kinds =
-            ["mobile", "desktop", "web", "headless", "server"].map(|t| DeviceKind::parse(Some(t)));
-        assert_eq!(
-            kinds,
-            [
-                DeviceKind::Mobile,
-                DeviceKind::Desktop,
-                DeviceKind::Web,
-                DeviceKind::Headless,
-                DeviceKind::Server
-            ]
-        );
-        assert_eq!(DeviceKind::parse(Some("toaster")), DeviceKind::Unknown);
-        assert_eq!(DeviceKind::parse(None), DeviceKind::Unknown);
-    }
-
-    #[test]
-    fn a_send_queued_for_a_device_of_the_old_network_fails_on_the_new_one() {
-        let heard = |fingerprint: &str| {
-            let mut store = super::super::Store::default();
-            let info = DeviceInfo {
-                fingerprint: fingerprint.to_owned(),
-                ..DeviceInfo::default()
-            };
-            store.upsert(&info, Ipv4Addr::LOCALHOST);
-            store.recent()
-        };
-        let home = heard("phone-a");
-        let hub = seeded();
-        lock(&hub.shared.inner).phones = heard("phone-b");
-        assert_eq!(begin(&hub, home[0].id, text(), "hi".to_owned(), None), Err(GONE));
+    match (
+        i.phones.iter().find(|p| p.id == phone_id).cloned(),
+        i.me.clone(),
+    ) {
+        (Some(phone), Some(me)) => Ok((phone, me)),
+        _ => Err(GONE),
     }
 }
+
+#[cfg(test)]
+mod tests;
