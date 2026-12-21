@@ -666,6 +666,8 @@ impl LocalSend {
         } else {
             format!("{}/{pages}", sh.page + 1).into()
         });
+        bridge.set_page_back(sh.page > 0);
+        bridge.set_page_forward(sh.page + 1 < pages);
 
         let qr = if matches!(snap.status, Status::Searching | Status::Ready) {
             self.qr_image(&snap.pair_url)
@@ -881,6 +883,9 @@ impl NotchPage for LocalSend {
             }
         });
         bridge.on_refresh(|| hub().wake(true));
+        bridge.on_open_settings(|| {
+            crate::app_settings::open_settings(crate::app_settings::SECTION_FILE_TRAY);
+        });
         bridge.on_primary(|| {
             // The button is "Turn on" while the setting is off, "Try again" otherwise.
             if hub().snapshot().status == Status::Off {
