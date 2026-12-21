@@ -1057,7 +1057,7 @@ impl NotchPage for LocalSend {
                 self.dirty.set(true);
             }
         }
-        let generation = if self.sample.is_none() {
+        let generation = if self.sample.is_some() {
             0
         } else {
             hub().generation()
