@@ -177,6 +177,7 @@ fn sample(name: &str) -> Option<Snapshot> {
         pair_url: "http://172.16.192.175:53317/".to_owned(),
         phones,
         transfer,
+        incoming: None,
     };
     Some(match name {
         "off" => snap(Status::Off, Vec::new(), None),

@@ -405,6 +405,17 @@ pub struct NotchSettings {
     pub clipboard_capture_mode: String,
     /// Keep LocalSend discovery running so phones can be sent to from the tray card menu and the LocalSend tab.
     pub clipboard_localsend: bool,
+    /// Let LocalSend devices send files and text to this PC. Each offer is asked about first unless
+    /// `localsend_auto_accept` is on. Works only while `clipboard_localsend` is on.
+    pub localsend_receive: bool,
+    /// Save what LocalSend devices send without asking first.
+    pub localsend_auto_accept: bool,
+    /// The folder received LocalSend files are saved in; "" means the Downloads folder.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub localsend_save_dir: String,
+    /// The digits a LocalSend sender must type before it may send to this PC; "" turns the check off.
+    #[serde(deserialize_with = "deserialize_null_default")]
+    pub localsend_pin: String,
     /// Clipboard capture debounce delay in ms `[100, 2000]`.
     pub clipboard_capture_delay: i32,
     /// Global clipboard drawer hotkey.
@@ -780,6 +791,10 @@ impl Default for NotchSettings {
             clipboard_auto_delete_sensitive: false,
             clipboard_capture_mode: "all".to_owned(),
             clipboard_localsend: true,
+            localsend_receive: true,
+            localsend_auto_accept: false,
+            localsend_save_dir: String::new(),
+            localsend_pin: String::new(),
             clipboard_capture_delay: 250,
             clipboard_hotkey: String::new(),
             capture_screenshot_dir: String::new(),
@@ -1124,6 +1139,10 @@ impl NotchSettings {
             && self.capture_save_to_disk == o.capture_save_to_disk
             && self.capture_copy_to_clipboard == o.capture_copy_to_clipboard
             && self.clipboard_localsend == o.clipboard_localsend
+            && self.localsend_receive == o.localsend_receive
+            && self.localsend_auto_accept == o.localsend_auto_accept
+            && self.localsend_save_dir == o.localsend_save_dir
+            && self.localsend_pin == o.localsend_pin
             && self.clipboard_capture_delay == o.clipboard_capture_delay
             && self.clipboard_max_entries == o.clipboard_max_entries
             && self.clipboard_max_size_mb == o.clipboard_max_size_mb

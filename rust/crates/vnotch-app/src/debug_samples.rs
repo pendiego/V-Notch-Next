@@ -221,6 +221,7 @@ pub fn pill_send() -> crate::localsend::SendPill {
         _ => SendState::Progress(62),
     };
     crate::localsend::SendPill {
+        direction: crate::localsend::Direction::Send,
         alias: "Pixel 8".to_owned(),
         state,
     }

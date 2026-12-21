@@ -7,9 +7,10 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::incoming::Incoming;
 use super::send::{self, Event};
 use super::{
-    DeviceInfo, Discovery, Item, NO_NETWORK, PORT_BUSY, Phone, SendPill, SendState, set_pill,
+    DeviceInfo, Direction, Discovery, Item, NO_NETWORK, PORT_BUSY, Phone, SendPill, SendState, set_pill,
 };
 use crate::log;
 
@@ -68,6 +69,8 @@ pub struct Snapshot {
     /// Most recent first.
     pub phones: Vec<Phone>,
     pub transfer: Option<Transfer>,
+    /// The offer from another device that waits for an answer, is being saved, or ended and was not dismissed yet.
+    pub incoming: Option<Incoming>,
 }
 
 /// Whether and how well discovery runs.
@@ -142,6 +145,7 @@ struct Inner {
     phones: Vec<Phone>,
     status: Status,
     transfer: Option<Transfer>,
+    incoming: Option<Incoming>,
     finished: Option<Instant>,
     running: Option<Run>,
 }
@@ -198,6 +202,7 @@ impl Hub {
                     phones: Vec::new(),
                     status: Status::Off,
                     transfer: None,
+                    incoming: None,
                     finished: None,
                     running: None,
                 }),
@@ -291,6 +296,7 @@ impl Hub {
             },
             phones: i.phones.clone(),
             transfer: i.transfer.clone(),
+            incoming: i.incoming.clone(),
         }
     }
 
@@ -335,6 +341,20 @@ impl Hub {
         shared.bump();
         set_pill(None);
     }
+
+    // SCAFFOLD(localsend-receive): the receive engine replaces these four with the real thing.
+
+    /// Accepts the offer that waits for the user's answer; nothing happens when none waits.
+    pub fn accept_incoming(&self) {}
+
+    /// Declines the offer that waits for the user's answer; nothing happens when none waits.
+    pub fn decline_incoming(&self) {}
+
+    /// Stops the receive that is being saved (the sender is told); nothing happens when none runs.
+    pub fn cancel_incoming(&self) {}
+
+    /// Clears an ended receive from the snapshot.
+    pub fn dismiss_incoming(&self) {}
 
     /// Clears an ended transfer from the snapshot.
     pub fn dismiss(&self) {
@@ -498,6 +518,7 @@ fn publish(transfer: &Transfer) {
         TransferState::Cancelled => return set_pill(None),
     };
     set_pill(Some(SendPill {
+        direction: Direction::Send,
         alias: transfer.alias.clone(),
         state,
     }));

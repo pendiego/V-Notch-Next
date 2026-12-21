@@ -71,7 +71,7 @@ pub struct Motion {
 #[must_use]
 pub fn animating(state: SendState, elapsed_ms: f64) -> bool {
     match state {
-        SendState::Waiting | SendState::Progress(_) => true,
+        SendState::Asking | SendState::Waiting | SendState::Progress(_) => true,
         SendState::Done => elapsed_ms < POP_MS,
         SendState::Failed => elapsed_ms < SHAKE_MS,
     }
@@ -194,7 +194,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
     let right = area.right - INSET_DIP * s;
     let accent = theme::accent();
     match pill.state {
-        SendState::Waiting => {
+        SendState::Asking | SendState::Waiting => {
             logo(cx, chip, g, spin(SPIN_WAIT_MS))?;
             let word = i18n::tr("clipboard.sendWaitingShort");
             let word_w = cx.text_width(&caption(&word, s))?;

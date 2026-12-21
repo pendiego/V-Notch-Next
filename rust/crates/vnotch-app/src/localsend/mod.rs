@@ -6,6 +6,7 @@
 mod cert;
 mod dto;
 pub mod hub;
+pub mod incoming;
 mod scan;
 pub mod send;
 mod server;
@@ -540,15 +541,29 @@ pub fn items_from_paths(paths: &[PathBuf]) -> Vec<Item> {
 /// What the folded pill shows of a send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendPill {
+    /// Whether this PC sends to the device or the device sends to this PC.
+    pub direction: Direction,
     /// The device's name.
     pub alias: String,
     /// Where the send is.
     pub state: SendState,
 }
 
-/// The stage of a send, for the folded pill.
+/// Which way a transfer on the folded pill goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// This PC sends.
+    Send,
+    /// This PC receives.
+    Receive,
+}
+
+/// The stage of a transfer, for the folded pill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendState {
+    /// Receive only: the device's offer waits for the user to accept or decline.
+    // SCAFFOLD(localsend-receive): drawn like `Waiting` until the pill draws the receive states.
+    Asking,
     /// Waiting for the phone to accept.
     Waiting,
     /// Uploading, in percent.
@@ -630,6 +645,7 @@ mod tests {
         let done = |state| {
             Some((
                 SendPill {
+                    direction: Direction::Send,
                     alias: "Pixel".to_owned(),
                     state,
                 },

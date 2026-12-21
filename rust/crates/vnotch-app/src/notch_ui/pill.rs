@@ -1203,6 +1203,7 @@ mod tests {
             active: 2,
         };
         let send = SendPill {
+            direction: crate::localsend::Direction::Send,
             alias: "Phone".to_owned(),
             state: crate::localsend::SendState::Progress(50),
         };
