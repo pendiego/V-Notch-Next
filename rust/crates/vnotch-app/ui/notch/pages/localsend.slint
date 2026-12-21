@@ -3,9 +3,8 @@ import { Midnight } from "../../theme/midnight.slint";
 // selected one. Rust decides the state and every text; this file only draws them.
 // state: 0 off, 1 searching, 2 problem (no network / port busy), 3 ready.
 //
-// Look: the designs.here dark system (designs.here, MIT/designs licence) on the notch's black: raised surfaces with a
-// hairline edge and a faint top light instead of filled blocks, medium weights with tight tracking, status dots for
-// state, a thin progress track and a ghost Cancel.
+// Look: the Midnight theme tokens on the notch's black (only the LocalSend teal mark is the page's own colour):
+// medium weights with tight tracking, status dots for state, a thin progress track and a ghost Cancel.
 
 export struct LsDevice {
     alias: string,
@@ -140,23 +139,10 @@ export global LocalSendBridge {
     callback pin-armed();
 }
 
-// The page's own roles, after designs.here's dark theme.
+// The page's aliases of the Midnight type tokens, plus the LocalSend brand teal.
 global Ls {
     // ds-allow-begin: LocalSend brand palette
-    out property <color> raised: #1a1a1c;
-    out property <color> raised-hot: #222225;
-    out property <color> well: #0c0c0d;
-    out property <color> edge: #ffffff1a;
-    out property <color> light: #ffffff0d;
-    out property <color> ink2: #a3a3a3;
-    out property <color> ink3: #737373;
     out property <color> teal: #26a69a;
-    out property <color> green: #1fa750;
-    out property <color> green-ink: #74dc90;
-    out property <color> green-tint: #17301f;
-    out property <color> amber: #e39b0b;
-    out property <color> red: #d92d20;
-    out property <color> red-ink: #ff8a80;
     // ds-allow-end
     out property <length> r-control: Midnight.r-ctl;
     out property <length> r-card: Midnight.r-pane;
@@ -185,20 +171,13 @@ component Mark inherits Path {
     stroke-width: 0px;
 }
 
-// A raised surface: a hairline edge and a faint light along the top.
+// A raised surface: the theme's card triple.
 component Raised inherits Rectangle {
     in property <bool> hot;
     border-radius: Ls.r-card;
-    background: root.hot ? (Midnight.card-outline ? Midnight.hair : Ls.raised-hot) : Midnight.notch-card;
+    background: root.hot ? (Midnight.card-outline ? Midnight.hair : Midnight.s2) : Midnight.notch-card;
     border-width: Midnight.bw;
     border-color: Midnight.notch-card-edge;
-    Rectangle {
-        x: root.border-radius;
-        y: 1px;
-        width: root.width - 2 * root.border-radius;
-        height: 1px;
-        background: Ls.light;
-    }
     @children
 }
 
@@ -218,24 +197,24 @@ component LsButton inherits Rectangle {
     preferred-width: label-text.preferred-width + 2 * 14px;
     horizontal-stretch: 0;
     border-width: Midnight.bw;
-    border-color: root.live-primary ? Midnight.accent.mix(Midnight.white, 0.55) : Ls.edge;
+    border-color: root.live-primary ? Midnight.accent.mix(Midnight.white, 0.55) : Midnight.hair-strong;
     background: root.live-primary ? (root.down ? Midnight.accent.darker(0.12) : root.hot ? Midnight.accent.brighter(0.08) : Midnight.accent)
-        : root.kind == 2 ? (root.hot ? Ls.raised : transparent)
-        : (root.down ? Ls.well : root.hot ? Ls.raised-hot : Ls.raised);
+        : root.kind == 2 ? (root.hot ? Midnight.s2 : transparent)
+        : (root.down ? Midnight.s1 : root.hot ? Midnight.s3 : Midnight.s2);
     drop-shadow-color: root.live-primary ? Midnight.accent.transparentize(0.75) : Midnight.scrim;
     drop-shadow-blur: root.live-primary ? 6px : 2px;
     drop-shadow-offset-y: root.live-primary ? 2px : 1px;
-    // The lit top edge of the primary, the faint one of the others.
-    Rectangle {
+    // The lit top edge of the primary.
+    if root.live-primary: Rectangle {
         x: root.border-radius;
         y: 1px;
         width: root.width - 2 * root.border-radius;
         height: 1px;
-        background: root.live-primary ? Midnight.white-30 : Ls.light;
+        background: Midnight.white-30;
     }
     label-text := Text {
         text: root.label;
-        color: root.live-primary ? Midnight.on-accent : root.enabled ? Midnight.ink : Ls.ink3;
+        color: root.live-primary ? Midnight.on-accent : root.enabled ? Midnight.ink : Midnight.ink3;
         font-size: Ls.body;
         font-weight: root.live-primary ? Ls.semibold : Ls.medium;
         letter-spacing: -0.1px;
@@ -268,15 +247,15 @@ component LsIconButton inherits Rectangle {
 
     border-radius: Ls.r-control;
     border-width: Midnight.bw;
-    border-color: fs.has-focus ? Midnight.accent : Ls.edge;
-    background: ta.pressed ? Ls.well : ta.has-hover ? Ls.raised-hot : transparent;
+    border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
+    background: ta.pressed ? Midnight.s1 : ta.has-hover ? Midnight.s3 : transparent;
     Mark {
         x: (parent.width - 10px) / 2;
         y: (parent.height - 10px) / 2;
         width: 10px;
         height: 10px;
         d: root.mark;
-        stroke: ta.has-hover || fs.has-focus ? Midnight.ink : Ls.ink2;
+        stroke: ta.has-hover || fs.has-focus ? Midnight.ink : Midnight.ink2;
     }
     fs := FocusScope {
         key-pressed(e) => {
@@ -331,16 +310,16 @@ component Tile inherits Raised {
         width: 28px;
         height: 28px;
         border-radius: self.width / 2;
-        background: root.data.selected ? Midnight.accent.transparentize(0.78) : Ls.well;
+        background: root.data.selected ? Midnight.accent.transparentize(0.78) : Midnight.s2;
         border-width: Midnight.bw;
-        border-color: root.data.selected ? Midnight.accent.transparentize(0.5) : Ls.edge;
+        border-color: root.data.selected ? Midnight.accent.transparentize(0.5) : Midnight.hair-strong;
         Glyph {
             x: 7px;
             y: 7px;
             width: 14px;
             height: 14px;
             d: root.data.icon;
-            fill: root.data.selected ? Midnight.accent-ink : Ls.ink2;
+            fill: root.data.selected ? Midnight.accent-ink : Midnight.ink2;
         }
     }
     // The pick: an accent tick in the corner.
@@ -381,7 +360,7 @@ component Tile inherits Raised {
         text: root.data.model;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink2;
         overflow: elide;
         vertical-alignment: top;
     }
@@ -408,9 +387,9 @@ component PinField inherits Rectangle {
     callback armed();
 
     border-radius: Ls.r-control;
-    background: Ls.well;
+    background: Midnight.s2;
     border-width: Midnight.bw;
-    border-color: input.has-focus ? Midnight.accent : Ls.edge;
+    border-color: input.has-focus ? Midnight.accent : Midnight.hair-strong;
     if input.text == "": Text {
         x: 12px;
         y: 0px;
@@ -419,7 +398,7 @@ component PinField inherits Rectangle {
         text: root.hint;
         font-size: Ls.body;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink3;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -464,11 +443,11 @@ component PinField inherits Rectangle {
 // A send the device wants a PIN for: what it asks, the field and Send / Cancel.
 component PinCard inherits Raised {
     border-radius: Midnight.r-sm;
-    border-color: LocalSendBridge.pin-error != "" ? Ls.red.transparentize(0.5) : Midnight.notch-card-edge;
+    border-color: LocalSendBridge.pin-error != "" ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
     Dot {
         x: 14px;
         y: 15.5px;
-        hue: Ls.amber;
+        hue: Midnight.warn;
     }
     title := Text {
         x: 34px;
@@ -492,7 +471,7 @@ component PinCard inherits Raised {
         text: LocalSendBridge.pin-error;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.red-ink;
+        color: Midnight.danger;
         overflow: elide;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -539,7 +518,7 @@ component PinCard inherits Raised {
 component IncomingCard inherits Raised {
     private property <int> kind: LocalSendBridge.in-kind;
     private property <length> text-w: root.width - 50px - 12px;
-    border-color: self.kind == 3 ? Ls.green.transparentize(0.55) : self.kind == 4 ? Ls.red.transparentize(0.5) : Midnight.notch-card-edge;
+    border-color: self.kind == 3 ? Midnight.ok.transparentize(0.55) : self.kind == 4 ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
 
     Rectangle {
         x: 12px;
@@ -547,16 +526,16 @@ component IncomingCard inherits Raised {
         width: 28px;
         height: 28px;
         border-radius: self.width / 2;
-        background: root.kind == 3 ? Ls.green-tint : root.kind == 4 ? Ls.red.transparentize(0.8) : Midnight.accent.transparentize(0.78);
+        background: root.kind == 3 ? Midnight.ok-soft : root.kind == 4 ? Midnight.danger-soft : Midnight.accent.transparentize(0.78);
         border-width: Midnight.bw;
-        border-color: root.kind == 3 ? Ls.green.transparentize(0.6) : root.kind == 4 ? Ls.red.transparentize(0.6) : Midnight.accent.transparentize(0.5);
+        border-color: root.kind == 3 ? Midnight.ok.transparentize(0.6) : root.kind == 4 ? Midnight.danger.transparentize(0.6) : Midnight.accent.transparentize(0.5);
         Mark {
             x: 8px;
             y: 8px;
             width: 12px;
             height: 12px;
             d: root.kind == 3 ? LsIcons.tick : root.kind == 4 ? LsIcons.cross : LsIcons.down;
-            stroke: root.kind == 3 ? Ls.green-ink : root.kind == 4 ? Ls.red-ink : Midnight.accent-ink;
+            stroke: root.kind == 3 ? Midnight.ok : root.kind == 4 ? Midnight.danger : Midnight.accent-ink;
         }
     }
     title := Text {
@@ -568,7 +547,7 @@ component IncomingCard inherits Raised {
         font-size: Ls.body;
         font-weight: Ls.semibold;
         letter-spacing: -0.15px;
-        color: root.kind == 3 ? Ls.green-ink : root.kind == 4 ? Ls.red-ink : Midnight.ink;
+        color: root.kind == 3 ? Midnight.ok : root.kind == 4 ? Midnight.danger : Midnight.ink;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -580,7 +559,7 @@ component IncomingCard inherits Raised {
         text: LocalSendBridge.in-summary;
         font-size: Ls.meta;
         font-weight: Ls.medium;
-        color: Ls.ink2;
+        color: Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -591,7 +570,7 @@ component IncomingCard inherits Raised {
         text: LocalSendBridge.in-size;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink2;
         vertical-alignment: center;
     }
     if root.kind >= 3: LsIconButton {
@@ -611,9 +590,9 @@ component IncomingCard inherits Raised {
         width: root.text-w;
         height: LocalSendBridge.in-block;
         border-radius: Midnight.r-xs;
-        background: Ls.well;
+        background: Midnight.s2;
         border-width: Midnight.bw;
-        border-color: Ls.edge;
+        border-color: Midnight.hair-strong;
         Text {
             x: 8px;
             y: 6px;
@@ -636,7 +615,7 @@ component IncomingCard inherits Raised {
         text: name;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -648,7 +627,7 @@ component IncomingCard inherits Raised {
         text: LocalSendBridge.in-location;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -658,7 +637,7 @@ component IncomingCard inherits Raised {
         width: root.text-w - 96px;
         height: 3px;
         border-radius: self.height / 2;
-        background: Ls.well;
+        background: Midnight.track;
         Rectangle {
             x: 0px;
             width: max(3px, parent.width * clamp(LocalSendBridge.in-progress, 0, 1));
@@ -675,7 +654,7 @@ component IncomingCard inherits Raised {
         text: LocalSendBridge.in-percent;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -742,7 +721,7 @@ component IncomingCard inherits Raised {
         width: root.width - 32px;
         height: 2px;
         border-radius: self.height / 2;
-        background: Ls.well;
+        background: Midnight.track;
         Rectangle {
             x: 0px;
             width: parent.width * clamp(LocalSendBridge.in-countdown, 0, 1);
@@ -804,14 +783,14 @@ export component LocalSendPage {
         width: mark.preferred-width + 12px;
         height: 16px;
         border-radius: self.height / 2;
-        background: Ls.raised;
+        background: Midnight.s2;
         border-width: Midnight.bw;
-        border-color: Ls.edge;
+        border-color: Midnight.hair-strong;
         mark := Text {
             text: LocalSendBridge.mark;
             font-size: Midnight.caption;
             font-weight: Ls.medium;
-            color: Ls.ink2;
+            color: Midnight.ink2;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -822,16 +801,16 @@ export component LocalSendPage {
         width: 26px;
         height: 26px;
         border-radius: Ls.r-control;
-        background: rt.pressed ? Ls.well : rt.has-hover ? Ls.raised-hot : Ls.raised;
+        background: rt.pressed ? Midnight.s1 : rt.has-hover ? Midnight.s3 : Midnight.s2;
         border-width: Midnight.bw;
-        border-color: Ls.edge;
+        border-color: Midnight.hair-strong;
         Glyph {
             x: 6px;
             y: 6px;
             width: 14px;
             height: 14px;
             d: LocalSendBridge.refresh-icon;
-            fill: rt.has-hover ? Midnight.ink : Ls.ink2;
+            fill: rt.has-hover ? Midnight.ink : Midnight.ink2;
         }
         rt := TouchArea {
             clicked => {
@@ -847,13 +826,13 @@ export component LocalSendPage {
         width: self.w;
         height: 26px;
         border-radius: self.height / 2;
-        background: Ls.raised;
+        background: Midnight.s2;
         border-width: Midnight.bw;
-        border-color: Ls.edge;
+        border-color: Midnight.hair-strong;
         Dot {
             x: 11px;
             y: 9.5px;
-            hue: LocalSendBridge.state == 2 ? Ls.amber : Ls.green;
+            hue: LocalSendBridge.state == 2 ? Midnight.warn : Midnight.ok;
         }
         me := Text {
             x: 24px;
@@ -861,7 +840,7 @@ export component LocalSendPage {
             text: LocalSendBridge.me-text;
             font-size: Ls.meta;
             font-weight: Ls.medium;
-            color: Ls.ink2;
+            color: Midnight.ink2;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -881,7 +860,7 @@ export component LocalSendPage {
             text: LocalSendBridge.message;
             font-size: Ls.body;
             font-weight: Midnight.regular;
-            color: Ls.ink2;
+            color: Midnight.ink2;
             wrap: word-wrap;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -908,7 +887,7 @@ export component LocalSendPage {
         Dot {
             x: 16px;
             y: 24.5px;
-            hue: Ls.amber;
+            hue: Midnight.warn;
         }
         Text {
             x: 34px;
@@ -986,7 +965,7 @@ export component LocalSendPage {
             text: LocalSendBridge.hint;
             font-size: Ls.meta;
             font-weight: Midnight.regular;
-            color: Ls.ink3;
+            color: Midnight.ink2;
             horizontal-alignment: center;
             vertical-alignment: top;
         }
@@ -1000,7 +979,7 @@ export component LocalSendPage {
             overflow: elide;
             font-size: Ls.meta;
             font-weight: Midnight.regular;
-            color: Ls.ink3.transparentize(0.25);
+            color: Midnight.ink2;
             horizontal-alignment: center;
             vertical-alignment: top;
         }
@@ -1050,7 +1029,7 @@ export component LocalSendPage {
             overflow: elide;
             font-size: Ls.meta;
             font-weight: Midnight.regular;
-            color: Ls.ink3;
+            color: Midnight.ink2;
             vertical-alignment: top;
         }
         Text {
@@ -1063,7 +1042,7 @@ export component LocalSendPage {
             overflow: elide;
             font-size: Ls.meta;
             font-weight: Midnight.regular;
-            color: LocalSendBridge.state == 1 ? Ls.ink3.transparentize(0.25) : Ls.ink3;
+            color: LocalSendBridge.state == 1 ? Midnight.ink2 : Midnight.ink2;
             vertical-alignment: top;
         }
     }
@@ -1115,7 +1094,7 @@ export component LocalSendPage {
         text: LocalSendBridge.action-hint;
         font-size: Ls.meta;
         font-weight: Midnight.regular;
-        color: Ls.ink3;
+        color: Midnight.ink2;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -1165,12 +1144,12 @@ export component LocalSendPage {
         width: root.inner;
         height: root.action-h;
         border-radius: Midnight.r-sm;
-        border-color: self.tone == 1 ? Ls.green.transparentize(0.55) : self.tone == 2 ? Ls.red.transparentize(0.5) : Midnight.notch-card-edge;
+        border-color: self.tone == 1 ? Midnight.ok.transparentize(0.55) : self.tone == 2 ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
 
         if card.tone == 0: Dot {
             x: 14px;
             y: 15.5px;
-            hue: card.sending ? Midnight.accent : Ls.amber;
+            hue: card.sending ? Midnight.accent : Midnight.warn;
         }
         if card.tone != 0: Rectangle {
             x: 10px;
@@ -1178,14 +1157,14 @@ export component LocalSendPage {
             width: 18px;
             height: 18px;
             border-radius: self.width / 2;
-            background: card.tone == 1 ? Ls.green-tint : Ls.red.transparentize(0.8);
+            background: card.tone == 1 ? Midnight.ok-soft : Midnight.danger-soft;
             Mark {
                 x: 4px;
                 y: 4px;
                 width: 10px;
                 height: 10px;
                 d: card.tone == 1 ? "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32" : "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
-                stroke: card.tone == 1 ? Ls.green-ink : Ls.red-ink;
+                stroke: card.tone == 1 ? Midnight.ok : Midnight.danger;
             }
         }
         // What is happening, then the file in the quieter ink on the same line.
@@ -1198,7 +1177,7 @@ export component LocalSendPage {
             font-size: Ls.body;
             font-weight: Ls.medium;
             letter-spacing: -0.1px;
-            color: card.tone == 1 ? Ls.green-ink : card.tone == 2 ? Ls.red-ink : Midnight.ink;
+            color: card.tone == 1 ? Midnight.ok : card.tone == 2 ? Midnight.danger : Midnight.ink;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -1210,7 +1189,7 @@ export component LocalSendPage {
             text: LocalSendBridge.transfer-label;
             font-size: Ls.meta;
             font-weight: Midnight.regular;
-            color: Ls.ink3;
+            color: Midnight.ink2;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -1220,7 +1199,7 @@ export component LocalSendPage {
             width: parent.width - 34px - card.side - 4px;
             height: 3px;
             border-radius: self.height / 2;
-            background: Ls.well;
+            background: Midnight.track;
             Rectangle {
                 x: 0px;
                 width: max(3px, parent.width * clamp(LocalSendBridge.transfer-progress, 0, 1));
