@@ -32,6 +32,7 @@ export global LocalSendBridge {
     in property <string> pair-done-label;
     in property <string> button-label;
     in property <string> send-label;
+    in property <bool> clip-ready;
     in property <string> files-label;
     in property <string> cancel-label;
     // Under the action buttons: what is missing (a device to pick) or how to drop files.
@@ -1092,7 +1093,7 @@ export component LocalSendPage {
         alignment: start;
         LsButton {
             kind: 0;
-            enabled: LocalSendBridge.can-send;
+            enabled: LocalSendBridge.can-send && LocalSendBridge.clip-ready;
             label: LocalSendBridge.send-label;
             clicked => {
                 LocalSendBridge.send-clipboard();

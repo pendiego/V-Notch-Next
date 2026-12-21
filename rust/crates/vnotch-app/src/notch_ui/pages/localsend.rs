@@ -9,7 +9,7 @@
 //! `-receiving`, `-done`, `-done-text`, `-failed` and `-cancelled` show the card of a receive.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -37,6 +37,8 @@ const PULSE: f32 = 1.6;
 const NOTICE_FOR: Duration = Duration::from_secs(5);
 /// How long the Copy button of a received message says "Copied".
 const COPIED_FOR: Duration = Duration::from_secs(2);
+/// Longest file name shown in the send button before it is cut to keep the extension.
+const NAME_CHARS: usize = 24;
 
 /// A refused send's text and when it was shown; set from the file dialog's thread too.
 static NOTICE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -54,6 +56,15 @@ fn notice() -> Option<String> {
         *slot = None;
     }
     slot.as_ref().map(|(text, _)| text.clone())
+}
+
+/// What the send button would take from the clipboard, in the order `send_clipboard` picks it: files first, then
+/// text.
+#[derive(Clone, Debug, PartialEq)]
+enum Clip {
+    Nothing,
+    Text,
+    Files(Vec<PathBuf>),
 }
 
 /// What the callbacks need: the devices shown, the selection and the page.
@@ -166,6 +177,8 @@ pub(crate) struct LocalSend {
     pin_seen: Cell<Option<bool>>,
     /// The card changes by the clock (the time left, the "Copied" label), so it is pushed again at every poll.
     ticking: Cell<bool>,
+    /// The clipboard sequence it was last read at and what it held, for the send button's label.
+    clip: RefCell<(Option<u32>, Clip)>,
 }
 
 impl Default for LocalSend {
@@ -197,6 +210,14 @@ impl Default for LocalSend {
             pin_armed: Rc::new(Cell::new(false)),
             pin_seen: Cell::new(None),
             ticking: Cell::new(false),
+            clip: RefCell::new((
+                None,
+                if sample_name.is_some() {
+                    Clip::Text
+                } else {
+                    Clip::Nothing
+                },
+            )),
         }
     }
 }
@@ -377,6 +398,57 @@ fn files_label(paths: &[PathBuf]) -> String {
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
         _ => i18n::tr("localsend.labelFiles").replace("{0}", &paths.len().to_string()),
+    }
+}
+
+/// The clipboard's sendable content now; `None` when the clipboard is held by another process, to retry later.
+fn read_clip() -> Option<Clip> {
+    let files = crate::clipboard_win32::current_files()?;
+    if !files.is_empty() {
+        return Some(Clip::Files(files.into_iter().map(PathBuf::from).collect()));
+    }
+    Some(if crate::clipboard_win32::has_text() {
+        Clip::Text
+    } else {
+        Clip::Nothing
+    })
+}
+
+/// `name` cut to fit the send button, keeping a short extension: a long name keeps its start and its `.ext`.
+fn short_name(name: &str) -> String {
+    if name.chars().count() <= NAME_CHARS {
+        return name.to_owned();
+    }
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| e.chars().count() <= 5);
+    match ext {
+        Some(ext) => {
+            let tail = format!("….{ext}");
+            let head: String = name.chars().take(NAME_CHARS - tail.chars().count()).collect();
+            format!("{head}{tail}")
+        }
+        None => {
+            let head: String = name.chars().take(NAME_CHARS - 1).collect();
+            format!("{head}…")
+        }
+    }
+}
+
+/// The send button's label and whether it can send what the clipboard holds.
+fn clip_label(clip: &Clip) -> (String, bool) {
+    match clip {
+        Clip::Nothing => (i18n::tr("localsend.nothingCopied"), false),
+        Clip::Text => (i18n::tr("localsend.sendText"), true),
+        Clip::Files(paths) if paths.len() == 1 => (
+            i18n::tr("localsend.sendFile").replace("{0}", &short_name(&files_label(paths))),
+            true,
+        ),
+        Clip::Files(paths) => (
+            i18n::tr("localsend.sendFiles").replace("{0}", &paths.len().to_string()),
+            true,
+        ),
     }
 }
 
@@ -660,7 +732,9 @@ impl LocalSend {
             "localsend.pickDevice"
         };
         bridge.set_action_hint(notice().unwrap_or_else(|| i18n::tr(fallback)).into());
-        bridge.set_send_label(text("localsend.sendClipboard"));
+        let (send_label, clip_ready) = clip_label(&self.clip.borrow().1);
+        bridge.set_send_label(send_label.into());
+        bridge.set_clip_ready(clip_ready);
         bridge.set_drop_label(
             match &alias {
                 Some(alias) => with_alias("localsend.dropTo", alias),
@@ -969,7 +1043,15 @@ impl NotchPage for LocalSend {
             }
             self.dirty.set(true);
         }
-        let generation = if self.sample.is_some() {
+        if self.sample.is_none() && self.visible.get() {
+            let seq = crate::clipboard_win32::sequence();
+            let changed = self.clip.borrow().0 != Some(seq);
+            if changed && let Some(clip) = read_clip() {
+                *self.clip.borrow_mut() = (Some(seq), clip);
+                self.dirty.set(true);
+            }
+        }
+        let generation = if self.sample.is_none() {
             0
         } else {
             hub().generation()

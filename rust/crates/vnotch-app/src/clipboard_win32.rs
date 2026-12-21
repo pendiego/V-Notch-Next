@@ -494,6 +494,20 @@ pub fn current_files() -> Option<Vec<String>> {
     read_bytes(CF_HDROP).map(|bytes| parse_drop_files(&bytes))
 }
 
+/// Whether the clipboard holds text, without opening it; this platform has no clipboard yet.
+#[cfg(not(windows))]
+#[must_use]
+pub fn has_text() -> bool {
+    false
+}
+
+/// Whether the clipboard holds text (`CF_UNICODETEXT`), without opening it.
+#[cfg(windows)]
+#[must_use]
+pub fn has_text() -> bool {
+    is_available(CF_UNICODETEXT)
+}
+
 /// The clipboard text; this platform has no clipboard yet.
 #[cfg(not(windows))]
 #[must_use]
