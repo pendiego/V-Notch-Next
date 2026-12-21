@@ -1098,7 +1098,10 @@ impl NotchPage for LocalSend {
 
 #[cfg(test)]
 mod tests {
-    use super::{PER_PAGE, Shared, files_label, page_count, phone, sample, transfer_view};
+    use super::{
+        Clip, PER_PAGE, Shared, clip_label, files_label, page_count, phone, sample, short_name,
+        transfer_view,
+    };
     use crate::localsend::DeviceKind;
     use crate::localsend::hub::TransferState;
     use std::path::PathBuf;
@@ -1192,6 +1195,50 @@ mod tests {
     #[test]
     fn one_file_is_labelled_by_name() {
         assert_eq!(files_label(&[PathBuf::from("C:/x/photo.png")]), "photo.png");
+    }
+
+    #[test]
+    fn the_pairing_panel_closes_and_picks_the_phone_that_just_appeared() {
+        let (a, b, c) = (
+            phone(1, "A", None, DeviceKind::Mobile),
+            phone(2, "B", None, DeviceKind::Mobile),
+            phone(3, "C", None, DeviceKind::Mobile),
+        );
+        let mut sh = Shared {
+            pairing: Some(vec![1, 2]),
+            ..Shared::default()
+        };
+        sh.merge_keeping_slots(&[a.clone(), b.clone(), c], false);
+        assert!(sh.pairing.is_some());
+        sh.end_pairing_on_new_device();
+        assert_eq!(sh.selected, Some(3));
+        assert!(sh.pairing.is_none());
+        let mut sh = Shared {
+            pairing: Some(vec![1, 2]),
+            ..Shared::default()
+        };
+        sh.merge_keeping_slots(&[a, b], false);
+        sh.end_pairing_on_new_device();
+        assert!(sh.pairing.is_some());
+        assert_eq!(sh.selected, None);
+    }
+
+    #[test]
+    fn the_send_button_can_send_only_what_was_copied() {
+        assert!(!clip_label(&Clip::Nothing).1);
+        assert!(clip_label(&Clip::Text).1);
+        assert!(clip_label(&Clip::Files(vec![PathBuf::from("C:/a.png")])).1);
+    }
+
+    #[test]
+    fn a_long_file_name_is_cut_to_fit_the_button_and_keeps_its_extension() {
+        assert_eq!(short_name("photo.png"), "photo.png");
+        let cut = short_name("quarterly-financial-report-final-v2.pdf");
+        assert_eq!(cut.chars().count(), 24);
+        assert!(cut.ends_with("….pdf"), "{cut}");
+        let bare = short_name(&"a".repeat(30));
+        assert_eq!(bare.chars().count(), 24);
+        assert!(bare.ends_with('…'), "{bare}");
     }
 
     fn ids(sh: &Shared) -> Vec<u64> {

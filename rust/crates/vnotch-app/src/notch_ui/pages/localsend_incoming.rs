@@ -332,6 +332,33 @@ mod tests {
     }
 
     #[test]
+    fn the_time_left_counts_whole_seconds_up_and_warns_near_the_end() {
+        let now = Instant::now();
+        assert_eq!(
+            clock(seconds_left(now + Duration::from_secs(120), now)),
+            "2:00"
+        );
+        assert_eq!(
+            clock(seconds_left(now + Duration::from_millis(61_200), now)),
+            "1:02"
+        );
+        assert_eq!(seconds_left(now, now + Duration::from_secs(5)), 0);
+        let expiring = |secs| {
+            let until = now + Duration::from_secs(secs);
+            view(
+                Some(&incoming(
+                    offer(1, &["a"], None),
+                    IncomingState::Asking { until },
+                )),
+                now,
+            )
+            .expiring
+        };
+        assert!(expiring(15));
+        assert!(!expiring(16));
+    }
+
+    #[test]
     fn a_message_offer_shows_its_text_and_a_file_offer_its_names_with_the_rest_counted() {
         let now = Instant::now();
         let until = now + Duration::from_secs(60);
