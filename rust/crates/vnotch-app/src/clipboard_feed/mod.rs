@@ -393,26 +393,47 @@ impl ClipboardFeed {
     }
 }
 
+/// Writes `payload` to the clipboard so the history does not record the copy again (while the feed runs).
+fn write_unrecorded(payload: &Payload) -> Result<u32, WriteError> {
+    let Some(shared) = SHARED.get() else {
+        return clipboard_win32::write(payload);
+    };
+    shared.writing.store(true, Ordering::Release);
+    let result = clipboard_win32::write(payload);
+    if let Ok(sequence) = result {
+        shared.own_sequence.store(sequence, Ordering::Release);
+    }
+    shared.writing.store(false, Ordering::Release);
+    result
+}
+
+/// Puts `text` on the clipboard without the history recording it: a message received over LocalSend that the user
+/// chose to copy.
+///
+/// # Errors
+/// [`WriteError::Busy`] while another process holds the clipboard.
+pub fn copy_text_unrecorded(text: &str) -> Result<(), WriteError> {
+    let payload = Payload {
+        text: Some(text.to_owned()),
+        ..Payload::default()
+    };
+    write_unrecorded(&payload).map(|_| ())
+}
+
 /// The plain-text paste shortcut: the clipboard's text alone replaces the clipboard and Ctrl+V goes to
 /// the window the user was in. The copy is not recorded again, and no open Clipboard page is needed.
 pub fn paste_plain_clipboard() {
     let Some(text) = clipboard_win32::plain_text() else {
         return;
     };
-    let Some(shared) = SHARED.get() else {
+    if SHARED.get().is_none() {
         return;
-    };
+    }
     let payload = Payload {
         text: Some(text),
         ..Payload::default()
     };
-    shared.writing.store(true, Ordering::Release);
-    let result = clipboard_win32::write(&payload);
-    if let Ok(sequence) = result {
-        shared.own_sequence.store(sequence, Ordering::Release);
-    }
-    shared.writing.store(false, Ordering::Release);
-    match result {
+    match write_unrecorded(&payload) {
         Ok(_) if !clipboard_paste::send_paste() => {
             log::error(
                 "CLIPBOARD",

@@ -614,7 +614,10 @@ impl PillModel {
         changed |= crate::agents::take_changed();
         let send = self.send();
         let previous = self.last_send.replace(send.clone());
-        let variant = |p: &Option<SendPill>| p.as_ref().map(|p| std::mem::discriminant(&p.state));
+        let variant = |p: &Option<SendPill>| {
+            p.as_ref()
+                .map(|p| (p.direction, std::mem::discriminant(&p.state)))
+        };
         if variant(&previous) != variant(&send) {
             self.send_since.set(now_ms);
         }
