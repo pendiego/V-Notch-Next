@@ -147,6 +147,8 @@
   "localsend.searching": "Looking for devices…",
   "localsend.searchHint": "Open LocalSend on your phone, same Wi-Fi network",
   "localsend.addressHint": "Point your phone camera at the code, or type {0} in LocalSend",
+  "localsend.pairPhone": "Pair a phone",
+  "localsend.pairDone": "Done",
   "localsend.tryAgain": "Try again",
   "localsend.sendClipboard": "Send clipboard",
   "localsend.chooseFiles": "Choose files…",

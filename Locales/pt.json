@@ -147,6 +147,8 @@
   "localsend.searching": "Procurando dispositivos…",
   "localsend.searchHint": "Abra o LocalSend no celular, na mesma rede Wi-Fi",
   "localsend.addressHint": "Aponte a câmera do celular para o código, ou digite {0} no LocalSend",
+  "localsend.pairPhone": "Parear celular",
+  "localsend.pairDone": "Pronto",
   "localsend.tryAgain": "Tentar de novo",
   "localsend.sendClipboard": "Enviar área de transferência",
   "localsend.chooseFiles": "Escolher arquivos…",

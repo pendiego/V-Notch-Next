@@ -2,8 +2,9 @@
 //! picked files, files dropped on the notch). The hub (`localsend::hub`) owns discovery and the single transfer; this
 //! file turns its snapshot into the strings and rows `ui/notch/pages/localsend.slint` draws, and routes the buttons.
 //!
-//! For the offscreen snapshot tool, `VNOTCH_LOCALSEND_SAMPLE=off|searching|nonet|ready|many|transfer|drag` shows a
-//! canned snapshot without touching the network (the app never sets it); `drag` is `ready` with a file drag over it.
+//! For the offscreen snapshot tool, `VNOTCH_LOCALSEND_SAMPLE=off|searching|nonet|ready|many|transfer|drag|pairing` shows
+//! a canned snapshot without touching the network (the app never sets it); `drag` is `ready` with a file drag over
+//! it, `pairing` is `ready` with the pairing panel open.
 //! `pin` and `pin-wrong` are `ready` with a send the device asked a PIN for; `incoming-asking`, `-asking-text`,
 //! `-receiving`, `-done`, `-done-text`, `-failed` and `-cancelled` show the card of a receive.
 
@@ -68,6 +69,8 @@ struct Shared {
     /// What the receive that is done left, for the card's Open, Show in folder and Copy.
     done: Option<Saved>,
     pin_error: Option<String>,
+    /// The devices listed when the pairing panel opened, while it is up.
+    pairing: Option<Vec<u64>>,
 }
 
 impl Shared {
@@ -113,6 +116,24 @@ impl Shared {
     fn shown(&self) -> impl Iterator<Item = &Phone> {
         self.phones.iter().skip(self.page * PER_PAGE).take(PER_PAGE)
     }
+
+    /// Closes the pairing panel once a device that was not listed when it opened shows up, and picks it: the phone
+    /// that just scanned the code is the one the user wants to send to.
+    fn end_pairing_on_new_device(&mut self) {
+        let Some(known) = &self.pairing else {
+            return;
+        };
+        let Some(index) = self
+            .phones
+            .iter()
+            .position(|p| !known.contains(&p.id))
+        else {
+            return;
+        };
+        self.selected = Some(self.phones[index].id);
+        self.page = index / PER_PAGE;
+        self.pairing = None;
+    }
 }
 
 /// The page's model: the shared selection, what was last pushed and the searching ring's clock.
@@ -153,6 +174,7 @@ impl Default for LocalSend {
         Self {
             shared: Rc::new(RefCell::new(Shared {
                 selected: (sample_name.as_deref() == Some("drag")).then_some(2),
+                pairing: (sample_name.as_deref() == Some("pairing")).then(|| vec![1, 2, 3]),
                 ..Shared::default()
             })),
             dirty: Rc::new(Cell::new(true)),
@@ -221,7 +243,7 @@ fn sample(name: &str) -> Option<Snapshot> {
         "off" => snap(Status::Off, Vec::new(), None),
         "searching" => snap(Status::Searching, Vec::new(), None),
         "nonet" => snap(Status::NoNetwork, Vec::new(), None),
-        "ready" | "drag" => snap(Status::Ready, phones[..3].to_vec(), None),
+        "ready" | "drag" | "pairing" => snap(Status::Ready, phones[..3].to_vec(), None),
         "many" => snap(Status::Ready, phones, None),
         "transfer" => {
             let transfer = Transfer {
@@ -553,6 +575,7 @@ impl LocalSend {
         let bridge = cx.ui.global::<LocalSendBridge<'_>>();
         let mut sh = self.shared.borrow_mut();
         sh.merge_keeping_slots(&snap.phones, self.dragging);
+        sh.end_pairing_on_new_device();
         let pages = page_count(sh.phones.len());
         let target = sh.target().map(|p| p.id);
         let alias = sh.target().map(|p| p.alias.clone());
@@ -572,12 +595,23 @@ impl LocalSend {
             format!("{}/{pages}", sh.page + 1).into()
         });
 
+        let qr = if matches!(snap.status, Status::Searching | Status::Ready) {
+            self.qr_image(&snap.pair_url)
+        } else {
+            None
+        };
+        let pairing = sh.pairing.is_some()
+            && snap.status == Status::Ready
+            && qr.is_some()
+            && snap.transfer.is_none()
+            && snap.incoming.is_none()
+            && !self.dragging;
         let (state, message, hint, button) = match snap.status {
             Status::Off => (0, "localsend.offMessage", "", "localsend.turnOn"),
             Status::Searching => (1, "localsend.searching", "localsend.searchHint", ""),
             Status::NoNetwork => (2, "clipboard.sendNoNetwork", "", "localsend.tryAgain"),
             Status::PortBusy => (2, "clipboard.sendPortBusy", "", "localsend.tryAgain"),
-            Status::Ready => (3, "", "", ""),
+            Status::Ready => (3, if pairing { "localsend.pairPhone" } else { "" }, "", ""),
         };
         let text = |key: &str| -> SharedString {
             if key.is_empty() {
@@ -596,8 +630,10 @@ impl LocalSend {
         } else {
             SharedString::new()
         });
-        let qr = if matches!(snap.status, Status::Searching | Status::Ready) { self.qr_image(&snap.pair_url) } else { None };
         bridge.set_qr_on(qr.is_some());
+        bridge.set_qr_open(pairing);
+        bridge.set_pair_label(text("localsend.pairPhone"));
+        bridge.set_pair_done_label(text("localsend.pairDone"));
         if let Some(img) = qr {
             bridge.set_qr(img);
         }
@@ -780,6 +816,17 @@ impl NotchPage for LocalSend {
         });
         bridge.on_cancel(|| hub().cancel());
         bridge.on_dismiss(|| hub().dismiss());
+        let (shared, dirty, frames) = (
+            Rc::clone(&self.shared),
+            Rc::clone(&self.dirty),
+            cx.frames.clone(),
+        );
+        bridge.on_set_pairing(move |open| {
+            let mut sh = shared.borrow_mut();
+            sh.pairing = open.then(|| sh.phones.iter().map(|p| p.id).collect());
+            dirty.set(true);
+            frames.request();
+        });
         let shared = Rc::clone(&self.shared);
         bridge.on_incoming_accept(move || {
             if let Some(id) = shared.borrow().incoming {
@@ -871,6 +918,8 @@ impl NotchPage for LocalSend {
         if !shown {
             // A hover-open later must not take the keyboard: the field waits for a click again.
             self.pin_armed.set(false);
+            // A later visit starts on the devices, not on the pairing panel.
+            self.shared.borrow_mut().pairing = None;
         }
         let target = self.shared.borrow().target().map(|p| p.id);
         clipboard_drop::set_localsend_accepting(shown && self.sample.is_none(), target);
@@ -908,6 +957,8 @@ impl NotchPage for LocalSend {
         if !dragged && dragging && self.sample.is_none() {
             // A drag is a new send, which an ended receive does not block: its card gives the tiles back.
             hub().dismiss_incoming();
+            // A drag needs the tiles: the pairing panel steps aside.
+            self.shared.borrow_mut().pairing = None;
         }
         if let Some((id, files)) = clipboard_drop::take_localsend_drops() {
             let drops: Vec<PathBuf> = files.into_iter().map(PathBuf::from).collect();
