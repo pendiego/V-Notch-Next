@@ -1,7 +1,7 @@
 # Enviar da bandeja do notch para um celular com LocalSend
 
 ## Contexto
-O usuário do PC usa só o V-Notch-Next, sem instalar o LocalSend no PC. O celular usa o app oficial LocalSend. Esta entrega cobre só o **envio notch → aparelho** pelo protocolo LocalSend v2. O recebimento (aparelho → notch) fica fora.
+O usuário do PC usa só o V-Notch-Next, sem instalar o LocalSend no PC. O celular usa o app oficial LocalSend. Esta entrega cobre só o **envio notch → aparelho** pelo protocolo LocalSend v2. O recebimento (aparelho → notch) saiu desta entrega e está descrito em [receber-localsend.md](receber-localsend.md); o `prepare-upload` que este plano responde com 403 passou a ser tratado lá.
 
 Estado final (telas desenhadas em `docs/design/notch-design-native.figcraft`, partes `*localsend*` e `Pill/send-*`):
 - Uma configuração nova, "Enviar para o celular com o LocalSend", desligada por padrão, na página File Tray logo depois de "Apagar itens sensíveis". Depois de aplicada, uma nota sob a dica diz que os aparelhos aparecem no menu do card enquanto a bandeja está aberta. Enquanto o toggle só mudou no rascunho (não aplicado), a nota não aparece e nada é descoberto (`Window/settings-filetray-localsend-off|draft|on`).

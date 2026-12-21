@@ -591,10 +591,7 @@ impl Ui {
             Control::Text(_, kind) => Some(kind),
             _ => None,
         };
-        let live = !matches!(
-            kind,
-            Some(super::schema::TextKind::Color | super::schema::TextKind::Hotkey)
-        );
+        let live = kind.is_none_or(super::schema::TextKind::previews_live);
         if !(live || final_commit) {
             return;
         }
@@ -611,11 +608,8 @@ impl Ui {
                     self.preview_draft();
                 }
             }
-            Err(edit::Refused::Color) => {
-                self.post(
-                    entry,
-                    Notice::new(i18n::tr("aiUsage.colorError"), Tone::Error),
-                );
+            Err(refused) => {
+                self.post(entry, Notice::new(i18n::tr(refused.message()), Tone::Error));
             }
         }
     }

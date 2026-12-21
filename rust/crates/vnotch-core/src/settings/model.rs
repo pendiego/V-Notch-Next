@@ -89,11 +89,12 @@ pub const DEFAULT_CALENDAR_REFRESH_MINUTES: i32 = 15;
 pub const DOUBLE_EQ_TOLERANCE: f64 = 0.0001;
 
 /// Protected credential JSON property names encrypted on disk with DPAPI.
-pub const SECRET_FIELD_KEYS: [&str; 4] = [
+pub const SECRET_FIELD_KEYS: [&str; 5] = [
     "YouTubeApiKey",
     "SpotifySpDc",
     "ObsWebsocketPassword",
     "CalendarSources",
+    "LocalsendPin",
 ];
 
 /// Relative anchor position of a dragged notch on its target monitor.
