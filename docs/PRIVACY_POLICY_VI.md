@@ -1,6 +1,6 @@
 # Chính Sách Bảo Mật - V-Notch Next
 
-**Ngày hiệu lực:** 20 tháng 12, 2026
+**Ngày hiệu lực:** 21 tháng 12, 2026
 
 **Phạm vi:** cây mã nguồn hiện tại của V-Notch Next (phiên bản 0.2.3 cùng các thay đổi về sau trong kho mã). Tính năng khả dụng phụ thuộc vào bản bạn đã cài đặt.
 
@@ -51,7 +51,7 @@ V-Notch Next dùng trình khách HTTP riêng (TLS SChannel của Windows, tuân 
 | `www.youtube.com` (`/youtubei/v1/player`, `/api/timedtext`) | Lớp phủ phụ đề YouTube | ID video YouTube và ngữ cảnh máy khách; sau đó là URL rãnh phụ đề mà YouTube trả về | **Bật**, chỉ khi trang Media đang mở và phát hiện có video YouTube | Phụ đề, phụ đề YouTube, kiểm tra URL trình duyệt, chế độ chỉ cục bộ |
 | `i.ytimg.com`, `www.youtube.com/results`, `/favicon.ico` của trang đang hoạt động trong trình duyệt | Ảnh bìa cho bài hát từ trình duyệt/YouTube: ảnh thu nhỏ YouTube được ưu tiên khi biết ID video; nếu không, favicon của trang thay thế biểu tượng trình duyệt (hoặc ảnh bìa bị thiếu) | ID video; nếu không biết, dùng tên bài hát (và nghệ sĩ) làm truy vấn tìm kiếm YouTube; tên máy chủ của trang | **Bật** | `enable_online_artwork_lookup` (không có dòng trong Settings; chỉnh sửa `settings.json`), chế độ chỉ cục bộ |
 | Máy chủ bạn nhập (`https://`, `webcal://`, `http://`) | Tab Calendar: nguồn cấp iCal | `GET` với `If-None-Match` / `If-Modified-Since`; chính URL của nguồn cấp | Chưa cấu hình nguồn cấp nào | Nguồn lịch. **Không bị chế độ chỉ cục bộ chặn.** |
-| LAN: multicast `224.0.0.167:53317`, mọi địa chỉ trong mạng /24 cục bộ của bạn trên cổng 53317, IP và cổng của điện thoại | LocalSend (gửi tới điện thoại) | Xem mục 7 | Tắt | `clipboard_localsend`. **Không bị chế độ chỉ cục bộ chặn.** |
+| LAN: multicast `224.0.0.167:53317`, mọi địa chỉ trong mạng /24 cục bộ của bạn trên cổng 53317, IP và cổng của điện thoại | LocalSend (gửi tới và nhận từ điện thoại và PC; PC này cũng chấp nhận kết nối TCP đến trên cổng 53317) | Xem mục 7 | Bật | `clipboard_localsend`; nhận: `localsend_receive`. **Không bị chế độ chỉ cục bộ chặn.** |
 | Chỉ `127.0.0.1` | Máy chủ hook cho coding agent; máy khách OBS WebSocket | Xem mục 6 và 8 | Tắt | `agents_status` / `agents_ask`; `pill_status_obs`. **Không bị chế độ chỉ cục bộ chặn.** |
 | Trình duyệt mặc định của bạn | Liên kết bạn bấm (trang mô hình Hugging Face, trang mức sử dụng của nhà cung cấp, trang dự án, tìm kiếm web Spotlight) | Trình duyệt, không phải V-Notch Next, liên hệ với trang web. Với tìm kiếm web Spotlight, truy vấn bạn gõ được đặt trong URL tìm kiếm (mặc định `https://www.google.com/search?q=%s`). | Chỉ khi bấm | Chế độ chỉ cục bộ chặn V-Notch Next mở URL |
 | `opencode.ai` (OpenCode Go khi không có OMP), `api.github.com` (GitHub Copilot qua GitHub CLI); các chương trình bạn khởi chạy hoặc bật: Codex, Claude Code, Antigravity CLI, GitHub CLI (`gh`), OMP | Theo dõi mức sử dụng AI (mục 6) | Khi không có OMP hoặc OMP không có mục OpenCode Go và công tắc OpenCode Go đang bật, V-Notch Next tự gọi `GET https://opencode.ai/zen/go/v1/usage` bằng khóa do OpenCode CLI lưu (`auth.json`), `OPENCODE_API_KEY` hoặc, trên opencode v2, lấy bằng cách chạy `opencode auth export`, trong header `Authorization`, một header ID phiên của ứng dụng và user agent; khóa chỉ được gửi tới opencode.ai và không được lưu trữ, ghi log hay xuất. Nếu không, bản thân V-Notch Next không gửi gì; các chương trình đó tự liên hệ với nhà cung cấp của chúng | Tắt | `enable_ai_usage_monitoring` và công tắc theo từng nhà cung cấp; chế độ chỉ cục bộ |
@@ -117,7 +117,7 @@ Cài đặt nằm trong `%APPDATA%\V-Notch`; mọi thứ khác nằm trong `%LOC
 
 | Mục | Nội dung | Bảo vệ / thời gian lưu giữ |
 |---|---|---|
-| `settings.json` và bản sao lưu | Mọi tùy chọn, phím nóng, thành phố thủ công, thư mục, nguồn lịch, thứ tự nhà cung cấp. Tối đa 10 bản sao lưu luân phiên `settings.bak-*.json` (bản sao nguyên văn). | Bốn giá trị được niêm phong bằng Windows DPAPI (tiền tố `enc:`, chỉ người dùng Windows của bạn đọc được): URL nguồn cấp lịch, mật khẩu OBS WebSocket, và các trường khóa API YouTube cũ và cookie Spotify cũ (ứng dụng không dùng). Hồ sơ `.vns` đã xuất không chứa bí mật. |
+| `settings.json` và bản sao lưu | Mọi tùy chọn, phím nóng, thành phố thủ công, thư mục, nguồn lịch, thứ tự nhà cung cấp. Tối đa 10 bản sao lưu luân phiên `settings.bak-*.json` (bản sao nguyên văn). | Năm giá trị được niêm phong bằng Windows DPAPI (tiền tố `enc:`, chỉ người dùng Windows của bạn đọc được): URL nguồn cấp lịch, mật khẩu OBS WebSocket, mã PIN LocalSend (`localsend_pin`), và các trường khóa API YouTube cũ và cookie Spotify cũ (ứng dụng không dùng). Hồ sơ `.vns` đã xuất không chứa bí mật. |
 | Lịch sử clipboard (`clipboard\`) | Các mục, tệp đính kèm, hình ảnh, nhãn, tên và đường dẫn chương trình nguồn | Mã hóa bằng AES-256-GCM; khóa được bảo vệ bằng DPAPI. Mặc định: tối đa 500 mục, 2 GiB, 30 ngày (điều chỉnh được: 10–10000 mục, 64–16384 MB, 1–3650 ngày); dọn mỗi giờ. Kho cá nhân tùy chọn dùng mật mã 6 chữ số (PBKDF2-HMAC-SHA256, 600.000 vòng lặp), có giới hạn tốc độ thử. Bạn có thể xóa các mục hoặc thư mục bất cứ lúc nào. |
 | Bộ nhớ đệm lịch (`calendar\`) | Một **bản sao văn bản thuần, không mã hóa** của mọi nguồn cấp iCal (tiêu đề sự kiện, địa điểm, người tham dự) và ETag/Last-Modified của nó. Tên tệp là hàm băm của URL nguồn cấp; bản thân URL không được ghi. | Giữ cho đến khi bạn xóa bộ nhớ đệm hoặc xóa thư mục. |
 | Ghi chú và lời nhắc | `notes.json`, `reminders.json` | **JSON thuần, không mã hóa.** |
@@ -127,8 +127,9 @@ Cài đặt nằm trong `%APPDATA%\V-Notch`; mọi thứ khác nằm trong `%LOC
 | Bộ nhớ đệm không dây | Tên thiết bị, mức pin, trạng thái sạc | – |
 | Mức sử dụng Spotlight | Số lần khởi chạy, các mục đã khởi chạy và **văn bản truy vấn gần nhất** (tối đa 100 mục), ứng dụng đã ghim, bí danh | JSON thuần. |
 | Màu đã chụp | 12 màu chọn gần nhất | – |
+| Tệp nhận qua LocalSend | Trong thư mục của `localsend_save_dir`, hoặc thư mục Downloads của Windows khi để trống | Do bạn quản lý. |
 | Ảnh chụp màn hình | Trong thư mục Pictures của bạn (hoặc thư mục bạn chọn) | Do bạn quản lý. |
-| Chứng chỉ LocalSend | `localsend-client.pfx`: tự ký, xác định PC này với điện thoại; mật khẩu là chuỗi cố định `vnotch` (không phải bí mật) | Tạo một lần khi dùng LocalSend lần đầu bằng cách chạy PowerShell `New-SelfSignedCertificate`; mục tạm trong kho Windows được xóa sau đó. |
+| Chứng chỉ LocalSend | `localsend-client.pfx`: tự ký, xác định PC này với điện thoại và mã hóa các lần truyền mà nó nhận; mật khẩu là chuỗi cố định `vnotch` (không phải bí mật) | Tạo một lần khi dùng LocalSend lần đầu bằng cách chạy PowerShell `New-SelfSignedCertificate`; mục tạm trong kho Windows được xóa sau đó. |
 | Tệp cầu nối Claude | `ai-usage\claude.json`: chỉ phần trăm mức sử dụng và thời điểm đặt lại đã quan sát được. `claude-statusline-chain.json`: lệnh status-line Claude trước đó của bạn. | Xem mục 6. |
 | Điểm cuối agents | `agents-endpoint.json`: cổng loopback, token theo từng lần chạy, ID tiến trình | Ghi lại mỗi lần khởi động. |
 | Tệp tạm | `%TEMP%\V-Notch\updates\` (trình cài đặt đã tải), `%TEMP%\vnotch-claude-usage` (thư mục làm việc trống) | – |
@@ -161,13 +162,14 @@ V-Notch Next chỉ khởi chạy các chương trình này khi bạn bật tính
 
 ---
 
-## 7. LocalSend (mặc định tắt)
+## 7. LocalSend (mặc định bật)
 
-Khi **LocalSend** bật và bạn mở giao diện của nó (menu thẻ khay hệ thống hoặc tab LocalSend), V-Notch Next triển khai giao thức LocalSend v2 để gửi các mục clipboard tới điện thoại trong mạng của bạn. Ứng dụng không nhận tệp.
+Khi **LocalSend** bật (`clipboard_localsend`), V-Notch Next triển khai giao thức LocalSend v2 để gửi các mục clipboard và tệp tới điện thoại và PC trong mạng của bạn, và để nhận tệp và văn bản từ chúng. Việc khám phá và máy chủ chạy nền; việc gửi chỉ bắt đầu khi bạn chọn một thiết bị, và một lần truyền nhận được cần bạn trả lời, trừ khi bạn bật chấp nhận tự động.
 
-- **Khám phá:** tự thông báo bằng multicast UDP tới `224.0.0.167:53317`, quét mọi địa chỉ khác trong từng mạng /24 cục bộ của bạn trên cổng 53317, và trả lời yêu cầu trên máy chủ TCP gắn với mọi giao diện mạng ở một cổng ngẫu nhiên. Thông báo chứa tên máy tính của bạn (làm bí danh), `Windows` / `desktop`, dấu vân tay chứng chỉ, cổng và giao thức. Các yêu cầu "prepare upload" đến bị từ chối.
-- **Gửi:** khi bạn chọn một điện thoại, các mục đã chọn được gửi tới đó, bao gồm **tên tệp, kích thước, loại và nội dung của tệp hoặc văn bản**, qua HTTPS (hoặc HTTP nếu điện thoại chỉ hỗ trợ cách đó), xác thực bằng chứng chỉ ở mục 4.
-- **Chứng chỉ không được ghim.** Điện thoại dùng chứng chỉ tự ký và V-Notch Next chấp nhận chúng mà không xác minh ai đã ký, như giao thức cho phép. Bất kỳ ai trong mạng của bạn trả lời như một thiết bị LocalSend đều có thể nhận được những gì bạn gửi. Chỉ dùng LocalSend trên các mạng bạn tin cậy.
+- **Khám phá:** tự thông báo bằng multicast UDP tới `224.0.0.167:53317`, quét mọi địa chỉ khác trong từng mạng /24 cục bộ của bạn trên cổng 53317, và trả lời yêu cầu trên máy chủ TCP gắn với mọi giao diện mạng trên cổng 53317. Thông báo chứa tên máy tính của bạn (làm bí danh), `Windows` / `desktop`, dấu vân tay chứng chỉ, cổng và giao thức. Các yêu cầu "prepare upload" đến được xử lý như mô tả ở mục **Nhận**.
+- **Gửi:** khi bạn chọn một điện thoại, các mục đã chọn được gửi tới đó, bao gồm **tên tệp, kích thước, loại và nội dung của tệp hoặc văn bản**, qua HTTPS (hoặc HTTP nếu điện thoại chỉ hỗ trợ cách đó), xác thực bằng chứng chỉ ở mục 4. Nếu thiết bị nhận yêu cầu mã PIN, bạn nhập nó trong notch và nó chỉ được gửi tới thiết bị đó; V-Notch Next không lưu nó.
+- **Nhận:** khi `localsend_receive` bật (mặc định), các thiết bị khác trong mạng của bạn có thể đề nghị gửi tệp và văn bản tới PC này trên cổng TCP 53317. Mỗi đề nghị hiện trong notch cùng tên người gửi và tên, kích thước tệp, và không có gì được lưu cho đến khi bạn chấp nhận; đề nghị bạn không trả lời sẽ bị từ chối sau 120 giây. Chỉ với `localsend_auto_accept` (mặc định tắt) tệp mới được lưu mà không hỏi, còn tin nhắn văn bản luôn được hỏi. Tệp đã chấp nhận được ghi vào thư mục trong `localsend_save_dir` (thư mục Downloads của Windows khi để trống) với tên tệp do người gửi đặt; nếu tên đã tồn tại thì thêm một số, và V-Notch Next không bao giờ xóa các tệp này. Tin nhắn văn bản đã chấp nhận nằm trong bộ nhớ của ứng dụng và không được ghi ra đĩa. Mỗi lúc chỉ chạy một lần truyền. Nếu bạn đặt `localsend_pin`, người gửi phải nhập mã PIN đó trước. Việc truyền tệp và văn bản dùng HTTPS với chứng chỉ ở mục 4; chỉ các thông báo và trang ghép đôi mở từ mã QR dùng HTTP không mã hóa, mà bất kỳ ai trong mạng cũng có thể đọc. Không có gì rời khỏi mạng cục bộ của bạn và không có gì được gửi tới người bảo trì. Tệp bạn chấp nhận đến từ người khác: hãy xử lý chúng như mọi tệp tải về khác và tắt tính năng nhận trên các mạng bạn không tin cậy.
+- **Chứng chỉ không được ghim.** Điện thoại dùng chứng chỉ tự ký và V-Notch Next chấp nhận chúng mà không xác minh ai đã ký, như giao thức cho phép. Bất kỳ ai trong mạng của bạn trả lời như một thiết bị LocalSend đều có thể nhận được những gì bạn gửi. Bất kỳ ai truy cập được cổng 53317 đều có thể đề nghị gửi tệp cho bạn. Chỉ dùng LocalSend trên các mạng bạn tin cậy.
 - Chế độ chỉ cục bộ không dừng LocalSend. Tắt `clipboard_localsend` để dừng nó.
 
 ---
@@ -185,7 +187,7 @@ Các kết nối này không rời khỏi PC của bạn.
 
 **Chế độ chỉ cục bộ** (mặc định tắt) chặn: thời tiết, kiểm tra cập nhật và nhật ký thay đổi, tải trình cài đặt, thăm dò mức sử dụng AI, tra cứu ảnh bìa, lời bài hát và phụ đề, và mở URL từ ứng dụng. Nếu không đọc được `settings.json`, V-Notch Next khởi động với chế độ chỉ cục bộ bật.
 
-Chế độ này **không** chặn: các nguồn cấp iCal lịch bạn đã cấu hình, LocalSend (khám phá và gửi qua mạng), các kết nối loopback của OBS và coding agent, và các chương trình bạn đã cài tự chạy (ví dụ hook bên trong Claude Code hoặc Codex). Hãy tắt riêng từng tính năng đó nếu bạn cần thiết lập hoàn toàn ngoại tuyến.
+Chế độ này **không** chặn: các nguồn cấp iCal lịch bạn đã cấu hình, LocalSend (khám phá, gửi và nhận qua mạng), các kết nối loopback của OBS và coding agent, và các chương trình bạn đã cài tự chạy (ví dụ hook bên trong Claude Code hoặc Codex). Hãy tắt riêng từng tính năng đó nếu bạn cần thiết lập hoàn toàn ngoại tuyến.
 
 ---
 

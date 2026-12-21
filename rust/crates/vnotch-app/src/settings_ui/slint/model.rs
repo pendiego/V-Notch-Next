@@ -505,7 +505,7 @@ fn kind_of(control: Control) -> Kind {
         Control::Slider(..) => Kind::Slider,
         Control::Choice(..) => Kind::Choice,
         Control::Radio(..) => Kind::Radio,
-        Control::Text(_, TextKind::Plain) => Kind::Text,
+        Control::Text(_, TextKind::Plain | TextKind::Pin) => Kind::Text,
         Control::Text(_, TextKind::Hotkey) => Kind::Hotkey,
         Control::Text(_, TextKind::Color) => Kind::Color,
         Control::Secret(_) => Kind::Secret,

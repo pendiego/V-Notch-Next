@@ -193,19 +193,47 @@ pub fn text_value(row: &Row, s: &mut NotchSettings) -> String {
 pub enum Refused {
     /// Not a `#RRGGBB` colour (`aiUsage.colorError`).
     Color,
+    /// Not 1 to 12 letters or digits (`settings.trayLocalSend.pinError`).
+    Pin,
+}
+
+impl Refused {
+    /// i18n key of the message that explains the refusal.
+    #[must_use]
+    pub const fn message(self) -> &'static str {
+        match self {
+            Self::Color => "aiUsage.colorError",
+            Self::Pin => "settings.trayLocalSend.pinError",
+        }
+    }
+}
+
+/// The longest LocalSend PIN the settings accept.
+pub const MAX_PIN_LEN: usize = 12;
+
+/// Whether `pin` is empty (check off) or at most [`MAX_PIN_LEN`] ASCII letters and digits.
+#[must_use]
+pub fn is_valid_pin(pin: &str) -> bool {
+    pin.len() <= MAX_PIN_LEN && pin.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// Writes the typed `text` of a text or secret row: trimmed (C# `.Trim()`), colours normalized
-/// to `#RRGGBB` or refused (the previous colour is kept).
+/// to `#RRGGBB` or refused (the previous colour is kept), PINs checked by [`is_valid_pin`].
 ///
 /// # Errors
-/// Returns why a colour was refused.
+/// Returns why a colour or PIN was refused.
 pub fn set_text(row: &Row, s: &mut NotchSettings, text: &str) -> Result<(), Refused> {
     let trimmed = text.trim();
     match row.control {
         Control::Text(f, TextKind::Color) => {
             let color = ai_usage_page::normalize_hex_color(trimmed).ok_or(Refused::Color)?;
             *f(s) = color;
+        }
+        Control::Text(f, TextKind::Pin) => {
+            if !is_valid_pin(trimmed) {
+                return Err(Refused::Pin);
+            }
+            trimmed.clone_into(f(s));
         }
         Control::Text(f, _) => trimmed.clone_into(f(s)),
         Control::Secret(f) => *f(s) = Some(trimmed.to_owned()),

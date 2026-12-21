@@ -1,6 +1,6 @@
 # Privacy Policy - V-Notch Next
 
-**Effective date:** December 20, 2026
+**Effective date:** December 21, 2026
 
 **Scope:** the current source tree of V-Notch Next (version 0.2.3 plus later changes in the repository). Feature availability depends on the build you installed.
 
@@ -51,7 +51,7 @@ V-Notch Next uses its own HTTP client (Windows SChannel TLS, honoring the system
 | `i.ytimg.com`, `www.youtube.com/results`, the active browser tab's site `/favicon.ico` | Cover art for browser/YouTube tracks: the YouTube thumbnail takes priority when the video ID is known; otherwise a site favicon replaces the browser icon (or missing cover) | The video ID; if unknown, the track title (and artist) as a YouTube search query; the site host | **On** | `enable_online_artwork_lookup` (no Settings row; edit `settings.json`), local-only mode |
 | Hosts you enter (`https://`, `webcal://`, `http://`) | Calendar tab: iCal feeds | `GET` with `If-None-Match` / `If-Modified-Since`; the feed URL itself | No feeds configured | Calendar sources. **Not blocked by local-only mode.** |
 | `storage.openvinotoolkit.org` (Intel NPU PCs), `api.nuget.org` (`Whisper.net.Runtime.Vulkan`, Vulkan GPU PCs) or `github.com` (whisper.cpp, other PCs), plus `huggingface.co` | Voice typing: one-time speech engine and Whisper model download (section 3.7) | `GET` requests; no audio or text from you | Nothing downloaded | You press Install; local-only mode |
-| LAN: multicast `224.0.0.167:53317`, every address of your local /24 on port 53317, phone IP and port | LocalSend (send to phones) | See section 7 | Off | `clipboard_localsend`. **Not blocked by local-only mode.** |
+| LAN: multicast `224.0.0.167:53317`, every address of your local /24 on port 53317, phone IP and port | LocalSend (send to and receive from phones and PCs; this PC also accepts inbound TCP connections on port 53317) | See section 7 | On | `clipboard_localsend`; receiving: `localsend_receive`. **Not blocked by local-only mode.** |
 | `127.0.0.1` only | Coding-agent hooks server; OBS WebSocket client | See sections 6 and 8 | Off | `agents_status` / `agents_ask`; `pill_status_obs`. **Not blocked by local-only mode.** |
 | Your default browser | Links you click (Hugging Face model pages, provider usage pages, project page, Spotlight web search) | The browser, not V-Notch Next, contacts the site. For Spotlight web search the typed query is placed in the search URL (default `https://www.google.com/search?q=%s`). | Click only | Local-only mode blocks V-Notch Next from opening URLs |
 | `opencode.ai` (OpenCode Go without OMP), `api.github.com` (GitHub Copilot through the GitHub CLI); programs you launch or enable: Codex, Claude Code, Antigravity CLI, GitHub CLI (`gh`), OMP | AI usage monitoring (section 6) | When OMP is missing or has no OpenCode Go entry and the OpenCode Go switch is on, V-Notch Next itself calls `GET https://opencode.ai/zen/go/v1/usage` with the key saved by the OpenCode CLI (`auth.json`), `OPENCODE_API_KEY`, or, on opencode v2, the key returned by `opencode auth export`, in an `Authorization` header, an app session ID header and a user agent; the key goes only to opencode.ai and is not stored, logged or exported. Otherwise V-Notch Next sends nothing itself; those programs contact their own providers | Off | `enable_ai_usage_monitoring` and per-provider switches; local-only mode |
@@ -119,7 +119,7 @@ Settings are in `%APPDATA%\V-Notch`; everything else is in `%LOCALAPPDATA%\V-Not
 
 | Item | Content | Protection / retention |
 |---|---|---|
-| `settings.json` and backups | All preferences, hotkeys, manual city, folders, calendar sources, provider order. Up to 10 rolling backups `settings.bak-*.json` (verbatim copies). | Four values are sealed with Windows DPAPI (`enc:` prefix, readable only by your Windows user): the calendar feed URLs, OBS WebSocket password, and the legacy YouTube API key and Spotify cookie fields (not used by the application). Exported `.vns` profiles contain no secrets. |
+| `settings.json` and backups | All preferences, hotkeys, manual city, folders, calendar sources, provider order. Up to 10 rolling backups `settings.bak-*.json` (verbatim copies). | Five values are sealed with Windows DPAPI (`enc:` prefix, readable only by your Windows user): the calendar feed URLs, OBS WebSocket password, the LocalSend PIN (`localsend_pin`), and the legacy YouTube API key and Spotify cookie fields (not used by the application). Exported `.vns` profiles contain no secrets. |
 | Clipboard history (`clipboard\`) | Entries, attachments, images, labels, source program name and path | Encrypted with AES-256-GCM; keys are protected with DPAPI. Defaults: up to 500 entries, 2 GiB, 30 days (adjustable: 10–10000 entries, 64–16384 MB, 1–3650 days); pruned hourly. An optional personal vault uses a 6-digit passcode (PBKDF2-HMAC-SHA256, 600,000 iterations), with rate limiting. Delete entries or the folder at any time. |
 | Calendar cache (`calendar\`) | A **plain-text, unencrypted copy** of every iCal feed (event titles, locations, attendees) and its ETag/Last-Modified. File names are a hash of the feed URL; the URL itself is not written. | Kept until you clear caches or delete the folder. |
 | Notes and reminders | `notes.json`, `reminders.json` | **Plain JSON, not encrypted.** |
@@ -129,8 +129,9 @@ Settings are in `%APPDATA%\V-Notch`; everything else is in `%LOCALAPPDATA%\V-Not
 | Wireless cache | Device name, battery level, charging state | – |
 | Spotlight usage | Launch counts, launched items and the **last query text** (up to 100 entries), pinned apps, aliases | Plain JSON. |
 | Capture colours | Last 12 picked colours | – |
+| Files received through LocalSend | In the folder of `localsend_save_dir`, or the Windows Downloads folder when it is empty | Managed by you. |
 | Screenshots | In your Pictures folder (or a folder you chose) | Managed by you. |
-| LocalSend certificate | `localsend-client.pfx`: self-signed, identifies this PC to phones; password is the fixed text `vnotch` (not a secret) | Created once on first LocalSend use by running PowerShell `New-SelfSignedCertificate`; the temporary Windows store entry is removed afterwards. |
+| LocalSend certificate | `localsend-client.pfx`: self-signed, identifies this PC to phones and encrypts the transfers it receives; password is the fixed text `vnotch` (not a secret) | Created once on first LocalSend use by running PowerShell `New-SelfSignedCertificate`; the temporary Windows store entry is removed afterwards. |
 | Spotify Canvas cache (`%APPDATA%\V-Notch\canvas_cache`) | Downloaded Canvas videos (`.mp4`), named by a hash of their URL | At most 8 files and 64 MiB; files older than 12 h are deleted. "Clear cache" in Settings deletes them. |
 | Claude bridge files | `ai-usage\claude.json`: only observed usage percentages and reset times. `claude-statusline-chain.json`: your previous Claude status-line command. | See section 6. |
 | Agents endpoint | `agents-endpoint.json`: loopback port, per-run token, process ID | Rewritten at each start. |
@@ -165,13 +166,14 @@ V-Notch Next starts these programs only when you enable the matching feature. It
 
 ---
 
-## 7. LocalSend (off by default)
+## 7. LocalSend (on by default)
 
-When **LocalSend** is on and you open its surface (tray card menu or LocalSend tab), V-Notch Next implements the LocalSend v2 protocol to send clipboard items to phones on your network. It does not receive files.
+While **LocalSend** is on (`clipboard_localsend`), V-Notch Next implements the LocalSend v2 protocol to send clipboard items and files to phones and PCs on your network and to receive files and text from them. Discovery and the server run in the background; a send starts only when you pick a device, and a received transfer needs your answer unless you turn on automatic acceptance.
 
-- **Discovery:** announces itself by UDP multicast to `224.0.0.167:53317`, scans every other address in each of your local /24 networks on port 53317, and answers requests on a TCP server bound to all network interfaces on a random port. Announcements contain your computer name (as alias), `Windows` / `desktop`, your certificate fingerprint, port and protocol. Incoming "prepare upload" requests are refused.
-- **Sending:** when you choose a phone, the selected items are sent to it, including **file names, sizes, types and the contents of files or text**, over HTTPS (or HTTP if the phone offers only that), authenticated with the certificate in section 4.
-- **Certificates are not pinned.** Phones use self-signed certificates and V-Notch Next accepts them without verifying who signed them, as the protocol allows. Anyone on your network who answers as a LocalSend device could receive what you send. Use LocalSend only on networks you trust.
+- **Discovery:** announces itself by UDP multicast to `224.0.0.167:53317`, scans every other address in each of your local /24 networks on port 53317, and answers requests on a TCP server bound to all network interfaces on port 53317. Announcements contain your computer name (as alias), `Windows` / `desktop`, your certificate fingerprint, port and protocol. Incoming "prepare upload" requests are handled as described under **Receiving**.
+- **Sending:** when you choose a phone, the selected items are sent to it, including **file names, sizes, types and the contents of files or text**, over HTTPS (or HTTP if the phone offers only that), authenticated with the certificate in section 4. If the receiving device asks for a PIN, you type it in the notch and it is sent to that device only; V-Notch Next does not store it.
+- **Receiving:** while `localsend_receive` is on (the default), other devices on your network can offer files and text to this PC on TCP port 53317. Each offer appears in the notch with the sender's name and the file names and sizes, and nothing is saved until you accept; an offer you do not answer is declined after 120 seconds. Only with `localsend_auto_accept` (default off) are files saved without asking, and text messages are always asked about. Accepted files are written to the folder in `localsend_save_dir` (the Windows Downloads folder when empty) with the sender's file names; if a name exists, a number is added, and V-Notch Next never deletes these files. An accepted text message stays in the memory of the app and is not written to disk. Only one transfer runs at a time. If you set `localsend_pin`, a sender must type that PIN first. File and text transfers use HTTPS with the certificate in section 4; only the announcements and the pairing page opened from the QR code use plain HTTP, which anyone on the network can read. Nothing leaves your local network and nothing is sent to the maintainer. Files you accept come from someone else: scan and treat them like any other download, and turn receiving off on networks you do not trust.
+- **Certificates are not pinned.** Phones use self-signed certificates and V-Notch Next accepts them without verifying who signed them, as the protocol allows. Anyone on your network who answers as a LocalSend device could receive what you send, and anyone who can reach port 53317 can offer you files. Use LocalSend only on networks you trust.
 - Local-only mode does not stop LocalSend. Turn off `clipboard_localsend` to stop it.
 
 ---
@@ -189,7 +191,7 @@ These connections do not leave your PC.
 
 **Local-only mode** (default off) blocks: weather, update check and changelog, installer download, AI usage polling, artwork lookup, lyrics, subtitles and Spotify Canvas, and opening URLs from the application. If `settings.json` cannot be read, V-Notch Next starts with local-only mode on.
 
-It does **not** block: calendar iCal feeds you configured, LocalSend (network discovery and sending), the OBS and coding-agent loopback connections, and programs you already installed that run on their own (for example hooks inside Claude Code or Codex). Turn those features off individually if you need a fully offline setup.
+It does **not** block: calendar iCal feeds you configured, LocalSend (network discovery, sending and receiving), the OBS and coding-agent loopback connections, and programs you already installed that run on their own (for example hooks inside Claude Code or Codex). Turn those features off individually if you need a fully offline setup.
 
 ---
 

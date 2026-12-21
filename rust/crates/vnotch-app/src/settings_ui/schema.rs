@@ -190,6 +190,16 @@ pub enum TextKind {
     Hotkey,
     /// A `#RRGGBB` colour; invalid input keeps the previous value.
     Color,
+    /// A LocalSend PIN: up to 12 letters or digits, empty for none; invalid input keeps the previous value.
+    Pin,
+}
+
+impl TextKind {
+    /// Whether every keystroke is previewed; the others are checked only when the box is committed.
+    #[must_use]
+    pub const fn previews_live(self) -> bool {
+        matches!(self, Self::Plain)
+    }
 }
 
 /// A reorderable list stored as comma-separated tokens.

@@ -226,3 +226,65 @@ fn calendar_sources_are_sealed_on_disk_and_absent_from_the_export() {
             .unwrap();
     assert!(!exported.contains("calendar.example"));
 }
+
+#[test]
+fn localsend_receive_defaults_are_safe_and_round_trip() {
+    let d = NotchSettings::default();
+    assert!(d.localsend_receive, "receiving is on, behind the ask-first prompt");
+    assert!(!d.localsend_auto_accept, "nothing is accepted without asking by default");
+    assert!(d.localsend_save_dir.is_empty() && d.localsend_pin.is_empty());
+
+    let mut s = NotchSettings::default();
+    s.localsend_receive = false;
+    s.localsend_auto_accept = true;
+    s.localsend_save_dir = r"D:\Recebidos".to_owned();
+    s.localsend_pin = "Ab12".to_owned();
+    let disk = s.to_protected_json_string(&XorProtector, true).unwrap();
+    let back = load(&disk).expect("saved file reloads");
+    assert!(!back.localsend_receive && back.localsend_auto_accept);
+    assert_eq!(back.localsend_save_dir, r"D:\Recebidos");
+    assert_eq!(back.localsend_pin, "Ab12");
+}
+
+#[test]
+fn missing_or_null_localsend_receive_fields_fall_back_to_the_defaults() {
+    let mut doc = default_doc();
+    for key in ["LocalsendReceive", "LocalsendAutoAccept", "LocalsendSaveDir", "LocalsendPin"] {
+        assert!(doc.remove(key).is_some(), "{key} is a serialized settings key");
+    }
+    let from_missing = load(&Value::Object(doc.clone()).to_string()).expect("an old file loads");
+    assert!(from_missing.localsend_receive && !from_missing.localsend_auto_accept);
+    assert!(from_missing.localsend_save_dir.is_empty() && from_missing.localsend_pin.is_empty());
+
+    doc.insert("LocalsendSaveDir".into(), Value::Null);
+    doc.insert("LocalsendPin".into(), Value::Null);
+    doc.insert("LocalsendAutoAccept".into(), Value::Null);
+    let from_null = load(&Value::Object(doc).to_string()).expect("null fields do not reset the file");
+    assert!(from_null.localsend_save_dir.is_empty() && from_null.localsend_pin.is_empty());
+    assert!(!from_null.localsend_auto_accept);
+}
+
+#[test]
+fn the_localsend_pin_is_sealed_on_disk_and_absent_from_the_export() {
+    let mut s = NotchSettings::default();
+    s.localsend_pin = "4821".to_owned();
+    let disk = s.to_protected_json_string(&XorProtector, true).unwrap();
+    assert!(!disk.contains("4821"), "the PIN must be sealed on disk");
+    assert!(disk.contains("\"LocalsendPin\": \"enc:"));
+    assert_eq!(load(&disk).expect("saved file reloads").localsend_pin, "4821");
+    let exported =
+        vnotch_core::settings::store::export_settings_to_string(&s, "1.0.0", "2026-01-01T00:00:00Z")
+            .unwrap();
+    assert!(!exported.contains("4821") && !exported.contains("LocalsendPin"));
+}
+
+#[test]
+fn a_legacy_plaintext_localsend_pin_is_sealed_on_the_next_load() {
+    let mut doc = default_doc();
+    doc.insert("LocalsendPin".into(), json!("legacy7"));
+    let outcome = migrate_json_str(&Value::Object(doc).to_string(), &XorProtector).unwrap();
+    assert!(outcome.migrated, "the file must be rewritten with the PIN sealed");
+    assert_eq!(outcome.settings.localsend_pin, "legacy7");
+    let disk = outcome.settings.to_protected_json_string(&XorProtector, true).unwrap();
+    assert!(!disk.contains("legacy7"));
+}
