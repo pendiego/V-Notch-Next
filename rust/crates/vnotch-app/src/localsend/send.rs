@@ -72,7 +72,7 @@ pub fn spawn(order: Order, cancelled: Arc<AtomicBool>) -> Receiver<Event> {
     let fallback = tx.clone();
     let spawned = thread::Builder::new()
         .name("vnotch-localsend-send".to_owned())
-        .spawn(move || run(&order, &cancelled, &tx));
+        .spawn(move || run(order, &cancelled, &tx));
     if let Err(e) = spawned {
         log::error("LOCALSEND", &format!("send thread failed: {e}"));
         let _ = fallback.send(Event::Failed(FAILED));
@@ -80,7 +80,7 @@ pub fn spawn(order: Order, cancelled: Arc<AtomicBool>) -> Receiver<Event> {
     rx
 }
 
-fn run(order: &Order, cancelled: &Arc<AtomicBool>, tx: &Sender<Event>) {
+fn run(order: Order, cancelled: &Arc<AtomicBool>, tx: &Sender<Event>) {
     let event = match send(order, tx, cancelled) {
         Ok(()) => Event::Done,
         Err(CANCELLED) => Event::Cancelled,
@@ -119,40 +119,30 @@ pub(super) fn client(
     builder.build().map_err(|e| failed("client", e))
 }
 
-/// The client for `order`'s device, its API base URL, and the order as this PC signs it (with the certificate's
-/// fingerprint when the device speaks HTTPS).
-fn connect(order: &Order) -> Result<(Client, String, Order), &'static str> {
+/// The client for `order`'s device and its API base URL; signs `order.me` with the certificate's fingerprint when the
+/// device speaks HTTPS.
+fn connect(order: &mut Order) -> Result<(Client, String), &'static str> {
     let target = &order.target;
     let cert = if target.https {
         cert::load_or_create()
     } else {
         None
     };
-    let me = DeviceInfo {
-        fingerprint: cert
-            .as_ref()
-            .map_or_else(|| order.me.fingerprint.clone(), |c| c.fingerprint.clone()),
-        ..order.me.clone()
-    };
+    if let Some(cert) = &cert {
+        order.me.fingerprint.clone_from(&cert.fingerprint);
+    }
     let client = client(cert.as_ref(), None)?;
     let scheme = if target.https { "https" } else { "http" };
     let base = format!("{scheme}://{}:{}/api/localsend/v2", target.ip, target.port);
-    Ok((
-        client,
-        base,
-        Order {
-            me,
-            ..order.clone()
-        },
-    ))
+    Ok((client, base))
 }
 
 fn send(
-    order: &Order,
+    mut order: Order,
     tx: &Sender<Event>,
     cancelled: &Arc<AtomicBool>,
 ) -> Result<(), &'static str> {
-    let (client, base, order) = connect(order)?;
+    let (client, base) = connect(&mut order)?;
     let Some(session) = prepare(&client, &base, &order, cancelled)? else {
         return Ok(());
     };
@@ -164,7 +154,7 @@ fn send(
         .map(|(_, item)| item_size(item))
         .sum();
     let sent = Arc::new(AtomicU64::new(0));
-    for (i, item) in order.items.iter().enumerate() {
+    for (i, item) in order.items.into_iter().enumerate() {
         let id = i.to_string();
         let Some(token) = session.files.get(&id) else {
             continue;
@@ -176,7 +166,7 @@ fn send(
             ("token", token),
         ];
         let stopped = cancelled.load(Ordering::Acquire);
-        if stopped || upload(&client, url(&base, "upload", &ids), item.clone(), counting).is_err() {
+        if stopped || upload(&client, url(&base, "upload", &ids), item, counting).is_err() {
             cancel(&client, &base, &session.session_id);
             // A cancel mid-upload surfaces as a failed read.
             let stopped = stopped || cancelled.load(Ordering::Acquire);
@@ -246,7 +236,6 @@ fn prepare(
     }
 }
 
-/// The `prepare-upload` body: this PC and one entry per item, keyed by its index.
 fn prepare_body(order: &Order) -> PrepareUpload {
     let count = order.items.len();
     let files = order
@@ -347,7 +336,6 @@ fn watch(rx: &Receiver<Result<(), ()>>, sent: &AtomicU64, cancel: &AtomicBool) -
     }
 }
 
-/// Whether an upload request was answered 200; the reason is logged otherwise.
 fn answered(reply: reqwest::Result<reqwest::blocking::Response>) -> Result<(), ()> {
     let reply = reply.map_err(|e| {
         log::error("LOCALSEND", &format!("upload: {}", chain(&e.without_url())));

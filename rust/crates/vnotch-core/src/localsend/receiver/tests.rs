@@ -143,10 +143,7 @@ impl Conn for Mem {
 
 /// Serves `raw` from `ip` in memory; the response.
 fn call(rx: &Rx, ip: IpAddr, tls: bool, raw: Vec<u8>) -> String {
-    let mut conn = Mem {
-        input: Cursor::new(raw),
-        output: Vec::new(),
-    };
+    let mut conn = Mem::new(raw);
     let req = read_request(&mut conn).expect("head");
     assert!(
         rx.serve(&mut conn, Peer { ip, tls }, req).is_none(),
@@ -601,10 +598,7 @@ fn over_announced_https_plain_transfers_are_refused() {
         call(&rx, PHONE, true, offer(&[("f", "f.bin", b"x", None)], ""))
             .starts_with("HTTP/1.1 200")
     );
-    let mut conn = Mem {
-        input: Cursor::new(b"GET /api/localsend/v2/info HTTP/1.1\r\n\r\n".to_vec()),
-        output: Vec::new(),
-    };
+    let mut conn = Mem::new(b"GET /api/localsend/v2/info HTTP/1.1\r\n\r\n".to_vec());
     let req = read_request(&mut conn).expect("head");
     assert!(
         rx.serve(

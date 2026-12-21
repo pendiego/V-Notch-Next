@@ -279,7 +279,6 @@ fn direction_arrow(
     Ok(at.0 + size + GAP_IN_DIP * s)
 }
 
-/// What a finished transfer says, for the direction it went.
 fn ended_message(pill: &SendPill) -> String {
     let key = match (pill.direction, pill.state) {
         (Direction::Send, SendState::Done) => "clipboard.sendDone",

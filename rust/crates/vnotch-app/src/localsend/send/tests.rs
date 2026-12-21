@@ -44,7 +44,7 @@ fn events_of(target: &Phone, items: Vec<Item>, pin: Option<&str>) -> Vec<Event> 
         me: DeviceInfo::default(),
         pin: pin.map(str::to_owned),
     };
-    run(&order, &Arc::default(), &tx);
+    run(order, &Arc::default(), &tx);
     rx.try_iter().collect()
 }
 

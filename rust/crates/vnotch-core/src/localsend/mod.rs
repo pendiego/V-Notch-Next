@@ -11,11 +11,8 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub use name::{Reserved, Written, reserve, sanitize};
 pub use receiver::{Peer, Receiver, Stopped};
-pub use wire::{
-    Body, Conn, Deadline, Gate, IDLE, Length, Pass, Refused, Request, read_request, response,
-};
+pub use wire::{Conn, Deadline, Gate, IDLE, Pass, Refused, Request, read_request, response};
 
 /// The `i18n` key when the save folder cannot be made or written.
 pub const SAVE_DIR_FAILED: &str = "localsend.saveDirFailed";

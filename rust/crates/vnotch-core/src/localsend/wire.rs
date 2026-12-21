@@ -608,7 +608,6 @@ mod tests {
             code(b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n"),
             400
         );
-        // A head that ends just past the limit, read in one go with its body.
         let mut raw = b"GET / HTTP/1.1\r\nX: ".to_vec();
         raw.resize(MAX_HEAD - 2, b'a');
         raw.extend_from_slice(b"\r\n\r\nbody");
@@ -687,7 +686,7 @@ mod tests {
             matches!(ninth.read_to_end(&mut out), Ok(0)),
             "turned away at once, without an answer: {out:?}"
         );
-        // A byte every 100 ms (the read's wait) does not stretch the deadline.
+        // A byte every 100 ms does not stretch the deadline.
         let mut slow = stalled.remove(0);
         slow.set_read_timeout(Some(Duration::from_millis(100)))
             .expect("timeout");

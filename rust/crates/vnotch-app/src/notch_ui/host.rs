@@ -70,7 +70,6 @@ const IDLE_POLL: Duration = Duration::from_millis(100);
 const HOVER_POLL: Duration = Duration::from_millis(50);
 /// Stay-behind poll period: the pointer's top-edge reveal and the idle demotion (C# `HoverService` ticks).
 const BEHIND_POLL: Duration = Duration::from_millis(50);
-/// How often the notch looks for a LocalSend offer or PIN request to open itself for.
 const OFFER_POLL: Duration = Duration::from_millis(500);
 
 /// Whether the notch opens for a LocalSend ask now.
@@ -1544,7 +1543,6 @@ impl Host {
         self.pacer.request();
     }
 
-    /// What the notch does about a LocalSend offer that waits for the user.
     fn offer_gate(&self) -> OfferGate {
         let shell = self.shell.borrow();
         let there = shell.is_expanded() && shell.view() == NotchView::LocalSend;

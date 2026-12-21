@@ -393,7 +393,6 @@ impl ClipboardFeed {
     }
 }
 
-/// Writes `payload` to the clipboard so the history does not record the copy again (while the feed runs).
 fn write_unrecorded(payload: &Payload) -> Result<u32, WriteError> {
     let Some(shared) = SHARED.get() else {
         return clipboard_win32::write(payload);

@@ -35,7 +35,6 @@ const BUSY: &str = "clipboard.sendInProgress";
 /// Internal: discovery waits for the certificate, so this PC announces HTTPS from the first announcement.
 const NOT_READY: &str = "localsend.notReady";
 
-/// Set once the keeper made (or failed to make) the certificate.
 static CERT_TRIED: AtomicBool = AtomicBool::new(false);
 
 type Release = Box<dyn FnOnce() + Send>;
@@ -86,7 +85,6 @@ pub fn keep_alive() {
     }
 }
 
-/// [`Discovery::start`] once the keeper is done with the certificate.
 fn start_when_ready() -> Result<Discovery, &'static str> {
     if CERT_TRIED.load(Ordering::Acquire) {
         Discovery::start()
@@ -214,7 +212,6 @@ struct Inner {
     runs: u64,
     parked: Option<Parked>,
     incoming: Option<Incoming>,
-    /// When the receive ended.
     incoming_ended: Option<Instant>,
 }
 
@@ -401,7 +398,6 @@ impl Hub {
         Ok(())
     }
 
-    /// Applies the events of send `id` on their own thread.
     fn pump(&self, id: u64, rx: Receiver<Event>) {
         let shared = Arc::clone(&self.shared);
         let pump = thread::Builder::new()
@@ -490,7 +486,6 @@ impl Hub {
         );
     }
 
-    /// Clears the receive `id` when its state passes `which` and tells the engine `answer`.
     fn drop_incoming(&self, id: u64, which: fn(&IncomingState) -> bool, answer: Answer) {
         let mut i = lock(&self.shared.inner);
         if !i
@@ -573,12 +568,13 @@ impl Hub {
     /// The receive `id` ended.
     pub(super) fn ended(&self, id: u64, end: End) {
         let mut i = lock(&self.shared.inner);
-        if i.incoming
-            .as_ref()
-            .is_none_or(|x| x.id != id || x.state.ended())
-        {
+        let Some(incoming) = i
+            .incoming
+            .as_mut()
+            .filter(|x| x.id == id && !x.state.ended())
+        else {
             return;
-        }
+        };
         let state = match end {
             End::Declined | End::TimedOut => {
                 i.incoming = None;
@@ -599,12 +595,9 @@ impl Hub {
             }),
             End::Failed(key) => IncomingState::Failed(key),
         };
-        if let Some(incoming) = i.incoming.as_mut() {
-            // Names and counts only: the text of a message and the saved paths stay out of the log.
-            log::info("LOCALSEND", &format!("receive ended: {}", outcome(&state)));
-            incoming.state = state;
-            publish_incoming(incoming);
-        }
+        log::info("LOCALSEND", &format!("receive ended: {}", outcome(&state)));
+        incoming.state = state;
+        publish_incoming(incoming);
         i.incoming_ended = Some(Instant::now());
         self.shared.bump();
     }
@@ -626,7 +619,6 @@ impl Shared {
         self.generation.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Starts discovery and records what it found or why it could not start.
     fn start_discovery(&self, i: &mut Inner) {
         match (self.start)() {
             Ok(discovery) => {
@@ -677,7 +669,6 @@ impl Shared {
         on
     }
 
-    /// Drops a finished send and an ended receive once they were shown long enough.
     fn expire(&self, i: &mut Inner) {
         if let (Some(transfer), Some(at)) = (&i.transfer, i.finished)
             && transfer.state == TransferState::Done
@@ -740,7 +731,6 @@ impl Shared {
         Ok(launched)
     }
 
-    /// Takes the send parked for a PIN up again with `pin`.
     fn retry(&self, pin: &str) -> Result<(u64, Receiver<Event>), &'static str> {
         let mut i = lock(&self.inner);
         if i.running.is_some() || receiving(i.incoming.as_ref()) {
@@ -764,7 +754,6 @@ impl Shared {
         Ok(self.launch(i, order, parked.release))
     }
 
-    /// Marks the send running and starts its thread; its id and events.
     fn launch(
         &self,
         mut i: MutexGuard<'_, Inner>,
@@ -786,7 +775,6 @@ impl Shared {
         (id, (self.spawn)(order, cancel))
     }
 
-    /// Applies the events of send `id` until it ends.
     fn pump(&self, id: u64, rx: &Receiver<Event>) {
         loop {
             match rx.recv() {
@@ -842,7 +830,6 @@ impl Shared {
     }
 }
 
-/// The transfer state a send's `event` leads to; `tried_pin` when this try already gave a PIN.
 const fn state_of(event: Event, tried_pin: bool) -> TransferState {
     match event {
         Event::Progress(pct) => TransferState::Progress(pct),
@@ -886,7 +873,6 @@ fn publish(transfer: &Transfer) {
     }));
 }
 
-/// Shows the receive on the folded pill.
 fn publish_incoming(incoming: &Incoming) {
     let state = match incoming.state {
         IncomingState::Asking { .. } => SendState::Asking,
@@ -902,7 +888,6 @@ fn publish_incoming(incoming: &Incoming) {
     }));
 }
 
-/// The device and this PC for a new send to `phone_id`, or why it cannot start.
 fn admit(i: &Inner, phone_id: u64, nothing: bool) -> Result<(Phone, DeviceInfo), &'static str> {
     if i.running.is_some() || receiving(i.incoming.as_ref()) {
         return Err(BUSY);

@@ -595,7 +595,6 @@ fn set_pill(pill: Option<SendPill>) {
     *PILL.lock().unwrap_or_else(PoisonError::into_inner) = pill.map(|p| (p, Instant::now()));
 }
 
-/// Clears the folded pill when it shows a transfer going `direction`.
 fn clear_pill(direction: Direction) {
     let mut slot = PILL.lock().unwrap_or_else(PoisonError::into_inner);
     if slot

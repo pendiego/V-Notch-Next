@@ -72,12 +72,10 @@ pub(super) fn format_size(bytes: u64) -> String {
     }
 }
 
-/// The text cut to [`TEXT_CHARS`] characters.
 fn clipped(text: &str) -> String {
     text.chars().take(TEXT_CHARS).collect()
 }
 
-/// The file names an offer lists, with a closing "+N more" when it has more files than names.
 fn names_of(offer: &Offer) -> Vec<String> {
     let mut names = offer.names.clone();
     let more = offer.files.saturating_sub(names.len());
@@ -106,7 +104,6 @@ fn offer_lines(offer: &Offer) -> (String, String, Vec<String>) {
     }
 }
 
-/// The share of the answer time left at `now`.
 fn countdown(started: Instant, until: Instant, now: Instant) -> f32 {
     let total = until.saturating_duration_since(started).as_secs_f32();
     if total <= 0.0 {
@@ -154,7 +151,6 @@ fn saved_view(inc: &Incoming, saved: &Saved) -> View {
     view
 }
 
-/// The card of an offer: who, what, and for a message its text.
 fn offer_view(inc: &Incoming, kind: i32, title_key: &str) -> View {
     let (summary, size, names) = offer_lines(&inc.offer);
     View {
@@ -168,7 +164,6 @@ fn offer_view(inc: &Incoming, kind: i32, title_key: &str) -> View {
     }
 }
 
-/// The card of an offer that is being saved: the head and the progress, no list.
 fn receiving_view(inc: &Incoming, percent: u8, done: usize) -> View {
     let percent = percent.min(100);
     let files = inc.offer.files;

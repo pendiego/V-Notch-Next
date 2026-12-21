@@ -46,11 +46,9 @@ const TLS_HANDSHAKE: u8 = 0x16;
 
 /// The receive engine of the process; it outlives any one server.
 static RECEIVER: LazyLock<Receiver<AppHost>> = LazyLock::new(|| Receiver::new(AppHost));
-/// Connections being served.
 static GATE: Gate = Gate::new(MAX_CONNECTIONS, MAX_PER_PEER);
 /// Whether the running server announces HTTPS.
 static HTTPS_ONLY: AtomicBool = AtomicBool::new(false);
-/// Set once the log says a server started without a certificate.
 static NO_TLS_LOGGED: AtomicBool = AtomicBool::new(false);
 
 /// What every connection of one server shares.
@@ -117,7 +115,6 @@ pub(super) fn run(listener: &TcpListener, server: &Arc<Server>, stop: &AtomicBoo
     }
 }
 
-/// Serves one connection on its own thread; one over the caps is closed (503 when the server is full).
 fn spawn(mut stream: TcpStream, peer: SocketAddr, server: &Arc<Server>) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(IDLE));
@@ -140,10 +137,10 @@ fn spawn(mut stream: TcpStream, peer: SocketAddr, server: &Arc<Server>) {
 }
 
 /// Serves `stream` while `_pass` holds its place.
-fn serve(stream: TcpStream, peer: SocketAddr, server: &Server, _pass: Pass<'static>) {
+fn serve(mut stream: TcpStream, peer: SocketAddr, server: &Server, _pass: Pass<'static>) {
     let mut first = [0u8; 1];
     if !matches!(stream.peek(&mut first), Ok(1) if first[0] == TLS_HANDSHAKE) {
-        answer_on(&mut { stream }, peer, false, server);
+        answer_on(&mut stream, peer, false, server);
         return;
     }
     let Some(acceptor) = server.acceptor() else {
@@ -194,7 +191,6 @@ impl Write for Socket {
     }
 }
 
-/// A TLS connection as the receive engine reads it.
 struct Tls(TlsStream<Socket>);
 
 impl Read for Tls {
@@ -237,7 +233,6 @@ impl Conn for Tls {
     }
 }
 
-/// Answers the one request on `conn`.
 fn answer_on<S: Conn>(conn: &mut S, peer: SocketAddr, tls: bool, server: &Server) {
     let head = read_request(&mut Deadline::new(conn, HEAD_FOR));
     let req = match head {
@@ -444,7 +439,6 @@ impl Host for AppHost {
     }
 }
 
-/// The folder received files go to: the one the user set (when it is a full path), else Downloads.
 fn save_dir(setting: &str) -> Option<PathBuf> {
     let typed = PathBuf::from(setting.trim());
     if typed.is_absolute() {

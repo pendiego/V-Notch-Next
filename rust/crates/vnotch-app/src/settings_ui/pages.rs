@@ -140,7 +140,6 @@ fn localsend_auto_accepting(s: &NotchSettings) -> bool {
 fn localsend_custom_dir(s: &NotchSettings) -> bool {
     !s.localsend_save_dir.is_empty()
 }
-/// The folder received files go to: the chosen one, or the Downloads folder while none is chosen.
 fn localsend_dir_status(s: &NotchSettings) -> Option<Notice> {
     let dir = if s.localsend_save_dir.is_empty() {
         tr("settings.trayLocalSend.saveDir.downloads")

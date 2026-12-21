@@ -59,7 +59,6 @@ export global LocalSendBridge {
     in property <string> in-size;
     // The files listed under the summary, with a last "+N more" row.
     in property <[string]> in-names;
-    // The text of a message.
     in property <string> in-text;
     in property <string> in-location;
     in property <float> in-progress;
@@ -606,7 +605,6 @@ component IncomingCard inherits Raised {
         }
     }
 
-    // What the state lists under the head.
     if LocalSendBridge.in-text != "": Rectangle {
         x: 50px;
         y: LocalSendBridge.in-head;

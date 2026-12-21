@@ -67,7 +67,6 @@ struct Shared {
     incoming: Option<u64>,
     /// What the receive that is done left, for the card's Open, Show in folder and Copy.
     done: Option<Saved>,
-    /// Why the PIN just typed was not sent.
     pin_error: Option<String>,
 }
 
@@ -135,7 +134,6 @@ pub(crate) struct LocalSend {
     height: Cell<Option<f64>>,
     /// The files listed on the card of an offer.
     names: Rc<VecModel<SharedString>>,
-    /// When the received message was copied, for the button's "Copied".
     copied_at: Rc<Cell<Option<Instant>>>,
     visible: Cell<bool>,
     /// A PIN field is up.
@@ -247,7 +245,6 @@ fn sample(name: &str) -> Option<Snapshot> {
     })
 }
 
-/// The receive of an `incoming-*` sample: an offer from a phone in the state the name says.
 #[allow(clippy::too_many_lines, reason = "one arm per canned receive state")]
 fn sample_incoming(name: &str) -> Option<Incoming> {
     const MESSAGE: &str = "Hi! Here is the address of the event and the booking code you asked for yesterday: \

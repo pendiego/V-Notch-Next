@@ -51,7 +51,6 @@ fn phone() -> Phone {
     }
 }
 
-/// A hub with the setting on and one phone heard, as after a successful discovery.
 fn seeded() -> Hub {
     let hub = Hub::with(on, no_network, idle, record);
     {
@@ -62,7 +61,6 @@ fn seeded() -> Hub {
     hub
 }
 
-/// Registers a transfer without a send thread: the tests apply its events themselves.
 fn begin(
     hub: &Hub,
     id: u64,
@@ -73,7 +71,6 @@ fn begin(
     hub.shared.begin(id, items, label, release).map(drop)
 }
 
-/// Applies `event` to the running send.
 fn apply(hub: &Hub, event: Event) -> bool {
     let id = lock(&hub.shared.inner)
         .running
