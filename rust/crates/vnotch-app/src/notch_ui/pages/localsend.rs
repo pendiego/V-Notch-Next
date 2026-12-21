@@ -4,6 +4,8 @@
 //!
 //! For the offscreen snapshot tool, `VNOTCH_LOCALSEND_SAMPLE=off|searching|nonet|ready|many|transfer|drag` shows a
 //! canned snapshot without touching the network (the app never sets it); `drag` is `ready` with a file drag over it.
+//! `pin` and `pin-wrong` are `ready` with a send the device asked a PIN for; `incoming-asking`, `-asking-text`,
+//! `-receiving`, `-done`, `-done-text`, `-failed` and `-cancelled` show the card of a receive.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -15,8 +17,10 @@ use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, Shar
 use slint::winit_030::WinitWindowAccessor;
 use vnotch_core::platform::shell_state::NotchView;
 
+use super::localsend_incoming as incoming;
 use super::{NotchPage, PageCx, set_rows};
 use crate::localsend::hub::{Snapshot, Status, Transfer, TransferState, hub};
+use crate::localsend::incoming::{Incoming, IncomingState, Offer, Saved};
 use crate::localsend::{self, DeviceKind, Phone};
 use crate::notch_ui::bridge::Wake;
 use crate::slint_ui::generated::{LocalSendBridge, LsDevice, NotchBridge};
@@ -30,6 +34,8 @@ const POLL: Duration = Duration::from_millis(250);
 const PULSE: f32 = 1.6;
 /// How long a refused send stays in the hint line.
 const NOTICE_FOR: Duration = Duration::from_secs(5);
+/// How long the Copy button of a received message says "Copied".
+const COPIED_FOR: Duration = Duration::from_secs(2);
 
 /// A refused send's text and when it was shown; set from the file dialog's thread too.
 static NOTICE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -57,6 +63,10 @@ struct Shared {
     gone: Vec<u64>,
     selected: Option<u64>,
     page: usize,
+    /// What the receive that is done left, for the card's Open, Show in folder and Copy.
+    done: Option<Saved>,
+    /// Why the PIN just typed was not sent.
+    pin_error: Option<String>,
 }
 
 impl Shared {
@@ -121,6 +131,18 @@ pub(crate) struct LocalSend {
     /// The pairing URL last drawn and its QR, so it is encoded once per URL.
     qr: RefCell<(String, Option<Image>)>,
     height: Cell<Option<f64>>,
+    /// The files listed on the card of an offer.
+    names: Rc<VecModel<SharedString>>,
+    /// When the received message was copied, for the button's "Copied".
+    copied_at: Rc<Cell<Option<Instant>>>,
+    visible: Cell<bool>,
+    /// A PIN field is up, which holds the keyboard while the page shows.
+    pin_keys: Cell<bool>,
+    /// Whether the PIN card was up at the last push and how many tries it had refused, to empty the field when a
+    /// new try is asked for.
+    pin_seen: Cell<Option<bool>>,
+    /// The card changes by the clock (the time left, the "Copied" label), so it is pushed again at every poll.
+    ticking: Cell<bool>,
 }
 
 impl Default for LocalSend {
@@ -144,6 +166,12 @@ impl Default for LocalSend {
             busy: Cell::new(false),
             qr: RefCell::new((String::new(), None)),
             height: Cell::new(None),
+            names: Rc::new(VecModel::default()),
+            copied_at: Rc::new(Cell::new(None)),
+            visible: Cell::new(false),
+            pin_keys: Cell::new(false),
+            pin_seen: Cell::new(None),
+            ticking: Cell::new(false),
         }
     }
 }
@@ -179,6 +207,13 @@ fn sample(name: &str) -> Option<Snapshot> {
         transfer,
         incoming: None,
     };
+    let pin = |wrong| Transfer {
+        phone_id: 1,
+        alias: "Pixel 8 Pro".to_owned(),
+        label: "3 files".to_owned(),
+        state: TransferState::PinNeeded { wrong },
+        started: Instant::now(),
+    };
     Some(match name {
         "off" => snap(Status::Off, Vec::new(), None),
         "searching" => snap(Status::Searching, Vec::new(), None),
@@ -195,7 +230,82 @@ fn sample(name: &str) -> Option<Snapshot> {
             };
             snap(Status::Ready, phones[..3].to_vec(), Some(transfer))
         }
+        "pin" | "pin-wrong" => snap(
+            Status::Ready,
+            phones[..3].to_vec(),
+            Some(pin(name == "pin-wrong")),
+        ),
+        _ => Snapshot {
+            incoming: Some(sample_incoming(name)?),
+            ..snap(Status::Ready, phones[..3].to_vec(), None)
+        },
+    })
+}
+
+/// The receive of an `incoming-*` sample: an offer from a phone in the state the name says.
+#[allow(clippy::too_many_lines, reason = "one arm per canned receive state")]
+fn sample_incoming(name: &str) -> Option<Incoming> {
+    const MESSAGE: &str = "Hi! Here is the address of the event and the booking code you asked for yesterday: \
+        BOOK-48213-XK. Please arrive 15 minutes early, the queue is slow and they do not let anyone in after it \
+        starts. Tell me if anything changes.";
+    let started = Instant::now()
+        .checked_sub(Duration::from_secs(36))
+        .unwrap_or_else(Instant::now);
+    let files = |files: usize, bytes: u64, names: &[&str]| Offer {
+        files,
+        bytes,
+        names: names.iter().map(|n| (*n).to_owned()).collect(),
+        text: None,
+    };
+    let album = || {
+        files(
+            5,
+            50_540_000,
+            &["holiday/IMG_20241221_101500.jpg", "holiday/IMG_2.jpg", "notes.txt"],
+        )
+    };
+    let message = || Offer {
+        files: 0,
+        bytes: 0,
+        names: Vec::new(),
+        text: Some(MESSAGE.to_owned()),
+    };
+    let downloads = PathBuf::from(r"C:\Users\Diego\Downloads");
+    let asking = IncomingState::Asking {
+        until: started + Duration::from_secs(120),
+    };
+    let (offer, state) = match name {
+        "incoming-asking" => (album(), asking),
+        "incoming-asking-text" => (message(), asking),
+        "incoming-receiving" => (album(), IncomingState::Receiving { percent: 42, done: 2 }),
+        "incoming-done" => (
+            files(1, 2_516_582, &["photo.png"]),
+            IncomingState::Done(Saved {
+                files: vec![downloads.join("photo.png")],
+                dir: downloads,
+                failed: 0,
+                text: None,
+            }),
+        ),
+        "incoming-done-text" => (
+            message(),
+            IncomingState::Done(Saved {
+                dir: downloads,
+                files: Vec::new(),
+                failed: 0,
+                text: Some(MESSAGE.to_owned()),
+            }),
+        ),
+        "incoming-failed" => (album(), IncomingState::Failed("clipboard.sendGone")),
+        "incoming-cancelled" => (album(), IncomingState::Cancelled),
         _ => return None,
+    };
+    Some(Incoming {
+        alias: "Pixel 8 Pro".to_owned(),
+        kind: DeviceKind::Mobile,
+        offer,
+        state,
+        started,
     })
 }
 
@@ -224,7 +334,9 @@ fn transfer_view(t: &Transfer) -> (String, f32, i32, bool) {
         ),
         TransferState::Done => (with_alias("clipboard.sendDone", &t.alias), -1.0, 1, false),
         TransferState::Failed(key) => (with_alias(key, &t.alias), -1.0, 2, false),
-        TransferState::PinNeeded { .. } => (with_alias("clipboard.sendPin", &t.alias), -1.0, 2, false),
+        TransferState::PinNeeded { .. } => {
+            (with_alias("localsend.pinTitle", &t.alias), -1.0, 0, false)
+        }
         TransferState::Cancelled => (with_alias("localsend.cancelled", &t.alias), -1.0, 2, false),
     }
 }
@@ -494,9 +606,13 @@ impl LocalSend {
         );
 
         let has_transfer = snap.transfer.is_some();
-        self.busy
-            .set(snap.transfer.as_ref().is_some_and(|t| !t.state.ended()));
-        bridge.set_can_send(target.is_some() && !has_transfer);
+        self.busy.set(
+            snap.incoming.is_some()
+                || snap.transfer.as_ref().is_some_and(|t| {
+                    !t.state.ended() || matches!(t.state, TransferState::PinNeeded { .. })
+                }),
+        );
+        bridge.set_can_send(target.is_some() && !has_transfer && snap.incoming.is_none());
         let fallback = if target.is_some() {
             "localsend.dropHint"
         } else {
@@ -523,6 +639,58 @@ impl LocalSend {
             bridge.set_transfer_tone(tone);
             bridge.set_transfer_cancelable(cancelable);
         }
+
+        let card = incoming::view(snap.incoming.as_ref(), Instant::now());
+        let copied = self.copied_at.get().is_some_and(|at| at.elapsed() < COPIED_FOR);
+        self.ticking.set(card.kind == incoming::ASKING || copied);
+        sh.done = match snap.incoming.as_ref().map(|i| &i.state) {
+            Some(IncomingState::Done(saved)) => Some(saved.clone()),
+            _ => None,
+        };
+        bridge.set_in_kind(card.kind);
+        bridge.set_in_title(card.title.into());
+        bridge.set_in_summary(card.summary.into());
+        bridge.set_in_size(card.size.into());
+        set_rows(&self.names, card.names.into_iter().map(SharedString::from).collect());
+        bridge.set_in_text(card.text.into());
+        bridge.set_in_location(card.location.into());
+        bridge.set_in_progress(card.progress);
+        bridge.set_in_percent(card.percent.into());
+        bridge.set_in_countdown(card.countdown);
+        bridge.set_in_can_open(card.can_open);
+        bridge.set_in_can_show(card.can_show);
+        bridge.set_in_can_copy(card.can_copy);
+        bridge.set_accept_label(text("localsend.accept"));
+        bridge.set_decline_label(text("localsend.decline"));
+        bridge.set_open_label(text("localsend.open"));
+        bridge.set_show_label(text("localsend.showInFolder"));
+        bridge.set_copy_label(text(if copied { "localsend.copied" } else { "localsend.copyText" }));
+
+        let pin = snap
+            .transfer
+            .as_ref()
+            .filter(|_| snap.incoming.is_none() && snap.status == Status::Ready)
+            .and_then(|t| match t.state {
+                TransferState::PinNeeded { wrong } => Some((t, wrong)),
+                _ => None,
+            });
+        let tries = pin.map(|(_, wrong)| wrong);
+        if self.pin_seen.replace(tries) != tries && tries.is_some() {
+            bridge.set_pin_text(SharedString::new());
+            sh.pin_error = None;
+        }
+        self.pin_keys.set(pin.is_some() && self.sample.is_none());
+        bridge.set_pin_on(pin.is_some());
+        bridge.set_pin_hint(text("localsend.pinHint"));
+        bridge.set_pin_send_label(text("localsend.pinSend"));
+        if let Some((t, wrong)) = pin {
+            bridge.set_pin_title(with_alias("localsend.pinTitle", &t.alias).into());
+            bridge.set_pin_error(if wrong {
+                text("localsend.pinWrong")
+            } else {
+                sh.pin_error.clone().unwrap_or_default().into()
+            });
+        }
         self.height.set(Some(f64::from(bridge.get_page_height())));
     }
 }
@@ -546,6 +714,7 @@ impl NotchPage for LocalSend {
         bridge.set_logo(icon_data::NAV_LOCALSEND.into());
         bridge.set_refresh_icon(super::svg::commands(icon_data::NAV_REFRESH).into());
         bridge.set_devices(ModelRc::from(Rc::clone(&self.devices)));
+        bridge.set_in_names(ModelRc::from(Rc::clone(&self.names)));
 
         let (shared, dirty, frames) = (
             Rc::clone(&self.shared),
@@ -602,9 +771,74 @@ impl NotchPage for LocalSend {
         });
         bridge.on_cancel(|| hub().cancel());
         bridge.on_dismiss(|| hub().dismiss());
+        bridge.on_incoming_accept(|| hub().accept_incoming());
+        bridge.on_incoming_decline(|| hub().decline_incoming());
+        bridge.on_incoming_cancel(|| hub().cancel_incoming());
+        bridge.on_incoming_dismiss(|| hub().dismiss_incoming());
+        let shared = Rc::clone(&self.shared);
+        bridge.on_incoming_open(move || {
+            let sh = shared.borrow();
+            let file = sh.done.as_ref().and_then(|saved| saved.files.first());
+            if let Some(path) = file.filter(|p| incoming::openable(p)) {
+                incoming::open_file(path);
+            }
+        });
+        let shared = Rc::clone(&self.shared);
+        bridge.on_incoming_show(move || {
+            let sh = shared.borrow();
+            if let Some(saved) = &sh.done {
+                incoming::show_in_folder(saved.files.first().unwrap_or(&saved.dir));
+            }
+        });
+        let (shared, copied_at, dirty, frames) = (
+            Rc::clone(&self.shared),
+            Rc::clone(&self.copied_at),
+            Rc::clone(&self.dirty),
+            cx.frames.clone(),
+        );
+        bridge.on_incoming_copy(move || {
+            let text = shared.borrow().done.as_ref().and_then(|saved| saved.text.clone());
+            if text.is_some_and(|t| incoming::copy_text(&t)) {
+                copied_at.set(Some(Instant::now()));
+                dirty.set(true);
+                frames.request();
+            }
+        });
+        let (ui, shared, dirty, frames) = (
+            cx.ui.as_weak(),
+            Rc::clone(&self.shared),
+            Rc::clone(&self.dirty),
+            cx.frames.clone(),
+        );
+        bridge.on_pin_submit(move || {
+            let Some(ui) = ui.upgrade() else {
+                return;
+            };
+            let bridge = ui.global::<LocalSendBridge<'_>>();
+            let pin = bridge.get_pin_text().to_string();
+            if pin.is_empty() {
+                return;
+            }
+            bridge.set_pin_text(SharedString::new());
+            shared.borrow_mut().pin_error = hub().send_pin(&pin).err().map(i18n::tr);
+            dirty.set(true);
+            frames.request();
+        });
+        let ui = cx.ui.as_weak();
+        bridge.on_pin_cancel(move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.global::<LocalSendBridge<'_>>().set_pin_text(SharedString::new());
+            }
+            hub().dismiss();
+        });
+    }
+
+    fn wants_keys(&self) -> bool {
+        self.visible.get() && self.pin_keys.get()
     }
 
     fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
+        self.visible.set(shown);
         let target = self.shared.borrow().target().map(|p| p.id);
         clipboard_drop::set_localsend_accepting(shown && self.sample.is_none(), target);
         let live = shown && self.sample.is_none();
@@ -652,7 +886,11 @@ impl NotchPage for LocalSend {
         } else {
             hub().generation()
         };
-        if self.dirty.replace(false) || self.generation != Some(generation) || notice().is_some() {
+        if self.dirty.replace(false)
+            || self.generation != Some(generation)
+            || notice().is_some()
+            || self.ticking.get()
+        {
             self.generation = Some(generation);
             let snap = self.snapshot();
             self.searching = snap.status == Status::Searching;
@@ -717,6 +955,33 @@ mod tests {
         assert_eq!(height("searching"), searching);
         assert!(height("nonet") < searching);
         assert_eq!(height("transfer"), ready);
+    }
+
+    #[test]
+    fn the_card_of_a_receive_sizes_the_page_to_what_it_lists() {
+        use super::super::{NotchPage, PageCx};
+        use super::LocalSend;
+        use crate::notch_ui::bridge::FrameRequest;
+        use crate::slint_ui::generated::NotchWindow;
+
+        let ui = NotchWindow::new().expect("notch window");
+        let frames = FrameRequest::new(|| {});
+        let cx = PageCx { ui: &ui, frames: &frames };
+        let page = LocalSend::default();
+        let height = |name| {
+            page.push(&cx, &sample(name).expect("sample"));
+            page.size(false).1
+        };
+        let ready = height("ready");
+        let asking = height("incoming-asking");
+        let receiving = height("incoming-receiving");
+        let failed = height("incoming-failed");
+        assert!(asking > receiving && receiving > failed, "{asking} {receiving} {failed}");
+        assert!(height("incoming-asking-text") > receiving);
+        assert!(height("incoming-done") < asking);
+        assert!(height("pin") > ready);
+        assert_eq!(height("pin-wrong"), height("pin"));
+        assert_eq!(height("ready"), ready);
     }
 
     #[test]

@@ -562,7 +562,6 @@ pub enum Direction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendState {
     /// Receive only: the device's offer waits for the user to accept or decline.
-    // SCAFFOLD(localsend-receive): drawn like `Waiting` until the pill draws the receive states.
     Asking,
     /// Waiting for the phone to accept.
     Waiting,

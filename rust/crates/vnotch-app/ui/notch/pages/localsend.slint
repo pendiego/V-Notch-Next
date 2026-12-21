@@ -50,6 +50,37 @@ export global LocalSendBridge {
     in property <bool> drag-active;
     in property <string> drop-label;
     in property <string> refresh-icon;
+    // The receive card (`localsend_incoming.rs`), which replaces everything under the header: 0 none, 1 asking,
+    // 2 receiving, 3 done, 4 failed or cancelled.
+    in property <int> in-kind;
+    in property <string> in-title;
+    // The file's name, "3 files", "Message" or why it failed; then the size, quieter, after it.
+    in property <string> in-summary;
+    in property <string> in-size;
+    // The files listed under the summary, with a last "+N more" row.
+    in property <[string]> in-names;
+    // The text of a message.
+    in property <string> in-text;
+    in property <string> in-location;
+    in property <float> in-progress;
+    in property <string> in-percent;
+    // The answer time left, 1 down to 0, while asking.
+    in property <float> in-countdown;
+    in property <bool> in-can-open;
+    in property <bool> in-can-show;
+    in property <bool> in-can-copy;
+    in property <string> accept-label;
+    in property <string> decline-label;
+    in property <string> open-label;
+    in property <string> show-label;
+    in property <string> copy-label;
+    // The PIN prompt of a send the device asked a PIN for; `pin-error` is empty until a try was refused.
+    in property <bool> pin-on;
+    in property <string> pin-title;
+    in property <string> pin-error;
+    in property <string> pin-hint;
+    in property <string> pin-send-label;
+    in-out property <string> pin-text;
     // Where the header ends and each state's content starts.
     out property <length> body-top: 72px;
     out property <length> qr-size: 112px;
@@ -71,8 +102,22 @@ export global LocalSendBridge {
         : root.qr-on ? root.qr-size : root.address-hint != "" ? 132px : 96px;
     out property <length> block-pad: root.state == 1 && !root.qr-on ? 14px : 4px;
     out property <length> foot: 12px;
+    // The receive card: a head (title and summary rows), what the state lists under it, the buttons, the margins.
+    out property <bool> incoming: root.in-kind != 0;
+    out property <length> in-head: 50px;
+    out property <length> in-block: root.in-kind == 2 ? 34px : root.in-kind == 4 ? 0px
+        : root.in-text != "" ? 64px : root.in-names.length > 0 ? root.in-names.length * 16px
+        : root.in-location != "" ? 16px : 0px;
+    out property <length> in-gap: root.in-block > 0px ? 8px : 6px;
+    out property <bool> in-actions: root.in-kind == 1 || (root.in-kind == 3 && (root.in-can-open || root.in-can-show || root.in-can-copy));
+    out property <length> in-actions-y: root.in-head + root.in-block + root.in-gap;
+    out property <length> in-card-h: root.in-kind == 4 ? 62px : root.in-kind == 2 ? root.in-head + root.in-block + 12px
+        : root.in-actions ? root.in-actions-y + 32px + 12px : root.in-head + root.in-block + 12px;
+    // The PIN card replaces the action row: a title row and the field with its buttons.
+    out property <length> pin-h: 84px;
     // The page height `localsend.rs` sizes the notch to.
-    out property <length> page-height: root.state == 3 ? root.action-y + root.action-h + root.hint-h + root.foot
+    out property <length> page-height: root.incoming ? root.body-top + root.in-card-h + root.foot
+        : root.state == 3 ? (root.pin-on ? root.action-y + root.pin-h + root.foot : root.action-y + root.action-h + root.hint-h + root.foot)
         : root.body-top + root.block-h + 2 * root.block-pad + root.foot;
     // The wheel moved: positive is up (previous page).
     callback wheel(float);
@@ -83,6 +128,15 @@ export global LocalSendBridge {
     callback choose-files();
     callback cancel();
     callback dismiss();
+    callback incoming-accept();
+    callback incoming-decline();
+    callback incoming-cancel();
+    callback incoming-dismiss();
+    callback incoming-open();
+    callback incoming-show();
+    callback incoming-copy();
+    callback pin-submit();
+    callback pin-cancel();
 }
 
 // The page's own roles, after designs.here's dark theme.
@@ -337,8 +391,365 @@ component Tile inherits Raised {
     }
 }
 
+global LsIcons {
+    out property <string> tick: "m229.66 77.66l-128 128a8 8 0 0 1-11.32 0l-56-56a8 8 0 0 1 11.32-11.32L96 188.69L218.34 66.34a8 8 0 0 1 11.32 11.32";
+    out property <string> cross: "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
+    out property <string> down: "m205.66 149.66l-72 72a8 8 0 0 1-11.32 0l-72-72a8 8 0 0 1 11.32-11.32L120 196.69V40a8 8 0 0 1 16 0v156.69l58.34-58.35a8 8 0 0 1 11.32 11.32";
+}
+
+// A one-line text field for the PIN: takes the keyboard when it appears, Enter sends and Escape cancels.
+component PinField inherits Rectangle {
+    in property <string> hint;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    callback cancelled();
+
+    border-radius: Ls.r-control;
+    background: Ls.well;
+    border-width: Midnight.bw;
+    border-color: input.has-focus ? Midnight.accent : Ls.edge;
+    init => {
+        input.focus();
+    }
+    TouchArea {
+        clicked => {
+            input.focus();
+        }
+    }
+    if input.text == "": Text {
+        x: 12px;
+        y: 0px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.hint;
+        font-size: Ls.body;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+        input := TextInput {
+            x: 12px;
+            y: 0px;
+            width: parent.width - 24px;
+            height: parent.height;
+            single-line: true;
+            input-type: InputType.password;
+            font-size: Ls.body;
+            font-weight: Midnight.regular;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            accepted => {
+                root.accepted();
+            }
+        }
+    }
+}
+
+// A send the device wants a PIN for: what it asks, the field and Send / Cancel.
+component PinCard inherits Raised {
+    border-radius: Midnight.r-sm;
+    border-color: LocalSendBridge.pin-error != "" ? Ls.red.transparentize(0.5) : Midnight.notch-card-edge;
+    Dot {
+        x: 14px;
+        y: 15.5px;
+        hue: Ls.amber;
+    }
+    title := Text {
+        x: 34px;
+        y: 0px;
+        width: min(self.preferred-width, root.width - 34px - 12px - (LocalSendBridge.pin-error == "" ? 0px : err.width + 8px));
+        height: 38px;
+        text: LocalSendBridge.pin-title;
+        font-size: Ls.body;
+        font-weight: Ls.medium;
+        letter-spacing: -0.1px;
+        color: Midnight.ink;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    // Why the last try failed, at the right end so a long device name gives way first.
+    err := Text {
+        x: root.width - 12px - self.width;
+        y: 0px;
+        width: min(self.preferred-width, root.width / 2);
+        height: 38px;
+        text: LocalSendBridge.pin-error;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.red-ink;
+        overflow: elide;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        x: 12px;
+        y: 40px;
+        width: root.width - 24px;
+        height: 32px;
+        spacing: Midnight.sp-8;
+        PinField {
+            hint: LocalSendBridge.pin-hint;
+            text <=> LocalSendBridge.pin-text;
+            accepted => {
+                LocalSendBridge.pin-submit();
+            }
+            cancelled => {
+                LocalSendBridge.pin-cancel();
+            }
+        }
+        LsButton {
+            kind: 0;
+            enabled: LocalSendBridge.pin-text != "";
+            label: LocalSendBridge.pin-send-label;
+            clicked => {
+                LocalSendBridge.pin-submit();
+            }
+        }
+        LsButton {
+            kind: 2;
+            label: LocalSendBridge.cancel-label;
+            clicked => {
+                LocalSendBridge.pin-cancel();
+            }
+        }
+    }
+}
+
+// An offer from another device: who sends what, then the answer (Accept / Decline with the time left), the progress
+// with a Cancel, or what was saved and what to do with it. Ended cards close with the ×.
+component IncomingCard inherits Raised {
+    private property <int> kind: LocalSendBridge.in-kind;
+    private property <length> text-w: root.width - 50px - 12px;
+    border-color: self.kind == 3 ? Ls.green.transparentize(0.55) : self.kind == 4 ? Ls.red.transparentize(0.5) : Midnight.notch-card-edge;
+
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: 28px;
+        height: 28px;
+        border-radius: self.width / 2;
+        background: root.kind == 3 ? Ls.green-tint : root.kind == 4 ? Ls.red.transparentize(0.8) : Midnight.accent.transparentize(0.78);
+        border-width: Midnight.bw;
+        border-color: root.kind == 3 ? Ls.green.transparentize(0.6) : root.kind == 4 ? Ls.red.transparentize(0.6) : Midnight.accent.transparentize(0.5);
+        Mark {
+            x: 8px;
+            y: 8px;
+            width: 12px;
+            height: 12px;
+            d: root.kind == 3 ? LsIcons.tick : root.kind == 4 ? LsIcons.cross : LsIcons.down;
+            stroke: root.kind == 3 ? Ls.green-ink : root.kind == 4 ? Ls.red-ink : Midnight.accent-ink;
+        }
+    }
+    title := Text {
+        x: 50px;
+        y: 21px - self.height / 2;
+        width: root.text-w - (root.kind >= 3 ? 30px : 0px);
+        height: max(18px, self.font-size * 1.45);
+        text: LocalSendBridge.in-title;
+        font-size: Ls.body;
+        font-weight: Ls.semibold;
+        letter-spacing: -0.15px;
+        color: root.kind == 3 ? Ls.green-ink : root.kind == 4 ? Ls.red-ink : Midnight.ink;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    summary := Text {
+        x: 50px;
+        y: 39px - self.height / 2;
+        width: min(self.preferred-width, root.text-w - (root.kind >= 3 ? 30px : 0px) - (LocalSendBridge.in-size == "" ? 0px : size.preferred-width + 8px));
+        height: max(16px, self.font-size * 1.45);
+        text: LocalSendBridge.in-summary;
+        font-size: Ls.meta;
+        font-weight: Ls.medium;
+        color: Ls.ink2;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    size := Text {
+        x: summary.x + summary.width + 8px;
+        y: summary.y;
+        height: summary.height;
+        text: LocalSendBridge.in-size;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        vertical-alignment: center;
+    }
+    if root.kind >= 3: LsIconButton {
+        x: root.width - 28px - 8px;
+        y: 8px;
+        width: 28px;
+        height: 28px;
+        mark: LsIcons.cross;
+        clicked => {
+            LocalSendBridge.incoming-dismiss();
+        }
+    }
+
+    // What the state lists under the head.
+    if LocalSendBridge.in-text != "": Rectangle {
+        x: 50px;
+        y: LocalSendBridge.in-head;
+        width: root.text-w;
+        height: LocalSendBridge.in-block;
+        border-radius: Midnight.r-xs;
+        background: Ls.well;
+        border-width: Midnight.bw;
+        border-color: Ls.edge;
+        Text {
+            x: 8px;
+            y: 6px;
+            width: parent.width - 16px;
+            height: parent.height - 12px;
+            text: LocalSendBridge.in-text;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: Midnight.ink;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+    }
+    for name[i] in LocalSendBridge.in-names: Text {
+        x: 50px;
+        y: LocalSendBridge.in-head + i * 16px;
+        width: root.text-w;
+        height: 16px;
+        text: name;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if LocalSendBridge.in-location != "": Text {
+        x: 50px;
+        y: LocalSendBridge.in-head;
+        width: root.text-w;
+        height: 16px;
+        text: LocalSendBridge.in-location;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.kind == 2: Rectangle {
+        x: 50px;
+        y: LocalSendBridge.in-head + 5px;
+        width: root.text-w - 96px;
+        height: 3px;
+        border-radius: self.height / 2;
+        background: Ls.well;
+        Rectangle {
+            x: 0px;
+            width: max(3px, parent.width * clamp(LocalSendBridge.in-progress, 0, 1));
+            border-radius: self.height / 2;
+            background: Midnight.accent;
+            animate width { duration: Midnight.dur-slow; easing: Midnight.ease-out; }
+        }
+    }
+    if root.kind == 2: Text {
+        x: 50px;
+        y: LocalSendBridge.in-head + 12px;
+        width: root.text-w - 96px;
+        height: 16px;
+        text: LocalSendBridge.in-percent;
+        font-size: Ls.meta;
+        font-weight: Midnight.regular;
+        color: Ls.ink3;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.kind == 2: LsButton {
+        x: root.width - 12px - 84px;
+        y: LocalSendBridge.in-head;
+        width: 84px;
+        height: 28px;
+        kind: 2;
+        label: LocalSendBridge.cancel-label;
+        clicked => {
+            LocalSendBridge.incoming-cancel();
+        }
+    }
+
+    if LocalSendBridge.in-actions: HorizontalLayout {
+        x: 50px;
+        y: LocalSendBridge.in-actions-y;
+        width: root.text-w;
+        height: 32px;
+        spacing: Midnight.sp-8;
+        alignment: start;
+        if root.kind == 1: LsButton {
+            kind: 0;
+            label: LocalSendBridge.accept-label;
+            clicked => {
+                LocalSendBridge.incoming-accept();
+            }
+        }
+        if root.kind == 1: LsButton {
+            kind: 1;
+            label: LocalSendBridge.decline-label;
+            clicked => {
+                LocalSendBridge.incoming-decline();
+            }
+        }
+        if root.kind == 3 && LocalSendBridge.in-can-open: LsButton {
+            kind: 0;
+            label: LocalSendBridge.open-label;
+            clicked => {
+                LocalSendBridge.incoming-open();
+            }
+        }
+        if root.kind == 3 && LocalSendBridge.in-can-show: LsButton {
+            kind: LocalSendBridge.in-can-open ? 1 : 0;
+            label: LocalSendBridge.show-label;
+            clicked => {
+                LocalSendBridge.incoming-show();
+            }
+        }
+        if root.kind == 3 && LocalSendBridge.in-can-copy: LsButton {
+            kind: 0;
+            label: LocalSendBridge.copy-label;
+            clicked => {
+                LocalSendBridge.incoming-copy();
+            }
+        }
+    }
+
+    // The time left to answer, a thin track along the bottom edge.
+    if root.kind == 1: Rectangle {
+        x: 16px;
+        y: root.height - 5px;
+        width: root.width - 32px;
+        height: 2px;
+        border-radius: self.height / 2;
+        background: Ls.well;
+        Rectangle {
+            x: 0px;
+            width: parent.width * clamp(LocalSendBridge.in-countdown, 0, 1);
+            border-radius: self.height / 2;
+            background: Midnight.accent.transparentize(0.35);
+            animate width { duration: Midnight.dur-slow; easing: linear; }
+        }
+    }
+}
+
 export component LocalSendPage {
-    private property <bool> ready: LocalSendBridge.state == 3;
+    private property <bool> ready: LocalSendBridge.state == 3 && !LocalSendBridge.incoming;
     private property <length> inner: root.width - 2 * Midnight.pad;
     // A state's block is centred under the header: the notch can stay taller than the state (the visit ratchet in
     // `localsend.rs`).
@@ -452,7 +863,7 @@ export component LocalSendPage {
     }
 
     // Off: what LocalSend does and Turn on; the text has room for three lines (Portuguese).
-    if LocalSendBridge.state == 0: Rectangle {
+    if LocalSendBridge.state == 0 && !LocalSendBridge.incoming: Rectangle {
         x: Midnight.pad;
         y: LocalSendBridge.body-top + (root.body-h - self.height) / 2;
         width: root.inner;
@@ -484,7 +895,7 @@ export component LocalSendPage {
     }
 
     // Problem: a notice with an amber dot and Try again.
-    if LocalSendBridge.state == 2: Raised {
+    if LocalSendBridge.state == 2 && !LocalSendBridge.incoming: Raised {
         x: Midnight.pad;
         y: LocalSendBridge.body-top + (root.body-h - self.height) / 2;
         width: root.inner;
@@ -518,7 +929,7 @@ export component LocalSendPage {
     }
 
     // Searching without a QR: the mark in a teal well with a ring spreading from it, the headline and the hints.
-    if LocalSendBridge.state == 1 && !LocalSendBridge.qr-on: Rectangle {
+    if LocalSendBridge.state == 1 && !LocalSendBridge.qr-on && !LocalSendBridge.incoming: Rectangle {
         x: 0px;
         y: LocalSendBridge.body-top + (root.body-h - self.height) / 2;
         width: root.width;
@@ -591,7 +1002,7 @@ export component LocalSendPage {
     }
 
     // The pairing QR with its text beside it: the headline and hints while searching, above the tiles once ready.
-    if (LocalSendBridge.state == 1 || root.ready) && LocalSendBridge.qr-on: Rectangle {
+    if ((LocalSendBridge.state == 1 && !LocalSendBridge.incoming) || root.ready) && LocalSendBridge.qr-on: Rectangle {
         x: Midnight.pad;
         y: root.ready ? LocalSendBridge.body-top : LocalSendBridge.body-top + (root.body-h - self.height) / 2;
         width: root.inner;
@@ -660,6 +1071,7 @@ export component LocalSendPage {
         height: LocalSendBridge.tile-height;
         data: d;
         dragging: LocalSendBridge.drag-active;
+        visible: !LocalSendBridge.incoming;
         animate y { duration: Midnight.dur-base; easing: Midnight.ease-out; }
         clicked => {
             LocalSendBridge.device-clicked(i);
@@ -739,7 +1151,7 @@ export component LocalSendPage {
 
     // The transfer card replaces the action row while a send is shown: a status dot (or the outcome's mark), what is
     // happening, the file and either a thin progress track or the Cancel.
-    if root.ready && LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: card := Raised {
+    if root.ready && LocalSendBridge.has-transfer && !LocalSendBridge.drag-active && !LocalSendBridge.pin-on: card := Raised {
         property <int> tone: LocalSendBridge.transfer-tone;
         property <bool> sending: LocalSendBridge.transfer-progress >= 0;
         property <length> side: LocalSendBridge.transfer-cancelable ? 92px : 44px;
@@ -839,5 +1251,18 @@ export component LocalSendPage {
                 LocalSendBridge.cancel();
             }
         }
+    }
+
+    if root.ready && LocalSendBridge.pin-on: PinCard {
+        x: Midnight.pad;
+        y: root.action-y;
+        width: root.inner;
+        height: LocalSendBridge.pin-h;
+    }
+    if LocalSendBridge.incoming: IncomingCard {
+        x: Midnight.pad;
+        y: LocalSendBridge.body-top;
+        width: root.inner;
+        height: LocalSendBridge.in-card-h;
     }
 }
