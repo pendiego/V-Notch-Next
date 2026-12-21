@@ -140,14 +140,19 @@ fn localsend_auto_accepting(s: &NotchSettings) -> bool {
 fn localsend_custom_dir(s: &NotchSettings) -> bool {
     !s.localsend_save_dir.is_empty()
 }
+/// The save folder status line: the chosen folder, or `downloads` when none is set.
+fn save_dir_status(dir: &str, downloads: &str, template: &str) -> String {
+    let shown = if dir.is_empty() { downloads } else { dir };
+    crate::i18n::fill(template, &[shown])
+}
+
 fn localsend_dir_status(s: &NotchSettings) -> Option<Notice> {
-    let dir = if s.localsend_save_dir.is_empty() {
-        tr("settings.trayLocalSend.saveDir.downloads")
-    } else {
-        s.localsend_save_dir.clone()
-    };
     Some(Notice::new(
-        tr_with("settings.trayLocalSend.saveDir.status", &[dir.as_str()]),
+        save_dir_status(
+            &s.localsend_save_dir,
+            &tr("settings.trayLocalSend.saveDir.downloads"),
+            &tr("settings.trayLocalSend.saveDir.status"),
+        ),
         Tone::Muted,
     ))
 }
@@ -1490,13 +1495,15 @@ mod tests {
 
     #[test]
     fn the_save_folder_row_names_downloads_until_a_folder_is_chosen() {
+        let status = |dir: &str| save_dir_status(dir, "Downloads", "Saving to: {0}");
+        let default = status("");
+        assert_eq!(default, "Saving to: Downloads");
+        assert!(!default.contains("Recebidos"));
+        let chosen = status(r"D:\Recebidos");
+        assert_eq!(chosen, r"Saving to: D:\Recebidos");
         let mut s = NotchSettings::default();
         assert!(!localsend_custom_dir(&s));
-        let default = localsend_dir_status(&s).expect("always shown").text;
         s.localsend_save_dir = r"D:\Recebidos".to_owned();
         assert!(localsend_custom_dir(&s));
-        let chosen = localsend_dir_status(&s).expect("always shown").text;
-        assert!(chosen.contains(r"D:\Recebidos"));
-        assert!(!default.contains("Recebidos"));
     }
 }
