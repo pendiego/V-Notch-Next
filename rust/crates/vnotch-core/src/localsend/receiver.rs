@@ -417,6 +417,7 @@ impl<H: Host> Receiver<H> {
         }
         if let Some(text) = message {
             self.clear(id);
+            self.lock().refund_offer(ip);
             self.host.ended(id, End::Message(text));
             return Err(204);
         }
@@ -543,6 +544,7 @@ impl<H: Host> Receiver<H> {
                 return Err(403);
             }
         };
+        st.refund_offer(ip);
         st.slot = Some(Slot::Active(Active {
             id,
             session,
@@ -816,7 +818,8 @@ impl State {
         remember(&mut self.muted, ip, (0, now + MUTE_FOR));
     }
 
-    /// Counts an offer from `ip`; past [`OFFER_BURST`] in one window the address is muted (true).
+    /// Counts an offer from `ip`; past [`OFFER_BURST`] in one window the address is muted (true). An accepted offer
+    /// is counted back by [`Self::refund_offer`].
     fn count_offer(&mut self, ip: IpAddr, now: Instant) -> bool {
         self.offers
             .retain(|_, (_, start)| now.saturating_duration_since(*start) < OFFER_WINDOW);
@@ -827,6 +830,14 @@ impl State {
             self.mute(ip, now);
         }
         over
+    }
+
+    /// Gives back the count of an offer from `ip` that was accepted: only offers that ask the user for nothing worth
+    /// it (cancelled, declined, expired) should add up to a mute.
+    fn refund_offer(&mut self, ip: IpAddr) {
+        if let Some((count, _)) = self.offers.get_mut(&ip) {
+            *count = count.saturating_sub(1);
+        }
     }
 
     /// Counts a PIN try from `ip`: `right` whether the PIN it gave fits, `None` when it gave none. 401 when missing

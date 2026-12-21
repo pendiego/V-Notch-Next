@@ -854,26 +854,32 @@ fn a_declined_sender_is_muted_for_a_minute() {
 }
 
 #[test]
-fn a_sender_offering_too_often_is_muted() {
-    let (rx, _dir, skew) = clocked("burst", true);
+fn a_sender_whose_offers_are_not_accepted_is_muted_but_accepted_ones_do_not_count() {
+    let mut st = State::default();
+    let now = Instant::now();
+    for _ in 0..OFFER_BURST * 3 {
+        assert!(!st.count_offer(PHONE, now));
+        st.refund_offer(PHONE);
+    }
+    for _ in 0..OFFER_BURST {
+        assert!(!st.count_offer(OTHER, now));
+    }
+    assert!(st.count_offer(OTHER, now), "the sixth unanswered offer");
+    assert!(st.muted(OTHER, now));
+    assert!(!st.muted(PHONE, now), "only that sender");
+    assert!(!st.muted(OTHER, now + MUTE_FOR + Duration::from_secs(1)));
+}
+
+#[test]
+fn a_phone_sending_one_accepted_offer_after_another_is_never_muted() {
+    let (rx, _dir) = receiver("often", true);
     let file = [("f", "f.bin", b"x".as_slice(), None)];
-    let try_once = |ip| {
-        let reply = call(&rx, ip, false, offer(&file, ""));
+    for _ in 0..OFFER_BURST * 3 {
+        assert!(call(&rx, PHONE, false, offer(&file, "")).starts_with("HTTP/1.1 200"));
         if let Some(id) = slot_id(&rx) {
             rx.stop(id);
         }
-        reply
-    };
-    for _ in 0..OFFER_BURST {
-        assert!(try_once(PHONE).starts_with("HTTP/1.1 200"));
     }
-    assert!(try_once(PHONE).starts_with("HTTP/1.1 403"));
-    assert!(
-        try_once(OTHER).starts_with("HTTP/1.1 200"),
-        "only that sender"
-    );
-    skew.store(61, Ordering::SeqCst);
-    assert!(try_once(PHONE).starts_with("HTTP/1.1 200"));
 }
 
 #[test]

@@ -5,9 +5,6 @@ use std::time::Instant;
 
 use super::DeviceKind;
 
-/// How many file names an [`Offer`] lists.
-pub use vnotch_core::localsend::NAMES_SHOWN;
-
 /// What a device offers to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Offer {
@@ -15,7 +12,7 @@ pub struct Offer {
     pub files: usize,
     /// Their total size in bytes.
     pub bytes: u64,
-    /// The first [`NAMES_SHOWN`] names as the sender gave them (`folder/sub/file` for a folder's files).
+    /// The first `vnotch_core::localsend::NAMES_SHOWN` names as the sender gave them (`folder/sub/file` for a folder's files).
     pub names: Vec<String>,
     /// The text of a message offer (one `text/plain` file that carries a preview), else `None`.
     pub text: Option<String>,
