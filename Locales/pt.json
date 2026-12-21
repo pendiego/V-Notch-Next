@@ -165,6 +165,7 @@
   "localsend.inFailed": "Não foi possível receber de {0}",
   "localsend.inCancelled": "{0} cancelou a transferência",
   "localsend.inMessage": "Mensagem",
+  "localsend.inExpires": "Expira em {0}",
   "localsend.inMore": "+{0} outros",
   "localsend.inProgress": "{0}% · {1} de {2} arquivos",
   "localsend.inSaved": "Salvo em {0}",

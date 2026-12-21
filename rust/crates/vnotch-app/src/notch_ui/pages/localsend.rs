@@ -772,7 +772,8 @@ impl LocalSend {
         bridge.set_in_location(card.location.into());
         bridge.set_in_progress(card.progress);
         bridge.set_in_percent(card.percent.into());
-        bridge.set_in_countdown(card.countdown);
+        bridge.set_in_expires(card.expires.into());
+        bridge.set_in_expiring(card.expiring);
         bridge.set_in_can_open(card.can_open);
         bridge.set_in_can_show(card.can_show);
         bridge.set_in_can_copy(card.can_copy);

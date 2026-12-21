@@ -67,8 +67,9 @@ export global LocalSendBridge {
     in property <string> in-location;
     in property <float> in-progress;
     in property <string> in-percent;
-    // The answer time left, 1 down to 0, while asking.
-    in property <float> in-countdown;
+    // The answer time left while asking ("Expires in 1:42"), and whether little of it is left.
+    in property <string> in-expires;
+    in property <bool> in-expiring;
     in property <bool> in-can-open;
     in property <bool> in-can-show;
     in property <bool> in-can-copy;
@@ -721,22 +722,15 @@ component IncomingCard inherits Raised {
                 LocalSendBridge.incoming-copy();
             }
         }
-    }
-
-    // The time left to answer, a thin track along the bottom edge.
-    if root.kind == 1: Rectangle {
-        x: 16px;
-        y: root.height - 5px;
-        width: root.width - 32px;
-        height: 2px;
-        border-radius: self.height / 2;
-        background: Midnight.track;
-        Rectangle {
-            x: 0px;
-            width: parent.width * clamp(LocalSendBridge.in-countdown, 0, 1);
-            border-radius: self.height / 2;
-            background: Midnight.accent.transparentize(0.35);
-            animate width { duration: Midnight.dur-slow; easing: linear; }
+        if root.kind == 1: Text {
+            horizontal-stretch: 1;
+            text: LocalSendBridge.in-expires;
+            font-size: Ls.meta;
+            font-weight: Midnight.regular;
+            color: LocalSendBridge.in-expiring ? Midnight.warn : Midnight.ink2;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
 }

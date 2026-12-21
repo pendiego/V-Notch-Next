@@ -43,8 +43,10 @@ pub(super) struct View {
     /// 0..1 while receiving.
     pub progress: f32,
     pub percent: String,
-    /// The share of the answer time left, 1 down to 0, while asking.
-    pub countdown: f32,
+    /// "Expires in 1:42" while asking.
+    pub expires: String,
+    /// Asking with 15 seconds or less left.
+    pub expiring: bool,
     pub can_open: bool,
     pub can_show: bool,
     pub can_copy: bool,
@@ -104,12 +106,18 @@ fn offer_lines(offer: &Offer) -> (String, String, Vec<String>) {
     }
 }
 
-fn countdown(started: Instant, until: Instant, now: Instant) -> f32 {
-    let total = until.saturating_duration_since(started).as_secs_f32();
-    if total <= 0.0 {
-        return 0.0;
-    }
-    (until.saturating_duration_since(now).as_secs_f32() / total).clamp(0.0, 1.0)
+/// How long before the time left is shown as running out.
+const EXPIRING_SECS: u64 = 15;
+
+/// Whole seconds until `until`, rounded up so the text never reads 0:00 while the offer can still be answered.
+fn seconds_left(until: Instant, now: Instant) -> u64 {
+    let left = until.saturating_duration_since(now);
+    left.as_secs() + u64::from(left.subsec_nanos() > 0)
+}
+
+/// `secs` as `m:ss`.
+fn clock(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
 }
 
 /// Whether the Open button may start `path`: only by its last extension, and only from [`OPENED`].
@@ -189,10 +197,14 @@ pub(super) fn view(incoming: Option<&Incoming>, now: Instant) -> View {
         return View::default();
     };
     match &inc.state {
-        IncomingState::Asking { until } => View {
-            countdown: countdown(inc.started, *until, now),
-            ..offer_view(inc, ASKING, "localsend.inAsking")
-        },
+        IncomingState::Asking { until } => {
+            let secs = seconds_left(*until, now);
+            View {
+                expires: i18n::tr("localsend.inExpires").replace("{0}", &clock(secs)),
+                expiring: secs <= EXPIRING_SECS,
+                ..offer_view(inc, ASKING, "localsend.inAsking")
+            }
+        }
         IncomingState::Receiving { percent, done } => receiving_view(inc, *percent, *done),
         IncomingState::Done(saved) => saved_view(inc, saved),
         IncomingState::Failed(key) => View {
@@ -317,16 +329,6 @@ mod tests {
         assert_eq!(format_size(2048), "2 KB");
         assert_eq!(format_size(3 * 1024 * 1024 + 200 * 1024), "3.2 MB");
         assert_eq!(format_size(5 * 1024 * 1024 * 1024), "5.0 GB");
-    }
-
-    #[test]
-    fn the_countdown_runs_from_full_to_empty_and_never_leaves_that_range() {
-        let start = Instant::now();
-        let until = start + Duration::from_secs(120);
-        assert!((countdown(start, until, start) - 1.0).abs() < 1e-6);
-        assert!((countdown(start, until, start + Duration::from_secs(30)) - 0.75).abs() < 1e-3);
-        assert_eq!(countdown(start, until, until + Duration::from_secs(5)), 0.0);
-        assert_eq!(countdown(start, start, start), 0.0);
     }
 
     #[test]
