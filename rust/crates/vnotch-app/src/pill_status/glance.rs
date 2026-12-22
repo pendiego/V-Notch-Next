@@ -9,8 +9,9 @@ use crate::i18n;
 use crate::icons::Viewbox;
 use crate::theme;
 use crate::widgets::canvas::Canvas;
+use crate::widgets::idle_pill;
 use crate::widgets::pill_layout::{
-    GAP_DIP, SECONDARY_DIP, clock_chars, font_dip, left_edge, mid_y, room_before_clock,
+    GAP_DIP, INSET_DIP, SECONDARY_DIP, font_dip, left_edge, mid_y,
 };
 
 /// Side of the icon glyph, in DIPs.
@@ -38,6 +39,28 @@ pub fn label(chip: &Chip) -> String {
     }
 }
 
+/// Reach of `chip` from the pill's left end, inset included, in DIPs; 0 when the chip draws nothing.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub fn reach(cx: &dyn Canvas, chip: &Chip) -> Result<f32> {
+    if matches!(chip, Chip::Download(_)) {
+        return Ok(0.0);
+    }
+    let s = cx.scale();
+    let text = label(chip);
+    let size = font_dip(SECONDARY_DIP) * s;
+    let block = FitText {
+        text: &text,
+        size,
+        line_height: size * 1.3,
+        weight: Weight::Bold,
+        color: INK,
+        centered: false,
+    };
+    Ok(INSET_DIP + ICON_DIP + GAP_DIP + cx.text_width(&block)? / s)
+}
+
 /// Draws `chip` inside the folded pill `area` (window pixels); the label is trimmed so it stops short of the clock.
 ///
 /// # Errors
@@ -63,8 +86,8 @@ pub fn draw(cx: &dyn Canvas, area: RectF, chip: &Chip) -> Result<()> {
         centered: false,
     };
     let x = glyph_x + (ICON_DIP / 2.0 + GAP_DIP) * s;
-    let cfg = crate::settings_ui::live::current();
-    let room = room_before_clock(area, s, x, clock_chars(&cfg));
+    let clock = idle_pill::clock_width(cx)?;
+    let room = idle_pill::clearance_before(area, s, x, clock).max(0.0);
     let options = TextOptions {
         anchor: Anchor::Left,
         italic: false,

@@ -29,6 +29,7 @@ static MUTED: AtomicBool = AtomicBool::new(false);
 const MIC_X: f32 = 24.0;
 const TEXT_X: f32 = 44.0;
 const DISC_RADIUS: f32 = 11.0;
+const RIGHT_INSET: f32 = MIC_X - DISC_RADIUS;
 const HIT_RADIUS: f32 = 12.0;
 const STROKE: f32 = 1.14;
 
@@ -131,6 +132,29 @@ fn format_elapsed(ms: i64) -> String {
     }
 }
 
+/// Width of the folded pill for the meeting glance: the mic disc, the call time and symmetric insets, capped at
+/// the room the time has at the resting width.
+///
+/// # Errors
+/// Returns the failing text measurement.
+#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
+pub fn width(cx: &dyn Canvas) -> Result<f32> {
+    if !active() {
+        return Ok(0.0);
+    }
+    let today = PillContent::Meeting.width_dip() as f32;
+    let elapsed = format_elapsed(elapsed_ms());
+    let stable = super::pill_layout::stable(&elapsed);
+    let size = super::pill_layout::font_dip(super::pill_layout::PRIMARY_DIP);
+    let block = FitText {
+        weight: Weight::PillText,
+        ..text(&stable, size, theme::ink(), cx)
+    };
+    let text_w = cx.text_width(&block)? / cx.scale();
+    let room = today - TEXT_X - RIGHT_INSET;
+    Ok(TEXT_X + text_w.min(room) + RIGHT_INSET)
+}
+
 /// Draws the meeting glance over the whole collapsed notch `area`: a mic disc (crossed when muted) and the call time.
 ///
 /// # Errors
@@ -183,7 +207,7 @@ pub fn draw_meeting_glance(cx: &dyn Canvas, area: RectF, _still: bool) -> Result
         weight: Weight::PillText,
         ..text(&elapsed, size, ink, cx)
     };
-    let max_room = width - TEXT_X - 12.70;
+    let max_room = width - TEXT_X - RIGHT_INSET;
     if cx.text_width(&block).is_ok_and(|w| w / scale <= max_room) {
         cx.text_anchored(&block, at((TEXT_X, mid)), Anchor::Left)?;
     } else {

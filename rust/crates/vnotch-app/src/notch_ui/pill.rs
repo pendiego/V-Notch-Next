@@ -41,6 +41,8 @@ use crate::widgets::notch_chrome::{
 };
 use crate::widgets::pill_look::PillLook;
 use crate::widgets::pill_readout::{self, PillReadout};
+use crate::widgets::pill_layout::{INSET_DIP, hug_width};
+use crate::widgets::weather_glance::Weather;
 use crate::widgets::pill_width::PillContent;
 use crate::widgets::sensors::Sensors;
 use crate::widgets::{
@@ -64,6 +66,8 @@ fn timer_text() -> Option<String> {
         .clone()
 }
 
+/// Narrowest resting pill: a lone clock still reads as a notch.
+const MIN_PILL_WIDTH: f64 = 120.0;
 /// How often the pill polls its feeds while it rests folded.
 const POLL: Duration = Duration::from_millis(250);
 
@@ -295,8 +299,16 @@ fn takeover_choice(
 }
 
 fn card_area_for_privacy_dot(area: RectF, dot_dip: f32, scale: f32, compact: bool) -> RectF {
+    RectF {
+        right: area.right - privacy_dot_extra_dip(dot_dip, compact) * scale,
+        ..area
+    }
+}
+
+/// How much of the pill's right end a glance card gives up to the privacy dot.
+fn privacy_dot_extra_dip(dot_dip: f32, compact: bool) -> f32 {
     if dot_dip <= 0.0 {
-        return area;
+        return 0.0;
     }
     let shift = if compact {
         privacy_dot::MUSIC_RIGHT_SHIFT
@@ -304,11 +316,7 @@ fn card_area_for_privacy_dot(area: RectF, dot_dip: f32, scale: f32, compact: boo
         0.0
     };
     let painter_inset = crate::widgets::pill_layout::INSET_DIP;
-    let extra = privacy_dot::margin_reserved_dip(dot_dip) - painter_inset + shift;
-    RectF {
-        right: area.right - extra * scale,
-        ..area
-    }
+    privacy_dot::margin_reserved_dip(dot_dip) - painter_inset + shift
 }
 
 impl PillModel {
@@ -556,23 +564,79 @@ impl PillModel {
         }
     }
 
-    /// The width the folded pill heads to, in DIPs (`Shell::pill_target_width`).
+    /// The width the folded pill heads to, in DIPs (`Shell::pill_target_width`): what its content needs, moved by
+    /// the Width setting.
     pub(crate) fn target_width(&self, cfg: &NotchSettings) -> f64 {
         let content = self.content();
-        let mut base = if content == PillContent::Idle && !cfg.pill_show_weather {
-            120.0
-        } else {
-            content.width_dip()
+        let base = match self.hugged_width(content) {
+            Ok(width) if width > 0.0 => f64::from(width).max(MIN_PILL_WIDTH),
+            Ok(_) => content.width_dip(),
+            Err(e) => {
+                crate::log::error("PILL", &format!("pill width failed: {e}"));
+                content.width_dip()
+            }
         };
-        if content == PillContent::Pet {
-            base += 2.0 * f64::from(pill_pet::clock_shift_dip(cfg));
-        }
         let (setting, default) = if cfg.enable_dynamic_island_mode {
             (cfg.dynamic_island_width, ISLAND_DEFAULT_SETTING_WIDTH)
         } else {
             (cfg.width, DEFAULT_PILL_SETTING_WIDTH)
         };
         pill_width_for_setting(base, f64::from(setting), default, content.shrink_floor())
+    }
+
+    /// The content's own width in DIPs; 0 when there is nothing to measure.
+    fn hugged_width(&self, content: PillContent) -> Result<f32> {
+        let cx = &PillCx::new(1.0);
+        if let Some(choice) = self.current_takeover() {
+            // The cards [`Self::beside_privacy_dot`] draws are cut short of the dot.
+            let dot = privacy_dot_extra_dip(self.privacy_dot_dip(), self.compact_shown.get());
+            let beside = |width: f32| if width > 0.0 { width + dot } else { 0.0 };
+            return match choice {
+                Takeover::Voice => recording_glance::width(cx),
+                Takeover::Bluetooth => self.bluetooth.borrow().width(cx),
+                Takeover::Sensors => self.sensors.glance_width(cx),
+                Takeover::Meeting => meeting_glance::width(cx).map(beside),
+                Takeover::Agents(glance) => agents_glance::width(cx, &glance).map(beside),
+                Takeover::Readout => {
+                    let time = LocalTime::now();
+                    let feed = self.readout_feed(&time);
+                    pill_readout::row_width(cx, content, &feed, self.privacy_dot_dip())
+                }
+                Takeover::Send(send) => send_glance::width(cx, &send).map(beside),
+                // The progress bar stretches: there is no content width to hug.
+                Takeover::Download(_) => Ok(0.0),
+            };
+        }
+        let privacy = self.sensors.privacy_state();
+        if self.compact_shown.get() {
+            let weather = self.weather();
+            let (left, mut right) = music_pill::reach();
+            if let Some(state) = privacy.as_ref() {
+                let dot = privacy_dot::edge_reach_dip(state);
+                if dot > 0.0 {
+                    right = right.max(dot + privacy_dot::MUSIC_RIGHT_SHIFT);
+                }
+            }
+            let clock = music_pill::clock_row_width(cx, &weather)?;
+            return Ok(hug_width(clock, left, right));
+        }
+        if content == PillContent::Pet {
+            return pill_pet::width(cx, self.weather_on());
+        }
+        let weather = self.weather();
+        let centre = if self.charge_row().is_some() {
+            idle_pill::charging_width(cx, &weather)? - 2.0 * INSET_DIP
+        } else {
+            music_pill::clock_row_width(cx, &weather)?
+        };
+        let chip = self.status.first_reach(cx)?;
+        let mut left = chip;
+        let shelf = self.shelf_count();
+        if shelf > 0 {
+            left = left.max(crate::pill_status::shelf_reach(cx, shelf, chip > 0.0)?);
+        }
+        let right = privacy.as_ref().map_or(0.0, privacy_dot::edge_reach_dip);
+        Ok(hug_width(centre, left, right))
     }
 
     /// The outline the pill is drawn with while folded and uncovered.
@@ -772,21 +836,17 @@ impl PillModel {
         if self.takeover(scene)? {
             return Ok(());
         }
-        let weather_on = self.weather_on();
         let pet = self.content() == PillContent::Pet;
+        let pet_weather = pet && self.weather_on();
         if self.content() == PillContent::Garland {
             pill_garland::draw(cx, area, now)?;
         }
-        let temp_left = if weather_on {
-            if pet {
-                pill_pet::temp_left(cx, area, self.sensors.pill_forecast().as_ref())?
-            } else {
-                self.sensors.weather_temp_left(cx, area)?
-            }
+        let weather_left = if pet_weather {
+            pill_pet::temp_left(cx, area, self.sensors.pill_forecast().as_ref())?
         } else {
             None
         };
-        self.privacy_dot(scene, temp_left)?;
+        self.privacy_dot(scene, weather_left)?;
         let charge = self.charge_row();
         *thumb = self.compact(scene)?;
         if pet {
@@ -796,21 +856,21 @@ impl PillModel {
             self.draw_clock(scene, charge.as_ref())?;
         }
         self.pill_line(scene)?;
-        if !self.compact_shown.get() && !self.status.draw_first(cx, area)? && weather_on {
-            if pet {
-                pill_pet::draw_weather(
-                    cx,
-                    area,
-                    self.sensors.pill_forecast().as_ref(),
-                    self.sensors.pill_weather_loading(),
-                )?;
-            } else {
-                self.sensors.draw_weather_glance(cx, area)?;
-            }
+        if !self.compact_shown.get() && !self.status.draw_first(cx, area)? && pet_weather {
+            pill_pet::draw_weather(
+                cx,
+                area,
+                self.sensors.pill_forecast().as_ref(),
+                self.sensors.pill_weather_loading(),
+            )?;
         }
         match self.shelf_count() {
             0 => Ok(()),
-            count => crate::pill_status::draw_shelf(cx, area, count),
+            count => {
+                let beside_chip = self.status.first_reach(cx)? > 0.0;
+                let centre = music_pill::clock_row_width(cx, &self.weather())?;
+                crate::pill_status::draw_shelf(cx, area, count, beside_chip, centre)
+            }
         }
     }
 
@@ -844,22 +904,7 @@ impl PillModel {
     /// one did.
     fn takeover(&self, scene: &Scene<'_>) -> Result<bool> {
         let (cx, area) = (scene.cx, scene.area);
-        let content = self.content();
-        let Some(choice) = takeover_choice(
-            recording_glance::active(),
-            self.bluetooth.borrow().is_visible(),
-            self.sensors.glance_visible(),
-            content == PillContent::Meeting,
-            matches!(
-                content,
-                PillContent::Timer | PillContent::Sensors | PillContent::Ai
-            ),
-            crate::agents::glance::current(),
-            (content == PillContent::Send)
-                .then(|| self.send())
-                .flatten(),
-            self.download(),
-        ) else {
+        let Some(choice) = self.current_takeover() else {
             return Ok(false);
         };
         match choice {
@@ -891,11 +936,29 @@ impl PillModel {
         Ok(true)
     }
 
-    fn readout_row(&self, scene: &Scene<'_>) -> Result<()> {
-        let (cx, area) = (scene.cx, scene.area);
+    fn current_takeover(&self) -> Option<Takeover> {
+        let content = self.content();
+        takeover_choice(
+            recording_glance::active(),
+            self.bluetooth.borrow().is_visible(),
+            self.sensors.glance_visible(),
+            content == PillContent::Meeting,
+            matches!(
+                content,
+                PillContent::Timer | PillContent::Sensors | PillContent::Ai
+            ),
+            crate::agents::glance::current(),
+            (content == PillContent::Send)
+                .then(|| self.send())
+                .flatten(),
+            self.download(),
+        )
+    }
+
+    fn readout_feed(&self, time: &LocalTime) -> pill_readout::Feed {
         let cfg = crate::settings_ui::live::current();
         let live = pill_readout::Live {
-            clock: pill_readout::clock_text(scene.time),
+            clock: pill_readout::clock_text(time),
             weather: self
                 .sensors
                 .pill_forecast()
@@ -909,10 +972,15 @@ impl PillModel {
             ),
             ring_percent: cfg.pill_ai_percent,
         };
-        let feed = self.readout.feed(live);
+        self.readout.feed(live)
+    }
+
+    fn readout_row(&self, scene: &Scene<'_>) -> Result<()> {
+        let (cx, area) = (scene.cx, scene.area);
+        let feed = self.readout_feed(scene.time);
         let dot_dip = self.privacy_dot_dip();
-        let temp_left = pill_readout::draw(cx, (area, dot_dip), self.content(), &feed)?;
-        self.privacy_dot(scene, temp_left)?;
+        let weather_left = pill_readout::draw(cx, (area, dot_dip), self.content(), &feed)?;
+        self.privacy_dot(scene, weather_left)?;
         self.pill_line(scene)
     }
 
@@ -923,8 +991,8 @@ impl PillModel {
             .map_or(0.0, privacy_dot::reserved_dip)
     }
 
-    /// The privacy dot, faded by the greeting (`Shell::draw_privacy_dot`); left of the temperature at `temp_left`.
-    fn privacy_dot(&self, scene: &Scene<'_>, temp_left: Option<f32>) -> Result<()> {
+    /// The privacy dot, faded by the greeting (`Shell::draw_privacy_dot`); left of the weather at `weather_left`.
+    fn privacy_dot(&self, scene: &Scene<'_>, weather_left: Option<f32>) -> Result<()> {
         let alpha = scene.input.privacy_alpha;
         if alpha <= 0.0 {
             return Ok(());
@@ -934,22 +1002,29 @@ impl PillModel {
         if self.compact_shown.get() {
             area.right -= privacy_dot::MUSIC_RIGHT_SHIFT * scene.cx.scale();
         }
-        self.sensors.draw_collapsed(&faded, area, temp_left)
+        self.sensors.draw_collapsed(&faded, area, weather_left)
+    }
+
+    /// The weather beside the pill's clock: hidden when the setting is off or a status chip shows.
+    fn weather(&self) -> Weather {
+        if crate::settings_ui::live::current().pill_show_weather && self.status.chips().is_empty() {
+            self.sensors.pill_weather()
+        } else {
+            Weather::Hidden
+        }
     }
 
     fn draw_clock(&self, scene: &Scene<'_>, charge: Option<&idle_pill::Charge>) -> Result<()> {
         let (cx, area) = (scene.cx, scene.area);
         let text = pill_readout::clock_text(scene.time);
-        if !self.music_clock() {
-            return idle_pill::draw_clock(cx, area, &text, charge);
+        let weather = self.weather();
+        if let Some(charge) = charge {
+            return idle_pill::draw_charging(cx, area, &text, charge, &weather);
         }
-        let cfg = crate::settings_ui::live::current();
-        let weather = if cfg.pill_show_weather && self.status.chips().is_empty() {
-            self.sensors.music_weather()
-        } else {
-            music_pill::Weather::Hidden
-        };
-        music_pill::draw_clock_row(cx, area, &text, &weather)
+        if self.music_clock() || !matches!(weather, Weather::Hidden) {
+            return music_pill::draw_clock_row(cx, area, &text, &weather);
+        }
+        idle_pill::draw_clock(cx, area, &text)
     }
 
     /// The thin line inside the pill's bottom edge, which carries the music ripple and its tint.

@@ -14,6 +14,7 @@ mod vpn;
 
 pub use card::draw as draw_download;
 pub use shelf_chip::draw as draw_shelf;
+pub use shelf_chip::reach as shelf_reach;
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -199,6 +200,22 @@ impl PillStatus {
     #[must_use]
     pub fn shelf(&self) -> &Arc<Shelf> {
         &self.shelf
+    }
+
+    /// Reach of the chip [`draw_first`](Self::draw_first) would draw from the pill's left end, inset included, in
+    /// DIPs; 0 when no chip is showing.
+    ///
+    /// # Errors
+    /// Returns the failing `DirectWrite` call.
+    pub fn first_reach(
+        &self,
+        cx: &dyn crate::widgets::canvas::Canvas,
+    ) -> Result<f32> {
+        let chips = self.chips();
+        let Some(chip) = chips.iter().find(|c| !matches!(c, Chip::Download(_))) else {
+            return Ok(0.0);
+        };
+        glance::reach(cx, chip)
     }
 
     /// Draws the first chip that is not a download in the folded pill `area`, which takes the place of the weather

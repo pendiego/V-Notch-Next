@@ -1,4 +1,5 @@
-//! The folded pill's weather: a condition glyph at the left end and the temperature at the right (Island's idle pill).
+//! The folded pill's weather: a condition glyph and the temperature, drawn as one pair beside the clock or at the
+//! end of a readout row. The pet pill places the two on their own.
 
 use super::canvas::shim::RectF;
 use super::canvas::shim::Result;
@@ -6,19 +7,89 @@ use vnotch_core::power::weather::WeatherForecast;
 
 use super::canvas::{Canvas, Faded};
 use super::pill_layout::right_edge;
-use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y};
+use super::pill_layout::{PRIMARY_DIP, figure_mid_y, left_edge, mid_y, stable};
 use crate::draw::{Anchor, Color};
 use crate::icons::Viewbox;
 
 /// Side of the glyph in DIPs.
 pub(crate) const GLYPH_DIP: f32 = 18.0;
+/// Space between the weather glyph and the temperature, in DIPs.
+pub(crate) const GLYPH_TEMP_GAP_DIP: f32 = 5.0;
+/// Space between a state's subject and the weather pair, in DIPs: the readout rows' gap after the clock, so the
+/// subject sits as far from both.
+pub(crate) const LEAD_GAP_DIP: f32 = 14.4;
+
+/// The weather the folded pill shows.
+pub(crate) enum Weather {
+    Hidden,
+    Loading,
+    Ready(WeatherForecast),
+}
+
+/// Width of the glyph and temperature pair in DIPs, with its digits widened.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub(crate) fn pair_width(cx: &dyn Canvas, weather: &Weather) -> Result<f32> {
+    let temp = match weather {
+        Weather::Hidden => return Ok(0.0),
+        Weather::Loading => SKELETON_TEMP_DIP.0,
+        Weather::Ready(forecast) => temperature_width(cx, forecast)?,
+    };
+    Ok(GLYPH_DIP + GLYPH_TEMP_GAP_DIP + temp)
+}
+
+/// Width of the glyph and temperature pair as drawn, in window pixels.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub(crate) fn pair_extent(cx: &dyn Canvas, weather: &Weather) -> Result<f32> {
+    let s = cx.scale();
+    let temp = match weather {
+        Weather::Hidden => return Ok(0.0),
+        Weather::Loading => SKELETON_TEMP_DIP.0 * s,
+        Weather::Ready(forecast) => temp_width(cx, forecast)?,
+    };
+    Ok((GLYPH_DIP + GLYPH_TEMP_GAP_DIP) * s + temp)
+}
+
+/// `area` moved horizontally by `dx` pixels.
+#[must_use]
+const fn shift_x(area: RectF, dx: f32) -> RectF {
+    RectF {
+        left: area.left + dx,
+        right: area.right + dx,
+        ..area
+    }
+}
+
+/// Draws the glyph and temperature pair with its left edge at pixel `x`, on the line of the pill `area`.
+///
+/// # Errors
+/// Returns the failing painter call.
+pub(crate) fn draw_pair(cx: &dyn Canvas, area: RectF, x: f32, weather: &Weather) -> Result<()> {
+    let s = cx.scale();
+    let glyph = shift_x(area, x + GLYPH_SHIFT_DIP * s - left_edge(area, s));
+    let x = x + (GLYPH_DIP + GLYPH_TEMP_GAP_DIP) * s;
+    match weather {
+        Weather::Hidden => Ok(()),
+        Weather::Loading => {
+            draw_glyph_skeleton(cx, glyph)?;
+            draw_temp_skeleton(cx, shift_x(area, x - skeleton_temp_left(area, s)))
+        }
+        Weather::Ready(forecast) => {
+            draw_glyph(cx, glyph, forecast)?;
+            let temp = shift_x(area, x - temp_left(cx, area, forecast)?);
+            draw_temp(cx, temp, forecast)
+        }
+    }
+}
+
 const CLOUD: &str = "M160 40a88.09 88.09 0 0 0-78.71 48.67A64 64 0 1 0 72 216h88a88 88 0 0 0 0-176m0 160H72a48 48 0 0 1 0-96c1.1 0 2.2 0 3.29.11A88 88 0 0 0 72 128a8 8 0 0 0 16 0a72 72 0 1 1 72 72";
 /// How far the glyph sits left of the pill's content edge, in DIPs: matches Island's glyph inset.
 pub(crate) const GLYPH_SHIFT_DIP: f32 = 1.1;
 /// How far the temperature sits right of the content edge, in DIPs: the reference sets the figure a touch further out.
-const TEMP_SHIFT_DIP: f32 = 1.0;
-/// How far the glyph sits below the centre line, in DIPs: its ink centre on the digits' centre beside it.
-const GLYPH_DROP_DIP: f32 = 0.75;
+pub(crate) const TEMP_SHIFT_DIP: f32 = 1.0;
 const MOON: &str = "M233.54 142.23a8 8 0 0 0-8-2a88.08 88.08 0 0 1-109.8-109.8a8 8 0 0 0-10-10a104.84 104.84 0 0 0-52.91 37A104 104 0 0 0 136 224a103.1 103.1 0 0 0 62.52-20.88a104.84 104.84 0 0 0 37-52.91a8 8 0 0 0-1.98-7.98m-44.64 48.11A88 88 0 0 1 65.66 67.11a89 89 0 0 1 31.4-26A106 106 0 0 0 96 56a104.11 104.11 0 0 0 104 104a106 106 0 0 0 14.92-1.06a89 89 0 0 1-26.02 31.4";
 fn cloud_ink() -> Color {
     crate::theme::ink()
@@ -60,8 +131,7 @@ pub(crate) fn draw_glyph(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecas
         canvas: (128.0 * 2.0, 128.0 * 2.0),
         dest: (
             left,
-            mid_y(area) - size / 2.0 + (128.0 - glyph_center(sky)) / 256.0 * size
-                + GLYPH_DROP_DIP * s,
+            mid_y(area) - size / 2.0 + (128.0 - glyph_center(sky)) / 256.0 * size,
             size,
             size,
         ),
@@ -120,6 +190,16 @@ pub(crate) fn temp_width(cx: &dyn Canvas, forecast: &WeatherForecast) -> Result<
     ))
 }
 
+/// Width of the temperature of `forecast` in DIPs, with its digits widened.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub(crate) fn temperature_width(cx: &dyn Canvas, forecast: &WeatherForecast) -> Result<f32> {
+    let label = stable(&temp_label(forecast));
+    let block = super::idle_pill::figure(&label, PRIMARY_DIP, crate::theme::ink(), cx);
+    Ok(cx.text_width(&block)? / cx.scale())
+}
+
 /// Left edge of the temperature text of `forecast` in window pixels, so other content can stay clear of it.
 ///
 /// # Errors
@@ -139,7 +219,7 @@ pub(crate) fn draw_temp(cx: &dyn Canvas, area: RectF, forecast: &WeatherForecast
         &block,
         (
             right_edge(area, cx.scale()) + TEMP_SHIFT_DIP * cx.scale(),
-            mid_y(area),
+            figure_mid_y(area, cx.scale()),
         ),
         Anchor::Right,
     )
@@ -170,7 +250,7 @@ pub(crate) fn draw_glyph_skeleton(cx: &dyn Canvas, area: RectF) -> Result<()> {
     let size = GLYPH_DIP * s;
     let center = (
         left_edge(area, s) - GLYPH_SHIFT_DIP * s + size / 2.0,
-        mid_y(area) + GLYPH_DROP_DIP * s,
+        mid_y(area),
     );
     Faded::new(cx, skeleton_pulse()).circle(center, size * 0.36, skeleton_ink())
 }

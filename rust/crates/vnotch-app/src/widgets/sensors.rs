@@ -223,6 +223,10 @@ impl Sensors {
         self.glance.is_visible()
     }
 
+    pub fn glance_width(&self, cx: &dyn Canvas) -> Result<f32> {
+        self.glance.width(cx)
+    }
+
     /// Draws the charging glance in the collapsed notch `area`.
     ///
     /// # Errors
@@ -307,55 +311,8 @@ impl Sensors {
             .map(|d| d.percentage)
     }
 
-    /// Left edge of the folded pill's temperature, in window pixels, when the weather glance shows it.
-    ///
-    /// # Errors
-    /// Returns the failing `DirectWrite` call.
-    pub fn weather_temp_left(&self, cx: &dyn Canvas, area: RectF) -> Result<Option<f32>> {
-        let Some(forecast) = self.pill_forecast() else {
-            return Ok(None);
-        };
-        let left = super::weather_glance::temp_left(cx, area, &forecast)?;
-        Ok(Some(left))
-    }
-
-    /// Draws the folded pill's weather: the glyph at the left end and the temperature at the right. A part is left
-    /// out when it would touch the centred clock. Returns whether the weather is loaded.
-    ///
-    /// # Errors
-    /// Returns the failing painter call.
-    pub fn draw_weather_glance(&self, cx: &dyn Canvas, area: RectF) -> Result<bool> {
-        let loading = self.pill_weather_loading();
-        let forecast = self.pill_forecast();
-        if forecast.is_none() && !loading {
-            return Ok(false);
-        }
-        let cfg = crate::settings_ui::live::current();
-        let chars = super::pill_layout::clock_chars(&cfg);
-        let s = cx.scale();
-        let glyph_end =
-            super::pill_layout::left_edge(area, s) + super::weather_glance::GLYPH_DIP * s;
-        if super::pill_layout::room_before_clock(area, s, glyph_end, chars) > 0.0 {
-            match &forecast {
-                Some(f) => super::weather_glance::draw_glyph(cx, area, f)?,
-                None => super::weather_glance::draw_glyph_skeleton(cx, area)?,
-            }
-        }
-        let temp_left = match &forecast {
-            Some(f) => super::weather_glance::temp_left(cx, area, f)?,
-            None => super::weather_glance::skeleton_temp_left(area, s),
-        };
-        if super::pill_layout::room_after_clock(area, s, temp_left, chars) > 0.0 {
-            match &forecast {
-                Some(f) => super::weather_glance::draw_temp(cx, area, f)?,
-                None => super::weather_glance::draw_temp_skeleton(cx, area)?,
-            }
-        }
-        Ok(true)
-    }
-
-    pub(crate) fn music_weather(&self) -> super::music_pill::Weather {
-        use super::music_pill::Weather;
+    pub(crate) fn pill_weather(&self) -> super::weather_glance::Weather {
+        use super::weather_glance::Weather;
         match self.pill_forecast() {
             Some(forecast) => Weather::Ready(forecast),
             None if self.pill_weather_loading() => Weather::Loading,

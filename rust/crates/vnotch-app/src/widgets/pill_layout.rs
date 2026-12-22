@@ -27,6 +27,29 @@ pub fn font_dip(dip: f32) -> f32 {
     scale_dip(dip, crate::theme::look().text_scale)
 }
 
+/// Keeps a part that exactly fills its side from being dropped by the painters' fit checks over float rounding.
+const FIT_SLACK_DIP: f32 = 0.5;
+
+/// The pill width that keeps the clock centred and hugs the longer side. `clock` is the centre content's width;
+/// `left` and `right` are each side's reach from its pill end, inset included, or 0 for an empty side. All in DIPs.
+#[must_use]
+pub fn hug_width(clock: f32, left: f32, right: f32) -> f32 {
+    let side = left.max(right);
+    if side <= 0.0 {
+        clock + 2.0 * INSET_DIP
+    } else {
+        clock + 2.0 * (side + CLOCK_GAP_DIP + FIT_SLACK_DIP)
+    }
+}
+
+/// `text` with every digit as `8`, so a width measured from it holds while the digit count does.
+#[must_use]
+pub fn stable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_ascii_digit() { '8' } else { c })
+        .collect()
+}
+
 /// X of the pill's left content edge, in window pixels.
 #[must_use]
 pub fn left_edge(area: RectF, scale: f32) -> f32 {
@@ -45,24 +68,16 @@ pub fn mid_y(area: RectF) -> f32 {
     f32::midpoint(area.top, area.bottom)
 }
 
+/// Y to anchor a figure's line box at so its digits' ink, 0.75 DIP low in the box, centres on the pill.
+#[must_use]
+pub fn figure_mid_y(area: RectF, scale: f32) -> f32 {
+    mid_y(area) - 0.75 * scale
+}
+
 /// Number of characters the idle clock draws for these settings (`19:13`, plus seconds, plus ` PM`).
 #[must_use]
 pub fn clock_chars(cfg: &NotchSettings) -> usize {
     5 + if cfg.pill_clock_seconds { 3 } else { 0 } + if cfg.pill_clock_24h { 0 } else { 3 }
-}
-
-/// Pixels a label starting at `x` may use before it would touch the clock of `chars` characters.
-#[must_use]
-pub fn room_before_clock(area: RectF, scale: f32, x: f32, chars: usize) -> f32 {
-    let half = chars as f32 * font_dip(CLOCK_CHAR_DIP) / 2.0 + CLOCK_GAP_DIP;
-    (f32::midpoint(area.left, area.right) - half * scale - x).max(0.0)
-}
-
-/// Pixels a label ending at `x` (its left edge) has between the clock of `chars` characters and itself.
-#[must_use]
-pub fn room_after_clock(area: RectF, scale: f32, x: f32, chars: usize) -> f32 {
-    let half = chars as f32 * font_dip(CLOCK_CHAR_DIP) / 2.0 + CLOCK_GAP_DIP;
-    (x - (f32::midpoint(area.left, area.right) + half * scale)).max(0.0)
 }
 
 #[cfg(test)]
@@ -77,18 +92,20 @@ mod tests {
     };
 
     #[test]
+    fn the_pill_hugs_the_longer_side_with_the_clock_centred() {
+        assert!((hug_width(40.0, 0.0, 0.0) - 72.0).abs() < f32::EPSILON);
+        assert!((hug_width(40.0, 30.0, 50.0) - 157.0).abs() < f32::EPSILON);
+        assert!((hug_width(40.0, 30.0, 50.0) - hug_width(40.0, 50.0, 0.0)).abs() < f32::EPSILON);
+        assert_eq!(stable("9:07 · 45%"), "8:88 · 88%");
+    }
+
+    #[test]
     fn both_ends_are_inset_by_the_same_amount() {
         let s = 1.25;
         assert!(
             (left_edge(AREA, s) - AREA.left - (AREA.right - right_edge(AREA, s))).abs()
                 < f32::EPSILON
         );
-    }
-
-    #[test]
-    fn the_room_after_the_clock_is_zero_when_the_label_touches_it() {
-        assert!(room_after_clock(AREA, 1.0, 250.0, 5).abs() < f32::EPSILON);
-        assert!(room_after_clock(AREA, 1.0, 380.0, 5) > 0.0);
     }
 
     #[test]
@@ -103,12 +120,5 @@ mod tests {
         assert_eq!(clock_chars(&cfg), 8);
         cfg.pill_clock_24h = false;
         assert_eq!(clock_chars(&cfg), 11);
-    }
-
-    #[test]
-    fn the_room_before_the_clock_shrinks_with_the_clock_and_never_goes_negative() {
-        let x = left_edge(AREA, 1.0) + 30.0;
-        assert!(room_before_clock(AREA, 1.0, x, 5) > room_before_clock(AREA, 1.0, x, 11));
-        assert!(room_before_clock(AREA, 1.0, 10_000.0, 5).abs() < f32::EPSILON);
     }
 }

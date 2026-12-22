@@ -124,14 +124,47 @@ pub fn click_stop(x: f32, y: f32, size: (f32, f32)) -> bool {
 /// # Errors
 /// Returns the failing painter call.
 pub fn draw_voice_glance(cx: &dyn Canvas, area: RectF, still: bool) -> Result<()> {
-    let live = if debug_samples::pill_sample().is_some() {
-        sample_voice()
-    } else if let Some(live) = speech::live() {
-        live
-    } else {
+    let Some(live) = current_live() else {
         return Ok(());
     };
     draw_voice(&Frame::new(cx, area), &live, still)
+}
+
+/// The dictation the pill shows, else `None`.
+fn current_live() -> Option<Live> {
+    if debug_samples::pill_sample().is_some() {
+        Some(sample_voice())
+    } else {
+        speech::live()
+    }
+}
+
+/// Width of the folded pill for the voice glance. A live or finished transcript keeps the resting width so its tail
+/// does not jump every word; the elapsed-time form hugs its text.
+///
+/// # Errors
+/// Returns the failing text measurement.
+#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
+pub fn width(cx: &dyn Canvas) -> Result<f32> {
+    let Some(live) = current_live() else {
+        return Ok(0.0);
+    };
+    let today = PillContent::Voice.width_dip() as f32;
+    if live.phase == LivePhase::Done || !live.partial.is_empty() {
+        return Ok(today);
+    }
+    let words = if live.phase == LivePhase::Transcribing {
+        i18n::tr("speech.transcribing")
+    } else {
+        super::pill_layout::stable(&audio_common::format_elapsed(live.elapsed))
+    };
+    let block = FitText {
+        weight: Weight::PillText,
+        ..text(&words, font_dip(PRIMARY_DIP), theme::ink(), cx)
+    };
+    let text_w = cx.text_width(&block)? / cx.scale();
+    let room = today - (VOICE_TIME_LEFT + TEXT_GAP + CROSS_DISC_RADIUS + CROSS_RIGHT_INSET);
+    Ok(VOICE_TIME_LEFT + text_w.min(room) + TEXT_GAP + CROSS_DISC_RADIUS + CROSS_RIGHT_INSET)
 }
 
 /// A point in DIPs from the pill's top left.

@@ -9,7 +9,7 @@ use vnotch_core::power::battery::BatterySnapshot;
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::{Canvas, Faded, text};
-use super::pill_layout::font_dip;
+use super::pill_layout::{INSET_DIP, font_dip};
 use crate::draw::{Anchor, Color};
 use crate::easing::Ease;
 use crate::i18n;
@@ -23,9 +23,7 @@ const ICON_DELAY_MS: f64 = 150.0;
 const ICON_SCALE_MS: f64 = 400.0;
 const SLIDE_IN_DIP: f32 = 6.0;
 const SLIDE_OUT_DIP: f32 = -4.0;
-/// `ChargingNotification` margins and the status row's lift (`Margin="14,0,10,0"` and `0,0,0,4`).
-const MARGIN_LEFT: f32 = 14.0;
-const MARGIN_RIGHT: f32 = 10.0;
+/// The status row's lift.
 const LIFT: f32 = 2.0;
 /// The battery glyph: its 22x12 grid, the 20x10 body in it and the terminal.
 const ICON_GRID: f32 = 22.0;
@@ -33,6 +31,11 @@ const BODY: (f32, f32) = (20.0, 10.0);
 const TERMINAL: (f32, f32) = (1.5, 5.0);
 const FONT_DIP: f32 = 11.5;
 const WATT_FONT_DIP: f32 = 10.5;
+/// Gaps between the battery glyph, the power draw, the percentage and the status, in DIPs.
+const ICON_WATTS_GAP: f32 = 6.0;
+const WATTS_PERCENT_GAP: f32 = 5.0;
+const PERCENT_ICON_GAP: f32 = 5.0;
+const PERCENT_STATUS_GAP: f32 = 6.0;
 
 fn green() -> Color {
     theme::ok()
@@ -115,6 +118,39 @@ impl ChargingGlance {
             .is_some_and(|g| now - g.started < SHOWN_MS + EXIT_MS)
     }
 
+    /// Width of the folded pill for the visible charging glance, symmetric insets included.
+    ///
+    /// # Errors
+    /// Returns the failing text measurement.
+    #[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
+    pub fn width(&self, cx: &dyn Canvas) -> Result<f32> {
+        let now = now_ms();
+        let active = self.active.borrow();
+        let Some(glance) = active
+            .as_ref()
+            .filter(|g| now - g.started < SHOWN_MS + EXIT_MS)
+        else {
+            return Ok(0.0);
+        };
+        let s = cx.scale();
+        let status = i18n::tr(glance.status_key);
+        let status_w = cx.text_width(&text(&status, font_dip(FONT_DIP), theme::ink(), cx))? / s;
+        let percent_w =
+            cx.text_width(&text("100%", font_dip(FONT_DIP), theme::ink(), cx))? / s;
+        let mut content = status_w + PERCENT_STATUS_GAP + percent_w;
+        content += match &glance.watts {
+            Some(watts) => {
+                let stable = super::pill_layout::stable(watts);
+                WATTS_PERCENT_GAP
+                    + cx.text_width(&text(&stable, font_dip(WATT_FONT_DIP), watt_ink(), cx))? / s
+                    + ICON_WATTS_GAP
+            }
+            None => PERCENT_ICON_GAP,
+        };
+        content += ICON_GRID;
+        Ok(2.0 * INSET_DIP + content)
+    }
+
     /// Draws the glance inside the collapsed notch `area` (window pixels).
     ///
     /// # Errors
@@ -136,7 +172,7 @@ impl ChargingGlance {
         let cx: &dyn Canvas = &faded;
         let s = cx.scale();
         let cy = f32::midpoint(area.top, area.bottom) + (dy - LIFT) * s;
-        let icon_left = area.right - (MARGIN_RIGHT + ICON_GRID) * s;
+        let icon_left = area.right - (INSET_DIP + ICON_GRID) * s;
         let scale = icon_scale(glance.started, now_ms);
         draw_icon(cx, glance, (icon_left, cy), scale)?;
         draw_texts(cx, glance, area, (icon_left, cy))
@@ -153,17 +189,17 @@ fn draw_texts(
     let s = cx.scale();
     let mut right = icon_left;
     if let Some(watts) = &glance.watts {
-        right -= 6.0 * s;
+        right -= ICON_WATTS_GAP * s;
         let block = text(watts, font_dip(WATT_FONT_DIP), watt_ink(), cx);
         cx.text_anchored(&block, (right, cy), Anchor::Right)?;
-        right -= cx.text_width(&block)? + 5.0 * s;
+        right -= cx.text_width(&block)? + WATTS_PERCENT_GAP * s;
     } else {
-        right -= 5.0 * s;
+        right -= PERCENT_ICON_GAP * s;
     }
     let block = text(&glance.percent, font_dip(FONT_DIP), theme::ink(), cx);
     cx.text_anchored(&block, (right, cy), Anchor::Right)?;
-    right -= cx.text_width(&block)? + 6.0 * s;
-    let left = area.left + MARGIN_LEFT * s;
+    right -= cx.text_width(&block)? + PERCENT_STATUS_GAP * s;
+    let left = area.left + INSET_DIP * s;
     let status = i18n::tr(glance.status_key);
     let block = text(&status, font_dip(FONT_DIP), theme::ink(), cx);
     let clip = RectF {

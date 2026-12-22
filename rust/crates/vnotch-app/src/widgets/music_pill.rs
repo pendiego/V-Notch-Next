@@ -7,18 +7,15 @@ use crate::widgets::canvas::shim::{RectF, Result};
 use std::f32::consts::TAU;
 use std::sync::{Arc, LazyLock};
 
-use vnotch_core::power::weather::WeatherForecast;
-
 use super::canvas::Canvas;
-use super::pill_layout::{PRIMARY_DIP, left_edge, mid_y};
-use super::weather_glance::{self, GLYPH_DIP, GLYPH_SHIFT_DIP, SKELETON_TEMP_DIP};
+use super::pill_layout::{PRIMARY_DIP, figure_mid_y};
+use super::weather_glance::{self, Weather};
 use crate::draw::{Anchor, Color};
 use crate::media_art::Artwork;
+use crate::visualizer_math::{THUMB_SIZE, compact_placement};
 
 /// Space between the clock and the weather glyph, in DIPs.
 const CLOCK_GLYPH_GAP_DIP: f32 = 10.0;
-/// Space between the weather glyph and the temperature, in DIPs.
-const GLYPH_TEMP_GAP_DIP: f32 = 5.0;
 /// Period of the music ripple on the pill's edge, in milliseconds.
 const RIPPLE_CYCLE_MS: f64 = 700.0;
 /// Ripple phase of the snapshot pose, in radians at the pill's left edge (fitted to Island's sheet: line and sag).
@@ -39,21 +36,25 @@ pub(crate) fn ripple_phase(now_ms: f64) -> f32 {
     (turns * f64::from(TAU)) as f32
 }
 
-/// `area` moved horizontally by `dx` pixels.
-#[must_use]
-const fn shift_x(area: RectF, dx: f32) -> RectF {
-    RectF {
-        left: area.left + dx,
-        right: area.right + dx,
-        ..area
-    }
+/// Width of the music pill's centred clock and weather row, in DIPs, with its digits widened.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub(crate) fn clock_row_width(cx: &dyn Canvas, weather: &Weather) -> Result<f32> {
+    let clock = super::idle_pill::clock_width(cx)?;
+    let gap = if matches!(weather, Weather::Hidden) {
+        0.0
+    } else {
+        CLOCK_GLYPH_GAP_DIP
+    };
+    Ok(clock + gap + weather_glance::pair_width(cx, weather)?)
 }
 
-/// The weather beside the music pill's clock.
-pub(crate) enum Weather {
-    Hidden,
-    Loading,
-    Ready(WeatherForecast),
+/// Reach of the music pill's side content from each pill end, in DIPs: the artwork on the left and the visualizer's
+/// bars on the right.
+pub(crate) fn reach() -> (f32, f32) {
+    let place = compact_placement(0.0);
+    (place.thumb_left + THUMB_SIZE, place.viz_inset)
 }
 
 /// Draws the clock `text` with the weather after it, the row centred on the pill `area`.
@@ -69,32 +70,15 @@ pub(crate) fn draw_clock_row(
     let s = cx.scale();
     let clock = super::idle_pill::figure(text, PRIMARY_DIP, crate::theme::ink(), cx);
     let clock_w = cx.text_width(&clock)?;
-    let temp_w = match weather {
-        Weather::Hidden => None,
-        Weather::Loading => Some(SKELETON_TEMP_DIP.0 * s),
-        Weather::Ready(forecast) => Some(weather_glance::temp_width(cx, forecast)?),
+    let gap = if matches!(weather, Weather::Hidden) {
+        0.0
+    } else {
+        CLOCK_GLYPH_GAP_DIP * s
     };
-    let weather_w = temp_w.map_or(0.0, |w| {
-        (CLOCK_GLYPH_GAP_DIP + GLYPH_DIP + GLYPH_TEMP_GAP_DIP) * s + w
-    });
-    let mut x = f32::midpoint(area.left, area.right) - f32::midpoint(clock_w, weather_w);
-    cx.text_anchored(&clock, (x, mid_y(area)), Anchor::Left)?;
-    x += clock_w + CLOCK_GLYPH_GAP_DIP * s;
-    let glyph = shift_x(area, x + GLYPH_SHIFT_DIP * s - left_edge(area, s));
-    x += (GLYPH_DIP + GLYPH_TEMP_GAP_DIP) * s;
-    match weather {
-        Weather::Hidden => Ok(()),
-        Weather::Loading => {
-            weather_glance::draw_glyph_skeleton(cx, glyph)?;
-            let temp = shift_x(area, x - weather_glance::skeleton_temp_left(area, s));
-            weather_glance::draw_temp_skeleton(cx, temp)
-        }
-        Weather::Ready(forecast) => {
-            weather_glance::draw_glyph(cx, glyph, forecast)?;
-            let temp = shift_x(area, x - weather_glance::temp_left(cx, area, forecast)?);
-            weather_glance::draw_temp(cx, temp, forecast)
-        }
-    }
+    let weather_w = gap + weather_glance::pair_extent(cx, weather)?;
+    let x = f32::midpoint(area.left, area.right) - f32::midpoint(clock_w, weather_w);
+    cx.text_anchored(&clock, (x, figure_mid_y(area, s)), Anchor::Left)?;
+    weather_glance::draw_pair(cx, area, x + clock_w + gap, weather)
 }
 
 /// The sample artwork of the snapshot's Music pill, built once.
