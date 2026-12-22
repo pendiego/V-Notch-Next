@@ -72,7 +72,7 @@ long as at least one remains enabled.
 | **Controls** | Wi-Fi, Bluetooth, dark theme, keep awake and always-on-top tiles, battery, CPU/memory/GPU/network load, external monitor brightness (DDC/CI), and lock, sleep, restart and shut down. |
 | **Battery** | System battery status, plus Bluetooth devices, 2.4 GHz receivers, and cabled HID devices that report a battery level (read natively; see [wireless protocol sources](docs/wireless-protocol-sources.md)). |
 | **Calendar** | Upcoming events from configured iCal feeds (tab off by default). |
-| **LocalSend** | Send the clipboard or files to phones and PCs on your local network running [LocalSend](https://localsend.org). |
+| **LocalSend** | Send the clipboard or files to phones and PCs on your local network running [LocalSend](https://localsend.org), and receive their files and text in the notch (each offer is asked first; optional PIN). |
 | **AI Subscriptions** | Remaining allowance and reset times for your Codex, Claude Code, Antigravity, OpenCode Go, and GitHub Copilot plans (off by default). |
 | **Agents** | Shows which coding-agent CLIs are running (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions are doing, on which project, and which one is active (off by default). |
 

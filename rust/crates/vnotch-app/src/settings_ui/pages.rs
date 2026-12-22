@@ -128,6 +128,34 @@ fn any_capture(s: &NotchSettings) -> bool {
 fn localsend_applied(_: &NotchSettings) -> bool {
     crate::settings_ui::live::baseline().clipboard_localsend
 }
+fn localsend_on(s: &NotchSettings) -> bool {
+    s.clipboard_localsend
+}
+fn localsend_receiving(s: &NotchSettings) -> bool {
+    s.clipboard_localsend && s.localsend_receive
+}
+fn localsend_auto_accepting(s: &NotchSettings) -> bool {
+    localsend_receiving(s) && s.localsend_auto_accept
+}
+fn localsend_custom_dir(s: &NotchSettings) -> bool {
+    !s.localsend_save_dir.is_empty()
+}
+/// The save folder status line: the chosen folder, or `downloads` when none is set.
+fn save_dir_status(dir: &str, downloads: &str, template: &str) -> String {
+    let shown = if dir.is_empty() { downloads } else { dir };
+    crate::i18n::fill(template, &[shown])
+}
+
+fn localsend_dir_status(s: &NotchSettings) -> Option<Notice> {
+    Some(Notice::new(
+        save_dir_status(
+            &s.localsend_save_dir,
+            &tr("settings.trayLocalSend.saveDir.downloads"),
+            &tr("settings.trayLocalSend.saveDir.status"),
+        ),
+        Tone::Muted,
+    ))
+}
 fn ultimate(s: &NotchSettings) -> bool {
     glass::is_glass(s) && s.liquid_glass.use_ultimate_gpu
 }
@@ -774,6 +802,52 @@ const FILE_TRAY: &[Row] = &[
     Row::note("settings.trayLocalSend.applied")
         .shown(localsend_applied)
         .child(),
+    Row::toggle("settings.trayLocalSend.receive", |s| {
+        &mut s.localsend_receive
+    })
+    .when(localsend_on)
+    .why_off("settings.why.localsend")
+    .child(),
+    Row::toggle("settings.trayLocalSend.autoAccept", |s| {
+        &mut s.localsend_auto_accept
+    })
+    .when(localsend_receiving)
+    .why_off("settings.why.localsendReceive")
+    .child(),
+    Row::warning("settings.trayLocalSend.autoAccept.warning")
+        .shown(localsend_auto_accepting)
+        .child(),
+    Row::button(
+        "settings.trayLocalSend.saveDir",
+        Button::new(
+            "settings.trayLocalSend.saveDir.btn",
+            actions::pick_localsend_dir,
+        )
+        .status(localsend_dir_status),
+    )
+    .when(localsend_receiving)
+    .why_off("settings.why.localsendReceive")
+    .child(),
+    Row::button(
+        "settings.trayLocalSend.saveDir.reset",
+        Button::new(
+            "settings.trayLocalSend.saveDir.reset.btn",
+            actions::reset_localsend_dir,
+        ),
+    )
+    .hint(Hint::None)
+    .when(localsend_receiving)
+    .shown(localsend_custom_dir)
+    .child(),
+    Row::text(
+        "settings.trayLocalSend.pin",
+        |s| &mut s.localsend_pin,
+        TextKind::Pin,
+    )
+    .placeholder("settings.trayLocalSend.pin.placeholder")
+    .when(localsend_receiving)
+    .why_off("settings.why.localsendReceive")
+    .child(),
     Row::section("settings.secTrayLimits"),
     Row::slider(
         "settings.trayCaptureDelay",
@@ -1375,5 +1449,61 @@ mod tests {
         assert!(!(row("settings.clockPageStyle").enabled.expect("gated"))(
             &s
         ));
+    }
+
+    #[test]
+    fn localsend_receive_rows_wait_for_localsend_and_for_receiving() {
+        let enabled = |label: &str, s: &NotchSettings| (row(label).enabled.expect("gated"))(s);
+        let mut s = NotchSettings::default();
+        let dependents = [
+            "settings.trayLocalSend.autoAccept",
+            "settings.trayLocalSend.saveDir",
+            "settings.trayLocalSend.pin",
+        ];
+        assert!(enabled("settings.trayLocalSend.receive", &s));
+        assert!(dependents.iter().all(|l| enabled(l, &s)));
+        s.localsend_receive = false;
+        assert!(enabled("settings.trayLocalSend.receive", &s));
+        assert!(dependents.iter().all(|l| !enabled(l, &s)));
+        s.localsend_receive = true;
+        s.clipboard_localsend = false;
+        assert!(!enabled("settings.trayLocalSend.receive", &s));
+        assert!(dependents.iter().all(|l| !enabled(l, &s)));
+    }
+
+    #[test]
+    fn the_localsend_pin_row_refuses_what_a_sender_cannot_type() {
+        use crate::settings_ui::edit::{Refused, set_text};
+        let pin = row("settings.trayLocalSend.pin");
+        let mut s = NotchSettings::default();
+        assert_eq!(set_text(pin, &mut s, "  ab12 "), Ok(()));
+        assert_eq!(s.localsend_pin, "ab12");
+        for bad in ["a b", "12345678901234", "pin-1", "çã"] {
+            assert_eq!(set_text(pin, &mut s, bad), Err(Refused::Pin), "{bad}");
+        }
+        assert_eq!(
+            s.localsend_pin, "ab12",
+            "a refused PIN keeps the previous one"
+        );
+        assert_eq!(set_text(pin, &mut s, "123456789012"), Ok(()));
+        assert_eq!(set_text(pin, &mut s, ""), Ok(()));
+        assert!(
+            s.localsend_pin.is_empty(),
+            "an empty PIN turns the check off"
+        );
+    }
+
+    #[test]
+    fn the_save_folder_row_names_downloads_until_a_folder_is_chosen() {
+        let status = |dir: &str| save_dir_status(dir, "Downloads", "Saving to: {0}");
+        let default = status("");
+        assert_eq!(default, "Saving to: Downloads");
+        assert!(!default.contains("Recebidos"));
+        let chosen = status(r"D:\Recebidos");
+        assert_eq!(chosen, r"Saving to: D:\Recebidos");
+        let mut s = NotchSettings::default();
+        assert!(!localsend_custom_dir(&s));
+        s.localsend_save_dir = r"D:\Recebidos".to_owned();
+        assert!(localsend_custom_dir(&s));
     }
 }

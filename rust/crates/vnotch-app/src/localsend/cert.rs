@@ -18,8 +18,15 @@ pub struct Cert {
     pub fingerprint: String,
 }
 
+#[cfg(not(test))]
 fn dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("V-Notch"))
+}
+
+/// Tests keep their certificate in a scratch folder, never in the user's profile.
+#[cfg(test)]
+fn dir() -> Option<PathBuf> {
+    Some(std::env::temp_dir().join(format!("vnotch-test-cert-{}", std::process::id())))
 }
 
 /// The password of [`Cert::pfx`].

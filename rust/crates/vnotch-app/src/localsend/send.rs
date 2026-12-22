@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Url;
 use reqwest::blocking::{Body, Client};
@@ -20,39 +20,59 @@ use super::{DeviceInfo, Item, Phone};
 use crate::log;
 
 const FAILED: &str = "clipboard.sendFailed";
+/// The `i18n` key when the device blocks further PIN tries for a while.
+const PIN_LOCKED: &str = "localsend.pinLocked";
 /// The internal reason of a stopped send; never shown.
 const CANCELLED: &str = "cancelled";
+/// The internal reason of a send the device wants a PIN for; never shown.
+const PIN: &str = "pin";
 /// How long the phone's user has to accept.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(180);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How often a send waiting for the phone checks for a cancel.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
+/// How long an upload may move no byte before the send fails.
+const STALL_FOR: Duration = Duration::from_secs(60);
+/// How long telling the device that the session is over may take.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
+/// Largest text sent inline as a message (upstream `maxMessagePreviewBytes`); longer text goes as a `.txt` file.
+const MESSAGE_MAX: usize = 16 * 1024;
 
 /// What a send reports.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// Uploaded share of the accepted files, in percent; sent when it changes.
     Progress(u8),
     /// Everything accepted was sent (or the phone took a text message).
     Done,
+    /// The device asked for a PIN (none was given, or the one given was wrong); nothing was sent.
+    PinNeeded,
     /// The `i18n` key of why it stopped.
     Failed(&'static str),
     /// Stopped on request.
     Cancelled,
 }
 
-/// Sends `items` to `target` on its own thread; setting `cancelled` stops it.
-pub fn spawn(
-    target: Phone,
-    items: Vec<Item>,
-    me: DeviceInfo,
-    cancelled: Arc<AtomicBool>,
-) -> Receiver<Event> {
+/// One send: to whom, what, as whom, and the PIN the user typed for it.
+#[derive(Debug, Clone)]
+pub struct Order {
+    /// The device.
+    pub target: Phone,
+    /// What to send.
+    pub items: Vec<Item>,
+    /// This PC as the device sees it.
+    pub me: DeviceInfo,
+    /// The device's PIN, once it asked for one.
+    pub pin: Option<String>,
+}
+
+/// Sends `order` on its own thread; setting `cancelled` stops it.
+pub fn spawn(order: Order, cancelled: Arc<AtomicBool>) -> Receiver<Event> {
     let (tx, rx) = mpsc::channel();
     let fallback = tx.clone();
     let spawned = thread::Builder::new()
         .name("vnotch-localsend-send".to_owned())
-        .spawn(move || run(&target, items, &me, &cancelled, &tx));
+        .spawn(move || run(order, &cancelled, &tx));
     if let Err(e) = spawned {
         log::error("LOCALSEND", &format!("send thread failed: {e}"));
         let _ = fallback.send(Event::Failed(FAILED));
@@ -60,16 +80,11 @@ pub fn spawn(
     rx
 }
 
-fn run(
-    target: &Phone,
-    items: Vec<Item>,
-    me: &DeviceInfo,
-    cancelled: &Arc<AtomicBool>,
-    tx: &Sender<Event>,
-) {
-    let event = match send(target, items, me, tx, cancelled) {
+fn run(order: Order, cancelled: &Arc<AtomicBool>, tx: &Sender<Event>) {
+    let event = match send(order, tx, cancelled) {
         Ok(()) => Event::Done,
         Err(CANCELLED) => Event::Cancelled,
+        Err(PIN) => Event::PinNeeded,
         Err(key) => Event::Failed(key),
     };
     let _ = tx.send(event);
@@ -95,38 +110,51 @@ pub(super) fn client(
     if let Some(cert) = cert {
         match reqwest::Identity::from_pkcs12_der(&cert.pfx, cert::password()) {
             Ok(identity) => builder = builder.identity(identity),
-            Err(e) => log::error("LOCALSEND", &format!("client certificate unusable: {}", chain(&e))),
+            Err(e) => log::error(
+                "LOCALSEND",
+                &format!("client certificate unusable: {}", chain(&e)),
+            ),
         }
     }
-    builder.build().map_err(|e| failed("client", &e))
+    builder.build().map_err(|e| failed("client", e))
 }
 
-fn send(
-    target: &Phone,
-    items: Vec<Item>,
-    me: &DeviceInfo,
-    tx: &Sender<Event>,
-    cancelled: &Arc<AtomicBool>,
-) -> Result<(), &'static str> {
-    let cert = if target.https { cert::load_or_create() } else { None };
-    let me = &DeviceInfo {
-        fingerprint: cert.as_ref().map_or_else(|| me.fingerprint.clone(), |c| c.fingerprint.clone()),
-        ..me.clone()
+/// The client for `order`'s device and its API base URL; signs `order.me` with the certificate's fingerprint when the
+/// device speaks HTTPS.
+fn connect(order: &mut Order) -> Result<(Client, String), &'static str> {
+    let target = &order.target;
+    let cert = if target.https {
+        cert::load_or_create()
+    } else {
+        None
     };
+    if let Some(cert) = &cert {
+        order.me.fingerprint.clone_from(&cert.fingerprint);
+    }
     let client = client(cert.as_ref(), None)?;
     let scheme = if target.https { "https" } else { "http" };
     let base = format!("{scheme}://{}:{}/api/localsend/v2", target.ip, target.port);
-    let Some(session) = prepare(&client, &base, &items, me, cancelled)? else {
+    Ok((client, base))
+}
+
+fn send(
+    mut order: Order,
+    tx: &Sender<Event>,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<(), &'static str> {
+    let (client, base) = connect(&mut order)?;
+    let Some(session) = prepare(&client, &base, &order, cancelled)? else {
         return Ok(());
     };
-    let total: u64 = items
+    let total: u64 = order
+        .items
         .iter()
         .enumerate()
         .filter(|(i, _)| session.files.contains_key(&i.to_string()))
         .map(|(_, item)| item_size(item))
         .sum();
     let sent = Arc::new(AtomicU64::new(0));
-    for (i, item) in items.into_iter().enumerate() {
+    for (i, item) in order.items.into_iter().enumerate() {
         let id = i.to_string();
         let Some(token) = session.files.get(&id) else {
             continue;
@@ -151,7 +179,7 @@ fn send(
 /// Tells the phone the session is over; its answer does not matter.
 fn cancel(client: &Client, base: &str, session: &str) {
     if let Some(url) = url(base, "cancel", &[("sessionId", session)]) {
-        let _ = client.post(url).send();
+        let _ = client.post(url).timeout(CANCEL_TIMEOUT).send();
     }
 }
 
@@ -160,27 +188,23 @@ fn url(base: &str, path: &str, pairs: &[(&str, &str)]) -> Option<Url> {
     let mut url = Url::parse(&format!("{base}/{path}"))
         .map_err(|e| log::error("LOCALSEND", &format!("{path} url: {e}")))
         .ok()?;
-    url.query_pairs_mut().extend_pairs(pairs);
+    if !pairs.is_empty() {
+        url.query_pairs_mut().extend_pairs(pairs);
+    }
     Some(url)
 }
 
-/// `prepare-upload`; `None` when the phone took everything at once (a text message, 204).
+/// `prepare-upload` (with the PIN when there is one); `None` when the phone took everything at once (a text
+/// message, 204).
 fn prepare(
     client: &Client,
     base: &str,
-    items: &[Item],
-    me: &DeviceInfo,
+    order: &Order,
     cancel: &Arc<AtomicBool>,
 ) -> Result<Option<PrepareResponse>, &'static str> {
-    let files = items
-        .iter()
-        .enumerate()
-        .map(|(i, item)| (i.to_string(), file_dto(i.to_string(), item)))
-        .collect::<BTreeMap<_, _>>();
-    let body = PrepareUpload {
-        info: me.clone(),
-        files,
-    };
+    let pin = order.pin.as_deref().map(|p| ("pin", p));
+    let target = url(base, "prepare-upload", pin.as_slice()).ok_or(FAILED)?;
+    let body = prepare_body(order);
     // The request blocks until the phone's user answers; it runs apart so a cancel returns at once. If the phone
     // accepts after that, the request's thread ends the session it opened.
     let (tx, rx) = mpsc::channel();
@@ -188,7 +212,7 @@ fn prepare(
     thread::Builder::new()
         .name("vnotch-localsend-prepare".to_owned())
         .spawn(move || {
-            let answer = prepare_request(&client, &base, &body);
+            let answer = prepare_request(&client, target, &body);
             if let Ok(Some(session)) = &answer
                 && flag.load(Ordering::Acquire)
             {
@@ -212,27 +236,42 @@ fn prepare(
     }
 }
 
+fn prepare_body(order: &Order) -> PrepareUpload {
+    let count = order.items.len();
+    let files = order
+        .items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| (i.to_string(), file_dto(i.to_string(), item, count)))
+        .collect::<BTreeMap<_, _>>();
+    PrepareUpload {
+        info: order.me.clone(),
+        files,
+    }
+}
+
 /// The blocking `prepare-upload` request; `None` when the phone took everything at once (a text message, 204).
 fn prepare_request(
     client: &Client,
-    base: &str,
+    url: Url,
     body: &PrepareUpload,
 ) -> Result<Option<PrepareResponse>, &'static str> {
     let reply = client
-        .post(format!("{base}/prepare-upload"))
+        .post(url)
         .timeout(ACCEPT_TIMEOUT)
         .json(body)
         .send()
-        .map_err(|e| failed("prepare-upload", &e))?;
+        .map_err(|e| failed("prepare-upload", e))?;
     match reply.status().as_u16() {
         200 => reply
             .json::<PrepareResponse>()
             .map(Some)
-            .map_err(|e| failed("prepare-upload answer", &e)),
+            .map_err(|e| failed("prepare-upload answer", e)),
         204 => Ok(None),
-        401 => Err("clipboard.sendPin"),
+        401 => Err(PIN),
         403 => Err("clipboard.sendRejected"),
         409 => Err("clipboard.sendBusy"),
+        429 => Err(PIN_LOCKED),
         code => {
             log::error("LOCALSEND", &format!("prepare-upload answered {code}"));
             Err(FAILED)
@@ -240,9 +279,12 @@ fn prepare_request(
     }
 }
 
-/// Uploads one item through `counting`, which reports the progress as the body is read.
+/// Uploads one item through `counting`, which reports the progress as the body is read. Fails once the send is
+/// cancelled or no byte moved for [`STALL_FOR`]; the request runs apart so a device that stops reading cannot hold
+/// the send.
 fn upload(client: &Client, url: Option<Url>, item: Item, counting: Counting<()>) -> Result<(), ()> {
     let url = url.ok_or(())?;
+    let (sent, cancel) = (Arc::clone(&counting.sent), Arc::clone(&counting.cancel));
     let body = match item {
         Item::File { path, size, .. } => {
             let file = File::open(&path).map_err(|e| {
@@ -255,8 +297,48 @@ fn upload(client: &Client, url: Option<Url>, item: Item, counting: Counting<()>)
             Body::sized(counting.over(Cursor::new(text.into_bytes())), len)
         }
     };
-    let reply = client.post(url).body(body).send().map_err(|e| {
-        log::error("LOCALSEND", &format!("upload: {}", chain(&e)));
+    let request = client.post(url).body(body);
+    let (tx, rx) = mpsc::channel();
+    // shortcut: a request whose device stopped reading is left to its thread until the socket gives up; blocking
+    // reqwest cannot abort it from here. Async I/O would end it at once.
+    thread::Builder::new()
+        .name("vnotch-localsend-upload".to_owned())
+        .spawn(move || {
+            let _ = tx.send(answered(request.send()));
+        })
+        .map_err(|e| log::error("LOCALSEND", &format!("upload thread failed: {e}")))?;
+    watch(&rx, &sent, &cancel)
+}
+
+/// Waits for the upload's answer on `rx`; fails at a cancel or once `sent` stood still for [`STALL_FOR`].
+fn watch(rx: &Receiver<Result<(), ()>>, sent: &AtomicU64, cancel: &AtomicBool) -> Result<(), ()> {
+    let (mut moved, mut at) = (sent.load(Ordering::Relaxed), Instant::now());
+    loop {
+        match rx.recv_timeout(CANCEL_POLL) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(()),
+            Err(mpsc::RecvTimeoutError::Timeout) if cancel.load(Ordering::Acquire) => {
+                return Err(());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let now = sent.load(Ordering::Relaxed);
+                if now != moved {
+                    (moved, at) = (now, Instant::now());
+                } else if at.elapsed() >= STALL_FOR {
+                    log::error(
+                        "LOCALSEND",
+                        "upload stalled: the device stopped taking data",
+                    );
+                    return Err(());
+                }
+            }
+        }
+    }
+}
+
+fn answered(reply: reqwest::Result<reqwest::blocking::Response>) -> Result<(), ()> {
+    let reply = reply.map_err(|e| {
+        log::error("LOCALSEND", &format!("upload: {}", chain(&e.without_url())));
     })?;
     if reply.status().as_u16() != 200 {
         log::error("LOCALSEND", &format!("upload answered {}", reply.status()));
@@ -277,7 +359,12 @@ struct Counting<R> {
 
 impl Counting<()> {
     /// A counter of the `total` bytes to send that carries on from what `sent` holds; reading stops once `cancel` is set.
-    fn start(sent: &Arc<AtomicU64>, total: u64, tx: &Sender<Event>, cancel: &Arc<AtomicBool>) -> Self {
+    fn start(
+        sent: &Arc<AtomicU64>,
+        total: u64,
+        tx: &Sender<Event>,
+        cancel: &Arc<AtomicBool>,
+    ) -> Self {
         Self {
             inner: (),
             last: percent(sent.load(Ordering::Relaxed), total),
@@ -303,7 +390,10 @@ impl Counting<()> {
 impl<R: Read> Read for Counting<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         if self.cancel.load(Ordering::Acquire) {
-            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "cancelled",
+            ));
         }
         let n = self.inner.read(buf)?;
         let sent = self.sent.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
@@ -320,8 +410,9 @@ fn percent(sent: u64, total: u64) -> u8 {
     u8::try_from(sent.saturating_mul(100) / total.max(1)).map_or(100, |p| p.min(100))
 }
 
-fn failed(what: &str, e: &reqwest::Error) -> &'static str {
-    log::error("LOCALSEND", &format!("{what}: {}", chain(e)));
+/// Logs `e` without its URL, which can carry the device's PIN or a session token.
+fn failed(what: &str, e: reqwest::Error) -> &'static str {
+    log::error("LOCALSEND", &format!("{what}: {}", chain(&e.without_url())));
     FAILED
 }
 
@@ -344,7 +435,9 @@ fn item_size(item: &Item) -> u64 {
     }
 }
 
-fn file_dto(id: String, item: &Item) -> FileDto {
+/// The file entry of `item`, one of `count`. A lone short text carries itself as the preview, which is what makes
+/// the phone show it as a message; longer text goes as a plain `.txt` file, as LocalSend does.
+fn file_dto(id: String, item: &Item, count: usize) -> FileDto {
     match item {
         Item::File { name, size, .. } => FileDto {
             id,
@@ -358,12 +451,12 @@ fn file_dto(id: String, item: &Item) -> FileDto {
             file_name: "message.txt".to_owned(),
             size: text.len() as u64,
             file_type: "text/plain".to_owned(),
-            preview: Some(text.clone()),
+            preview: (count == 1 && text.len() <= MESSAGE_MAX).then(|| text.clone()),
         },
     }
 }
 
-/// The MIME type LocalSend shows for a file name.
+/// The MIME type of a file name; LocalSend sorts files by its prefix (image, video, text, PDF, APK, other).
 fn mime(name: &str) -> &'static str {
     let ext = Path::new(name)
         .extension()
@@ -373,105 +466,28 @@ fn mime(name: &str) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "heic" => "image/heic",
+        "svg" => "image/svg+xml",
         "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
         "pdf" => "application/pdf",
-        "txt" => "text/plain",
+        "apk" => "application/vnd.android.package-archive",
+        "zip" => "application/zip",
+        "txt" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "json" => "application/json",
         _ => "application/octet-stream",
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io::Write;
-    use std::net::{Ipv4Addr, TcpListener};
-
-    use vnotch_core::agents::http::{parse_head, read_body, read_head, response};
-
-    use super::*;
-
-    type Requests = thread::JoinHandle<Vec<(String, Vec<u8>)>>;
-
-    /// A plain-HTTP phone on loopback: answers each request with the next of `answers`; yields `(path, body)` of each.
-    fn receiver(answers: Vec<(u16, &'static str)>) -> (Phone, Requests) {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        let worker = thread::spawn(move || {
-            answers
-                .into_iter()
-                .map(|(code, body)| {
-                    let (mut stream, _) = listener.accept().expect("accept");
-                    let (head, mut rest) = read_head(&mut stream).expect("head");
-                    let head = parse_head(&head).expect("parse");
-                    read_body(&mut stream, &mut rest, head.content_length).expect("body");
-                    stream.write_all(&response(code, body)).expect("answer");
-                    (head.path, rest)
-                })
-                .collect()
-        });
-        let phone = Phone {
-            id: 1,
-            alias: "Pixel".to_owned(),
-            ip: Ipv4Addr::LOCALHOST,
-            port,
-            https: false,
-            kind: crate::localsend::DeviceKind::Mobile,
-            model: None,
-        };
-        (phone, worker)
-    }
-
-    fn events_of(phone: &Phone, items: Vec<Item>) -> Vec<Event> {
-        let (tx, rx) = mpsc::channel();
-        run(phone, items, &DeviceInfo::default(), &Arc::default(), &tx);
-        rx.try_iter().collect()
-    }
-
-    #[test]
-    fn a_file_is_prepared_then_uploaded_with_its_token() {
-        let bytes = b"0123456789";
-        let path = std::env::temp_dir().join(format!("vnotch-ls-send-{}.bin", std::process::id()));
-        std::fs::write(&path, bytes).expect("write");
-        let (phone, worker) = receiver(vec![
-            (200, r#"{"sessionId":"s","files":{"0":"t"}}"#),
-            (200, "{}"),
-        ]);
-        let item = Item::File {
-            path: path.clone(),
-            name: "photo.bin".to_owned(),
-            size: 10,
-        };
-        let events = events_of(&phone, vec![item]);
-        let requests = worker.join().expect("receiver");
-        let _ = std::fs::remove_file(&path);
-        let prepare: serde_json::Value = serde_json::from_slice(&requests[0].1).expect("json");
-        assert_eq!(prepare["files"]["0"]["fileName"], "photo.bin");
-        assert_eq!(
-            requests[1].0,
-            "/api/localsend/v2/upload?sessionId=s&fileId=0&token=t"
-        );
-        assert_eq!(requests[1].1, bytes);
-        assert_eq!(
-            events[events.len() - 2..],
-            [Event::Progress(100), Event::Done]
-        );
-    }
-
-    #[test]
-    fn a_declined_send_reports_rejected() {
-        let (phone, worker) = receiver(vec![(403, "{}")]);
-        let events = events_of(&phone, vec![Item::Text("oi".to_owned())]);
-        worker.join().expect("receiver");
-        assert_eq!(events, [Event::Failed("clipboard.sendRejected")]);
-    }
-
-    #[test]
-    fn a_text_message_goes_as_a_preview() {
-        let (phone, worker) = receiver(vec![(204, "")]);
-        let events = events_of(&phone, vec![Item::Text("oi".to_owned())]);
-        let requests = worker.join().expect("receiver");
-        let prepare: serde_json::Value = serde_json::from_slice(&requests[0].1).expect("json");
-        assert_eq!(prepare["files"]["0"]["preview"], "oi");
-        assert_eq!(prepare["files"]["0"]["fileType"], "text/plain");
-        assert_eq!(events, [Event::Done]);
-    }
-}
+mod tests;

@@ -20,6 +20,7 @@ mod calendar;
 pub(crate) mod clipboard;
 mod controls;
 mod localsend;
+pub(crate) mod localsend_incoming;
 pub(crate) mod media;
 mod notes;
 pub(crate) mod svg;

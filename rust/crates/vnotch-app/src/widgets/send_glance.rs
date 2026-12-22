@@ -12,7 +12,7 @@ use super::canvas::Canvas;
 use super::pill_layout::{INSET_DIP, font_dip, mid_y};
 use super::pill_width::PillContent;
 use crate::draw::{Anchor, CHECK_GLYPH, Color, FitText, TextOptions, Weight};
-use crate::localsend::{SendPill, SendState};
+use crate::localsend::{Direction, SendPill, SendState};
 use crate::{i18n, icon_data, theme};
 use std::f32::consts::TAU;
 
@@ -56,6 +56,10 @@ const DOT_PITCH_DIP: f32 = 6.0;
 const DOTS_DIP: f32 = 16.0;
 /// Cross icon on a 256 unit canvas.
 const CROSS: &str = "M205.66 194.34a8 8 0 0 1-11.32 11.32L128 139.31l-66.34 66.35a8 8 0 0 1-11.32-11.32L116.69 128L50.34 61.66a8 8 0 0 1 11.32-11.32L128 116.69l66.34-66.35a8 8 0 0 1 11.32 11.32L139.31 128Z";
+/// The direction arrows (Phosphor arrow-up and arrow-down) on a 256 unit canvas, and their size in DIPs.
+const ARROW_UP: &str = "M205.66 106.34l-72-72a8 8 0 0 0-11.32 0l-72 72a8 8 0 0 0 11.32 11.32L120 59.31V216a8 8 0 0 0 16 0V59.31l58.34 58.35a8 8 0 0 0 11.32-11.32Z";
+const ARROW_DOWN: &str = "M205.66 149.66l-72 72a8 8 0 0 1-11.32 0l-72-72a8 8 0 0 1 11.32-11.32L120 196.69V40a8 8 0 0 1 16 0v156.69l58.34-58.35a8 8 0 0 1 11.32 11.32Z";
+const ARROW_DIP: f32 = 9.0;
 
 /// How the send chip moves this frame.
 #[derive(Debug, Clone, Copy)]
@@ -72,7 +76,7 @@ pub struct Motion {
 #[must_use]
 pub fn animating(state: SendState, elapsed_ms: f64) -> bool {
     match state {
-        SendState::Waiting | SendState::Progress(_) => true,
+        SendState::Asking | SendState::Waiting | SendState::Progress(_) => true,
         SendState::Done => elapsed_ms < POP_MS,
         SendState::Failed => elapsed_ms < SHAKE_MS,
     }
@@ -179,23 +183,23 @@ pub fn width(cx: &dyn Canvas, pill: &SendPill) -> Result<f32> {
         let block = caption(value, s);
         cx.text_width(&block).map(|w| w / s)
     };
+    // The direction arrow sits in front of the device's name while the transfer runs.
+    let arrow_w = ARROW_DIP + GAP_IN_DIP;
     let inner = CHIP_DIP
         + GAP_DIP
         + match pill.state {
+            SendState::Asking => {
+                body_w(&i18n::tr("localsend.pillAsking").replace("{0}", &pill.alias))?
+            }
             SendState::Waiting => {
                 let alias_w = body_w(&pill.alias)?;
                 let word_w = caption_w(&i18n::tr("clipboard.sendWaitingShort"))?;
-                alias_w + GAP_DIP + DOTS_DIP + GAP_IN_DIP + word_w
+                arrow_w + alias_w + GAP_DIP + DOTS_DIP + GAP_IN_DIP + word_w
             }
-            SendState::Progress(_) => body_w(&pill.alias)? + GAP_DIP + caption_w("100%")?,
-            SendState::Done => {
-                let message = i18n::tr("clipboard.sendDone").replace("{0}", &pill.alias);
-                body_w(&message)?
+            SendState::Progress(_) => {
+                arrow_w + body_w(&pill.alias)? + GAP_DIP + caption_w("100%")?
             }
-            SendState::Failed => {
-                let message = i18n::tr("clipboard.sendFailed").replace("{0}", &pill.alias);
-                body_w(&message)?
-            }
+            SendState::Done | SendState::Failed => body_w(&ended_message(pill))?,
         };
     let today = PillContent::Send.width_dip() as f32;
     Ok((2.0 * INSET_DIP + inner).min(today))
@@ -233,6 +237,11 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
     let right = area.right - INSET_DIP * s;
     let accent = theme::accent();
     match pill.state {
+        SendState::Asking => {
+            logo(cx, chip, g, spin(SPIN_WAIT_MS))?;
+            let message = i18n::tr("localsend.pillAsking").replace("{0}", &pill.alias);
+            body(cx, &message, (name_x, mid), right - name_x)
+        }
         SendState::Waiting => {
             logo(cx, chip, g, spin(SPIN_WAIT_MS))?;
             let word = i18n::tr("clipboard.sendWaitingShort");
@@ -249,12 +258,8 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
                 cx.circle((x, mid), DOT_R_DIP * s * (0.7 + 0.4 * wave), ink)?;
             }
             text(cx, &caption(&word, s), (right, mid), (Anchor::Right, None))?;
-            body(
-                cx,
-                &pill.alias,
-                (name_x, mid),
-                dots_x - GAP_DIP * s - name_x,
-            )
+            let text_x = direction_arrow(cx, pill.direction, (name_x, mid), s)?;
+            body(cx, &pill.alias, (text_x, mid), dots_x - GAP_DIP * s - text_x)
         }
         SendState::Progress(pct) => {
             logo(cx, chip, g, spin(SPIN_SEND_MS))?;
@@ -269,11 +274,12 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
                 (right, line),
                 (Anchor::Right, None),
             )?;
+            let text_x = direction_arrow(cx, pill.direction, (name_x, line), s)?;
             body(
                 cx,
                 &pill.alias,
-                (name_x, line),
-                right - pct_w - GAP_DIP * s - name_x,
+                (text_x, line),
+                right - pct_w - GAP_DIP * s - text_x,
             )?;
             let bar = (name_x, mid + BAR_DOWN_DIP * s, right - name_x, BAR_DIP * s);
             cx.rounded_rect(bar, bar.3 / 2.0, theme::track())?;
@@ -283,16 +289,43 @@ pub fn draw(cx: &dyn Canvas, area: RectF, pill: &SendPill, motion: Motion) -> Re
         SendState::Done => {
             logo(cx, chip, g, 0.0)?;
             badge(cx, chip, s, (CHECK_GLYPH, theme::ok(), pop))?;
-            let message = i18n::tr("clipboard.sendDone").replace("{0}", &pill.alias);
+            let message = ended_message(pill);
             body(cx, &message, (name_x, mid), right - name_x)
         }
         SendState::Failed => {
             logo(cx, chip, g, 0.0)?;
             badge(cx, chip, s, (CROSS, theme::danger(), pop))?;
-            let message = i18n::tr("clipboard.sendFailed").replace("{0}", &pill.alias);
+            let message = ended_message(pill);
             body(cx, &message, (name_x, mid), right - name_x)
         }
     }
+}
+
+/// The direction arrow in front of a device name, up when this PC sends and down when it receives, centred on
+/// `at.1`; returns where the name starts.
+fn direction_arrow(
+    cx: &dyn Canvas,
+    direction: Direction,
+    at: (f32, f32),
+    s: f32,
+) -> Result<f32> {
+    let size = ARROW_DIP * s;
+    let data = match direction {
+        Direction::Send => ARROW_UP,
+        Direction::Receive => ARROW_DOWN,
+    };
+    cx.icon(data, (at.0, at.1 - size / 2.0, size, size), theme::accent())?;
+    Ok(at.0 + size + GAP_IN_DIP * s)
+}
+
+fn ended_message(pill: &SendPill) -> String {
+    let key = match (pill.direction, pill.state) {
+        (Direction::Send, SendState::Done) => "clipboard.sendDone",
+        (Direction::Send, _) => "clipboard.sendFailed",
+        (Direction::Receive, SendState::Done) => "localsend.inDone",
+        (Direction::Receive, _) => "localsend.inFailed",
+    };
+    i18n::tr(key).replace("{0}", &pill.alias)
 }
 
 fn caption(text: &str, s: f32) -> FitText<'_> {
