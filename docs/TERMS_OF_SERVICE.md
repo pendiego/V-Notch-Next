@@ -1,6 +1,6 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 20, 2026
+**Effective date:** December 21, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
 **Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.3 and later changes). The open-source licenses named below always prevail over this document.
@@ -29,6 +29,8 @@ V-Notch Next is a Windows notch-style overlay. Depending on the features you use
 
 The expanded overlay can show clipboard previews, media titles and device names to anyone who can see your screen.
 
+The expanded overlay resizes its height to fit the content of each page and folds idle items into one line, and the collapsed pill now sizes its width to what it shows. This is a local layout change; it adds no new external endpoint and no new permission (version 0.4.3).
+
 Use the app only on devices and accounts that you are allowed to use. Take special care on shared computers and with passwords, the clipboard, the screen and browser tabs. The clipboard history can hold sensitive content that you copy. Check the settings before you rely on it, and do not capture or share other people's content without their permission. The privacy indicators (microphone, camera, screen capture) are a convenience and not a security or intrusion-detection guarantee. The app can change system settings when you ask it to, for example the Windows theme, display brightness, Wi-Fi, Bluetooth, and sleep, lock, restart or shutdown. Save your work before you use those controls. The app can also keep the computer awake, pin a focused window above others, join a new Wi-Fi network with a temporary profile without saving its password, open meeting links from calendar events, mute the default microphone from the folded pill, pause automatic background refreshes while Battery Saver is on, and read GitHub Copilot limits through the GitHub CLI.
 
 Settings changes take effect and are saved as soon as you make them, without a separate Apply or Save step. This includes toggles that enable optional network features, third-party services or other opt-ins: once turned on, a feature starts the access or connection described in these Terms and in the Privacy Policy until you turn it off or reset the settings. Importing a settings file from another computer applies its values at once, so review what it turns on before you import it.
@@ -45,6 +47,7 @@ Some features connect directly from your device to services that other parties o
 - Spotify web endpoints, to find the Spotify track that matches the song for the AMLL TTML DB lyrics lookup.
 - Spotify Canvas endpoints (`open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co`), when Spotify Canvas is explicitly enabled, to fetch looping Canvas videos behind lyrics.
 - YouTube, for subtitles (through its Innertube player interface) and for cover art of browser tracks (thumbnail images and a search results page).
+- The website that is playing in your browser (for example Twitch or Kick), for its icon and the cover image its page publishes.
 - Hugging Face, to download the Whisper speech models that you choose.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) or GitHub, to download the local voice-typing engine when you confirm installation in Settings.
 - iCal calendar feeds at the addresses that you enter.
@@ -115,4 +118,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 20, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 21, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
