@@ -167,8 +167,8 @@ fn badge(
     )
 }
 
-/// Width of the folded pill for `pill`: the chip, its name or message and the state's trailing label, capped at
-/// the resting width. The progress state reserves `100%` so the pill does not widen as the figure grows.
+/// Width of the folded pill for `pill`: the chip, the direction arrow, its name or message and the state's trailing
+/// label, capped at the resting width. The progress state reserves `100%` so the pill does not widen as the figure grows.
 ///
 /// # Errors
 /// Returns the failing text measurement.
@@ -183,7 +183,6 @@ pub fn width(cx: &dyn Canvas, pill: &SendPill) -> Result<f32> {
         let block = caption(value, s);
         cx.text_width(&block).map(|w| w / s)
     };
-    // The direction arrow sits in front of the device's name while the transfer runs.
     let arrow_w = ARROW_DIP + GAP_IN_DIP;
     let inner = CHIP_DIP
         + GAP_DIP

@@ -1130,7 +1130,6 @@ export component LocalSendPage {
             LocalSendBridge.device-clicked(i);
         }
     }
-    // The send buttons, packed left at their labels' widths.
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active && !root.pairing: HorizontalLayout {
         x: Midnight.pad;
         y: root.action-y + (root.action-h - 32px) / 2;
