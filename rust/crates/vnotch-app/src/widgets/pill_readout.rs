@@ -40,7 +40,7 @@ const GPU_PATH: &str = "M232 48H16a8 8 0 0 0-8 8v152a8 8 0 0 0 16 0v-16h16v16a8 
 const NET_PATH: &str = "m213.66 181.66l-32 32a8 8 0 0 1-11.32-11.32L188.69 184H48a8 8 0 0 1 0-16h140.69l-18.35-18.34a8 8 0 0 1 11.32-11.32l32 32a8 8 0 0 1 0 11.32m-139.32-64a8 8 0 0 0 11.32-11.32L67.31 88H208a8 8 0 0 0 0-16H67.31l18.35-18.34a8 8 0 0 0-11.32-11.32l-32 32a8 8 0 0 0 0 11.32Z";
 const HEADPHONES_PATH: &str = "M201.89 54.66A103.43 103.43 0 0 0 128.79 24H128A104 104 0 0 0 24 128v56a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-40a24 24 0 0 0-24-24H40.36A88 88 0 0 1 128 40h.67a87.71 87.71 0 0 1 87 80H192a24 24 0 0 0-24 24v40a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-56a103.4 103.4 0 0 0-30.11-73.34M64 136a8 8 0 0 1 8 8v40a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8v-48Zm152 48a8 8 0 0 1-8 8h-16a8 8 0 0 1-8-8v-40a8 8 0 0 1 8-8h24Z";
 /// Gaps between the parts of a row, in DIPs, measured from the reference sheet (ink to ink, less the bearings).
-const CLOCK_GAP: f32 = 14.4;
+const CLOCK_GAP: f32 = LEAD_GAP_DIP;
 const ICON_GAP: f32 = 3.6;
 /// Gaps after the processor, the memory stick and the headphones icons: they sit a pixel or two further from their
 /// readouts in the reference than the graphics card does.
@@ -530,11 +530,7 @@ fn sensors_width(cx: &dyn Canvas, feed: &Feed, dot_dip: f32) -> Result<f32> {
 /// charge, and the weather, in one line centred in the pill. When everything does not fit between the
 /// pill's insets it gives up readouts (see [`MAX_DROPPED`]) instead of spilling over the pill's ends.
 fn draw_sensors(cx: &dyn Canvas, area: RectF, feed: &Feed, dot_dip: f32) -> Result<Option<f32>> {
-    let mut room = (area.right - area.left) - 2.0 * INSET_DIP * cx.scale();
-    if dot_dip > 0.0 && feed.weather.is_none() {
-        // No weather to keep clear of: the dot sits at the pill's right margin, over the row's end.
-        room -= 2.0 * (margin_reserved_dip(dot_dip) - INSET_DIP).max(0.0) * cx.scale();
-    }
+    let room = (area.right - area.left) - 2.0 * row_side(feed, dot_dip) * cx.scale();
     let m = feed.metrics;
     let texts = SensorTexts {
         cpu: percent(m.cpu),
@@ -698,7 +694,6 @@ fn sensors_row<'a>(
         row.push((icon(HEADPHONES_PATH, (11.4, 11.4)), HEADPHONES_GAP));
         row.push((readout(cx, battery), 0.0));
     }
-    // Whichever readout ends the row (readouts may have been dropped), the weather closes it.
     push_weather(cx, &mut row, feed, t.temp.as_deref(), dot_dip);
     row
 }
@@ -751,12 +746,11 @@ fn timer_row_width(
     Ok(extent(cx, &row)? / cx.scale() + 2.0 * row_side(feed, dot_dip) + ROW_SLACK_DIP)
 }
 
-#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
 fn timer_label_room(cx: &dyn Canvas, feed: &Feed, dot_dip: f32) -> Result<f32> {
     let gap = if feed.label.is_some() { RING_GAP } else { 0.0 };
     let rest = timer_row_width(cx, feed, None, dot_dip)? + gap;
-    let today = PillContent::Timer.width_dip() as f32;
-    Ok((today - rest).max(0.0))
+    let resting_width = PillContent::Timer.width_dip() as f32;
+    Ok((resting_width - rest).max(0.0))
 }
 
 fn timer_width(cx: &dyn Canvas, feed: &Feed, dot_dip: f32) -> Result<f32> {

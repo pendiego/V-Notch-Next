@@ -15,8 +15,7 @@ export struct ControlsGlyph {
 }
 
 // One tile. `id` is the tile's place in Rust's `TILES` list, which the callbacks send; `list` is 0 for a tile
-// without a list button, else the tile's list; `clickable` is false for the battery tile and for a radio the machine
-// lacks.
+// without a list button, else the tile's list; `clickable` is false for the battery tile.
 export struct ControlsTile {
     id: int,
     title: string,

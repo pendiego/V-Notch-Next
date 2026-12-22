@@ -564,7 +564,7 @@ impl PillModel {
         }
     }
 
-    /// The width the folded pill heads to, in DIPs (`Shell::pill_target_width`): what its content needs, moved by
+    /// The width the folded pill heads to, in DIPs: what its content needs, moved by
     /// the Width setting.
     pub(crate) fn target_width(&self, cfg: &NotchSettings) -> f64 {
         let content = self.content();
@@ -994,7 +994,7 @@ impl PillModel {
             .map_or(0.0, privacy_dot::reserved_dip)
     }
 
-    /// The privacy dot, faded by the greeting (`Shell::draw_privacy_dot`); left of the weather at `weather_left`.
+    /// The privacy dot, faded by the greeting; left of the weather at `weather_left`.
     fn privacy_dot(&self, scene: &Scene<'_>, weather_left: Option<f32>) -> Result<()> {
         let alpha = scene.input.privacy_alpha;
         if alpha <= 0.0 {

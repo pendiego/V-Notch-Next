@@ -15,8 +15,7 @@ use crate::icons::Viewbox;
 pub(crate) const GLYPH_DIP: f32 = 18.0;
 /// Space between the weather glyph and the temperature, in DIPs.
 pub(crate) const GLYPH_TEMP_GAP_DIP: f32 = 5.0;
-/// Space between a state's subject and the weather pair, in DIPs: the readout rows' gap after the clock, so the
-/// subject sits as far from both.
+/// Space between a state's subject and the weather pair, in DIPs; the readout rows use it after the clock too.
 pub(crate) const LEAD_GAP_DIP: f32 = 14.4;
 
 /// The weather the folded pill shows.

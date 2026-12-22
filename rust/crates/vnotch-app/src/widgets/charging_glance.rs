@@ -122,7 +122,6 @@ impl ChargingGlance {
     ///
     /// # Errors
     /// Returns the failing text measurement.
-    #[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
     pub fn width(&self, cx: &dyn Canvas) -> Result<f32> {
         let now = now_ms();
         let active = self.active.borrow();

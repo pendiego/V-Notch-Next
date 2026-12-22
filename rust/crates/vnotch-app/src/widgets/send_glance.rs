@@ -172,7 +172,6 @@ fn badge(
 ///
 /// # Errors
 /// Returns the failing text measurement.
-#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
 pub fn width(cx: &dyn Canvas, pill: &SendPill) -> Result<f32> {
     let s = cx.scale();
     let body_w = |value: &str| -> Result<f32> {
@@ -200,8 +199,8 @@ pub fn width(cx: &dyn Canvas, pill: &SendPill) -> Result<f32> {
             }
             SendState::Done | SendState::Failed => body_w(&ended_message(pill))?,
         };
-    let today = PillContent::Send.width_dip() as f32;
-    Ok((2.0 * INSET_DIP + inner).min(today))
+    let resting_width = PillContent::Send.width_dip() as f32;
+    Ok((2.0 * INSET_DIP + inner).min(resting_width))
 }
 
 /// Draws `pill` in the folded pill `area` (window pixels).

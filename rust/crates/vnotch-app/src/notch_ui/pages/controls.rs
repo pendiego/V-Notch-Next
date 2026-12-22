@@ -363,7 +363,7 @@ impl Inner {
         self.frames.request();
     }
 
-    /// A tile press (`id`: the tile's place in [`TILES`]). A machine without the adapter has nothing to switch.
+    /// A tile press (`id`: the tile's place in [`TILES`]).
     fn tile(&self, id: i32) {
         let snap = self.snapshot();
         let Some(tile) = usize::try_from(id)
@@ -739,7 +739,7 @@ struct Fixture {
     armed: bool,
     /// No displays and no VPN: the empty states.
     bare: bool,
-    /// No Wi-Fi, Bluetooth or battery, two equal monitors: Diego's desktop.
+    /// No Wi-Fi, Bluetooth or battery, two equal monitors.
     desktop: bool,
 }
 

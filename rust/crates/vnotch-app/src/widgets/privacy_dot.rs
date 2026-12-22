@@ -66,7 +66,7 @@ pub fn reserved_dip(state: &PrivacyIndicatorState) -> f32 {
     }
 }
 
-/// Reach of the dot (or the mic and camera pair) from the pill's right end when no temperature is shown, halo
+/// Reach of the dot (or the mic and camera pair) from the pill's right end when it sits at the margin, halo
 /// included, in DIPs; 0 when no dot shows.
 #[must_use]
 pub fn edge_reach_dip(state: &PrivacyIndicatorState) -> f32 {
@@ -80,7 +80,7 @@ pub fn edge_reach_dip(state: &PrivacyIndicatorState) -> f32 {
 }
 
 /// How far from the pill's right edge the dot (or the mic and camera pair) reaches, halo included, plus a small
-/// slack, in DIPs, when there is no temperature to keep clear of. `dot_dip` is [`reserved_dip`] of the same state.
+/// slack, in DIPs, when there is no weather to keep clear of. `dot_dip` is [`reserved_dip`] of the same state.
 #[must_use]
 pub fn margin_reserved_dip(dot_dip: f32) -> f32 {
     let span = if dot_dip >= PAIR_GAP + PAIR_SPACING + DIAMETER + HALO {
