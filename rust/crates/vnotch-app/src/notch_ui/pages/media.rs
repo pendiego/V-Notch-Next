@@ -50,14 +50,14 @@ use crate::slint_ui::generated::{
 use crate::ticks::now_ticks;
 use crate::widgets::calendar_strip::{self, CalendarStrip, DAYS, TODAY_INDEX, shifted};
 use crate::widgets::media_page::{engine_frame, media_of, ticks_of};
-use crate::widgets::media_progress::ProgressView;
-use crate::widgets::media_transport::{Button, Transport};
-use crate::widgets::media_volume::{MediaVolume, bar_value};
+use crate::widgets::media_progress::{BAR_WIDTH, ProgressView};
+use crate::widgets::media_transport::{Button, CENTERS, ROW_Y, Transport};
+use crate::widgets::media_volume::MediaVolume;
 use crate::widgets::volume_hud::VolumeHud;
 use crate::{i18n, icon_data};
 
-/// Width of the clip a text row scrolls and slides in (the board's middle column).
-const TEXT_WIDTH: f64 = 195.0;
+/// Width of the clip a text row scrolls and slides in: the page's text column, as wide as the progress bar.
+const TEXT_WIDTH: f64 = BAR_WIDTH as f64;
 const TITLE_SIZE: f32 = 14.0;
 const ARTIST_SIZE: f32 = 12.0;
 /// `LyricsBlurBackground`'s resting opacity (`FadeInLyricsBlurBackgroundIfActive` ends at 0.55).
@@ -68,34 +68,7 @@ const PIN_OUT_MS: f64 = 160.0;
 /// The badge's size and centre in the 92 DIP cover's own coordinates (board `Badge/Pin`).
 const PIN_DIAMETER: f32 = 14.0;
 const PIN_CENTER: (f32, f32) = (79.0, 13.0);
-/// The progress and volume models keep the legacy columns (bar x 122, 179 wide, centre y 85.5; volume bar x 359,
-/// 100 wide); the page draws them in the board's (bar x 128, 195 wide, centre y 72; volume x 148, 175 wide).
-const LEGACY_BAR: (f32, f32, f32) = (122.0, 179.0, 85.5);
-const BOARD_BAR: (f32, f32, f32) = (128.0, 195.0, 77.0);
-const LEGACY_VOLUME: (f32, f32) = (359.0, 100.0);
-const BOARD_VOLUME: (f32, f32) = (148.0, 175.0);
-/// The time labels' centre y on the board (the model's 100.5).
-const BOARD_TIMES_Y: f32 = 91.0;
-/// DIPs the Media page is taller than the shared default, so the six rows beside the cover can breathe.
 const EXTRA_HEIGHT: f64 = 12.0;
-
-/// Board x on the progress bar → the model's x.
-fn bar_to_legacy(x: f32) -> f32 {
-    LEGACY_BAR.0 + (x - BOARD_BAR.0) * LEGACY_BAR.1 / BOARD_BAR.1
-}
-
-/// The model's x on the progress bar → board x.
-fn bar_to_board(x: f32) -> f32 {
-    BOARD_BAR.0 + (x - LEGACY_BAR.0) * BOARD_BAR.1 / LEGACY_BAR.1
-}
-
-/// How far the board's bar sits below the model's.
-const BAR_DY: f32 = BOARD_BAR.2 - LEGACY_BAR.2;
-
-/// Board x on the volume slider → the model's x.
-fn volume_to_legacy(x: f32) -> f32 {
-    LEGACY_VOLUME.0 + (x - BOARD_VOLUME.0) * LEGACY_VOLUME.1 / BOARD_VOLUME.1
-}
 
 /// A page that was not synced for this long was hidden (another tab, or the notch collapsed).
 const HIDDEN_AFTER: Duration = Duration::from_millis(800);
@@ -707,29 +680,17 @@ impl State {
     /// The bar, its labels and the controls' dimming; returns whether they still move.
     fn push_bar(&self, bridge: &MediaBridge<'_>, now: f64) -> bool {
         let bar = self.progress.view(now);
-        let (left, top, width, height) = bar.track;
-        let k = BOARD_BAR.1 / LEGACY_BAR.1;
-        bridge.set_track(MediaBox {
-            x: bar_to_board(left),
-            y: top + BAR_DY,
-            w: width * k,
-            h: height,
-        });
-        let (bx, by, bw, bh) = self.progress.pointer_box(now);
-        bridge.set_bar_hit(MediaBox {
-            x: bar_to_board(bx),
-            y: by + BAR_DY,
-            w: bw * k,
-            h: bh,
-        });
-        bridge.set_fill_w(width * k * bar.ratio.min(1.0));
+        let (x, y, w, h) = bar.track;
+        bridge.set_track(MediaBox { x, y, w, h });
+        let (x, y, w, h) = self.progress.pointer_box(now);
+        bridge.set_bar_hit(MediaBox { x, y, w, h });
+        bridge.set_fill_w(bar.track.2 * bar.ratio.min(1.0));
         bridge.set_live(bar.live.unwrap_or(-1.0));
         self.progress.texts(|elapsed, remaining| {
             bridge.set_time_left(elapsed.into());
             bridge.set_time_right(remaining.into());
         });
-        bridge.set_time_size(11.0 * bar.times.0 * crate::theme::look().text_scale);
-        bridge.set_time_y(BOARD_TIMES_Y + bar.times.1);
+        bridge.set_time_size(11.0 * bar.time_scale * crate::theme::look().text_scale);
         bridge.set_controls_opacity(self.progress.controls_look().opacity);
         bar.animating
     }
@@ -770,7 +731,11 @@ impl State {
     }
 
     fn push_volume(&self, bridge: &MediaBridge<'_>, now: f64) -> bool {
-        let (level, muted) = self.volume.page_level();
+        let (level, muted) = if self.sample.is_some() {
+            (sample::VOLUME, false)
+        } else {
+            self.volume.page_level()
+        };
         bridge.set_volume_level(level);
         bridge.set_volume_muted(muted);
         bridge.set_volume_scale(self.speaker.icon_scale(now));
@@ -973,12 +938,12 @@ impl State {
 
     fn bar_pressed(&mut self, x: f32, y: f32) {
         let seekable = self.feed.with_state(MediaState::can_seek);
-        self.bar_forward = !self.progress.press(bar_to_legacy(x), y - BAR_DY, seekable);
+        self.bar_forward = !self.progress.press(x, y, seekable);
     }
 
     fn bar_moved(&self, x: f32) {
         if self.progress.is_pressed() {
-            self.progress.drag(bar_to_legacy(x));
+            self.progress.drag(x);
         }
     }
 
@@ -990,7 +955,7 @@ impl State {
         if !self.progress.is_pressed() {
             return;
         }
-        if let Some(seconds) = self.progress.release(bar_to_legacy(x), y - BAR_DY) {
+        if let Some(seconds) = self.progress.release(x, y) {
             self.feed.seek(ticks_of(seconds));
         }
     }
@@ -1002,9 +967,9 @@ impl State {
         }
     }
 
-    fn volume_set(&self, x: f32) {
-        self.volume
-            .page_drag(&self.source(), bar_value(volume_to_legacy(x)));
+    /// The pointer on the volume bar, as a share of its length.
+    fn volume_set(&self, ratio: f32) {
+        self.volume.page_drag(&self.source(), ratio.clamp(0.0, 1.0));
     }
 
     fn volume_wheel(&self, delta_y: f32) {
@@ -1247,6 +1212,8 @@ impl NotchPage for Media {
     fn bind(&mut self, cx: &PageCx<'_>) {
         let bridge = cx.ui.global::<MediaBridge<'_>>();
         bridge.set_text_width(TEXT_WIDTH as f32);
+        bridge.set_row_y(ROW_Y);
+        bridge.set_transport_x(ModelRc::new(VecModel::from(CENTERS.to_vec())));
         bridge.set_fallback_icon(super::svg::commands(icon_data::THUMBNAIL_FALLBACK).into());
         bridge.set_prev_icon(super::svg::commands(icon_data::PREV).into());
         bridge.set_next_icon(super::svg::commands(icon_data::NEXT).into());
@@ -1341,21 +1308,5 @@ mod tests {
         let b = super::super::svg::bounds(&path).expect("valid pin path");
         assert!(b.min[0] >= 60.0 && b.max[0] <= 92.0, "{b:?}");
         assert!(b.min[1] >= 0.0 && b.max[1] <= 30.0, "{b:?}");
-    }
-
-    #[test]
-    fn the_bar_and_volume_columns_map_between_board_and_model() {
-        assert!((bar_to_board(LEGACY_BAR.0) - BOARD_BAR.0).abs() < 1e-4);
-        assert!(
-            (bar_to_board(LEGACY_BAR.0 + LEGACY_BAR.1) - (BOARD_BAR.0 + BOARD_BAR.1)).abs() < 1e-3
-        );
-        assert!((bar_to_legacy(bar_to_board(200.0)) - 200.0).abs() < 1e-3);
-        assert!((volume_to_legacy(BOARD_VOLUME.0) - LEGACY_VOLUME.0).abs() < 1e-4);
-        assert!(
-            (volume_to_legacy(BOARD_VOLUME.0 + BOARD_VOLUME.1)
-                - (LEGACY_VOLUME.0 + LEGACY_VOLUME.1))
-                .abs()
-                < 1e-3
-        );
     }
 }

@@ -1359,6 +1359,7 @@
   "calendar.busy": "Sibuk",
   "nav.agents": "Agen",
   "agents.notRunning": "Tidak berjalan",
+  "agents.noneRunning": "Tidak ada agen yang berjalan",
   "agents.open": "Terbuka",
   "agents.inUse": "Sedang dipakai",
   "agents.running": "{0} berjalan"

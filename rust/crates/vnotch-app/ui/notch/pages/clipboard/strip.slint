@@ -792,13 +792,13 @@ export component Strip inherits Rectangle {
     if !(ClipboardBridge.card-count == 0 && ClipboardBridge.searching): Rectangle {
         x: 20px + ClipboardBridge.card-count * 150px - ClipboardBridge.card-scroll;
         y: 10px;
-        width: 136px;
+        width: ClipboardBridge.drop-width;
         height: 144px;
         property <length> stack: 22px + 10px + hint.preferred-height;
         Path {
             width: parent.width;
             height: parent.height;
-            viewbox-width: 136;
+            viewbox-width: ClipboardBridge.drop-width / 1px;
             viewbox-height: 144;
             commands: ClipboardBridge.dash-path;
             stroke: Midnight.hair-strong;
@@ -816,8 +816,10 @@ export component Strip inherits Rectangle {
         hint := Text {
             x: 12px;
             y: (parent.height - parent.stack) / 2 + 32px;
-            width: 112px;
-            text: ClipboardBridge.t.drop-tile;
+            width: parent.width - 24px;
+            text: ClipboardBridge.card-count == 0
+                ? ClipboardBridge.t.empty + "\n" + ClipboardBridge.t.drop-tile
+                : ClipboardBridge.t.drop-tile;
             font-size: Midnight.notch-meta;
             font-weight: Midnight.regular;
             color: Midnight.ink2;
@@ -870,16 +872,5 @@ export component Strip inherits Rectangle {
         color: Midnight.ink;
         horizontal-alignment: center;
         vertical-alignment: center;
-    }
-    if ClipboardBridge.card-count == 0 && !ClipboardBridge.searching: Text {
-        x: 170px;
-        y: 10px;
-        height: 144px;
-        text: ClipboardBridge.t.empty;
-        font-size: Midnight.notch-text;
-        font-weight: Midnight.regular;
-        color: Midnight.ink2;
-        vertical-alignment: center;
-        overflow: elide;
     }
 }

@@ -1,8 +1,8 @@
 //! The Battery Hub page: this PC's battery, every connected Bluetooth device that reports a level, and the
 //! wireless devices `BatteryHub` reads.
 //!
-//! Display only apart from the wheel. The PC row leads, then the other devices lowest level first. Two columns
-//! of `PER_COLUMN` rows fit a page; the wheel turns to the next page and an `n/N` mark shows it.
+//! Display only apart from the wheel. The PC row leads, then the other devices lowest level first. A page holds
+//! `PER_PAGE` cards (three columns of two); the wheel turns to the next page and an `n/N` mark shows it.
 
 use std::collections::HashSet;
 
@@ -13,14 +13,9 @@ use crate::draw::Color;
 use crate::icon_data;
 use crate::{i18n, theme};
 
-/// Expanded page size in DIPs.
-pub(crate) const PAGE_SIZE: (f64, f64) = (super::notch_chrome::NARROW, super::notch_chrome::MEDIUM);
+/// First page size `(width, height)` in DIPs.
+pub(crate) const PAGE_SIZE: (f64, f64) = (super::notch_chrome::NARROW, 236.0);
 
-const MARGIN_X: f32 = 24.0;
-const COLUMN_GAP: f32 = 16.0;
-const COLUMN_WIDTH: f32 = 208.0;
-const COLUMN_LEFTS: [f32; 2] = [MARGIN_X, MARGIN_X + COLUMN_WIDTH + COLUMN_GAP];
-pub(crate) const PER_COLUMN: usize = 3;
 pub(crate) const LOW_PERCENT: u8 = 20;
 
 const LOW_RED: Color = Color(255, 59, 48, 255);
@@ -115,8 +110,7 @@ fn reading(percentage: i32) -> Option<u8> {
     u8::try_from(percentage.min(100)).ok()
 }
 
-/// Rows per page: two columns of `PER_COLUMN`.
-pub(crate) const PER_PAGE: usize = COLUMN_LEFTS.len() * PER_COLUMN;
+pub(crate) const PER_PAGE: usize = 6;
 
 /// Pages needed for `rows` rows; at least one.
 pub(crate) const fn page_count(rows: usize) -> usize {
@@ -139,7 +133,7 @@ pub(crate) fn wheel_page(page: usize, rows: usize, delta: f32) -> usize {
     }
 }
 
-/// Two devices for the snapshot tool (`--sample batteryfew`): the short list that gets one wide column.
+/// Two devices for the snapshot tool (`VNOTCH_BATTERY_SAMPLE=batteryfew`): two tall cards side by side.
 pub(crate) fn sample_few() -> Vec<BatteryRow> {
     let row = |name: &str, percent: u8| BatteryRow {
         name: name.to_owned(),

@@ -696,25 +696,26 @@ mod tests {
 
     #[test]
     fn the_page_shrinks_back_when_the_last_device_leaves() {
+        use super::super::test::with_window;
         use super::super::{NotchPage, PageCx};
         use super::LocalSend;
         use crate::notch_ui::bridge::FrameRequest;
-        use crate::slint_ui::generated::NotchWindow;
 
-        let ui = NotchWindow::new().expect("notch window");
-        let frames = FrameRequest::new(|| {});
-        let cx = PageCx { ui: &ui, frames: &frames };
-        let page = LocalSend::default();
-        let height = |name| {
-            page.push(&cx, &sample(name).expect("sample"));
-            page.size(false).1
-        };
-        let searching = height("searching");
-        let ready = height("ready");
-        assert!(ready > searching, "ready {ready} searching {searching}");
-        assert_eq!(height("searching"), searching);
-        assert!(height("nonet") < searching);
-        assert_eq!(height("transfer"), ready);
+        with_window(|ui| {
+            let frames = FrameRequest::new(|| {});
+            let cx = PageCx { ui, frames: &frames };
+            let page = LocalSend::default();
+            let height = |name| {
+                page.push(&cx, &sample(name).expect("sample"));
+                page.size(false).1
+            };
+            let searching = height("searching");
+            let ready = height("ready");
+            assert!(ready > searching, "ready {ready} searching {searching}");
+            assert_eq!(height("searching"), searching);
+            assert!(height("nonet") < searching);
+            assert_eq!(height("transfer"), ready);
+        });
     }
 
     #[test]

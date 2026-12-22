@@ -16,7 +16,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use vnotch_core::calendar::{EntryKind, Occurrence};
 use vnotch_core::platform::shell_state::NotchView;
 
-use super::{NotchPage, PageCx};
+use super::{FitHeight, NotchPage, PageCx};
 use crate::calendar_feed::{
     CalendarFeed, Event, FeedState, Snapshot, config_key, JOIN_LEAD_SECS,
 };
@@ -31,11 +31,13 @@ thread_local! {
 
 /// How often the highlight of the running event and the dimming of past ones are refreshed.
 const POLL: Duration = Duration::from_secs(30);
-/// Where the first row starts (under the nav row) and the bottom of the content area.
 const TOP: f32 = 44.0;
 const BOTTOM: f32 = 208.0;
+const GRID_BOTTOM: f32 = 194.0;
+const FOOTER: f32 = 28.0;
 const HEADER_H: f32 = 22.0;
 const EVENT_H: f32 = 32.0;
+const EVENT_MAX: f32 = 48.0;
 /// Source colours repeat after this many sources.
 const SOURCE_COLOURS: usize = 4;
 
@@ -68,6 +70,14 @@ fn paginate(sizes: &[usize]) -> Vec<Vec<Line>> {
         }
     }
     pages
+}
+
+/// The height of one event row: few events get taller rows that fill the space beside the month grid.
+fn event_height(headers: usize, events: usize) -> f32 {
+    if events == 0 {
+        return EVENT_H;
+    }
+    ((GRID_BOTTOM - TOP - headers as f32 * HEADER_H) / events as f32).clamp(EVENT_H, EVENT_MAX)
 }
 
 /// "09:30" or "9:30 AM".
@@ -186,6 +196,7 @@ fn row_data(event: &Event, now: Timestamp, tz: &TimeZone, look: Look) -> Calenda
     CalendarRowData {
         kind: 1,
         y: 0.0,
+        height: EVENT_H,
         title: title.into(),
         sub: SharedString::new(),
         time: time.into(),
@@ -266,6 +277,8 @@ struct View {
     mark: String,
     message: &'static str,
     loading: bool,
+    /// The end of the last shown row, or [`TOP`] when there are none.
+    bottom: f32,
 }
 
 #[allow(
@@ -361,6 +374,9 @@ fn build(
         .unwrap_or(0);
     let current = nav.page.unwrap_or(live).min(pages.len() - 1);
 
+    let headers = pages[current].iter().filter(|l| l.1.is_none()).count();
+    let events = pages[current].len() - headers;
+    let event_h = event_height(headers, events);
     let mut y = TOP;
     let mut rows = Vec::new();
     let mut join_urls = Vec::new();
@@ -381,6 +397,7 @@ fn build(
                 CalendarRowData {
                     kind: 0,
                     y: y - HEADER_H,
+                    height: HEADER_H,
                     title: title.into(),
                     sub: sub.into(),
                     time: SharedString::new(),
@@ -397,9 +414,10 @@ fn build(
             }
             Some(k) => {
                 let Some(event) = list.get(k) else { continue };
-                y += EVENT_H;
+                y += event_h;
                 let mut row = row_data(event, now, &tz, look);
-                row.y = y - EVENT_H;
+                row.y = y - event_h;
+                row.height = event_h;
                 join_urls.push(
                     event
                         .occ
@@ -440,6 +458,7 @@ fn build(
         },
         message,
         loading: snap.state == FeedState::Loading,
+        bottom: y,
     };
     (view, current, pages.len())
 }
@@ -566,6 +585,7 @@ pub(crate) struct Calendar {
     sample: Option<Snapshot>,
     /// Join links of the shown rows, by row index.
     join_urls: Rc<RefCell<Vec<String>>>,
+    fit: FitHeight,
 }
 
 impl Default for Calendar {
@@ -582,6 +602,7 @@ impl Default for Calendar {
             shown: None,
             sample,
             join_urls: Rc::new(RefCell::new(Vec::new())),
+            fit: FitHeight::new(f64::from(GRID_BOTTOM + FOOTER)),
         }
     }
 }
@@ -593,6 +614,11 @@ impl NotchPage for Calendar {
 
     fn view(&self) -> NotchView {
         NotchView::Calendar
+    }
+
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::Calendar, island);
+        (width, self.fit.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -699,6 +725,7 @@ impl NotchPage for Calendar {
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+        self.fit.release();
         crate::calendar_feed::set_page_shown(shown && self.sample.is_none());
         if shown {
             self.nav.set(NavState::default());
@@ -727,6 +754,8 @@ impl NotchPage for Calendar {
         );
         self.current.set(current);
         self.count.set(count);
+        self.fit
+            .want(f64::from(GRID_BOTTOM.max(view.bottom) + FOOTER));
         if self.shown.as_ref() != Some(&view) {
             *self.join_urls.borrow_mut() = view.join_urls.clone();
             let bridge = cx.ui.global::<CalendarBridge<'_>>();
@@ -1026,6 +1055,14 @@ mod tests {
                 Date::new(2026, 12, 16).unwrap()
             ]
         );
+    }
+
+    #[test]
+    fn event_height_fills_the_grid_and_caps() {
+        assert_eq!(event_height(1, 1), EVENT_MAX);
+        assert!((event_height(1, 3) - 128.0 / 3.0).abs() < 0.01);
+        assert_eq!(event_height(1, 4), EVENT_H);
+        assert_eq!(event_height(3, 3), EVENT_H);
     }
 
     #[test]

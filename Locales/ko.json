@@ -1359,6 +1359,7 @@
   "calendar.busy": "바쁨",
   "nav.agents": "에이전트",
   "agents.notRunning": "실행 안 됨",
+  "agents.noneRunning": "실행 중인 에이전트 없음",
   "agents.open": "열림",
   "agents.inUse": "사용 중",
   "agents.running": "{0}개 실행 중"

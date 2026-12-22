@@ -1,5 +1,6 @@
 //! The notch pages ported to Slint, behind the [`NotchPage`] contract (documented in `notch_ui/mod.rs`).
 
+use std::cell::Cell;
 use std::time::Instant;
 
 use slint::{Model, ModelRc, VecModel};
@@ -8,6 +9,7 @@ use vnotch_core::settings::model::NotchSettings;
 
 use super::bridge::{FrameRequest, Wake};
 use crate::slint_ui::generated::NotchWindow;
+use crate::widgets::notch_chrome::MAX_PAGE_SIZE;
 
 mod agent_sessions;
 mod agents;
@@ -40,7 +42,7 @@ pub(crate) trait NotchPage {
     /// The navigation tab this page serves.
     fn view(&self) -> NotchView;
 
-    /// The page box in DIPs. Defaults to the size the former shell gives the view.
+    /// The page box in DIPs. Defaults to the page's first height.
     fn size(&self, island: bool) -> (f64, f64) {
         crate::widgets::notch_chrome::page_size(self.view(), island)
     }
@@ -69,6 +71,37 @@ pub(crate) trait NotchPage {
     /// Saved or previewed settings changed. The shell calls it on every page at once, shown or not, so a page's
     /// feeds follow the settings without waiting for [`sync`](Self::sync).
     fn apply_settings(&mut self, _cfg: &NotchSettings) {}
+}
+
+/// The height of a page that follows its content. Data that arrives while the page is open may grow it but never
+/// shrink it; [`release`](Self::release) lets it follow again: a new visit, or something the user did.
+pub(crate) struct FitHeight {
+    wanted: Cell<f64>,
+    held: Cell<f64>,
+}
+
+impl FitHeight {
+    pub(crate) const fn new(first: f64) -> Self {
+        Self {
+            wanted: Cell::new(first),
+            held: Cell::new(0.0),
+        }
+    }
+
+    pub(crate) fn want(&self, height: f64) {
+        self.wanted.set(height.min(MAX_PAGE_SIZE.1));
+    }
+
+    /// The height the page takes now: a height read while open is held until [`release`](Self::release).
+    pub(crate) fn get(&self) -> f64 {
+        let held = self.held.get().max(self.wanted.get());
+        self.held.set(held);
+        held
+    }
+
+    pub(crate) fn release(&self) {
+        self.held.set(0.0);
+    }
 }
 
 /// Replaces `model`'s rows with `rows`, touching only what changed: a changed row is set, extra rows are appended or
@@ -127,10 +160,46 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
 }
 
 #[cfg(test)]
+pub(crate) mod test {
+    use std::any::Any;
+    use std::sync::{LazyLock, Mutex, mpsc};
+
+    use crate::slint_ui::generated::NotchWindow;
+
+    type Outcome = Result<(), Box<dyn Any + Send>>;
+    type Job = Box<dyn FnOnce(&NotchWindow) + Send + 'static>;
+    type Queue = Mutex<mpsc::Sender<(Job, mpsc::Sender<Outcome>)>>;
+
+    /// Runs `job` on the one test thread that owns Slint's platform: Slint allows a window on one thread only.
+    pub(crate) fn with_window(job: impl FnOnce(&NotchWindow) + Send + 'static) {
+        static QUEUE: LazyLock<Queue> = LazyLock::new(|| {
+            let (tx, rx) = mpsc::channel::<(Job, mpsc::Sender<Outcome>)>();
+            std::thread::spawn(move || {
+                let ui = NotchWindow::new().expect("notch window");
+                while let Ok((job, back)) = rx.recv() {
+                    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&ui)));
+                    let _ = back.send(outcome);
+                }
+            });
+            Mutex::new(tx)
+        });
+        let (back, wait) = mpsc::channel();
+        QUEUE
+            .lock()
+            .expect("slint test queue")
+            .send((Box::new(job), back))
+            .expect("slint test thread");
+        if let Err(payload) = wait.recv().expect("slint test result") {
+            std::panic::resume_unwind(payload);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use slint::{Model, VecModel};
 
-    use super::set_rows;
+    use super::{FitHeight, set_rows};
 
     #[test]
     fn set_rows_grows_shrinks_and_changes_rows_to_match() {
@@ -144,5 +213,21 @@ mod tests {
         assert_eq!(model.row_count(), 0);
         set_rows(&model, vec![9]);
         assert_eq!(rows(&model), [9]);
+    }
+
+    #[test]
+    fn fit_height_grows_holds_follows_after_release_and_caps() {
+        let fit = FitHeight::new(154.0);
+        assert!((fit.get() - 154.0).abs() < f64::EPSILON);
+        fit.want(214.0);
+        assert!((fit.get() - 214.0).abs() < f64::EPSILON);
+        fit.want(126.0);
+        assert!((fit.get() - 214.0).abs() < f64::EPSILON);
+        fit.release();
+        assert!((fit.get() - 126.0).abs() < f64::EPSILON);
+        fit.want(900.0);
+        assert!((fit.get() - 378.0).abs() < f64::EPSILON);
+        fit.release();
+        assert!((fit.get() - 378.0).abs() < f64::EPSILON);
     }
 }

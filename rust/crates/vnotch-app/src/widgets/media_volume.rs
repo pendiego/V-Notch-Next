@@ -1,28 +1,14 @@
-//! The volume row of the expanded Media page: a speaker icon that toggles mute, and a 100 DIP bar that sets the
-//! session volume on press and drag, and steps it with the wheel (C# `VolumeIcon_MouseDown`, `VolumeBar_MouseDown`,
-//! `VolumeBar_MouseMove`, `VolumeBar_MouseWheel` and the `VolumeControlArea` of the music-expanded controls). The
-//! session is read and written by the shell's [`VolumeHud`](super::volume_hud::VolumeHud), which the collapsed pill
-//! shares.
+//! The speaker of the expanded Media page's volume strip: it toggles mute and grows on hover (C#
+//! `VolumeIcon_MouseDown`, `VolumeIcon_MouseEnter`). The session is read and written by the shell's
+//! [`VolumeHud`](super::volume_hud::VolumeHud), which the collapsed pill shares.
 
 use std::cell::{Cell, RefCell};
 
-#[cfg(windows)]
-use super::input::ratio_on_track;
 use crate::easing::{Ease, Motion};
 
-/// The row ends at the calendar card's right edge.
-const RIGHT: f32 = 459.0;
-/// The bar is 100 DIPs wide and 4 tall (C# `VolumeBarContainer`, `VolumeBarFront`).
-const BAR_WIDTH: f32 = 100.0;
-const BAR_LEFT: f32 = RIGHT - BAR_WIDTH;
 /// The speaker grows on hover (C# `VolumeIcon_MouseEnter`: 1 to 1.2 in 150 ms).
 const HOVER_SCALE: f64 = 1.2;
 const HOVER_MS: f64 = 150.0;
-
-/// The volume at `x` along the bar, in `0..=1` (C# `SetVolumeFromMousePosition`).
-pub(crate) fn bar_value(x: f32) -> f32 {
-    ratio_on_track(x, BAR_LEFT, BAR_WIDTH)
-}
 
 /// The speaker's hover growth. The volume itself lives in the shell's volume HUD.
 #[derive(Debug)]

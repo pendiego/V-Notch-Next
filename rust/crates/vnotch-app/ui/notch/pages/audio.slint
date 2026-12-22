@@ -368,7 +368,7 @@ component Header {
     }
 }
 
-// The loading badge and its shimmering line (C# `AudioLoadingPanel`), centred on (310, 202 + rise).
+// The loading badge and its shimmering line (C# `AudioLoadingPanel`).
 component Loading {
     in property <float> alpha;
     in property <length> rise;
@@ -379,7 +379,7 @@ component Loading {
     width: 620px;
     height: 300px;
     opacity: alpha;
-    property <length> centre-y: 202px + rise;
+    property <length> centre-y: 112px + rise;
     measure := Text {
         visible: false;
         text: label;

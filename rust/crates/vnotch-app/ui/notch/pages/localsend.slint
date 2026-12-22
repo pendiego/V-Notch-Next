@@ -56,7 +56,7 @@ export global LocalSendBridge {
     private property <bool> qr-beside: root.state == 3 && root.qr-on;
     out property <length> tile-x: Midnight.pad + (root.qr-beside ? root.qr-size + 16px : 0px);
     public pure function tile-slot(width: length) -> length {
-        return (width - Midnight.pad - root.tile-x + root.tile-gap) / 4;
+        return (width - Midnight.pad - root.tile-x + root.tile-gap) / max(1, root.devices.length);
     }
     out property <length> tile-height: 82px;
     out property <length> tile-top: root.body-top + (root.qr-beside ? root.qr-size - root.tile-height : 0px);
@@ -652,7 +652,6 @@ export component LocalSendPage {
         }
     }
 
-    // Ready: the device tiles, four to a page.
     for d[i] in LocalSendBridge.devices: Tile {
         x: LocalSendBridge.tile-x + i * LocalSendBridge.tile-slot(root.width);
         y: LocalSendBridge.tile-top - (self.dragging && d.selected ? 2px : 0px);
@@ -660,23 +659,23 @@ export component LocalSendPage {
         height: LocalSendBridge.tile-height;
         data: d;
         dragging: LocalSendBridge.drag-active;
-        animate y { duration: Midnight.dur-base; easing: Midnight.ease-out; }
+        animate x, y, width { duration: Midnight.dur-base; easing: Midnight.ease-out; }
         clicked => {
             LocalSendBridge.device-clicked(i);
         }
     }
-    // The send buttons, packed left at their labels' widths.
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active: HorizontalLayout {
         x: Midnight.pad;
         y: root.action-y + (root.action-h - 32px) / 2;
         width: root.inner;
         height: 32px;
         spacing: Midnight.sp-8;
-        alignment: start;
+        alignment: stretch;
         LsButton {
             kind: 0;
             enabled: LocalSendBridge.can-send;
             label: LocalSendBridge.send-label;
+            horizontal-stretch: 1;
             clicked => {
                 LocalSendBridge.send-clipboard();
             }
@@ -685,6 +684,7 @@ export component LocalSendPage {
             kind: 1;
             enabled: LocalSendBridge.can-send;
             label: LocalSendBridge.files-label;
+            horizontal-stretch: 1;
             clicked => {
                 LocalSendBridge.choose-files();
             }

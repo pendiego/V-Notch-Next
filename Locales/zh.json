@@ -1359,6 +1359,7 @@
   "calendar.busy": "忙碌",
   "nav.agents": "智能体",
   "agents.notRunning": "未运行",
+  "agents.noneRunning": "没有正在运行的代理",
   "agents.open": "已打开",
   "agents.inUse": "使用中",
   "agents.running": "{0} 个运行中"

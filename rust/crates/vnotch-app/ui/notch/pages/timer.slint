@@ -201,6 +201,7 @@ swap-icon := Timer {
 }
     // Eight 64 DIP chips spread over the 560 DIP content width.
     property <length> chip-pitch: 64px + 48px / 7;
+    property <length> day-pitch: Math.ceil((TimerBridge.lead + TimerBridge.days) / 7.0) > 5 ? 20px : 24px;
 
     // The countdown card.
     Rectangle {
@@ -485,7 +486,7 @@ swap-icon := Timer {
     for i in TimerBridge.days: Rectangle {
         property <int> slot: TimerBridge.lead + i;
         x: 326px + 34px * Math.mod(slot, 7);
-        y: 128px + 24px * Math.floor(slot / 7);
+        y: 128px + root.day-pitch * Math.floor(slot / 7);
         width: 34px;
         height: 22px;
         if i + 1 == TimerBridge.today: Rectangle {

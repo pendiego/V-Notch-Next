@@ -1,11 +1,13 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MEmpty } from "../../theme/components.slint";
 // The Calendar page (`src/notch_ui/pages/calendar.rs`): events of the coming days from the iCal feeds, grouped under
-// day headers, the wheel turning the page. Rust computes the rows and their y; this file only draws them.
+// day headers, the wheel turning the page. Rust computes the rows, their heights and y; this file only draws them.
 
 export struct CalendarRowData {
     // 0 day header, 1 event.
     kind: int,
     y: length,
+    height: length,
     // The header's label, or the event's title.
     title: string,
     // The header's date text (today and tomorrow).
@@ -125,13 +127,13 @@ component Event {
         x: 0px;
         y: 0px;
         width: root.width - 8px;
-        height: 31px;
+        height: root.height - 1px;
         border-radius: Midnight.r-ctl;
         background: Midnight.accent-soft;
     }
     if data.is-task: Rectangle {
         x: 7px;
-        y: 5px;
+        y: 5px + (root.height - 32px) / 2;
         width: 9px;
         height: 9px;
         border-radius: Midnight.r-2xs;
@@ -143,13 +145,13 @@ component Event {
         x: 8px;
         y: 3px;
         width: 3px;
-        height: 25px;
+        height: root.height - 7px;
         border-radius: Midnight.r-hair;
         background: source-ink;
     }
     Text {
         x: text-left;
-        y: 1px;
+        y: 1px + (root.height - 32px) / 2;
         height: max(16px, self.font-size * 1.45);
         width: text-width;
         text: data.title;
@@ -161,7 +163,7 @@ component Event {
     }
     Text {
         x: text-left;
-        y: 16px;
+        y: 16px + (root.height - 32px) / 2;
         height: max(14px, self.font-size * 1.45);
         width: text-width;
         text: data.place != "" ? data.time + "  \u{b7}  " + data.place : data.time;
@@ -173,7 +175,7 @@ component Event {
     }
     if data.badge != "": Text {
         x: root.width - 8px - join-w - right-w - 6px;
-        y: 1px;
+        y: 1px + (root.height - 32px) / 2;
         height: max(16px, self.font-size * 1.45);
         width: right-w;
         text: data.badge;
@@ -186,7 +188,7 @@ component Event {
     }
     if data.badge == "" && data.clock != "": Text {
         x: root.width - 8px - join-w - right-w - 6px;
-        y: 2px;
+        y: 2px + (root.height - 32px) / 2;
         height: max(16px, self.font-size * 1.45);
         width: right-w;
         text: data.clock;
@@ -373,16 +375,16 @@ export component CalendarPage {
     property <length> pane-w: root.width - pane-x - 12px;
 
     MonthGrid { x: Midnight.pad; y: 44px; width: 7 * 22px; height: 150px; }
-    Rectangle { x: pane-x - 8px; y: 48px; width: 1px; height: root.height - 76px; background: Midnight.s2; }
+    Rectangle { x: pane-x - 8px; y: 48px; width: 1px; height: root.height - 48px - Midnight.pad; background: Midnight.s2; }
 
     for r[i] in CalendarBridge.rows: Rectangle {
         x: pane-x;
         y: r.y;
         width: pane-w;
-        height: r.kind == 0 ? 22px : 32px;
+        height: r.height;
         if r.kind == 0: Header { width: parent.width; height: parent.height; data: r; }
         if r.kind == 1: Event { width: parent.width; height: parent.height; data: r; index: i; }
-        if r.join: JoinButton { x: parent.width - 8px - 48px; y: 5px; index: i; }
+        if r.join: JoinButton { x: parent.width - 8px - 48px; y: (parent.height - self.height) / 2; index: i; }
     }
 
     // See `battery.slint`: bindings are lazy, so `animation-tick()` asks for frames only while the bones show.
@@ -398,34 +400,13 @@ export component CalendarPage {
         }
     }
 
-    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: Rectangle {
-        x: pane-x + pane-w / 2 - 32px;
-        y: 62px;
-        width: 64px;
-        height: 64px;
-        border-radius: self.height / 2;
-        background: Midnight.s1;
-    }
-    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: Glyph {
-        x: pane-x + pane-w / 2 - 16px;
-        y: 78px;
-        width: 32px;
-        height: 32px;
-        d: CalendarBridge.message-icon;
-        fill: Midnight.ink3;
-    }
-    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: Text {
-        x: pane-x + 8px;
-        y: 142px;
-        width: pane-w - 24px;
-        height: max(18px, self.font-size * 1.45);
+    if CalendarBridge.rows.length == 0 && !CalendarBridge.loading: MEmpty {
+        x: pane-x;
+        y: 44px;
+        width: pane-w;
+        height: 150px;
+        icon: CalendarBridge.message-icon;
         text: CalendarBridge.message;
-        font-size: Midnight.body;
-        font-weight: Midnight.regular;
-        color: Midnight.ink2;
-        horizontal-alignment: center;
-        vertical-alignment: top;
-        overflow: elide;
     }
     if CalendarBridge.can-go-today: Rectangle {
         x: Midnight.pad;

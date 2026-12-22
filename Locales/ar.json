@@ -1359,6 +1359,7 @@
   "calendar.busy": "مشغول",
   "nav.agents": "الوكلاء",
   "agents.notRunning": "لا يعمل",
+  "agents.noneRunning": "لا يوجد وكيل قيد التشغيل",
   "agents.open": "مفتوح",
   "agents.inUse": "قيد الاستخدام",
   "agents.running": "{0} قيد التشغيل"

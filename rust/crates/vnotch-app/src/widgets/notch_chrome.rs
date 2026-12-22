@@ -14,7 +14,7 @@ use crate::visualizer::{Visualizer, configure_audio_device, primary_refresh_hz};
 use crate::visualizer_math::target_fps;
 use crate::{icon_data, nav};
 
-use super::{battery_page, controls_page};
+use super::battery_page;
 
 pub(crate) const UPDATE_GREEN: Color = Color(0x30, 0xD1, 0x58, 255);
 
@@ -156,34 +156,30 @@ fn visible_tabs(order: &str, visible: &str) -> Vec<NotchView> {
     tabs
 }
 
-/// Expanded size `(width, height)` of the page for `view`, in DIPs, from the C# shell.
-///
-/// The media page is one height in both modes (the tier `SHORT`, less the media page's own 12 DIP extra).
+/// Expanded size `(width, height)` of the page for `view`, in DIPs: the width and the page's first height.
 #[must_use]
 pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
     match view {
-        NotchView::Timer => (WIDE, TALL),
-        NotchView::Controls => (WIDE, controls_page::PAGE_HEIGHT),
+        NotchView::Timer => (WIDE, 366.0),
+        NotchView::Controls => (WIDE, 328.0),
         NotchView::Battery => battery_page::PAGE_SIZE,
-        NotchView::LocalSend => (NARROW, LARGE),
-        NotchView::Calendar => (WIDE, MEDIUM),
-        NotchView::Agents => (WIDE, MEDIUM),
-        NotchView::AudioMixer => (WIDE, TALL),
-        NotchView::AiUsage => (NARROW, SHORT),
-        NotchView::Notes | NotchView::Secondary => (WIDE, LARGE),
-        NotchView::Media | NotchView::Compact => (NARROW, SHORT - 12.0),
+        NotchView::LocalSend => (NARROW, 204.0),
+        NotchView::Calendar => (WIDE, 222.0),
+        NotchView::Agents => (WIDE, 152.0),
+        NotchView::AudioMixer => (WIDE, 208.0),
+        NotchView::AiUsage => (NARROW, 154.0),
+        NotchView::Notes => (WIDE, 324.0),
+        NotchView::Secondary => (WIDE, 302.0),
+        NotchView::Media | NotchView::Compact => (NARROW, 154.0),
     }
 }
 
-/// The notch moves between a few fixed sizes instead of one per page, so switching tabs jumps less: two widths and
-/// four heights. A page that needs less than its tier leaves the space empty at the bottom; pages whose content
-/// decides their height (AI usage, audio mixer) fit it exactly instead (never shrinking while open).
 pub const NARROW: f64 = 480.0;
 pub const WIDE: f64 = 620.0;
-pub const SHORT: f64 = 166.0;
-pub const MEDIUM: f64 = 236.0;
-pub const LARGE: f64 = 332.0;
-pub const TALL: f64 = 378.0;
+
+/// Page heights that fit `MEmpty` without and with its button.
+pub const EMPTY_PAGE: f64 = 144.0;
+pub const EMPTY_ACTION_PAGE: f64 = 186.0;
 
 /// Largest page size; the window is created this big so every page fits.
 pub const MAX_PAGE_SIZE: (f64, f64) = (620.0, 378.0);

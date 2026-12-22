@@ -19,7 +19,7 @@ use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecM
 use vnotch_core::audio::mixer::{AudioDeviceInfo, AudioMixerSnapshot, AudioSessionInfo};
 use vnotch_core::platform::shell_state::NotchView;
 
-use super::{NotchPage, PageCx, set_rows};
+use super::{FitHeight, NotchPage, PageCx, set_rows};
 use crate::app_icon::RgbaIcon;
 use crate::audio_feed::{AudioFeed, IconLookup, MixerView, MixerWrite, VolumeTarget};
 use crate::easing::{Anim, Ease, Motion, now_ms};
@@ -28,7 +28,7 @@ use crate::slint_ui::generated::{
     AudioBridge, AudioHeaderData, AudioMenuItem, AudioRowData, NotchBridge,
 };
 use crate::widgets::audio_layout::{
-    MAX_HEIGHT, MENU_GAP, MENU_INSET, MENU_ITEM, PAGE_WIDTH, PILL_LEFT, PILL_SIZE, REVEAL_MS,
+    MAX_HEIGHT, MENU_GAP, MENU_INSET, MENU_ITEM, MIN_HEIGHT, PAGE_WIDTH, PILL_LEFT, PILL_SIZE, REVEAL_MS,
     REVEAL_RISE, ROW_PITCH, SCROLLBAR, SLIDER, SYSTEM_ROWS, Sections, VIEWPORT_TOP, Viewport,
     reveal_delay, reveal_end, row_center,
 };
@@ -441,7 +441,7 @@ impl Mixer {
             armed: false,
             forwarded: false,
             edges: [Motion::at(1.0), Motion::at(1.0)],
-            fitted: MAX_HEIGHT,
+            fitted: MIN_HEIGHT,
             height: MAX_HEIGHT,
         }
     }
@@ -1001,12 +1001,12 @@ impl Mixer {
         self.note_frame(now, view.is_some());
         let loading = self.loading_out(now);
         let Some(view) = view else {
-            self.fitted = MAX_HEIGHT;
+            self.fitted = MIN_HEIGHT;
             return Out {
                 loading,
                 content: None,
                 menu: None,
-                fit: MAX_HEIGHT,
+                fit: self.fitted,
                 animating: self.animating(0, now),
             };
         };
@@ -1236,10 +1236,8 @@ pub(crate) struct Audio {
     menu_items: Rc<VecModel<AudioMenuItem>>,
     /// Slint images by executable path, with the icon they were made from.
     icons: HashMap<String, (usize, Image)>,
-    /// The notch height the content fits, read by [`NotchPage::size`].
-    fitted: Cell<f32>,
-    /// The tallest height this visit has needed: rows may grow the page but never shrink it while open.
-    reserved: Cell<f64>,
+    fit: FitHeight,
+    folds: Cell<(bool, bool)>,
 }
 
 impl Default for Audio {
@@ -1250,8 +1248,8 @@ impl Default for Audio {
             app_rows: Rc::default(),
             menu_items: Rc::default(),
             icons: HashMap::new(),
-            fitted: Cell::new(MAX_HEIGHT),
-            reserved: Cell::new(0.0),
+            fit: FitHeight::new(208.0),
+            folds: Cell::new((true, true)),
         }
     }
 }
@@ -1430,8 +1428,7 @@ impl NotchPage for Audio {
 
     fn size(&self, island: bool) -> (f64, f64) {
         let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::AudioMixer, island);
-        self.reserved.set(self.reserved.get().max(f64::from(self.fitted.get())));
-        (width, self.reserved.get())
+        (width, self.fit.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -1469,14 +1466,19 @@ impl NotchPage for Audio {
 
     fn sync(&mut self, cx: &PageCx<'_>, _now: Instant) -> Wake {
         let notch_h = cx.ui.global::<NotchBridge<'_>>().get_notch_h();
-        let out = {
+        let (out, folds) = {
             let Ok(mut mixer) = self.mixer.try_borrow_mut() else {
                 return Wake::Frame;
             };
             mixer.height = if notch_h > 1.0 { notch_h } else { MAX_HEIGHT };
-            mixer.step(now_ms())
+            let out = mixer.step(now_ms());
+            (out, (mixer.system.open, mixer.apps.open))
         };
-        self.fitted.set(out.fit);
+        if folds != self.folds.get() {
+            self.folds.set(folds);
+            self.fit.release();
+        }
+        self.fit.want(f64::from(out.fit));
         let animating = out.animating;
         self.push(&cx.ui.global::<AudioBridge<'_>>(), out);
         if animating {
@@ -1487,7 +1489,7 @@ impl NotchPage for Audio {
     }
 
     fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
-        self.reserved.set(0.0);
+        self.fit.release();
         if let Ok(mut mixer) = self.mixer.try_borrow_mut() {
             mixer.reset();
         }
@@ -1809,7 +1811,7 @@ mod tests {
     }
 
     #[test]
-    fn no_poll_yet_shows_the_loading_badge_and_the_tallest_notch() {
+    fn no_poll_yet_shows_the_loading_badge_and_the_smallest_notch() {
         let mut m = Mixer::new(Link::Fixed {
             view: Arc::new(fixture_view()),
             writes: Vec::new(),
@@ -1820,7 +1822,7 @@ mod tests {
         let loading = m.loading_out(1_400.0).expect("badge");
         assert!((loading.alpha - 1.0).abs() < f32::EPSILON && loading.rise.abs() < f32::EPSILON);
         assert!((loading.phase - 0.25).abs() < 1e-4);
-        assert!((m.fitted - MAX_HEIGHT).abs() < f32::EPSILON);
+        assert!((m.fitted - MIN_HEIGHT).abs() < f32::EPSILON);
     }
 
     #[test]

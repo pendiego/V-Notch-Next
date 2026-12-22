@@ -1359,6 +1359,7 @@
   "calendar.busy": "व्यस्त",
   "nav.agents": "एजेंट",
   "agents.notRunning": "नहीं चल रहा",
+  "agents.noneRunning": "कोई एजेंट नहीं चल रहा",
   "agents.open": "खुला",
   "agents.inUse": "उपयोग में",
   "agents.running": "{0} चल रहे हैं"

@@ -25,6 +25,8 @@ pub(super) fn slot_override() -> Option<String> {
 
 const POSITION_SECONDS: i64 = 72;
 const DURATION_SECONDS: i64 = 243;
+/// The session volume the page shows.
+pub(super) const VOLUME: f32 = 0.62;
 
 /// The sample session: a playing, seekable track with a cover.
 pub(super) fn state() -> MediaState {
