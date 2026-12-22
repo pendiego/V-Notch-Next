@@ -1,6 +1,6 @@
 # Política de Privacidade - V-Notch Next
 
-**Data de vigência:** 21 de dezembro de 2026
+**Data de vigência:** 22 de dezembro de 2026
 
 **Escopo:** a árvore de código-fonte atual do V-Notch Next (versão 0.2.3 mais as alterações posteriores no repositório). A disponibilidade dos recursos depende da compilação que você instalou.
 
