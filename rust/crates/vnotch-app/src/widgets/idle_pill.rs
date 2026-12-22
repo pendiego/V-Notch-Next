@@ -6,13 +6,12 @@ use vnotch_core::power::battery::BatterySnapshot;
 
 use super::battery_status::stroke_rounded_rect;
 use super::canvas::Canvas;
-use super::pill_layout::{PRIMARY_DIP, font_dip, mid_y};
+use super::pill_layout::{CLOCK_GAP_DIP as SIDE_GAP_DIP, INSET_DIP, PRIMARY_DIP, figure_mid_y, font_dip, mid_y};
+use super::weather_glance::{self, LEAD_GAP_DIP, Weather};
 use crate::draw::{Anchor, Color, FitText, Weight};
 use crate::theme;
 use crate::widgets::pill_width::PillContent;
 
-/// Upward offset of the battery percentage from the pill's centre, in DIPs.
-const PERCENT_RISE_DIP: f32 = 0.6;
 /// Font size of the battery percentage, in DIPs.
 const PERCENT_DIP: f32 = 12.0;
 /// Gap between the clock's ink and the battery body, in DIPs.
@@ -31,10 +30,8 @@ const FILL_RADIUS_DIP: f32 = 1.2;
 const NUB_DIP: (f32, f32) = (2.3, 4.6);
 /// Gap between the terminal nub and the percentage, in DIPs.
 const PERCENT_GAP_DIP: f32 = 12.0;
-/// Downward offset of the battery glyph from the row's centre line, in DIPs.
-const BATTERY_DROP_DIP: f32 = 0.7;
 /// Horizontal offset of the clock row from the pill's centre, in DIPs: the reference centres the row slightly left.
-const ROW_SHIFT_DIP: f32 = -0.7;
+pub(crate) const ROW_SHIFT_DIP: f32 = -0.7;
 fn rim() -> Color {
     theme::ink_faint()
 }
@@ -83,41 +80,127 @@ pub(crate) fn figure<'a>(
     }
 }
 
-/// Draws the clock `text` centred in the folded pill `area`; with `charge`, the charging row is centred instead:
-/// clock, battery and percentage.
+/// Width of the idle clock in DIPs, reserving the widest clock label the settings can draw.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub fn clock_width(cx: &dyn Canvas) -> Result<f32> {
+    let cfg = crate::settings_ui::live::current();
+    let (label, afternoon) = match (cfg.pill_clock_24h, cfg.pill_clock_seconds) {
+        (true, true) => ("88:88:88", None),
+        (true, false) => ("88:88", None),
+        (false, true) => ("88:88:88 AM", Some("88:88:88 PM")),
+        (false, false) => ("88:88 AM", Some("88:88 PM")),
+    };
+    let s = cx.scale();
+    let measure = |text: &str| -> Result<f32> {
+        let block = figure(text, PRIMARY_DIP, theme::ink(), cx);
+        Ok(cx.text_width(&block)? / s)
+    };
+    let morning = measure(label)?;
+    match afternoon {
+        Some(label) => Ok(morning.max(measure(label)?)),
+        None => Ok(morning),
+    }
+}
+
+/// Full pill width of the charging row, in DIPs: clock, battery, the widest percentage (`100%`) and the weather,
+/// with the symmetric insets.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub(crate) fn charging_width(cx: &dyn Canvas, weather: &Weather) -> Result<f32> {
+    let s = cx.scale();
+    let clock = clock_width(cx)?;
+    let percent = figure("100%", PERCENT_DIP, theme::ink(), cx);
+    let percent_w = cx.text_width(&percent)? / s;
+    let lead = if matches!(weather, Weather::Hidden) {
+        0.0
+    } else {
+        LEAD_GAP_DIP
+    };
+    Ok(clock
+        + CLOCK_GAP_DIP
+        + BODY_DIP.0
+        + NUB_DIP.0
+        + PERCENT_GAP_DIP
+        + percent_w
+        + lead
+        + weather_glance::pair_width(cx, weather)?
+        + 2.0 * INSET_DIP)
+}
+
+/// Pixels a label starting at `x` has before it touches a centred clock `clock` DIPs wide; negative when it
+/// overlaps the clock.
+pub(crate) fn clearance_before(area: RectF, scale: f32, x: f32, clock: f32) -> f32 {
+    f32::midpoint(area.left, area.right) - (clock / 2.0 + SIDE_GAP_DIP) * scale - x
+}
+
+/// Where the clock and the charging row sit: the centre of the folded pill `area`, moved by [`ROW_SHIFT_DIP`].
+fn row_center(area: RectF, scale: f32) -> (f32, f32) {
+    (
+        f32::midpoint(area.left, area.right) + ROW_SHIFT_DIP * scale,
+        figure_mid_y(area, scale),
+    )
+}
+
+/// Draws the clock `text` centred in the folded pill `area`.
 ///
 /// # Errors
 /// Returns the failing painter call.
-pub fn draw_clock(cx: &dyn Canvas, area: RectF, text: &str, charge: Option<&Charge>) -> Result<()> {
-    let s = cx.scale();
-    let center = (
-        f32::midpoint(area.left, area.right) + ROW_SHIFT_DIP * s,
-        mid_y(area),
-    );
+pub fn draw_clock(cx: &dyn Canvas, area: RectF, text: &str) -> Result<()> {
     let clock = figure(text, PRIMARY_DIP, theme::ink(), cx);
-    let Some(charge) = charge else {
-        return cx.text_anchored(&clock, center, Anchor::Center);
-    };
+    cx.text_anchored(&clock, row_center(area, cx.scale()), Anchor::Center)
+}
+
+/// Draws the charging row centred in the folded pill `area`: the clock `text`, the battery, its percentage and the
+/// weather.
+///
+/// # Errors
+/// Returns the failing painter call.
+pub(crate) fn draw_charging(
+    cx: &dyn Canvas,
+    area: RectF,
+    text: &str,
+    charge: &Charge,
+    weather: &Weather,
+) -> Result<()> {
+    let s = cx.scale();
+    let center = row_center(area, s);
+    let clock = figure(text, PRIMARY_DIP, theme::ink(), cx);
     let percent = figure(&charge.percent, PERCENT_DIP, theme::ink(), cx);
     let clock_w = cx.text_width(&clock)?;
     let percent_w = cx.text_width(&percent)?;
     let body_w = BODY_DIP.0 * s;
     let nub_w = NUB_DIP.0 * s;
-    let row_w = clock_w + CLOCK_GAP_DIP * s + body_w + nub_w + PERCENT_GAP_DIP * s + percent_w;
+    let lead = if matches!(weather, Weather::Hidden) {
+        0.0
+    } else {
+        LEAD_GAP_DIP * s
+    };
+    let row_w = clock_w
+        + CLOCK_GAP_DIP * s
+        + body_w
+        + nub_w
+        + PERCENT_GAP_DIP * s
+        + percent_w
+        + lead
+        + weather_glance::pair_extent(cx, weather)?;
     let left = center.0 - row_w / 2.0;
     cx.text_anchored(&clock, (left, center.1), Anchor::Left)?;
     let body_left = left + clock_w + CLOCK_GAP_DIP * s;
     draw_battery(
         cx,
-        (body_left, center.1 + BATTERY_DROP_DIP * s),
+        (body_left, mid_y(area)),
         charge.ratio,
     )?;
     let percent_left = body_left + body_w + nub_w + PERCENT_GAP_DIP * s;
     cx.text_anchored(
         &percent,
-        (percent_left, center.1 - PERCENT_RISE_DIP * s),
+        (percent_left, center.1),
         Anchor::Left,
-    )
+    )?;
+    weather_glance::draw_pair(cx, area, percent_left + percent_w + lead, weather)
 }
 
 /// The battery glyph with its left edge at `left` and vertical centre at `mid`: a faint rim, the charge fill (green)

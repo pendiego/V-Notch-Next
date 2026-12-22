@@ -14,11 +14,12 @@ use vnotch_core::VnCoreError;
 #[cfg(all(windows, not(miri)))]
 use vnotch_core::foundation::catalog_match::{is_generic_platform_name, normalize_for_loose_match};
 #[cfg(all(windows, not(miri)))]
-use vnotch_core::media::heuristics::is_track_compatible_with_window_title;
+use vnotch_core::media::heuristics::{caption_names_track, is_track_compatible_with_window_title};
 #[cfg(all(windows, not(miri)))]
 use vnotch_core::media::platform::{
-    MediaPlatform, WindowTitleDetectInput, classify_app_id, detect_from_window_title,
-    detect_platform_from_metadata, is_browser_app, is_junk_title, is_pip_title, site_origin,
+    MediaPlatform, WindowTitleDetectInput, art_page_url, classify_app_id, detect_from_window_title,
+    detect_platform_from_metadata, is_browser_app, is_junk_title, is_pip_title,
+    matches_platform_title, site_origin,
 };
 #[cfg(all(windows, not(miri)))]
 use vnotch_core::media::policy::{
@@ -88,6 +89,9 @@ pub struct MediaSnapshot {
     pub youtube_video_id: String,
     /// Site origin of the active browser tab when browser URL inspection is on (`https://www.youtube.com`).
     pub browser_origin: String,
+    /// Address of the page that plays the track, without query or fragment, when its window shows the track
+    /// (`https://kick.com/channel`).
+    pub browser_page: String,
     /// Normalized playback speed multiplier (`1.0` default).
     pub playback_rate: f64,
     /// Whether media is currently playing.
@@ -149,8 +153,16 @@ struct ReconcileState {
     startup_sync_until_utc: i64,
     last_url_key: String,
     last_url_title: String,
-    last_youtube_id: String,
-    last_browser_origin: String,
+    last_site: BrowserSite,
+    last_url_matched: bool,
+}
+
+#[cfg(all(windows, not(miri)))]
+#[derive(Debug, Clone, Default)]
+struct BrowserSite {
+    youtube_id: String,
+    origin: String,
+    page: String,
 }
 
 #[cfg(all(windows, not(miri)))]
@@ -436,10 +448,11 @@ impl MediaEngineHost {
     #[cfg(all(windows, not(miri)))]
     fn reconcile_sessions(&self, sessions: &[SmtcRawSession]) {
         let now_ticks = current_utc_dotnet_ticks();
-        let windows = self.uia.scan_visible_windows();
+        let mut windows = self.uia.scan_visible_windows();
+        windows.sort_by_key(|w| !matches_platform_title(&w.title));
         let pids: Vec<u32> = windows.iter().take(4).map(|w| w.pid).collect();
         self.uia.set_watched_pids(&pids);
-        if let Some(first) = windows.first() {
+        if let Some(first) = windows.first().filter(|w| matches_platform_title(&w.title)) {
             self.uia.set_last_media_hwnd(first.hwnd);
         }
         let chosen = self.select_winning_session(sessions, now_ticks);
@@ -521,14 +534,13 @@ impl MediaEngineHost {
             .lock()
             .on_media_snapshot(build_progress_snapshot(winner, plat, is_live), now_ticks);
         let is_pinned = self.update_pin_on_winner(winner, &clean_title);
-        let (yt_id, browser_origin) =
-            self.resolve_browser_site(winner, (plat, &clean_title), windows);
+        let site = self.resolve_browser_site(winner, (plat, &clean_title), windows);
         let is_pip = windows.iter().any(|w| is_pip_title(&w.title));
         let snap = build_winner_snapshot(
             winner,
             plat,
-            (clean_title, clean_artist, yt_id),
-            browser_origin,
+            (clean_title, clean_artist),
+            site,
             (is_pinned, is_pip, winner.duration_ticks <= 0 || is_live),
         );
         self.publish_snapshot_if_changed(snap, now_ticks);
@@ -540,26 +552,37 @@ impl MediaEngineHost {
         winner: &SmtcRawSession,
         (plat, clean_title): (MediaPlatform, &str),
         windows: &[VisibleWindowInfo],
-    ) -> (String, String) {
+    ) -> BrowserSite {
         let direct_id = extract_youtube_video_id_with_mode(&winner.album, 2)
             .or_else(|| extract_youtube_video_id_with_mode(&winner.title, 2));
-        if !matches!(plat, MediaPlatform::YouTube | MediaPlatform::Browser)
-            || !self.browser_url_inspection_enabled()
-        {
-            return (direct_id.unwrap_or_default(), String::new());
+        let in_browser = matches!(plat, MediaPlatform::YouTube | MediaPlatform::Browser)
+            || classify_app_id(&winner.source_app_id).platform == MediaPlatform::Browser;
+        if !in_browser || !self.browser_url_inspection_enabled() {
+            return BrowserSite {
+                youtube_id: direct_id.unwrap_or_default(),
+                ..BrowserSite::default()
+            };
         }
+        let shown = windows
+            .iter()
+            .find(|w| caption_names_track(&w.title, clean_title, &winner.artist));
         let mut rec = self.reconcile.lock();
-        if rec.last_url_key == winner.session_key && rec.last_url_title == clean_title {
-            let id = direct_id.unwrap_or_else(|| rec.last_youtube_id.clone());
-            return (id, rec.last_browser_origin.clone());
+        let known = rec.last_url_key == winner.session_key
+            && rec.last_url_title == clean_title
+            && (rec.last_url_matched || shown.is_none());
+        if !known {
+            rec.last_site = shown
+                .and_then(active_tab_site)
+                .unwrap_or_else(|| inspect_browser_site(windows, clean_title));
+            rec.last_url_key.clone_from(&winner.session_key);
+            clean_title.clone_into(&mut rec.last_url_title);
+            rec.last_url_matched = shown.is_some();
         }
-        let (found_id, origin) = inspect_browser_site(windows, clean_title);
-        let id = direct_id.unwrap_or(found_id);
-        rec.last_url_key.clone_from(&winner.session_key);
-        clean_title.clone_into(&mut rec.last_url_title);
-        rec.last_youtube_id.clone_from(&id);
-        rec.last_browser_origin.clone_from(&origin);
-        (id, origin)
+        let mut site = rec.last_site.clone();
+        if let Some(id) = direct_id {
+            site.youtube_id = id;
+        }
+        site
     }
 
     #[cfg(all(windows, not(miri)))]
@@ -588,6 +611,7 @@ impl MediaEngineHost {
                 || prev.session_key != snap.session_key
                 || prev.youtube_video_id != snap.youtube_video_id
                 || prev.browser_origin != snap.browser_origin
+                || prev.browser_page != snap.browser_page
                 || prev.is_indeterminate != snap.is_indeterminate
                 || prev.is_metadata_pending != snap.is_metadata_pending
                 || (prev.playback_rate - snap.playback_rate).abs() > 1e-6,
@@ -956,13 +980,28 @@ fn build_progress_snapshot(
     }
 }
 
+/// The site in the address bar of the window that shows the track. `None` when it cannot be read, or is a
+/// `YouTube` page without a video id, which the other tabs may still give.
 #[cfg(all(windows, not(miri)))]
-fn inspect_browser_site(windows: &[VisibleWindowInfo], title: &str) -> (String, String) {
+fn active_tab_site(w: &VisibleWindowInfo) -> Option<BrowserSite> {
+    let firefox = w.process_name.eq_ignore_ascii_case("firefox");
+    let address = super::window_scan::scan_browser_chrome(w.hwnd, firefox)?.address;
+    let origin = site_origin(&address)?;
+    let youtube_id = extract_youtube_video_id_with_mode(&address, 2).unwrap_or_default();
+    (!youtube_id.is_empty() || !origin.ends_with("youtube.com")).then(|| BrowserSite {
+        youtube_id,
+        page: art_page_url(&address).unwrap_or_default(),
+        origin,
+    })
+}
+
+#[cfg(all(windows, not(miri)))]
+fn inspect_browser_site(windows: &[VisibleWindowInfo], title: &str) -> BrowserSite {
     let mut youtube_id = String::new();
     let mut matched_origin = String::new();
     let mut fallback_origin = String::new();
     let title_lower = title.to_ascii_lowercase();
-    for w in windows {
+    for w in windows.iter().filter(|w| matches_platform_title(&w.title)) {
         let firefox = w.process_name.eq_ignore_ascii_case("firefox");
         let Some(res) = super::window_scan::scan_browser_chrome(w.hwnd, firefox) else {
             continue;
@@ -999,15 +1038,19 @@ fn inspect_browser_site(windows: &[VisibleWindowInfo], title: &str) -> (String, 
     } else {
         matched_origin
     };
-    (youtube_id, origin)
+    BrowserSite {
+        youtube_id,
+        origin,
+        page: String::new(),
+    }
 }
 
 #[cfg(all(windows, not(miri)))]
 fn build_winner_snapshot(
     winner: &SmtcRawSession,
     plat: MediaPlatform,
-    (track, artist, youtube_video_id): (String, String, String),
-    browser_origin: String,
+    (track, artist): (String, String),
+    site: BrowserSite,
     (is_pinned, is_picture_in_picture, is_indeterminate): (bool, bool, bool),
 ) -> MediaSnapshot {
     let is_yt_or_browser = matches!(plat, MediaPlatform::YouTube | MediaPlatform::Browser);
@@ -1020,8 +1063,9 @@ fn build_winner_snapshot(
         track,
         artist,
         album: winner.album.clone(),
-        youtube_video_id,
-        browser_origin,
+        youtube_video_id: site.youtube_id,
+        browser_origin: site.origin,
+        browser_page: site.page,
         playback_rate,
         is_playing: winner.is_playing,
         is_seek_enabled: winner.is_seek_enabled,

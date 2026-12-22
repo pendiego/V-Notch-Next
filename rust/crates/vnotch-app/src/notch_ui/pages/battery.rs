@@ -4,7 +4,7 @@
 //!
 //! The feeds run only while the page is the active one ([`NotchPage::shown`]), as `Sensors::set_battery_page` did.
 //! For the offscreen snapshot tool, `VNOTCH_BATTERY_SAMPLE=battery|batterylast|batteryfew|batteryone` shows the labeled sample
-//! rows (the app never sets it).
+//! rows, and `battery<N>` the first N of them (the app never sets it).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -14,43 +14,77 @@ use slint::{ComponentHandle, SharedString};
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::power::battery::BatterySnapshot;
 
-use super::{NotchPage, PageCx};
+use super::{FitHeight, NotchPage, PageCx};
 use crate::bluetooth_feed::BluetoothFeed;
 use crate::notch_ui::bridge::Wake;
-use crate::slint_ui::generated::{BatteryBridge, BatteryRowData};
+use crate::slint_ui::generated::{BatteryBridge, BatteryFrame, BatteryRowData};
 use crate::widgets::battery_page::{
-    BatteryKind, BatteryRow, PER_COLUMN, PER_PAGE, device_icon, level_icon, page_count, rows,
+    BatteryKind, BatteryRow, PER_PAGE, device_icon, level_icon, page_count, rows,
     sample_few, sample_rows, status, wheel_page,
 };
 use crate::wireless_feed::WirelessFeed;
+use crate::widgets::notch_chrome::{EMPTY_PAGE, NARROW};
 use crate::{i18n, icon_data, power};
 
 /// How often the PC's battery and the device lists are read while the page shows.
 const POLL: Duration = Duration::from_secs(1);
 /// How often while the device lists have not answered yet, so the rows replace the placeholders as soon as they can.
 const LOADING_POLL: Duration = Duration::from_millis(100);
-/// Where the first row starts (board `ROW_Y[0]`, under the nav row), and the bottom of the content area.
+/// The card grid in DIPs: cards start under the nav row and keep the page's side margin at the sides and the bottom;
+/// while a footer line shows (the searching caption, the `n/N` mark) it takes `FOOTER` off the bottom.
+const WIDTH: f32 = NARROW as f32;
 const TOP: f32 = 44.0;
-const CONTENT_BOTTOM: f32 = 180.0;
-const ROW_GAP: f32 = 4.0;
+const SIDE: f32 = 20.0;
+const GAP: f32 = 10.0;
+const FOOTER: f32 = 20.0;
+const SHORT_CARDS: f32 = 140.0;
+const TALL_CARDS: f32 = 152.0;
+const TWO_ROWS: f32 = 2.0 * 81.0 + GAP;
+const CAPTION_H: f32 = 14.0;
+/// A card this tall shows a large percentage under its name; a tall one narrower than `NARROW_BELOW` puts its name
+/// under its icon.
+const TALL_FROM: f32 = 120.0;
+const NARROW_BELOW: f32 = 180.0;
 
-fn wide_height(count: usize) -> f32 {
-    match count {
-        1 => 84.0,
-        2 => 52.0,
-        _ => 38.0,
+fn grid(count: usize) -> [usize; 2] {
+    if count > 3 {
+        [count.div_ceil(2), count / 2]
+    } else {
+        [count.max(1), 0]
     }
 }
 
-/// The first row's top for a short list: the rows centred in the content area, as a single wide column.
-#[allow(clippy::cast_precision_loss, reason = "at most three rows")]
-fn centred_top(count: usize) -> f32 {
-    let block = count as f32 * wide_height(count) + count.saturating_sub(1) as f32 * ROW_GAP;
-    TOP + ((CONTENT_BOTTOM - TOP) - block).max(0.0) / 2.0
+fn page_height(count: usize, footer: bool) -> f32 {
+    let cards = match count {
+        0..=2 => SHORT_CARDS,
+        3 => TALL_CARDS,
+        _ => TWO_ROWS,
+    };
+    TOP + cards + if footer { FOOTER } else { 0.0 } + SIDE
 }
 
-/// What was last pushed: the rows, the page they were cut for, and whether the lists were still loading.
-type Shown = (Vec<BatteryRow>, usize, bool, bool);
+fn frame(index: usize, count: usize, bottom: f32) -> BatteryFrame {
+    let [first, second] = grid(count);
+    let (cols, row) = if index < first {
+        (first, 0usize)
+    } else {
+        (second.max(1), 1usize)
+    };
+    let col = index - row * first;
+    let rows = if second == 0 { 1usize } else { 2usize };
+    let width = (WIDTH - 2.0 * SIDE - GAP * (cols - 1) as f32) / cols as f32;
+    let height = (bottom - TOP - GAP * (rows - 1) as f32) / rows as f32;
+    BatteryFrame {
+        x: SIDE + col as f32 * (width + GAP),
+        y: TOP + row as f32 * (height + GAP),
+        width,
+        height,
+        tall: height >= TALL_FROM,
+        narrow: width < NARROW_BELOW,
+    }
+}
+
+type Shown = (Vec<BatteryRow>, usize, bool, bool, f32);
 
 /// The Battery page's model: its feeds, the current page (turned by the wheel) and what the page last got.
 pub(crate) struct Battery {
@@ -67,6 +101,7 @@ pub(crate) struct Battery {
     searching: bool,
     shown: Option<Shown>,
     sample: Option<Vec<BatteryRow>>,
+    fit: FitHeight,
 }
 
 impl Default for Battery {
@@ -76,7 +111,13 @@ impl Default for Battery {
             Ok("batterylast") => (Some(sample_rows()), usize::MAX),
             Ok("batteryfew") => (Some(sample_few()), 0),
             Ok("batteryone") => (Some(sample_few().into_iter().take(1).collect()), 0),
-            _ => (None, 0),
+            Ok(key) => (
+                key.strip_prefix("battery")
+                    .and_then(|n| n.parse().ok())
+                    .map(|n| sample_rows().into_iter().take(n).collect()),
+                0,
+            ),
+            Err(_) => (None, 0),
         };
         Self {
             bluetooth: BluetoothFeed::start_prewarmed(false),
@@ -90,14 +131,16 @@ impl Default for Battery {
             searching: sample.is_none(),
             shown: None,
             sample,
+            fit: FitHeight::new(crate::widgets::battery_page::PAGE_SIZE.1),
         }
     }
 }
 
-/// One row's text, tone, icons and bar fill, as `battery.slint` draws them.
-fn row_data(row: &BatteryRow) -> BatteryRowData {
+/// One card's text, tone, icons, bar fill and place, as `battery.slint` draws them.
+fn row_data(row: &BatteryRow, frame: BatteryFrame) -> BatteryRowData {
     let state = status(row).map(|(key, _)| key);
     BatteryRowData {
+        frame,
         name: SharedString::from(row.name.as_str()),
         percent: row
             .percent
@@ -117,7 +160,6 @@ fn row_data(row: &BatteryRow) -> BatteryRowData {
     }
 }
 
-/// The rows of `page` (clamped), and whether they share one wide column.
 fn page_rows(all: &[BatteryRow], page: usize) -> (&[BatteryRow], usize) {
     let page = page.min(page_count(all.len()) - 1);
     let start = (page * PER_PAGE).min(all.len());
@@ -176,7 +218,13 @@ impl NotchPage for Battery {
         });
     }
 
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::Battery, island);
+        (width, self.fit.get())
+    }
+
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+        self.fit.release();
         self.wireless.set_wanted(shown && self.sample.is_none());
         self.bluetooth.set_wanted(shown && self.sample.is_none());
         if shown {
@@ -188,34 +236,48 @@ impl NotchPage for Battery {
         self.poll(now);
         let (visible, page) = page_rows(&self.rows, self.page.get());
         self.page.set(page);
-        let next = (self.rows.clone(), page, self.loading, self.searching);
+        let count = page_count(self.rows.len());
+        let footer = self.searching || count > 1;
+        let cards = if visible.is_empty() && self.loading {
+            3
+        } else {
+            visible.len()
+        };
+        let wanted = if self.rows.is_empty() && !self.loading {
+            EMPTY_PAGE
+        } else {
+            f64::from(page_height(cards, footer))
+        };
+        self.fit.want(wanted);
+        let height = self.fit.get() as f32;
+        let bottom = height - SIDE - if footer { FOOTER } else { 0.0 };
+        let next = (
+            self.rows.clone(),
+            page,
+            self.loading,
+            self.searching,
+            height,
+        );
         if self.shown.as_ref() != Some(&next) {
             let bridge = cx.ui.global::<BatteryBridge<'_>>();
-            let data: Vec<BatteryRowData> = visible.iter().map(row_data).collect();
-            let wide = self.rows.len() <= PER_COLUMN;
+            let data: Vec<BatteryRowData> = visible
+                .iter()
+                .enumerate()
+                .map(|(i, row)| row_data(row, frame(i, visible.len(), bottom)))
+                .collect();
             if let Some(model) = super::put_rows(&bridge.get_rows(), data) {
                 bridge.set_rows(model);
             }
-            bridge.set_wide(wide);
+            let bones = (0..3).map(|i| frame(i, 3, bottom)).collect();
+            if let Some(model) = super::put_rows(&bridge.get_bones(), bones) {
+                bridge.set_bones(model);
+            }
+            bridge.set_footer_top(height - SIDE - CAPTION_H);
             bridge.set_loading(self.loading);
             bridge.set_searching(self.searching);
             bridge.set_searching_text(i18n::tr("batteryHub.searching").into());
-            let row_height = wide_height(if self.loading { 3 } else { self.rows.len() });
-            bridge.set_wide_height(row_height);
-            bridge.set_wide_pitch(row_height + ROW_GAP);
-            bridge.set_first_top(if self.loading {
-                centred_top(3)
-            } else if wide && self.searching && self.rows.len() == PER_COLUMN {
-                // Three cards fill the page: sit them at the top so the caption below them is not covered.
-                TOP - 4.0
-            } else if wide {
-                centred_top(self.rows.len())
-            } else {
-                TOP
-            });
             bridge.set_empty_text(i18n::tr("batteryHub.empty").into());
             bridge.set_empty_icon(super::svg::commands(icon_data::BAT_WARNING).into());
-            let count = page_count(self.rows.len());
             bridge.set_mark(if count < 2 {
                 SharedString::new()
             } else {
@@ -265,10 +327,14 @@ fn next_wake(loading: bool, searching: bool) -> Wake {
 #[cfg(test)]
 mod tests {
     use super::{
-        BatteryRow, LOADING_POLL, POLL, SearchInputs, Wake, centred_top, is_searching, next_wake,
-        page_rows, row_data,
+        BatteryFrame, BatteryRow, FOOTER, LOADING_POLL, POLL, SIDE, SearchInputs, TOP, WIDTH,
+        Wake, frame, is_searching, next_wake, page_height, page_rows, row_data,
     };
     use crate::widgets::battery_page::{BatteryKind, PER_PAGE, sample_rows};
+
+    fn data(row: &BatteryRow) -> crate::slint_ui::generated::BatteryRowData {
+        row_data(row, BatteryFrame::default())
+    }
 
     fn row(percent: Option<u8>) -> BatteryRow {
         BatteryRow {
@@ -290,7 +356,7 @@ mod tests {
 
     #[test]
     fn charging_and_low_rows_take_their_tone_and_a_missing_level_shows_a_dash() {
-        let tone = |r: &BatteryRow| row_data(r).tone;
+        let tone = |r: &BatteryRow| data(r).tone;
         let charging = BatteryRow {
             charging: true,
             ..row(Some(80))
@@ -298,10 +364,10 @@ mod tests {
         assert_eq!(tone(&charging), 1);
         assert_eq!(tone(&row(Some(15))), 2);
         assert_eq!(tone(&row(Some(80))), 0);
-        let none = row_data(&row(None));
+        let none = data(&row(None));
         assert_eq!(none.percent.as_str(), "—");
         assert!(none.fill < 0.0);
-        assert!(row_data(&row(Some(80))).state.is_empty());
+        assert!(data(&row(Some(80))).state.is_empty());
     }
 
     #[test]
@@ -351,9 +417,42 @@ mod tests {
     }
 
     #[test]
-    fn a_short_list_is_centred_in_the_content_area() {
-        assert!((centred_top(3) - 51.0).abs() < f32::EPSILON);
-        assert!((centred_top(2) - 58.0).abs() < f32::EPSILON);
-        assert!((centred_top(1) - (44.0 + (136.0 - 84.0) / 2.0)).abs() < f32::EPSILON);
+    fn cards_fill_the_content_area_without_overlapping() {
+        let eps = 0.01;
+        for footer in [false, true] {
+            for count in 1..=PER_PAGE {
+                let bottom = page_height(count, footer) - SIDE - if footer { FOOTER } else { 0.0 };
+                let cards: Vec<BatteryFrame> =
+                    (0..count).map(|i| frame(i, count, bottom)).collect();
+                for c in &cards {
+                    assert!(c.x >= SIDE - eps && c.x + c.width <= WIDTH - SIDE + eps);
+                    assert!(c.y >= TOP - eps && c.y + c.height <= bottom + eps);
+                }
+                for (i, a) in cards.iter().enumerate() {
+                    for b in &cards[i + 1..] {
+                        let apart = a.x + a.width <= b.x + eps
+                            || b.x + b.width <= a.x + eps
+                            || a.y + a.height <= b.y + eps
+                            || b.y + b.height <= a.y + eps;
+                        assert!(apart, "{count} cards overlap (footer {footer})");
+                    }
+                }
+                let mut row_ends: Vec<(f32, f32)> = Vec::new();
+                for c in &cards {
+                    match row_ends.iter_mut().find(|(y, _)| (*y - c.y).abs() < eps) {
+                        Some((_, right)) => *right = right.max(c.x + c.width),
+                        None => row_ends.push((c.y, c.x + c.width)),
+                    }
+                }
+                for (_, right) in &row_ends {
+                    assert!(
+                        (right - (WIDTH - SIDE)).abs() < eps,
+                        "{count} cards: a row ends at {right} (footer {footer})"
+                    );
+                }
+                let low = cards.iter().map(|c| c.y + c.height).fold(0.0, f32::max);
+                assert!((low - bottom).abs() < eps);
+            }
+        }
     }
 }

@@ -4,7 +4,7 @@
 //! `ui/notch/pages/ai_usage.slint` and turns a press on a button into the page's action (a Codex refresh, or the
 //! settings window on the AI usage section). The page grows with its rows, so its size follows the model.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
@@ -13,15 +13,16 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::settings::model::NotchSettings;
 
-use super::svg::{glyph_view, split_fill_rule};
-use super::{NotchPage, PageCx};
+use super::svg::{self, glyph_view, split_fill_rule};
+use super::{FitHeight, NotchPage, PageCx};
 use crate::ai_feed::{AiModel, AiUsageFeed};
 use crate::notch_ui::bridge::Wake;
 use crate::settings_ui::live;
 use crate::slint_ui::generated::{AiPaneData, AiRowData, AiUsageBridge, FlowCell};
 use crate::widgets::ai_page::{self, PaneLayout, RowLayout};
 use crate::widgets::ai_stat_widget::view::Roll;
-use crate::{app_settings, i18n, local_time};
+use crate::widgets::notch_chrome::{EMPTY_ACTION_PAGE, NARROW, WIDE};
+use crate::{app_settings, i18n, icon_data, local_time};
 
 /// How often the page re-reads the model: the reset texts and row fades change with the clock, and the feed publishes
 /// a new model without telling the page.
@@ -73,8 +74,7 @@ pub(crate) struct AiUsage {
     settings: Option<Arc<NotchSettings>>,
     /// The fixed model the snapshot tool asked for (`VNOTCH_AI_SAMPLE`); never set in the running app.
     sample: Option<String>,
-    /// The tallest height this visit has needed: content may grow the page but never shrinks it while open.
-    reserved: Cell<f64>,
+    fit: FitHeight,
     /// The entrance clock pushed to `AiUsageBridge::go`, and whether the cards have had their frame at `go == false`.
     go: bool,
     armed: bool,
@@ -98,7 +98,7 @@ impl Default for AiUsage {
             actions: Rc::default(),
             settings: None,
             sample,
-            reserved: Cell::new(0.0),
+            fit: FitHeight::new(154.0),
             go: false,
             armed: false,
         }
@@ -143,10 +143,10 @@ impl NotchPage for AiUsage {
         NotchView::AiUsage
     }
 
-    fn size(&self, island: bool) -> (f64, f64) {
-        let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::AiUsage, island);
-        self.reserved.set(self.reserved.get().max(self.relayout()));
-        (width, self.reserved.get())
+    fn size(&self, _island: bool) -> (f64, f64) {
+        self.fit.want(self.relayout());
+        let count = self.laid.borrow().as_ref().map_or(0, |l| l.panes.len());
+        (f64::from(page_width(count)), self.fit.get())
     }
 
     fn bind(&mut self, cx: &PageCx<'_>) {
@@ -196,7 +196,11 @@ impl NotchPage for AiUsage {
                 self.was_rolling = rolling;
             }
             if changed {
-                *self.actions.borrow_mut() = l.panes.iter().map(|p| p.opens_settings).collect();
+                *self.actions.borrow_mut() = if l.panes.is_empty() {
+                    vec![true]
+                } else {
+                    l.panes.iter().map(|p| p.opens_settings).collect()
+                };
                 self.pushed = Some(l.panes.clone());
             }
         }
@@ -216,7 +220,7 @@ impl NotchPage for AiUsage {
     }
 
     fn shown(&mut self, cx: &PageCx<'_>, shown: bool) {
-        self.reserved.set(0.0);
+        self.fit.release();
         self.go = false;
         self.armed = false;
         cx.ui.global::<AiUsageBridge<'_>>().set_go(false);
@@ -304,6 +308,7 @@ impl AiUsage {
 fn push_texts(cx: &PageCx<'_>) {
     let bridge = cx.ui.global::<AiUsageBridge<'_>>();
     bridge.set_empty_message(i18n::tr("aiUsage.chooseProviders").as_str().into());
+    bridge.set_empty_icon(svg::commands(icon_data::NAV_AI).into());
     bridge.set_refresh_label(i18n::tr("aiUsage.refresh").as_str().into());
     bridge.set_settings_label(i18n::tr("aiUsage.openSettings").as_str().into());
 }
@@ -314,7 +319,7 @@ const CARD_TOP: f32 = 44.0;
 const PAGE_PAD: f32 = 20.0;
 const CARD_GAP: f32 = 10.0;
 const INSET: f32 = 14.0;
-const PAGE_WIDTH: f32 = 480.0;
+
 /// Card-relative top of the first quota row, and the pitch parts of a row (board `quota`).
 const FIRST_ROW: f32 = 84.0;
 const BAR_OFFSET: f32 = 19.0;
@@ -330,9 +335,13 @@ const BUTTON_BOTTOM_PAD: f32 = 16.0;
 /// Extra room a narrow card's stacked title takes above its status text.
 const NARROW_HEADER: f32 = 21.0;
 
+fn page_width(count: usize) -> f32 {
+    if count >= 4 { WIDE as f32 } else { NARROW as f32 }
+}
+
 /// A card's frame: `(x, width)` of card `index` of `count`.
 fn card_frame(index: usize, count: usize) -> (f32, f32) {
-    let width = (PAGE_WIDTH - 2.0 * PAGE_PAD - CARD_GAP * (count.saturating_sub(1)) as f32)
+    let width = (page_width(count) - 2.0 * PAGE_PAD - CARD_GAP * (count.saturating_sub(1)) as f32)
         / count.max(1) as f32;
     (PAGE_PAD + index as f32 * (width + CARD_GAP), width)
 }
@@ -387,22 +396,17 @@ fn geometry(pane: &PaneLayout, width: f32) -> Geo {
     geo
 }
 
-/// The page height for `panes`: the tallest card under the top margin; the resting height without cards.
 fn page_height(panes: &[PaneLayout]) -> f64 {
+    if panes.is_empty() {
+        return EMPTY_ACTION_PAGE;
+    }
+    let count = panes.len();
     let tallest = panes
         .iter()
         .enumerate()
-        .map(|(i, p)| geometry(p, card_frame(i, panes.len()).1).height)
+        .map(|(i, p)| geometry(p, card_frame(i, count).1).height)
         .fold(0.0_f32, f32::max);
-    if panes.is_empty() {
-        return ai_page::MIN_PAGE_HEIGHT;
-    }
-    let pad = if panes.iter().any(|p| p.button.is_none()) {
-        12.0
-    } else {
-        7.0
-    };
-    f64::from(CARD_TOP + tallest + pad)
+    f64::from(CARD_TOP + tallest + PAGE_PAD)
 }
 
 /// One pane for Slint, as card `index` of `count`.
@@ -508,6 +512,17 @@ fn sample_model(kind: &str) -> AiModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cards_share_the_page_width_in_columns() {
+        for count in 1..=5usize {
+            let (left, _) = card_frame(0, count);
+            let (x, width) = card_frame(count - 1, count);
+            let right = if count >= 4 { 600.0 } else { 460.0 };
+            assert!((left - 20.0).abs() < 1e-4);
+            assert!(((x + width) - right).abs() < 1e-4);
+        }
+    }
 
     #[test]
     fn the_sample_models_show_the_asked_providers() {

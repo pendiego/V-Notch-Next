@@ -53,14 +53,27 @@ pub fn color_for(state: &PrivacyIndicatorState) -> Option<[f64; 3]> {
     }
 }
 
-/// Width the dot (or the mic and camera pair) takes left of the temperature, in DIPs: from the temperature's left
-/// edge to the dot's far side, glow included; 0 when no dot shows. Rows that end with a temperature keep this clear.
+/// Width the dot (or the mic and camera pair) takes left of the weather, in DIPs: from the weather's left edge to the
+/// dot's far side, glow included; 0 when no dot shows. Rows that end with the weather keep this clear.
 #[must_use]
 pub fn reserved_dip(state: &PrivacyIndicatorState) -> f32 {
     if state.microphone_in_use && state.camera_in_use && !state.screen_recording_active {
         PAIR_GAP + PAIR_SPACING + DIAMETER + HALO
     } else if color_for(state).is_some() {
         GAP + DIAMETER + HALO
+    } else {
+        0.0
+    }
+}
+
+/// Reach of the dot (or the mic and camera pair) from the pill's right end when no temperature is shown, halo
+/// included, in DIPs; 0 when no dot shows.
+#[must_use]
+pub fn edge_reach_dip(state: &PrivacyIndicatorState) -> f32 {
+    if state.microphone_in_use && state.camera_in_use && !state.screen_recording_active {
+        RIGHT_MARGIN + PAIR_SPACING + DIAMETER + HALO
+    } else if color_for(state).is_some() {
+        RIGHT_MARGIN + DIAMETER + HALO
     } else {
         0.0
     }
@@ -116,7 +129,7 @@ impl DotAnimation {
     }
 
     /// Draws the dot in the collapsed notch `area` (window pixels) for `state`. `place` is the notch area and the left
-    /// edge of the temperature text, when one is shown: the dot then sits just left of it instead of under it.
+    /// edge of the weather, when the pill's row ends with one: the dot then sits just left of it instead of under it.
     ///
     /// # Errors
     /// Returns the failing painter call.
@@ -159,7 +172,7 @@ fn glow(
 }
 
 /// Centre of the dot in window pixels: vertically centred like the rest of the pill's content, at the right margin
-/// or, when `keep_left_of` names the temperature's left edge, `gap` DIPs to its left.
+/// or, when `keep_left_of` names the weather's left edge, `gap` DIPs to its left.
 fn dot_center(scale: f32, area: RectF, keep_left_of: Option<f32>, gap: f32) -> (f32, f32) {
     let radius = DIAMETER / 2.0 * scale;
     let at_margin = area.right - RIGHT_MARGIN * scale - radius;

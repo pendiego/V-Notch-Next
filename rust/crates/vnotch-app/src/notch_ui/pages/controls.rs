@@ -1,5 +1,6 @@
-//! The Controls page on Slint: six tiles (Wi-Fi, Bluetooth, dark theme, battery, keep awake, always on top), a system strip, the brightness of
-//! each external monitor or an open list of networks / paired devices, and four power buttons.
+//! The Controls page on Slint: up to six tiles (Wi-Fi, Bluetooth, dark theme, battery, keep awake, always on top; one
+//! for an adapter or battery the machine lacks is left out), a system strip, the brightness of each external monitor
+//! or an open list of networks / paired devices, and four power buttons.
 //!
 //! The layout lives in `ui/notch/pages/controls.slint`; hover is Slint's. The readings, their texts and the
 //! click / confirm rules are the old page's (`widgets/controls_page.rs`, `controls/`): this model only pushes them to
@@ -23,7 +24,7 @@ use vnotch_core::platform::shell_state::NotchView;
 use crate::controls::pin;
 use vnotch_core::power::battery::BatterySnapshot;
 
-use super::{NotchPage, PageCx};
+use super::{FitHeight, NotchPage, PageCx};
 use crate::controls::brightness::Display;
 use crate::controls::confirm::{Confirm, Press};
 use crate::controls::feed::{Command, Feed, List, Secret, Snapshot};
@@ -48,7 +49,7 @@ const BATTERY_EVERY: Duration = Duration::from_secs(1);
 const STALE: Duration = Duration::from_secs(2);
 /// How often the watchdog looks.
 const WATCH: Duration = Duration::from_millis(500);
-/// Monitor columns the page has room for (the strip has four columns).
+/// Brightness cards the row has room for.
 const MAX_DISPLAYS: usize = 4;
 
 /// The power buttons in screen order.
@@ -128,6 +129,16 @@ fn tile_clickable(tile: Tile, snap: &Snapshot) -> bool {
     }
 }
 
+/// Whether the page shows the tile: not for a radio or battery the machine lacks.
+fn tile_shown(tile: Tile, snap: &Snapshot) -> bool {
+    match tile {
+        Tile::Wifi => !snap.wifi_missing,
+        Tile::Bluetooth => !snap.bluetooth_missing,
+        Tile::Battery => snap.battery_presence != crate::power::Presence::Absent,
+        Tile::Dark | Tile::KeepAwake | Tile::AlwaysOnTop => true,
+    }
+}
+
 /// The tile glyph; the battery tile shows the level glyph the battery page uses for this PC's reading.
 fn tile_glyph(tile: Tile, battery: &BatterySnapshot, on: bool) -> ControlsGlyph {
     match tile {
@@ -160,14 +171,17 @@ fn share_of(percent: f64) -> f32 {
     (percent.clamp(0.0, 100.0) / 100.0) as f32
 }
 
-/// The four tiles for `snap` and `battery`.
+/// The shown tiles for `snap` and `battery`.
 fn tiles(snap: &Snapshot, battery: &BatterySnapshot, list: Option<List>) -> Vec<ControlsTile> {
     TILES
         .into_iter()
-        .map(|tile| {
+        .zip(0..)
+        .filter(|&(tile, _)| tile_shown(tile, snap))
+        .map(|(tile, id)| {
             let (heading, state, on) = tile_text(tile, snap, battery);
             let kind = list_id(tile);
             ControlsTile {
+                id,
                 title: i18n::tr(heading).into(),
                 state: state.into(),
                 on,
@@ -203,10 +217,44 @@ fn stats(snap: &Snapshot) -> Vec<ControlsStat> {
     ]
 }
 
-/// One monitor's name, percent text and bar fraction.
-fn display(d: &Display) -> ControlsDisplay {
+/// What the page calls each monitor: its name; "Display N" (`settings.display.name`) when the name is empty or the
+/// driver's generic "… PnP …" description; the name with its place among equals ("LG 1", "LG 2") when two share it.
+fn display_labels(displays: &[Display]) -> Vec<String> {
+    let bases: Vec<Option<String>> = displays
+        .iter()
+        .map(|d| {
+            let name = d.name.trim();
+            (!name.is_empty() && !name.to_ascii_lowercase().contains("pnp")).then(|| name.to_owned())
+        })
+        .collect();
+    bases
+        .iter()
+        .enumerate()
+        .map(|(i, base)| match base {
+            None => i18n::tr_with("settings.display.name", &[&(i + 1).to_string()]),
+            Some(name) => {
+                let total = bases
+                    .iter()
+                    .filter(|other| other.as_deref() == Some(name.as_str()))
+                    .count();
+                if total > 1 {
+                    let seen = bases[..=i]
+                        .iter()
+                        .filter(|other| other.as_deref() == Some(name.as_str()))
+                        .count();
+                    format!("{name} {seen}")
+                } else {
+                    name.clone()
+                }
+            }
+        })
+        .collect()
+}
+
+/// One monitor's label, percent text and bar fraction.
+fn display(d: &Display, name: String) -> ControlsDisplay {
     ControlsDisplay {
-        name: d.name.as_str().into(),
+        name: name.into(),
         percent: d
             .percent
             .map_or_else(|| "—".into(), |p| format!("{p}%").into()),
@@ -267,6 +315,7 @@ struct Key {
 struct Inner {
     feed: Feed,
     frames: FrameRequest,
+    fit: FitHeight,
     list: Cell<Option<List>>,
     confirm: RefCell<Confirm<Power>>,
     /// What the worker was last told: `(shown, open list)`.
@@ -314,10 +363,10 @@ impl Inner {
         self.frames.request();
     }
 
-    /// A tile press (`index` in screen order). A machine without the adapter has nothing to switch.
-    fn tile(&self, index: i32) {
+    /// A tile press (`id`: the tile's place in [`TILES`]). A machine without the adapter has nothing to switch.
+    fn tile(&self, id: i32) {
         let snap = self.snapshot();
-        let Some(tile) = usize::try_from(index)
+        let Some(tile) = usize::try_from(id)
             .ok()
             .and_then(|i| TILES.get(i))
             .copied()
@@ -346,9 +395,10 @@ impl Inner {
         self.frames.request();
     }
 
-    /// A press on a tile's list button: opens its list, or closes it when it is the open one.
-    fn toggle_list(&self, index: i32) {
-        let Some(list) = list_of(index) else {
+    /// A press on a tile's list button (`id`: the tile's place in [`TILES`]): opens its list, or closes it when it is
+    /// the open one.
+    fn toggle_list(&self, id: i32) {
+        let Some(list) = list_of(id) else {
             return;
         };
         let snap = self.snapshot();
@@ -364,6 +414,7 @@ impl Inner {
         } else {
             Some(list)
         });
+        self.fit.release();
         self.apply(true);
         self.frames.request();
     }
@@ -504,10 +555,17 @@ impl NotchPage for Controls {
         NotchView::Controls
     }
 
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (width, first) = crate::widgets::notch_chrome::page_size(NotchView::Controls, island);
+        let height = self.inner.as_ref().map_or(first, |inner| inner.fit.get());
+        (width, height)
+    }
+
     fn bind(&mut self, cx: &PageCx<'_>) {
         let inner = Rc::new(Inner {
             feed: Feed::start(),
             frames: cx.frames.clone(),
+            fit: FitHeight::new(328.0),
             list: Cell::new(fixture().and_then(|f| f.list)),
             confirm: RefCell::new(Confirm::default()),
             told: Cell::new((false, None)),
@@ -542,6 +600,7 @@ impl NotchPage for Controls {
         bridge.set_password_row(-1);
         bridge.set_wifi_password_hint(i18n::tr("controls.wifiPassword").into());
         bridge.set_wifi_connect_label(i18n::tr("controls.wifiConnect").into());
+        bridge.set_sun(glyph_of(glyph::SUN, 256.0));
         self.inner = Some(inner);
     }
 
@@ -595,14 +654,19 @@ impl NotchPage for Controls {
             push(cx, &snap, &self.battery, key, &inner.password.borrow());
             self.pushed = Some(key);
         }
+        let bridge = cx.ui.global::<ControlsBridge<'_>>();
+        inner.fit.want(f64::from(bridge.get_page_height()));
         Wake::After(POLL)
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
-        if !shown && let Some(inner) = &self.inner {
-            inner.hide();
-            self.watchdog.stop();
-            self.pushed = None;
+        if let Some(inner) = &self.inner {
+            inner.fit.release();
+            if !shown {
+                inner.hide();
+                self.watchdog.stop();
+                self.pushed = None;
+            }
         }
     }
 }
@@ -640,11 +704,11 @@ fn push(
     if let Some(model) = super::put_rows(&bridge.get_stats(), stats(snap)) {
         bridge.set_stats(model);
     }
-    let shown_displays = snap
-        .displays
+    let shown = &snap.displays[..snap.displays.len().min(MAX_DISPLAYS)];
+    let shown_displays = shown
         .iter()
-        .take(MAX_DISPLAYS)
-        .map(display)
+        .zip(display_labels(shown))
+        .map(|(d, name)| display(d, name))
         .collect::<Vec<_>>();
     if let Some(model) = super::put_rows(&bridge.get_displays(), shown_displays) {
         bridge.set_displays(model);
@@ -667,13 +731,16 @@ fn push(
 }
 
 /// Sample readings for the offscreen snapshot tool: `vnotch.exe --snapshot-window notch out.png --expanded --view
-/// controls --fixture [--fixture-list wifi|bluetooth] [--fixture-armed] [--fixture-bare]`. The app never uses them.
+/// controls --fixture [--fixture-list wifi|bluetooth] [--fixture-armed] [--fixture-bare] [--fixture-desktop]`. The app
+/// never uses them.
 #[derive(Debug, Clone, Copy)]
 struct Fixture {
     list: Option<List>,
     armed: bool,
     /// No displays and no VPN: the empty states.
     bare: bool,
+    /// No Wi-Fi, Bluetooth or battery, two equal monitors: Diego's desktop.
+    desktop: bool,
 }
 
 impl Fixture {
@@ -688,7 +755,7 @@ impl Fixture {
             saved: false,
             auth: crate::controls::wlan::Auth::Wpa2Psk,
         };
-        Snapshot {
+        let mut snap = Snapshot {
             wifi_on: Some(true),
             ssid: Some("Home 5G".to_owned()),
             networks: vec![
@@ -727,10 +794,42 @@ impl Fixture {
             },
             battery_presence: crate::power::Presence::Present,
             ..Snapshot::default()
+        };
+        if self.desktop {
+            snap.wifi_missing = true;
+            snap.wifi_on = None;
+            snap.ssid = None;
+            snap.bluetooth_missing = true;
+            snap.bluetooth_on = None;
+            snap.battery_presence = crate::power::Presence::Absent;
+            snap.vpn = None;
+            snap.metrics = crate::controls::stats::Metrics {
+                cpu: 17.0,
+                memory: 42.0,
+                gpu: 1.0,
+                down: 143_565.0,
+                up: 25_088.0,
+            };
+            snap.displays = vec![
+                Display {
+                    key: "0".to_owned(),
+                    name: "LG ULTRAGEAR".to_owned(),
+                    percent: Some(24),
+                },
+                Display {
+                    key: "1".to_owned(),
+                    name: "LG ULTRAGEAR".to_owned(),
+                    percent: Some(26),
+                },
+            ];
         }
+        snap
     }
 
     fn battery(self) -> BatterySnapshot {
+        if self.desktop {
+            return BatterySnapshot::default();
+        }
         BatterySnapshot {
             percentage: 80,
             has_battery: true,
@@ -761,6 +860,7 @@ fn fixture() -> Option<Fixture> {
             list,
             armed: args.iter().any(|a| a == "--fixture-armed"),
             bare: args.iter().any(|a| a == "--fixture-bare"),
+            desktop: args.iter().any(|a| a == "--fixture-desktop"),
         })
     });
     *FIXTURE
@@ -776,11 +876,13 @@ mod tests {
             list: None,
             armed: false,
             bare: false,
+            desktop: false,
         }
         .snapshot();
         let battery = BatterySnapshot::default();
         let t = tiles(&snap, &battery, Some(List::Bluetooth));
         assert_eq!(t.len(), 6);
+        assert_eq!(t.iter().map(|t| t.id).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
         assert!(t[0].on && t[0].clickable && t[0].vpn && !t[0].list_open);
         assert!(t[1].list_open);
         assert!(
@@ -791,14 +893,15 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_radio_takes_no_click_and_no_list() {
+    fn hardware_the_machine_lacks_has_no_tile_and_gives_a_row_back() {
         let snap = Snapshot {
             wifi_missing: true,
+            bluetooth_missing: true,
+            battery_presence: crate::power::Presence::Absent,
             ..Snapshot::default()
         };
         let t = tiles(&snap, &BatterySnapshot::default(), None);
-        assert!(!t[0].clickable);
-        assert!(t[2].clickable);
+        assert_eq!(t.iter().map(|t| t.id).collect::<Vec<_>>(), [2, 4, 5]);
     }
 
     #[test]
@@ -816,9 +919,31 @@ mod tests {
             name: "m".to_owned(),
             percent,
         };
-        assert!(display(&d(None)).fraction < 0.0);
-        assert_eq!(display(&d(Some(50))).percent.as_str(), "50%");
-        assert!((display(&d(Some(50))).fraction - 0.5).abs() < f32::EPSILON);
+        assert!(display(&d(None), String::from("m")).fraction < 0.0);
+        assert_eq!(display(&d(Some(50)), String::from("m")).percent.as_str(), "50%");
+        assert!((display(&d(Some(50)), String::from("m")).fraction - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn monitors_get_readable_unique_labels() {
+        let d = |name: &str| Display {
+            key: String::new(),
+            name: name.to_owned(),
+            percent: None,
+        };
+        let n = |i: usize| i18n::tr_with("settings.display.name", &[&i.to_string()]);
+        assert_eq!(
+            display_labels(&[d("Generic PnP Monitor"), d("DELL U2723QE")]),
+            [n(1), "DELL U2723QE".to_owned()]
+        );
+        assert_eq!(
+            display_labels(&[d(""), d("Monitor PnP genérico")]),
+            [n(1), n(2)]
+        );
+        assert_eq!(
+            display_labels(&[d("LG ULTRAGEAR"), d("LG ULTRAGEAR"), d("DELL")]),
+            ["LG ULTRAGEAR 1", "LG ULTRAGEAR 2", "DELL"]
+        );
     }
 
     #[test]
@@ -836,5 +961,47 @@ mod tests {
             ..Snapshot::default()
         };
         assert_eq!(rows(&snap, List::Wifi).len(), 4);
+    }
+
+    #[test]
+    fn the_page_height_follows_the_bridge() {
+        use super::super::test::with_window;
+        use super::super::PageCx;
+        use crate::notch_ui::bridge::FrameRequest;
+
+        with_window(|ui| {
+            let frames = FrameRequest::new(|| {});
+            let cx = PageCx { ui, frames: &frames };
+            let key = |list| Key {
+                version: 0,
+                list,
+                armed: None,
+                battery: (false, 0, false, false),
+                accent: (0, 0, 0),
+                password_row: -1,
+            };
+            let battery = BatterySnapshot::default();
+            let push_height = |snap: &Snapshot, list: Option<List>| {
+                push(&cx, snap, &battery, key(list), "");
+                f64::from(ui.global::<ControlsBridge<'_>>().get_page_height())
+            };
+            let base = Fixture { list: None, armed: false, bare: false, desktop: false }.snapshot();
+            assert!((push_height(&base, None) - 328.0).abs() < f64::EPSILON);
+            let desktop = Fixture { list: None, armed: false, bare: false, desktop: true }.snapshot();
+            assert!((push_height(&desktop, None) - 270.0).abs() < f64::EPSILON);
+            let net = |i: usize| crate::controls::wlan::Network {
+                name: format!("n{i}"),
+                signal: None,
+                secured: false,
+                saved: false,
+                auth: crate::controls::wlan::Auth::Open,
+            };
+            let one = Snapshot { networks: vec![net(0)], ..base.clone() };
+            assert!((push_height(&one, Some(List::Wifi)) - 256.0).abs() < f64::EPSILON);
+            let four = Snapshot { networks: (0..4).map(net).collect(), ..base.clone() };
+            assert!((push_height(&four, Some(List::Wifi)) - 334.0).abs() < f64::EPSILON);
+            let failed = Snapshot { error: Some("controls.noNetworks"), ..base };
+            assert!((push_height(&failed, None) - 350.0).abs() < f64::EPSILON);
+        });
     }
 }

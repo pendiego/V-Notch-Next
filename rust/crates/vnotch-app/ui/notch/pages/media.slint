@@ -122,7 +122,9 @@ export global MediaBridge {
     in property <string> time-left: "0:00";
     in property <string> time-right: "0:00";
     in property <length> time-size: Midnight.notch-meta;
-    in property <length> time-y: 100.5px;
+    // Centre y of the transport row: the buttons' pointer boxes and the time labels that flank them.
+    in property <length> row-y: 122px;
+    in property <[length]> transport-x;
     // Transport.
     in property <float> controls-opacity: 1;
     in property <MediaArrow> prev;
@@ -184,7 +186,7 @@ export global MediaBridge {
     callback bar-moved(float);
     callback bar-released(float, float);
     callback bar-cancelled();
-    // Volume row.
+    // Volume row; the bar reports its pointer as a share of its length (0..1).
     callback volume-icon-pressed();
     callback volume-icon-hover(bool);
     callback volume-bar-pressed(float);
@@ -197,7 +199,7 @@ export global MediaBridge {
     callback slot-wheel(float);
 }
 
-// The title or artist row: a clip box the two layers slide in, in the board's middle column (x 128, 195 wide).
+// The title or artist row: a clip box the two layers slide in, in the page's text column.
 component Row {
     in property <length> center-y;
     in property <length> font-size;
@@ -231,53 +233,41 @@ component Row {
     }
 }
 
-// One skip arrow: three copies in the old canvas became two sliding paths inside the clip square. The model's
-// geometry is the legacy one; `dx`/`dy` move its centre to the board's and `k` scales it (16 DIP box → 14).
 component Arrow {
     in property <MediaArrow> arrow;
     in property <string> icon;
-    in property <length> dx;
-    in property <length> dy;
-    in property <float> k: 0.875;
     Rectangle {
-        width: root.arrow.size * root.k;
-        height: root.arrow.size * root.k;
-        x: root.arrow.x + root.arrow.size / 2 + root.dx - self.width / 2;
-        y: root.arrow.y + root.arrow.size / 2 + root.dy - self.height / 2;
+        x: root.arrow.x;
+        y: root.arrow.y;
+        width: root.arrow.size;
+        height: root.arrow.size;
         clip: true;
         Path {
             visible: root.arrow.a0 > 0;
-            x: root.arrow.dx0 * root.k;
+            x: root.arrow.dx0;
             width: parent.width;
             height: parent.height;
             viewbox-width: 256;
             viewbox-height: 256;
             commands: root.icon;
-            fill: Midnight.ink2;
+            fill: Midnight.ink;
             opacity: root.arrow.a0;
         }
         Path {
             visible: root.arrow.a1 > 0;
-            x: root.arrow.dx1 * root.k;
+            x: root.arrow.dx1;
             width: parent.width;
             height: parent.height;
             viewbox-width: 256;
             viewbox-height: 256;
             commands: root.icon;
-            fill: Midnight.ink2;
+            fill: Midnight.ink;
             opacity: root.arrow.a1;
         }
     }
 }
 
-// The previous, play/pause and next buttons, re-centred from the model's legacy columns (138, 211.5, 285 at y 122.25)
-// onto the board's (179.5, 225.5, 271.5 at y 115). A button's pointer box does not move with its hover scale.
 component Transport {
-    property <length> dy: -5.25px;
-    property <length> disc-dx: 14px;
-    // The disc is 26 DIP on the board (28 in the model), its glyph 10 DIP high (13).
-    property <float> disc-k: 26 / 28;
-    property <float> glyph-k: 10 / 13;
     Rectangle {
         x: 0;
         y: 0;
@@ -291,8 +281,6 @@ component Transport {
             height: root.height;
             arrow: MediaBridge.prev;
             icon: MediaBridge.prev-icon;
-            dx: 41.5px;
-            dy: root.dy;
         }
         Arrow {
             x: 0;
@@ -301,43 +289,42 @@ component Transport {
             height: root.height;
             arrow: MediaBridge.next;
             icon: MediaBridge.next-icon;
-            dx: -13.5px;
-            dy: root.dy;
         }
         Rectangle {
-            width: MediaBridge.disc.w * root.disc-k;
-            height: MediaBridge.disc.h * root.disc-k;
-            x: MediaBridge.disc.x + MediaBridge.disc.w / 2 + root.disc-dx - self.width / 2;
-            y: MediaBridge.disc.y + MediaBridge.disc.h / 2 + root.dy - self.height / 2;
+            x: MediaBridge.disc.x;
+            y: MediaBridge.disc.y;
+            width: MediaBridge.disc.w;
+            height: MediaBridge.disc.h;
             border-radius: self.width / 2;
             background: MediaBridge.tint;
         }
         if MediaBridge.pause.opacity > 0: Path {
-            width: MediaBridge.pause.area.w * root.glyph-k;
-            height: MediaBridge.pause.area.h * root.glyph-k;
-            x: MediaBridge.pause.area.x + MediaBridge.pause.area.w / 2 + root.disc-dx - self.width / 2;
-            y: MediaBridge.pause.area.y + MediaBridge.pause.area.h / 2 + root.dy - self.height / 2;
+            x: MediaBridge.pause.area.x;
+            y: MediaBridge.pause.area.y;
+            width: MediaBridge.pause.area.w;
+            height: MediaBridge.pause.area.h;
             commands: MediaBridge.pause-icon;
             fill: Midnight.on-accent;
             opacity: MediaBridge.pause.opacity;
         }
         if MediaBridge.play.opacity > 0: Path {
-            width: MediaBridge.play.area.w * root.glyph-k;
-            height: MediaBridge.play.area.h * root.glyph-k;
-            x: MediaBridge.play.area.x + MediaBridge.play.area.w / 2 + root.disc-dx - self.width / 2;
-            y: MediaBridge.play.area.y + MediaBridge.play.area.h / 2 + root.dy - self.height / 2;
+            x: MediaBridge.play.area.x;
+            y: MediaBridge.play.area.y;
+            width: MediaBridge.play.area.w;
+            height: MediaBridge.play.area.h;
             commands: MediaBridge.play-icon;
             fill: Midnight.on-accent;
             opacity: MediaBridge.play.opacity;
         }
     }
 
-    // Pointer boxes: 32x26 for the skips, 32x32 for play/pause, centred on the board's row (y 115).
-    for centre[i] in [179.5px, 225.5px, 271.5px]: TouchArea {
-        x: centre - 16px;
-        y: i == 1 ? 101px : 104px;
-        width: 32px;
-        height: i == 1 ? 32px : 26px;
+    // The play/pause box stops at y 137, where the volume strip's box
+    // starts. The boxes do not move with the hover scale.
+    for centre[i] in MediaBridge.transport-x: TouchArea {
+        x: centre - self.width / 2;
+        y: MediaBridge.row-y - self.height / 2;
+        width: i == 1 ? 36px : 32px;
+        height: i == 1 ? 30px : 28px;
         clicked => {
             MediaBridge.transport-pressed(i);
         }
@@ -376,9 +363,9 @@ component Progress {
     }
     Text {
         x: 128px;
-        y: MediaBridge.time-y - 10px;
-        height: 20px;
+        y: MediaBridge.row-y - self.height / 2;
         width: 60px;
+        height: max(20px, self.font-size * 1.45);
         text: MediaBridge.time-left;
         color: Midnight.ink2;
         font-size: MediaBridge.time-size;
@@ -386,10 +373,10 @@ component Progress {
         vertical-alignment: center;
     }
     Text {
-        x: 323px - 60px;
-        y: MediaBridge.time-y - 10px;
-        height: 20px;
+        x: 128px + MediaBridge.text-width - self.width;
+        y: MediaBridge.row-y - self.height / 2;
         width: 60px;
+        height: max(20px, self.font-size * 1.45);
         text: MediaBridge.time-right;
         color: Midnight.ink2;
         font-size: MediaBridge.time-size;
@@ -422,47 +409,73 @@ component Progress {
     }
 }
 
-// The speaker and the volume slider (board: x 148, 175 wide, centre y 138; thumb 14 DIP).
+// The volume strip under the cover, the text column and the widget, midway between the cover's bottom (y 136) and
+// the page's.
 component Volume {
-    property <length> fill-w: max(Midnight.notch-knob / 2, 175px * min(MediaBridge.volume-level, 1));
+    property <length> start-x: Midnight.pad;
+    property <length> end-x: root.width - Midnight.pad;
+    property <length> cy: (136px + root.height) / 2;
+    property <length> icon: 12px;
+    property <length> label-w: 32px;
+    property <length> bar-x: root.start-x + root.icon + Midnight.sp-12;
+    property <length> bar-w: root.end-x - root.label-w - Midnight.sp-10 - root.bar-x;
+    property <float> level: MediaBridge.volume-muted ? 0 : clamp(MediaBridge.volume-level, 0, 1);
+    property <length> fill-w: max(Midnight.notch-track, root.bar-w * root.level);
+    property <bool> active: bar.has-hover || bar.pressed;
     Rectangle {
-        x: 148px;
-        y: 144px - Midnight.notch-track / 2;
-        width: 175px;
+        x: root.bar-x;
+        y: root.cy - self.height / 2;
+        width: root.bar-w;
         height: Midnight.notch-track;
         border-radius: self.height / 2;
         background: Midnight.track;
     }
-    if !MediaBridge.volume-muted && MediaBridge.volume-level > 0.0001: Rectangle {
-        x: 148px;
-        y: 144px - Midnight.notch-track / 2;
+    if root.level > 0.0001: Rectangle {
+        x: root.bar-x;
+        y: root.cy - self.height / 2;
         width: root.fill-w;
         height: Midnight.notch-track;
         border-radius: self.height / 2;
-        background: Midnight.accent;
+        background: MediaBridge.tint;
     }
     Rectangle {
-        x: 148px + (MediaBridge.volume-muted ? 0px : root.fill-w) - Midnight.notch-knob / 2;
-        y: 144px - Midnight.notch-knob / 2;
+        x: root.bar-x + root.bar-w * root.level - self.width / 2;
+        y: root.cy - self.height / 2;
         width: Midnight.notch-knob;
         height: self.width;
         border-radius: self.width / 2;
         background: Midnight.white;
+        opacity: root.active ? 1 : 0;
+        transform-scale: root.active ? 1 : 0.5;
+        animate opacity, transform-scale { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     }
     Path {
-        x: 134px - 6px * MediaBridge.volume-scale;
-        y: 144px - 6px * MediaBridge.volume-scale;
-        width: 12px * MediaBridge.volume-scale;
-        height: 12px * MediaBridge.volume-scale;
+        x: root.start-x + root.icon / 2 - self.width / 2;
+        y: root.cy - self.height / 2;
+        width: root.icon * MediaBridge.volume-scale;
+        height: self.width;
         commands: MediaBridge.volume-icon;
         fill: Midnight.ink2;
         opacity: MediaBridge.volume-muted ? 0.5 : 1;
     }
+    Text {
+        x: root.end-x - self.width;
+        y: root.cy - self.height / 2;
+        width: root.label-w;
+        height: max(14px, self.font-size * 1.45);
+        text: "\{Math.round(clamp(MediaBridge.volume-level, 0, 1) * 100)}%";
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        opacity: MediaBridge.volume-muted ? 0.5 : 1;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
     TouchArea {
-        x: 134px - 11px;
-        y: 136px;
-        width: 22px;
-        height: 16px;
+        x: root.start-x - Midnight.sp-6;
+        y: root.cy - self.height / 2;
+        width: root.icon + Midnight.sp-12;
+        height: Midnight.notch-tile;
         clicked => {
             MediaBridge.volume-icon-pressed();
         }
@@ -470,19 +483,22 @@ component Volume {
             MediaBridge.volume-icon-hover(self.has-hover);
         }
     }
-    TouchArea {
-        x: 148px;
-        y: 136px;
-        width: 175px;
-        height: 16px;
+    bar := TouchArea {
+        x: root.bar-x - Midnight.notch-knob / 2;
+        y: root.cy - self.height / 2;
+        width: root.bar-w + Midnight.notch-knob;
+        height: Midnight.notch-tile;
+        function ratio() -> float {
+            clamp((self.mouse-x - Midnight.notch-knob / 2) / root.bar-w, 0, 1)
+        }
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
-                MediaBridge.volume-bar-pressed((self.x + self.mouse-x) / 1px);
+                MediaBridge.volume-bar-pressed(self.ratio());
             }
         }
         moved => {
             if self.pressed {
-                MediaBridge.volume-bar-moved((self.x + self.mouse-x) / 1px);
+                MediaBridge.volume-bar-moved(self.ratio());
             }
         }
         scroll-event(event) => {
@@ -899,7 +915,7 @@ export component MediaPage {
         height: 117.2px;
         source: MediaBridge.glow;
         image-fit: fill;
-        opacity: MediaBridge.cover-hold ? 0 : 1;
+        opacity: MediaBridge.cover-hold ? 0 : 0.6;
         animate opacity { duration: Midnight.dur-tone; }
     }
     if MediaBridge.has-art && !MediaBridge.cover-hold: Rectangle {
@@ -957,7 +973,7 @@ export component MediaPage {
         y: 0;
         width: root.width;
         height: root.height;
-        center-y: 48px;
+        center-y: 52px;
         font-size: Midnight.notch-title;
         ink: MediaBridge.title-color;
         a: MediaBridge.title-a;
@@ -968,7 +984,7 @@ export component MediaPage {
         y: 0;
         width: root.width;
         height: root.height;
-        center-y: 65px;
+        center-y: 69px;
         row-h: 16px;
         weight: Midnight.regular;
         font-size: Midnight.notch-text;

@@ -3,7 +3,7 @@
 // board's numbers) and pushes them through `AiUsageBridge`; this file only draws them. Every length is in DIPs; card
 // contents are relative to the card, which starts at `Midnight.top`.
 import { Midnight } from "../../theme/midnight.slint";
-import { MButton } from "../../theme/components.slint";
+import { MButton, MEmpty } from "../../theme/components.slint";
 import { FlowCell, FlowText } from "ai_stat.slint";
 
 // One quota row: its label, percentage, reset line and bar.
@@ -69,14 +69,13 @@ export global AiUsageBridge {
     // Every card's quota rows in one list (`AiRowData.pane` says whose), so a row updates in place and its bar
     // and number can animate; a nested model would be rebuilt with the card.
     in property <[AiRowData]> rows;
-    // Shown when no provider is.
+    in property <string> empty-icon;
     in property <string> empty-message;
     in property <string> refresh-label;
     in property <string> settings-label;
     // Entrance clock: Rust holds it false for one frame after the cards are pushed, then true, so every card and
     // section eases in (C# `AiUsageMotion.Entrance`). Snapshots set it true at once.
     in property <bool> go;
-    // The header button or the status button of pane `index` was pressed.
     callback activate(int);
 }
 
@@ -206,20 +205,15 @@ component Row inherits Rectangle {
 }
 
 export component AiUsagePage {
-    if AiUsageBridge.panes.length == 0: Reveal {
-        go: AiUsageBridge.go;
-        pane: 0;
-        section: 0;
-        distance: 0px;
-        Text {
-            x: Midnight.pad;
-            y: Midnight.top;
-            height: 20px;
-            vertical-alignment: center;
-            text: AiUsageBridge.empty-message;
-            font-size: Midnight.body;
-            color: Midnight.ink2;
-        }
+    if AiUsageBridge.panes.length == 0: MEmpty {
+        x: 0px;
+        y: Midnight.top;
+        width: root.width;
+        height: root.height - Midnight.top - Midnight.pad;
+        icon: AiUsageBridge.empty-icon;
+        text: AiUsageBridge.empty-message;
+        action: AiUsageBridge.settings-label;
+        acted => { AiUsageBridge.activate(0); }
     }
     for pane[index] in AiUsageBridge.panes: Rectangle {
         // The card unfolds from the centre of the page: slides in 12 + 8 DIPs, rises 20 and grows from 96 %

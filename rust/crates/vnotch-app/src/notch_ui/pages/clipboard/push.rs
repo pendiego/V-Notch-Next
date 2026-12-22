@@ -22,8 +22,8 @@ use vnotch_core::clipboard::model::{ClipboardKind, EntryId};
 use super::motion::{Frame, Motion};
 use crate::easing::now_ms;
 
-/// Left of the strip's cards, their step, and the stage inside a card (the card's top is 10): the dust is positioned in
-/// the strip's own coordinates.
+/// Left of the strip's cards and their step (the drop tile and the dust share the strip's coordinates), and the stage
+/// inside a card (the card's top is 10).
 const CARD_LEFT: f32 = 20.0;
 const CARD_STEP: f32 = 150.0;
 const STAGE_LEFT: f32 = 24.0;
@@ -62,6 +62,10 @@ pub(super) fn image(bgra: &Bgra) -> Image {
     Image::from_rgba8_premultiplied(buffer)
 }
 
+pub(super) fn drop_width(cards: usize) -> f32 {
+    (620.0 - 2.0 * CARD_LEFT - cards as f32 * CARD_STEP).max(136.0)
+}
+
 /// The translated labels and the symbols, which do not change while the page is shown.
 pub(super) fn push_static(b: &ClipboardBridge<'_>) {
     b.set_icons(ClipIcons {
@@ -98,7 +102,6 @@ pub(super) fn push_static(b: &ClipboardBridge<'_>) {
         type_delete: t("clipboard.typeDelete"),
         reset: t("clipboard.reset"),
     });
-    b.set_dash_path(super::dash::drop_tile().into());
 }
 
 fn card(view: &CardView, image: Option<&Image>, menu_open: bool) -> ClipCard {
@@ -430,6 +433,9 @@ pub(super) fn push_view(
     }
     if last.is_none_or(|l| l.card_count != view.card_count) {
         b.set_card_count(i32::try_from(view.card_count).unwrap_or(i32::MAX));
+        let width = drop_width(view.card_count);
+        b.set_drop_width(width);
+        b.set_dash_path(super::dash::drop_tile(width).into());
     }
     if last.is_none_or(|l| l.card_scroll.to_bits() != view.card_scroll.to_bits()) {
         b.set_card_scroll(view.card_scroll);
@@ -628,6 +634,15 @@ mod tests {
             let data = path(symbol);
             assert!(data.starts_with('M'), "{data}");
         }
+    }
+
+    #[test]
+    fn the_drop_tile_fills_the_rest_of_the_strip() {
+        assert_eq!(drop_width(0), 580.0);
+        assert_eq!(drop_width(1), 430.0);
+        assert_eq!(drop_width(2), 280.0);
+        assert_eq!(drop_width(3), 136.0);
+        assert_eq!(drop_width(9), 136.0);
     }
 
     #[test]

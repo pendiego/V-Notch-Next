@@ -830,6 +830,7 @@ pub fn is_address_bar_value(val: &str) -> bool {
             .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
         || contains_icase(val, ".com/")
         || contains_icase(val, ".org/")
+        || is_schemeless_url(val)
 }
 
 /// Returns `true` if `s` looks like a supported media URL or web origin.
@@ -857,6 +858,53 @@ pub fn normalize_url(s: &str) -> String {
 #[must_use]
 pub fn is_media_url(url: &str) -> bool {
     !url.is_empty() && MEDIA_URL_PATTERNS.iter().any(|p| contains_icase(url, p))
+}
+
+fn is_public_host(host: &str) -> bool {
+    host.contains('.')
+        && host
+            .split('.')
+            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
+        && host.rsplit('.').next().is_some_and(|tld| {
+            tld.len() >= 2
+                && !tld.starts_with(|c: char| c.is_ascii_digit())
+                && !matches!(tld, "local" | "lan" | "home" | "internal" | "localhost")
+        })
+}
+
+/// Whether `val` is an address as browsers show it, without its scheme (`twitch.tv/channel`).
+fn is_schemeless_url(val: &str) -> bool {
+    !val.contains(char::is_whitespace)
+        && val
+            .split_once('/')
+            .is_some_and(|(host, _)| is_public_host(host))
+}
+
+/// The address of a public web page that may name a cover: HTTPS, with a path, without query and fragment (they
+/// can hold tokens). `None` for site roots, hosts `is_public_host` rejects and `YouTube`, whose covers come from
+/// the video id.
+#[must_use]
+pub fn art_page_url(url: &str) -> Option<String> {
+    let origin = site_origin(url)?;
+    let host = origin.strip_prefix("https://")?;
+    if !is_public_host(host)
+        || matches!(host, "youtube.com" | "youtu.be")
+        || host.ends_with(".youtube.com")
+    {
+        return None;
+    }
+    let (_, rest) = url.trim().split_once("://")?;
+    let (_, path) = rest.split(['?', '#']).next()?.split_once('/')?;
+    (!path.is_empty()).then(|| format!("{origin}/{path}"))
+}
+
+/// Whether `url` is HTTPS on a host name that can be public, on the default port.
+#[must_use]
+pub fn is_public_https(url: &str) -> bool {
+    site_origin(url)
+        .as_deref()
+        .and_then(|origin| origin.strip_prefix("https://"))
+        .is_some_and(is_public_host)
 }
 
 /// The HTTP(S) site origin of `url` (`scheme://host[:port]`, no path or query), when it has one.
@@ -1015,5 +1063,51 @@ mod tests {
         assert_eq!(site_origin("brave://settings"), None);
         assert_eq!(site_origin("https://user@example.com/"), None);
         assert_eq!(site_origin(""), None);
+    }
+
+    #[test]
+    fn address_bar_values_without_a_scheme() {
+        assert!(is_address_bar_value("twitch.tv/eskimozin"));
+        assert!(is_address_bar_value("kick.com/x"));
+        for val in ["and/or", "v1.2/foo", "192.168.0.1/x", "foo bar.tv/x"] {
+            assert!(!is_address_bar_value(val), "{val}");
+        }
+    }
+
+    #[test]
+    fn public_https_refuses_downgrades_and_local_hosts() {
+        assert!(is_public_https("https://files.kick.com/a.webp"));
+        for url in [
+            "http://example.com/a.png",
+            "https://127.0.0.1/a",
+            "https://[::1]/a",
+            "https://router.lan/a",
+            "https://localhost/a",
+            "https://host.com:8443/a",
+        ] {
+            assert!(!is_public_https(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn art_page_url_keeps_public_https_pages_without_query() {
+        assert_eq!(
+            art_page_url("https://twitch.tv/eskimozin?ref=1#a"),
+            Some("https://twitch.tv/eskimozin".to_owned())
+        );
+        assert_eq!(
+            art_page_url("https://kick.com/Gaules"),
+            Some("https://kick.com/Gaules".to_owned())
+        );
+        for url in [
+            "https://web.whatsapp.com/",
+            "https://www.youtube.com/watch?v=x",
+            "http://kick.com/a",
+            "https://192.168.0.1/a",
+            "https://nas.local/a",
+            "https://host:8443/a",
+        ] {
+            assert_eq!(art_page_url(url), None, "{url}");
+        }
     }
 }

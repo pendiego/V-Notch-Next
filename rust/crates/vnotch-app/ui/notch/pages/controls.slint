@@ -1,8 +1,9 @@
 import { Midnight } from "../../theme/midnight.slint";
 import { MProgress, MReveal, MMenuSpring, MFlowPercent } from "../../theme/components.slint";
-// The Controls page (`src/notch_ui/pages/controls.rs`): six tiles, a system strip (CPU, memory, GPU, network), the
-// brightness of each external monitor or an open list of networks / paired devices, and four power buttons.
-// Coordinates are DIPs from the page's top-left; every text and reading is pushed by Rust.
+// The Controls page (`src/notch_ui/pages/controls.rs`): tiles (one for an adapter or battery the machine lacks is left
+// out), a system card (CPU, memory, GPU, network), a brightness card for each external monitor or an open list of
+// networks / paired devices, and four power buttons. Coordinates are DIPs from the page's top-left; every text and
+// reading is pushed by Rust.
 
 // A filled glyph path. `vx`, `vy` and `side` are the square view box that fits the path's bounds, so a 16 DIP box
 // draws it like the old `DrawCx::icon` (uniform fit, centred).
@@ -13,9 +14,11 @@ export struct ControlsGlyph {
     side: float,
 }
 
-// One tile. `list` is 0 for a tile without a list button, else the tile's list; `clickable` is false for the
-// battery tile and for a radio the machine lacks.
+// One tile. `id` is the tile's place in Rust's `TILES` list, which the callbacks send; `list` is 0 for a tile
+// without a list button, else the tile's list; `clickable` is false for the battery tile and for a radio the machine
+// lacks.
 export struct ControlsTile {
+    id: int,
     title: string,
     state: string,
     on: bool,
@@ -69,7 +72,13 @@ export global ControlsBridge {
     in property <string> wifi-password-hint;
     in property <string> wifi-connect-label;
     in property <[ControlsPower]> powers;
+    in property <ControlsGlyph> sun;
     in property <string> error;
+    out property <length> body-top: Grid.tile-top + (root.tiles.length > 3 ? 2 : 1) * Grid.tile-row-step + Midnight.sp-4;
+    out property <length> body-h: root.list-open ? max(1, root.rows.length) * 26px - 2px : 2 * Grid.card-h + Midnight.sp-8;
+    out property <length> action-top: root.body-top + root.body-h + Midnight.sp-8;
+    out property <length> page-height: root.action-top + 40px
+        + (root.error == "" ? 0px : 4px + max(18px, Midnight.notch-meta * 1.45)) + Midnight.pad;
     callback tile-clicked(int);
     callback list-clicked(int);
     callback row-clicked(int);
@@ -83,15 +92,13 @@ export global ControlsBridge {
 }
 
 global Grid {
-    out property <length> tile-card-w: 181px;
     out property <length> tile-card-h: 54px;
-    out property <length> tile-step: 189px;
     out property <length> tile-row-step: 58px;
     out property <length> tile-w: 134px;
     out property <length> step: 142px;
     out property <length> tile-top: 44px;
-    out property <length> stat-top: 168px;
-    out property <length> action-top: 268px;
+    out property <length> card-h: 44px;
+    out property <length> meter-w: 104px;
 }
 
 // A glyph path in a `side` DIP box; Rust gives the view box (the glyph's own canvas).
@@ -138,17 +145,22 @@ component Line {
 component TileCard {
     in property <ControlsTile> tile;
     in property <int> index;
-    x: Midnight.pad + mod(root.index, 3) * Grid.tile-step;
-    y: Grid.tile-top + (root.index < 3 ? 0px : Grid.tile-row-step);
-    width: Grid.tile-card-w;
+    property <int> count: ControlsBridge.tiles.length;
+    property <int> first-row: root.count > 3 ? (root.count + 1) / 2 : root.count;
+    property <int> cols: root.index < root.first-row ? root.first-row : root.count - root.first-row;
+    property <length> tile-w: (560px - (root.cols - 1) * Midnight.sp-8) / root.cols;
+    x: Midnight.pad + (root.index < root.first-row ? root.index : root.index - root.first-row) * (root.tile-w + Midnight.sp-8);
+    y: Grid.tile-top + (root.index < root.first-row ? 0px : Grid.tile-row-step);
+    width: root.tile-w;
     height: Grid.tile-card-h;
+    property <bool> has-list: root.tile.list > 0 && root.tile.clickable;
     property <bool> lit: area.has-hover && !list-area.has-hover && root.tile.clickable;
-    property <length> title-width: root.width - 52px - 12px - (root.tile.vpn ? 40px : root.tile.list > 0 ? 28px : 0px);
-    property <length> state-width: root.width - 52px - 12px - (root.tile.list > 0 ? 28px : 0px);
+    property <length> title-width: root.width - 52px - 12px - (root.tile.vpn ? 40px : root.has-list ? 28px : 0px);
+    property <length> state-width: root.width - 52px - 12px - (root.has-list ? 28px : 0px);
     Rectangle {
         border-radius: Midnight.notch-card-radius;
         // The list button above takes the pointer, so the tile is not hovered while it is.
-        background: (area.has-hover && !list-area.has-hover) ? Midnight.s2 : Midnight.notch-card;
+        background: root.lit ? Midnight.s2 : Midnight.notch-card;
         border-width: Midnight.bw;
         border-color: Midnight.notch-card-edge;
         animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
@@ -156,7 +168,7 @@ component TileCard {
     area := TouchArea {
         enabled: root.tile.clickable;
         clicked => {
-            ControlsBridge.tile-clicked(root.index);
+            ControlsBridge.tile-clicked(root.tile.id);
         }
     }
     // The icon swells to 1.12 under the pointer (back-out, 240 ms; 280 ms back) and dips to 0.90 while pressed, like the
@@ -173,7 +185,7 @@ component TileCard {
         }
         Rectangle {
             border-radius: self.height / 2;
-            background: root.tile.on ? Midnight.accent : (area.has-hover && !list-area.has-hover) ? Midnight.s3 : Midnight.s2;
+            background: root.tile.on ? Midnight.accent : root.lit ? Midnight.s3 : Midnight.s2;
             animate background { duration: Midnight.dur-base; easing: Midnight.ease-in-out; }
         }
         Glyph {
@@ -216,7 +228,7 @@ component TileCard {
         }
     }
     Rectangle {
-        visible: root.tile.list > 0;
+        visible: root.has-list;
         x: root.width - 12px - 24px;
         y: root.tile.vpn ? 26px : 15px;
         width: 24px;
@@ -233,68 +245,84 @@ component TileCard {
             opacity: root.tile.list-open ? 1.0 : 0.75;
         }
         list-area := TouchArea {
-            enabled: root.tile.clickable && root.tile.list > 0;
+            enabled: root.has-list;
             clicked => {
-                ControlsBridge.list-clicked(root.index);
+                ControlsBridge.list-clicked(root.tile.id);
             }
         }
     }
 }
 
-component StripColumn {
-    in property <ControlsStat> stat;
-    in property <int> index;
-    x: Midnight.pad + index * Grid.step;
-    y: Grid.stat-top;
-    width: Grid.tile-w;
-    height: 40px;
-    Line {
-        y: 2px;
-        width: root.width;
-        ink: Midnight.ink2;
-        value: root.stat.name;
-    }
-    Line {
-        y: 0px;
-        width: root.width;
-        size: Midnight.notch-title;
-        weight: Midnight.bold;
-        value: root.stat.value;
-        align: right;
-    }
-    if root.stat.share >= 0: MProgress {
-        y: 24px;
-        width: root.width;
-        value: root.stat.share;
-        animated: true;
-    }
-    if root.stat.detail != "": Line {
-        y: 25px;
-        width: root.width;
-        size: Midnight.notch-meta;
-        ink: Midnight.ink2;
-        value: root.stat.detail;
-        align: right;
+// The system strip as one card: CPU, memory and GPU with a bar each, then the network rates in the wider last column.
+component SystemCard inherits Rectangle {
+    border-radius: Midnight.notch-card-radius;
+    background: Midnight.notch-card;
+    border-width: Midnight.bw;
+    border-color: Midnight.notch-card-edge;
+    for stat[i] in ControlsBridge.stats: Rectangle {
+        x: Midnight.sp-14 + i * (Grid.meter-w + Midnight.sp-16);
+        y: Midnight.sp-6;
+        width: i < 3 ? Grid.meter-w : root.width - 2 * Midnight.sp-14 - 3 * (Grid.meter-w + Midnight.sp-16);
+        height: root.height - 2 * Midnight.sp-6;
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: max(18px, Midnight.notch-title * 1.45);
+            spacing: Midnight.sp-6;
+            Text {
+                text: stat.name;
+                font-size: Midnight.notch-text;
+                color: Midnight.ink2;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: stat.value;
+                font-size: Midnight.notch-title;
+                font-weight: Midnight.bold;
+                color: Midnight.ink;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+                overflow: elide;
+            }
+        }
+        if stat.share >= 0: MProgress {
+            y: 24px;
+            width: parent.width;
+            value: stat.share;
+            animated: true;
+        }
+        if stat.detail != "": Text {
+            y: 26px - self.height / 2;
+            width: parent.width;
+            height: max(14px, self.font-size * 1.45);
+            text: stat.detail;
+            font-size: Midnight.notch-meta;
+            color: Midnight.ink2;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
-component DisplayColumn {
+// One monitor's brightness as a card: a sun, the monitor's name and its percentage, then a slider across the card.
+component BrightnessCard inherits Rectangle {
     in property <ControlsDisplay> display;
     in property <int> index;
-    x: Midnight.pad + index * Grid.step;
-    y: 0px;
-    width: Grid.tile-w;
-    Line {
-        x: 0px;
-        y: 218px;
-        width: root.width - 48px;
-        size: Midnight.notch-meta;
-        ink: Midnight.ink2;
-        value: root.display.name;
-    }
-    MFlowPercent {
-        x: root.width - 48px;
-        y: 217px;
+    property <length> inset: Midnight.sp-12;
+    property <length> line-y: 15px;
+    property <length> track-y: 32px;
+    border-radius: Midnight.notch-card-radius;
+    background: Midnight.notch-card;
+    border-width: Midnight.bw;
+    border-color: Midnight.notch-card-edge;
+    Glyph { x: root.inset; y: root.line-y - self.height / 2; side: 14px; g: ControlsBridge.sun; tint: Midnight.ink2; }
+    percent := MFlowPercent {
+        x: root.width - root.inset - self.width;
+        y: root.line-y - self.height / 2;
         width: 48px;
         height: 18px;
         size: Midnight.notch-text;
@@ -302,6 +330,17 @@ component DisplayColumn {
         value: root.display.pct;
         fallback: root.display.percent;
         align: right;
+    }
+    Text {
+        x: root.inset + 14px + Midnight.sp-6;
+        y: root.line-y - self.height / 2;
+        width: max(0px, percent.x + percent.width - percent.total - Midnight.sp-8 - self.x);
+        height: max(16px, self.font-size * 1.45);
+        text: root.display.name;
+        font-size: Midnight.notch-meta;
+        color: Midnight.ink2;
+        vertical-alignment: center;
+        overflow: elide;
     }
     // The track and thumb swell under the pointer like the audio mixer's slider: 1.75x and 1.18x, 350 ms out / 250 ms back.
     property <bool> engaged: touch.has-hover || touch.pressed;
@@ -311,15 +350,16 @@ component DisplayColumn {
         easing: root.engaged ? cubic-bezier(0.0, 0.0, 0.0, 1.0) : cubic-bezier(0.215, 0.61, 0.355, 1);
     }
     MProgress {
-        y: 242px - self.height / 2;
+        x: root.inset;
+        y: root.track-y - self.height / 2;
         height: Midnight.notch-track * (1 + 0.75 * root.swell);
-        width: root.width;
+        width: root.width - 2 * root.inset;
         value: max(0, root.display.fraction);
         fill: root.display.fraction >= 0 ? Midnight.accent : transparent;
     }
     if root.display.fraction >= 0: Rectangle {
-        x: root.width * Math.min(1, root.display.fraction) - Midnight.notch-knob / 2;
-        y: 242px - Midnight.notch-knob / 2;
+        x: root.inset + (root.width - 2 * root.inset) * Math.min(1, root.display.fraction) - Midnight.notch-knob / 2;
+        y: root.track-y - Midnight.notch-knob / 2;
         width: Midnight.notch-knob;
         height: Midnight.notch-knob;
         border-radius: self.height / 2;
@@ -328,10 +368,10 @@ component DisplayColumn {
     }
     // The pointer band is taller than the 4 DIP track; the press captures the pointer, so a drag may leave it.
     touch := TouchArea {
-        x: 0px;
-        y: 230px;
-        width: root.width;
-        height: 24px;
+        x: root.inset;
+        y: root.track-y - 11px;
+        width: root.width - 2 * root.inset;
+        height: 22px;
         pointer-event(event) => {
             if event.button == PointerEventButton.left {
                 if event.kind == PointerEventKind.down {
@@ -352,8 +392,9 @@ component DisplayColumn {
 component ListRow {
     in property <ControlsRow> item;
     in property <int> index;
+    in property <length> top;
     x: Midnight.pad;
-    y: 164px + index * 26px;
+    y: root.top + root.index * 26px;
     width: 560px;
     height: 24px;
     // Rows rise in one after another like the C# popup menu rows.
@@ -481,9 +522,10 @@ component PasswordConnect inherits Rectangle {
 component PowerButton {
     in property <ControlsPower> power;
     in property <int> index;
+    in property <length> top;
     property <bool> danger: root.index == 3;
     x: Midnight.pad + index * Grid.step;
-    y: Grid.action-top;
+    y: root.top;
     width: Grid.tile-w;
     height: 40px;
     Rectangle {
@@ -517,39 +559,60 @@ component PowerButton {
 }
 
 export component ControlsPage {
+    property <length> brightness-top: ControlsBridge.body-top + Grid.card-h + Midnight.sp-8;
+
     for tile[i] in ControlsBridge.tiles: TileCard {
         tile: tile;
         index: i;
     }
     if !ControlsBridge.list-open: Rectangle {
-        for stat[i] in ControlsBridge.stats: StripColumn {
-            stat: stat;
+        SystemCard {
+            x: Midnight.pad;
+            y: ControlsBridge.body-top;
+            width: root.width - 2 * Midnight.pad;
+            height: Grid.card-h;
+        }
+        for display[i] in ControlsBridge.displays: BrightnessCard {
+            property <length> w: (root.width - 2 * Midnight.pad - (ControlsBridge.displays.length - 1) * Midnight.sp-8) / ControlsBridge.displays.length;
+            x: Midnight.pad + i * (self.w + Midnight.sp-8);
+            y: root.brightness-top;
+            width: self.w;
+            height: Grid.card-h;
+            display: display;
             index: i;
         }
         if ControlsBridge.displays.length == 0: Rectangle {
             x: Midnight.pad;
-            y: 226px;
-            width: 6px;
-            height: 6px;
-            border-radius: self.height / 2;
-            background: Midnight.warn;
-        }
-        if ControlsBridge.displays.length == 0: Line {
-            x: Midnight.pad + 14px;
-            y: 222px;
-            width: 540px;
-            size: Midnight.notch-meta;
-            ink: Midnight.ink2;
-            value: ControlsBridge.no-display;
-        }
-        for display[i] in ControlsBridge.displays: DisplayColumn {
-            display: display;
-            index: i;
+            y: root.brightness-top;
+            width: root.width - 2 * Midnight.pad;
+            height: Grid.card-h;
+            border-radius: Midnight.notch-card-radius;
+            background: Midnight.notch-card;
+            border-width: Midnight.bw;
+            border-color: Midnight.notch-card-edge;
+            Rectangle {
+                x: Midnight.sp-14;
+                y: (parent.height - self.height) / 2;
+                width: 6px;
+                height: 6px;
+                border-radius: self.height / 2;
+                background: Midnight.warn;
+            }
+            Text {
+                x: Midnight.sp-14 + 6px + Midnight.sp-8;
+                width: parent.width - self.x - Midnight.sp-14;
+                height: parent.height;
+                text: ControlsBridge.no-display;
+                font-size: Midnight.notch-meta;
+                color: Midnight.ink2;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
     }
     if ControlsBridge.list-open && ControlsBridge.rows.length == 0: Line {
         x: Midnight.pad + 14px;
-        y: 172px;
+        y: ControlsBridge.body-top + 8px;
         width: 520px;
         ink: Midnight.ink2;
         value: ControlsBridge.rows-empty;
@@ -558,24 +621,26 @@ export component ControlsPage {
         for row[i] in ControlsBridge.rows: ListRow {
             item: row;
             index: i;
+            top: ControlsBridge.body-top;
         }
     }
     if ControlsBridge.password-row >= 0: PasswordField {
         x: Midnight.pad;
-        y: 268px;
+        y: ControlsBridge.action-top;
     }
     if ControlsBridge.password-row >= 0: PasswordConnect {
         x: Midnight.pad + 430px;
-        y: 268px;
+        y: ControlsBridge.action-top;
     }
     for power[i] in ControlsBridge.powers: PowerButton {
         power: power;
         index: i;
+        top: ControlsBridge.action-top;
         visible: ControlsBridge.password-row < 0;
     }
     Line {
         x: Midnight.pad;
-        y: 312px;
+        y: ControlsBridge.action-top + 44px;
         width: 560px;
         size: Midnight.notch-meta;
         ink: Midnight.danger;

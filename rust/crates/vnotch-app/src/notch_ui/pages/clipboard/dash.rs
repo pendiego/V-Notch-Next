@@ -4,12 +4,16 @@
 use std::f32::consts::FRAC_PI_2;
 use std::fmt::Write;
 
-/// The tile's size and corner radius in DIPs (`CARD_WIDTH`, `CARD_HEIGHT`, the board's `R_MD`).
-const TILE: Shape = Shape {
-    width: 136.0,
-    height: 144.0,
-    radius: 14.0,
-};
+const HEIGHT: f32 = 144.0;
+const RADIUS: f32 = 14.0;
+
+fn tile(width: f32) -> Shape {
+    Shape {
+        width,
+        height: HEIGHT,
+        radius: RADIUS,
+    }
+}
 /// The stroke width.
 const STROKE: f32 = 1.0;
 /// Dash and gap lengths in DIPs.
@@ -46,9 +50,9 @@ impl Shape {
     }
 }
 
-/// The drop tile's outline, stroked inside its 136x144 box.
-pub(super) fn drop_tile() -> String {
-    dashed_rounded_rect(TILE, STROKE / 2.0, (ON, OFF))
+/// The drop tile's outline, stroked inside its `width` x [`HEIGHT`] box.
+pub(super) fn drop_tile(width: f32) -> String {
+    dashed_rounded_rect(tile(width), STROKE / 2.0, (ON, OFF))
 }
 
 /// The point `distance` along the outline of `shape`, going clockwise from the end of the top-left corner.
@@ -125,21 +129,25 @@ mod tests {
 
     #[test]
     fn the_outline_is_cut_into_dashes_of_the_old_pattern() {
-        let path = drop_tile();
-        let total: f32 = TILE.inset(STROKE / 2.0).pieces().iter().sum();
-        let dashes = (total / (ON + OFF)).ceil() as usize;
-        assert_eq!(path.matches('M').count(), dashes);
-        assert!(path.starts_with("M "));
+        for width in [136.0, 580.0] {
+            let path = drop_tile(width);
+            let total: f32 = tile(width).inset(STROKE / 2.0).pieces().iter().sum();
+            let dashes = (total / (ON + OFF)).ceil() as usize;
+            assert_eq!(path.matches('M').count(), dashes);
+            assert!(path.starts_with("M "));
+        }
     }
 
     #[test]
     fn every_point_lies_on_the_tile_inside_its_stroke() {
-        let path = drop_tile();
-        let n = numbers(&path);
-        assert!(n.len() > 100 && n.len().is_multiple_of(2));
-        for pair in n.chunks(2) {
-            assert!((STROKE / 2.0 - 0.01..=TILE.width - STROKE / 2.0 + 0.01).contains(&pair[0]));
-            assert!((STROKE / 2.0 - 0.01..=TILE.height - STROKE / 2.0 + 0.01).contains(&pair[1]));
+        for width in [136.0, 580.0] {
+            let path = drop_tile(width);
+            let n = numbers(&path);
+            assert!(n.len() > 100 && n.len().is_multiple_of(2));
+            for pair in n.chunks(2) {
+                assert!((STROKE / 2.0 - 0.01..=width - STROKE / 2.0 + 0.01).contains(&pair[0]));
+                assert!((STROKE / 2.0 - 0.01..=HEIGHT - STROKE / 2.0 + 0.01).contains(&pair[1]));
+            }
         }
     }
 

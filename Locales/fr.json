@@ -1359,6 +1359,7 @@
   "calendar.busy": "Occupé",
   "nav.agents": "Agents",
   "agents.notRunning": "Fermé",
+  "agents.noneRunning": "Aucun agent en cours",
   "agents.open": "Ouvert",
   "agents.inUse": "Utilisé",
   "agents.running": "{0} en cours"

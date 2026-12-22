@@ -1359,6 +1359,7 @@
   "calendar.busy": "予定あり",
   "nav.agents": "エージェント",
   "agents.notRunning": "未起動",
+  "agents.noneRunning": "実行中のエージェントはありません",
   "agents.open": "起動中",
   "agents.inUse": "使用中",
   "agents.running": "{0} 件実行中"

@@ -1,9 +1,9 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 21 tháng 12 năm 2026
+**Ngày hiệu lực:** 22 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
-**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.4 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
+**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.5 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
 
 > **Lưu ý:** V-Notch Next là dự án độc lập, miễn phí và mã nguồn mở. Đây không phải dịch vụ trả phí hay dịch vụ lưu trữ. Văn bản này không sửa đổi Apache-2.0 hay bất kỳ giấy phép bên thứ ba nào, không tước các quyền mà pháp luật bảo đảm và không thể từ bỏ, không cấp quyền nào đối với nội dung của bên thứ ba và không thay thế sự cho phép của bất kỳ dịch vụ trực tuyến nào. Văn bản này không cam kết bảo vệ khỏi bất kỳ khiếu nại pháp lý nào.
 
@@ -29,6 +29,8 @@ V-Notch Next là lớp phủ kiểu notch cho Windows. Tùy tính năng bạn d�
 
 Khi bạn mở rộng notch, người xem màn hình có thể thấy bản xem trước của nội dung trong bộ nhớ tạm, tiêu đề nội dung đa phương tiện và tên thiết bị.
 
+Notch mở rộng tự điều chỉnh chiều cao cho vừa nội dung của từng trang và gộp các mục đang nhàn rỗi vào một dòng, và viên thu gọn tự điều chỉnh chiều rộng theo nội dung hiển thị. Đây là thay đổi bố cục cục bộ; nó không thêm điểm cuối bên ngoài mới và không thêm quyền mới (phiên bản 0.4.5).
+
 Chỉ dùng ứng dụng trên thiết bị và tài khoản mà bạn được phép dùng. Hãy đặc biệt cẩn thận trên máy dùng chung và với mật khẩu, clipboard, màn hình và các tab trình duyệt. Lịch sử clipboard có thể giữ nội dung nhạy cảm mà bạn sao chép. Hãy kiểm tra cài đặt trước khi dựa vào nó, và đừng chụp hay chia sẻ nội dung của người khác khi chưa được phép. Các chỉ báo quyền riêng tư (micro, camera, chụp màn hình) chỉ là tiện ích, không bảo đảm an toàn và không phát hiện xâm nhập. Ứng dụng cũng có thể giữ máy tính luôn thức, ghim cửa sổ đang được chọn lên trên các cửa sổ khác, kết nối mạng Wi-Fi mới bằng hồ sơ tạm thời mà không lưu mật khẩu, mở liên kết cuộc họp từ sự kiện lịch, tắt tiếng micro mặc định từ viên thu gọn, tạm dừng làm mới tự động khi Tiết kiệm pin bật và đọc giới hạn GitHub Copilot qua GitHub CLI. Ứng dụng có thể thay đổi cài đặt hệ thống khi bạn yêu cầu, ví dụ giao diện sáng/tối của Windows, độ sáng màn hình, Wi-Fi, Bluetooth và ngủ, khóa, khởi động lại hoặc tắt máy. Hãy lưu công việc trước khi dùng các điều khiển đó.
 
 Các thay đổi cài đặt có hiệu lực và được lưu ngay khi bạn thực hiện, không cần thêm bước Áp dụng hay Lưu riêng. Điều này bao gồm các công tắc bật tính năng mạng tùy chọn, dịch vụ bên thứ ba hoặc các tùy chọn tham gia khác: khi được bật, tính năng sẽ bắt đầu việc truy cập hoặc kết nối được mô tả trong các Điều khoản này và trong Chính sách quyền riêng tư cho đến khi bạn tắt nó hoặc khôi phục cài đặt. Việc nhập tệp cài đặt từ máy tính khác sẽ áp dụng các giá trị của tệp đó ngay lập tức, vì vậy hãy kiểm tra những gì nó bật trước khi nhập.
@@ -45,6 +47,7 @@ Một số tính năng kết nối trực tiếp từ thiết bị của bạn t
 - Các điểm cuối web của Spotify, để tìm bản nhạc Spotify khớp với bài hát khi tra cứu lời bài hát từ AMLL TTML DB.
 - Các điểm cuối Spotify Canvas (`open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co`), khi Spotify Canvas được bật rõ ràng, để tải các video lặp phía sau lời bài hát.
 - YouTube, cho phụ đề (qua giao diện trình phát Innertube) và cho ảnh bìa của bản nhạc phát trên trình duyệt (ảnh thu nhỏ và một trang kết quả tìm kiếm).
+- Trang web đang phát trong trình duyệt của bạn (ví dụ Twitch hoặc Kick), để lấy biểu tượng và ảnh bìa mà trang công bố.
 - Hugging Face, để tải mô hình Whisper giọng nói mà bạn chọn.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) hoặc GitHub, để tải bộ máy nhập liệu bằng giọng nói cục bộ khi bạn xác nhận cài đặt trong Cài đặt.
 - Các nguồn lịch iCal tại địa chỉ bạn nhập.
@@ -115,4 +118,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 21 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 22 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.

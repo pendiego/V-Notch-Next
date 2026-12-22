@@ -368,3 +368,71 @@ export component MFlowPercent inherits Rectangle {
         vertical-alignment: center;
     }
 }
+
+component EmptyGlyph inherits Path {
+    in property <string> d;
+    viewbox-width: 256;
+    viewbox-height: 256;
+    commands: d;
+}
+
+// An empty page: a mark, one line and, when something can be done, one button. The block is centred in its box.
+export component MEmpty inherits Rectangle {
+    in property <string> icon;    // path on the 256 canvas
+    in property <string> text;
+    in property <string> action;  // empty: no button
+    callback acted();
+
+    measure := Text {
+        visible: false;
+        text: root.action;
+        font-size: Midnight.ui;
+        font-weight: Midnight.bold;
+    }
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        alignment: center;
+        spacing: Midnight.sp-10;
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: self.height / 2;
+                background: Midnight.s1;
+                EmptyGlyph {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 24px;
+                    height: 24px;
+                    d: root.icon;
+                    fill: Midnight.ink2;
+                }
+            }
+        }
+
+        Text {
+            width: root.width - 2 * Midnight.pad;
+            height: self.preferred-height;
+            text: root.text;
+            font-size: Midnight.body;
+            color: Midnight.ink2;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.action != "": HorizontalLayout {
+            alignment: center;
+            MButton {
+                label: root.action;
+                kind: 1;
+                height: Midnight.h-ctl;
+                width: measure.preferred-width + 2 * Midnight.sp-16;
+                clicked => { root.acted(); }
+            }
+        }
+    }
+}

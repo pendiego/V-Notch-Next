@@ -10,6 +10,7 @@ use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result, Vector2};
 
 use super::canvas::Canvas;
 use super::pill_layout::{INSET_DIP, font_dip, mid_y};
+use super::pill_width::PillContent;
 use crate::draw::{Anchor, CHECK_GLYPH, Color, FitText, TextOptions, Weight};
 use crate::localsend::{Direction, SendPill, SendState};
 use crate::{i18n, icon_data, theme};
@@ -164,6 +165,43 @@ fn badge(
         (centre.0 - g / 2.0, centre.1 - g / 2.0, g, g),
         Color(255, 255, 255, 255),
     )
+}
+
+/// Width of the folded pill for `pill`: the chip, the direction arrow, its name or message and the state's trailing
+/// label, capped at the resting width. The progress state reserves `100%` so the pill does not widen as the figure grows.
+///
+/// # Errors
+/// Returns the failing text measurement.
+#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
+pub fn width(cx: &dyn Canvas, pill: &SendPill) -> Result<f32> {
+    let s = cx.scale();
+    let body_w = |value: &str| -> Result<f32> {
+        let block = line(value, font_dip(BODY_DIP) * s, theme::ink());
+        cx.text_width(&block).map(|w| w / s)
+    };
+    let caption_w = |value: &str| -> Result<f32> {
+        let block = caption(value, s);
+        cx.text_width(&block).map(|w| w / s)
+    };
+    let arrow_w = ARROW_DIP + GAP_IN_DIP;
+    let inner = CHIP_DIP
+        + GAP_DIP
+        + match pill.state {
+            SendState::Asking => {
+                body_w(&i18n::tr("localsend.pillAsking").replace("{0}", &pill.alias))?
+            }
+            SendState::Waiting => {
+                let alias_w = body_w(&pill.alias)?;
+                let word_w = caption_w(&i18n::tr("clipboard.sendWaitingShort"))?;
+                arrow_w + alias_w + GAP_DIP + DOTS_DIP + GAP_IN_DIP + word_w
+            }
+            SendState::Progress(_) => {
+                arrow_w + body_w(&pill.alias)? + GAP_DIP + caption_w("100%")?
+            }
+            SendState::Done | SendState::Failed => body_w(&ended_message(pill))?,
+        };
+    let today = PillContent::Send.width_dip() as f32;
+    Ok((2.0 * INSET_DIP + inner).min(today))
 }
 
 /// Draws `pill` in the folded pill `area` (window pixels).

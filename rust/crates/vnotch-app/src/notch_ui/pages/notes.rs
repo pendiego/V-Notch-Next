@@ -17,7 +17,7 @@ use vnotch_core::notes::{
 use vnotch_core::platform::shell_state::NotchView;
 use vnotch_core::reminders::MAX_TEXT_CHARS;
 
-use super::{NotchPage, PageCx};
+use super::{FitHeight, NotchPage, PageCx};
 use crate::draw::{month_abbreviation, weekday_abbreviation};
 use crate::easing::now_ms;
 use crate::i18n;
@@ -463,8 +463,8 @@ impl Model {
     }
 
     /// Scrolls the list by `detents` wheel detents (positive up).
-    fn list_wheel(&mut self, detents: f32) {
-        self.list_scroll = (self.list_scroll - detents * WHEEL_STEP).max(0.0);
+    fn list_wheel(&mut self, detents: f32, max: f32) {
+        self.list_scroll = (self.list_scroll - detents * WHEEL_STEP).clamp(0.0, max.max(0.0));
     }
 
     /// A click on the chip row `index` selects that folder and ends any typing.
@@ -621,12 +621,14 @@ impl Link {
 /// The Notes page.
 pub(crate) struct Notes {
     model: Rc<RefCell<Model>>,
+    fit: FitHeight,
 }
 
 impl Default for Notes {
     fn default() -> Self {
         Self {
             model: Rc::new(RefCell::new(Model::open())),
+            fit: FitHeight::new(324.0),
         }
     }
 }
@@ -643,6 +645,11 @@ impl NotchPage for Notes {
 
     fn view(&self) -> NotchView {
         NotchView::Notes
+    }
+
+    fn size(&self, island: bool) -> (f64, f64) {
+        let (width, _) = crate::widgets::notch_chrome::page_size(NotchView::Notes, island);
+        (width, self.fit.get())
     }
 
     #[allow(
@@ -756,7 +763,7 @@ impl NotchPage for Notes {
         b.on_delete_clicked(move || l.run(|m, _| m.delete_selected()));
         let l = link.clone();
         b.on_undo_clicked(move || l.run(|m, _| m.undo()));
-        b.on_list_wheel(move |d| link.run(|m, _| m.list_wheel(d)));
+        b.on_list_wheel(move |d, max| link.run(|m, _| m.list_wheel(d, max)));
     }
 
     fn sync(&mut self, cx: &PageCx<'_>, _now: Instant) -> Wake {
@@ -793,6 +800,7 @@ impl NotchPage for Notes {
         if plan.reset_scroll {
             b.set_body_scroll(0.0);
         }
+        self.fit.want(f64::from(b.get_page_height()));
         plan.wake
     }
 
@@ -803,6 +811,7 @@ impl NotchPage for Notes {
     }
 
     fn shown(&mut self, _cx: &PageCx<'_>, shown: bool) {
+        self.fit.release();
         if !shown {
             self.model.borrow_mut().leave();
         }
@@ -970,6 +979,49 @@ mod tests {
         assert_eq!(day_number(1970, 1, 1), 0);
         assert_eq!(day_number(2024, 3, 1) - day_number(2024, 2, 28), 2);
         assert_eq!(day_number(2027, 1, 1) - day_number(2026, 12, 31), 1);
+    }
+
+    #[test]
+    fn the_page_fits_its_list_and_opens_a_note_at_full_height() {
+        use super::super::test::with_window;
+        use super::super::{NotchPage, PageCx};
+        use crate::notch_ui::bridge::FrameRequest;
+
+        with_window(|ui| {
+            let frames = FrameRequest::new(|| {});
+            let cx = PageCx { ui, frames: &frames };
+            let mut page = Notes::default();
+            page.model.borrow_mut().file.doc = vnotch_core::notes::NotesDoc::default();
+            page.sync(&cx, Instant::now());
+            assert_eq!(page.size(false).1, 204.0);
+            let id = {
+                let mut m = page.model.borrow_mut();
+                let mut id = 0;
+                for i in 0..4 {
+                    id = m.file.doc.add_note(DEFAULT_FOLDER_ID, i);
+                }
+                id
+            };
+            page.sync(&cx, Instant::now());
+            assert_eq!(page.size(false).1, 302.0);
+            page.model.borrow_mut().select(id);
+            page.sync(&cx, Instant::now());
+            assert_eq!(page.size(false).1, 324.0);
+        });
+    }
+
+    #[test]
+    fn list_wheel_stops_at_the_maximum_scroll() {
+        let mut m = Model::open();
+        m.list_scroll = 0.0;
+        m.list_wheel(-3.0, 50.0);
+        assert_eq!(m.list_scroll, 50.0);
+        m.list_wheel(1.0, 50.0);
+        assert_eq!(m.list_scroll, 26.0);
+        m.list_wheel(10.0, 50.0);
+        assert_eq!(m.list_scroll, 0.0);
+        m.list_wheel(-2.0, -5.0);
+        assert_eq!(m.list_scroll, 0.0);
     }
 
     #[test]

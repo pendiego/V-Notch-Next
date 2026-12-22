@@ -6,13 +6,19 @@
 
 #[cfg(windows)]
 use windows_sys::Win32::Devices::Display::{
-    DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
-    GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, SetMonitorBrightness,
+    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+    DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+    DISPLAYCONFIG_TARGET_DEVICE_NAME, DestroyPhysicalMonitors, DisplayConfigGetDeviceInfo,
+    GetDisplayConfigBufferSizes, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
+    GetPhysicalMonitorsFromHMONITOR, PHYSICAL_MONITOR, QDC_ONLY_ACTIVE_PATHS,
+    QueryDisplayConfig, SetMonitorBrightness,
 };
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LPARAM, RECT, TRUE};
 #[cfg(windows)]
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+use windows_sys::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+};
 #[cfg(windows)]
 use windows_sys::core::BOOL;
 
@@ -21,7 +27,8 @@ use windows_sys::core::BOOL;
 pub struct Display {
     /// Stable key for [`set`]: the monitor's position in the enumeration.
     pub key: String,
-    /// The monitor's description from the driver.
+    /// The monitor's friendly name from Windows (the EDID model name when it has one), or the driver's description
+    /// when Windows names no single monitor for it.
     pub name: String,
     /// Brightness in percent of its own range, or `None` when the monitor does not report one.
     pub percent: Option<u8>,
@@ -49,16 +56,20 @@ pub fn raw_of(min: u32, max: u32, percent: u8) -> u32 {
     min + u32::try_from(offset).unwrap_or(max - min)
 }
 
-/// The physical monitors of one display adapter, released with `DestroyPhysicalMonitors` on drop.
+/// The physical monitors of one display adapter and its GDI device name, released with
+/// `DestroyPhysicalMonitors` on drop.
 #[cfg(windows)]
-struct Group(Vec<PHYSICAL_MONITOR>);
+struct Group {
+    device: String,
+    monitors: Vec<PHYSICAL_MONITOR>,
+}
 
 #[cfg(windows)]
 impl Drop for Group {
     fn drop(&mut self) {
-        if let Ok(count) = u32::try_from(self.0.len()) {
-            // SAFETY: `self.0` holds the handles `GetPhysicalMonitorsFromHMONITOR` filled in for this group.
-            unsafe { DestroyPhysicalMonitors(count, self.0.as_ptr()) };
+        if let Ok(count) = u32::try_from(self.monitors.len()) {
+            // SAFETY: `self.monitors` holds the handles `GetPhysicalMonitorsFromHMONITOR` filled in for this group.
+            unsafe { DestroyPhysicalMonitors(count, self.monitors.as_ptr()) };
         }
     }
 }
@@ -102,7 +113,94 @@ fn physical_group(hmon: HMONITOR) -> Option<Group> {
         (0..count).map(|_| unsafe { std::mem::zeroed() }).collect();
     // SAFETY: `monitors` has room for `count` entries, as the call requires.
     let ok = unsafe { GetPhysicalMonitorsFromHMONITOR(hmon, count, monitors.as_mut_ptr()) };
-    (ok != 0).then_some(Group(monitors))
+    (ok != 0).then_some(Group {
+        device: gdi_device(hmon).unwrap_or_default(),
+        monitors,
+    })
+}
+
+/// The `\\.\DISPLAYn` GDI device name of `hmon`, or `None` when Windows refuses it.
+#[cfg(windows)]
+fn gdi_device(hmon: HMONITOR) -> Option<String> {
+    // SAFETY: all zeros is valid until `cbSize` is set below.
+    let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
+    info.monitorInfo.cbSize = u32::try_from(std::mem::size_of::<MONITORINFOEXW>()).ok()?;
+    // SAFETY: `info` is a live MONITORINFOEXW with `cbSize` set; its first field is the MONITORINFO that is filled.
+    (unsafe { GetMonitorInfoW(hmon, &raw mut info.monitorInfo) } != 0).then(|| wide(&info.szDevice))
+}
+
+/// Decodes UTF-16 up to its first NUL.
+#[cfg(windows)]
+fn wide(units: &[u16]) -> String {
+    let end = units
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end])
+}
+
+/// `(gdi device, monitor friendly name)` for every active display path; empty when Windows refuses the query.
+#[cfg(windows)]
+fn model_names() -> Vec<(String, String)> {
+    let (mut paths, mut modes) = (0u32, 0u32);
+    // SAFETY: both out-pointers are live locals.
+    if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &raw mut paths, &raw mut modes) }
+        != ERROR_SUCCESS
+    {
+        return Vec::new();
+    }
+    let mut path_buf =
+        vec![DISPLAYCONFIG_PATH_INFO::default(); usize::try_from(paths).unwrap_or(0)];
+    let mut mode_buf = vec![DISPLAYCONFIG_MODE_INFO::default(); usize::try_from(modes).unwrap_or(0)];
+    // SAFETY: both buffers hold `paths` and `modes` elements, as the query above reported, and stay alive for the
+    // call; the topology pointer must be null with QDC_ONLY_ACTIVE_PATHS.
+    let ok = unsafe {
+        QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &raw mut paths,
+            path_buf.as_mut_ptr(),
+            &raw mut modes,
+            mode_buf.as_mut_ptr(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ok != ERROR_SUCCESS {
+        return Vec::new();
+    }
+    path_buf.truncate(usize::try_from(paths).unwrap_or(0));
+    path_buf
+        .iter()
+        .filter_map(|path| {
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+            source.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            source.header.size = u32::try_from(std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>()).ok()?;
+            source.header.adapterId = path.sourceInfo.adapterId;
+            source.header.id = path.sourceInfo.id;
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
+            target.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            target.header.size = u32::try_from(std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>()).ok()?;
+            target.header.adapterId = path.targetInfo.adapterId;
+            target.header.id = path.targetInfo.id;
+            // SAFETY: both headers describe live structs of the sizes the calls expect.
+            let (source_ok, target_ok) = unsafe {
+                (
+                    DisplayConfigGetDeviceInfo(&raw mut source.header),
+                    DisplayConfigGetDeviceInfo(&raw mut target.header),
+                )
+            };
+            let name = wide(&target.monitorFriendlyDeviceName).trim().to_owned();
+            (source_ok == 0 && target_ok == 0 && !name.is_empty())
+                .then(|| (wide(&source.viewGdiDeviceName), name))
+        })
+        .collect()
+}
+
+/// The friendly name of the display on GDI device `device`, or `None` when zero or several active paths name it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn unique_model<'a>(models: &'a [(String, String)], device: &str) -> Option<&'a str> {
+    let mut found = models.iter().filter(|(gdi, _)| gdi == device);
+    let first = found.next()?;
+    found.next().is_none().then_some(first.1.as_str())
 }
 
 /// The driver's description of a monitor, up to its first NUL.
@@ -110,11 +208,7 @@ fn physical_group(hmon: HMONITOR) -> Option<Group> {
 fn description(monitor: &PHYSICAL_MONITOR) -> String {
     // Copied out first: the struct is packed, so its array cannot be borrowed.
     let units = monitor.szPhysicalMonitorDescription;
-    let end = units
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(units.len());
-    String::from_utf16_lossy(&units[..end])
+    wide(&units)
 }
 
 /// The raw `(min, current, max)` brightness of one monitor, or `None` when it does not answer.
@@ -145,16 +239,21 @@ pub fn list() -> Vec<Display> {
 #[must_use]
 pub fn list() -> Vec<Display> {
     let groups = enumerate();
-    groups
-        .iter()
-        .flat_map(|group| group.0.iter())
-        .enumerate()
-        .map(|(index, monitor)| Display {
-            key: index.to_string(),
-            name: description(monitor),
-            percent: read(monitor).and_then(|(min, current, max)| percent_of(min, current, max)),
-        })
-        .collect()
+    let models = model_names();
+    let mut displays = Vec::new();
+    for group in &groups {
+        let single = group.monitors.len() == 1;
+        for monitor in &group.monitors {
+            let model = single.then(|| unique_model(&models, &group.device)).flatten();
+            displays.push(Display {
+                key: displays.len().to_string(),
+                name: model.map_or_else(|| description(monitor), str::to_owned),
+                percent: read(monitor)
+                    .and_then(|(min, current, max)| percent_of(min, current, max)),
+            });
+        }
+    }
+    displays
 }
 
 /// Linux has no DDC/CI path, so no monitor can be set.
@@ -178,7 +277,7 @@ pub fn set(key: &str, percent: u8) -> Result<(), String> {
     let groups = enumerate();
     let monitor = groups
         .iter()
-        .flat_map(|group| group.0.iter())
+        .flat_map(|group| group.monitors.iter())
         .nth(index)
         .ok_or_else(|| format!("no monitor {key}"))?;
     let (min, _, max) =
@@ -238,5 +337,21 @@ mod tests {
     #[test]
     fn raw_of_degenerate_range_returns_min() {
         assert_eq!(raw_of(7, 7, 80), 7);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unique_model_needs_exactly_one_path() {
+        let models = [
+            (r"\\.\DISPLAY1".to_owned(), "LG".to_owned()),
+            (r"\\.\DISPLAY2".to_owned(), "DELL".to_owned()),
+        ];
+        assert_eq!(super::unique_model(&models, r"\\.\DISPLAY2"), Some("DELL"));
+        let cloned = [
+            (r"\\.\DISPLAY1".to_owned(), "LG".to_owned()),
+            (r"\\.\DISPLAY1".to_owned(), "DELL".to_owned()),
+        ];
+        assert_eq!(super::unique_model(&cloned, r"\\.\DISPLAY1"), None);
+        assert_eq!(super::unique_model(&models, r"\\.\DISPLAY9"), None);
     }
 }

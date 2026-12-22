@@ -1359,6 +1359,7 @@
   "calendar.busy": "Занято",
   "nav.agents": "Агенты",
   "agents.notRunning": "Не запущен",
+  "agents.noneRunning": "Нет запущенных агентов",
   "agents.open": "Открыт",
   "agents.inUse": "Используется",
   "agents.running": "Запущено: {0}"

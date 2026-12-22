@@ -138,6 +138,38 @@ in its slot (calendar, clocks, weather, system monitor, AI usage) uses the same 
 20 DIP from the right edge. Big text in a fixed card (digital and word clocks) scales down to fit
 the card less `sp-14` on each side instead of touching its edges.
 
+### Responsive pages
+
+The notch height hugs the page's content. These rules are the contract:
+
+1. The height follows the content. A page ends `pad` (20) under its last card, or `sp-12` under a bare line of text
+   (Battery's footer and Controls' error line keep `pad`); Calendar reserves `FOOTER` 28 under its grid or last row,
+   Audio ends 8 under its content, and Clipboard ends 32 under its cards. The cap is 378; beyond it the page scrolls or
+   turns pages.
+2. One owner. The side that places the content computes the height: a page laid out in Rust returns it, a page laid out
+   in Slint exposes `page-height` on its bridge and Rust reads it after each push. Never write the same number on both
+   sides.
+3. Data grows, the user steers. Rows arriving may grow an open page and never shrink it (`FitHeight`); a list the user
+   opens or folds resizes it at once. LocalSend follows its connection state both ways.
+4. Cards fill their row. Up to three share a row; four or more split into two rows, the longer one first; every row
+   spans the content width. Exceptions: AI usage, brightness and LocalSend keep four or more in one row (LocalSend
+   beside the QR when it shows), and Clipboard's cards stay in one scrolling strip.
+5. Two widths, 480 and 620.
+6. Drop targets take the free space.
+7. What is idle folds into one line under what is active.
+8. Loading shows a compact layout; a placeholder taller than the content keeps its height for the visit (`FitHeight`).
+9. An empty page is `MEmpty`: a mark, one line and, when something can be done, one button.
+
+The closed pill follows the same idea in width:
+
+1. The pill hugs what it draws. The clock stays centred, so the longer side sets the width (`pill_layout::hug_width`);
+   each painter measures its own content next to where it draws it. Never narrower than 120.
+2. Changing figures reserve `100%`, or every digit as `8` (`pill_layout::stable`), so the width only moves when the
+   digit count does.
+3. Stretching content (the download bar, a voice transcript) keeps its fixed width from `PillContent::width_dip`.
+   The sensors, AI and timer rows stay centred as a whole: their clock leads the row.
+4. The Width setting adds to the content width; only the sensors row can shrink below it, by dropping readouts.
+
 ## Controls
 
 Heights: `h-chip` 24, `h-seg` 28, `h-ctl` 32 (buttons, settings controls), `h-field` 36, `h-row` 40.
@@ -153,6 +185,7 @@ driven from Rust, so keep new Slint `animate` blocks on these two.
 | `MSlider` / `MProgress` | 4px track, 14px knob; progress takes `fill`. |
 | `MField` | `h-field` text display; border `hair` → `accent` focused → `danger` error. |
 | `MCard` | `s1` surface, `r-md`; `bordered` adds a `hair` edge. |
+| `MEmpty` | empty page: `icon` (256 canvas path), `text`, optional `action` button, `acted()`; centred in its box. |
 
 Use a component before writing a new rectangle-with-TouchArea. A new control variant becomes an `M*`
 component (or a `kind`), with its metrics taken from the tokens above.

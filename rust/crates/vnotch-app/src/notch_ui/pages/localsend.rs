@@ -1115,41 +1115,40 @@ mod tests {
 
     #[test]
     fn the_page_sizes_follow_the_state_and_shrink_back_when_devices_leave() {
+        use super::super::test::with_window;
         use super::super::{NotchPage, PageCx};
         use super::LocalSend;
         use crate::notch_ui::bridge::FrameRequest;
-        use crate::slint_ui::generated::NotchWindow;
 
-        // Slint's platform is bound to the thread that created the first window, and the test harness gives each
-        // test its own thread: one window test for the whole module.
-        let ui = NotchWindow::new().expect("notch window");
-        let frames = FrameRequest::new(|| {});
-        let cx = PageCx { ui: &ui, frames: &frames };
-        let mut page = LocalSend::default();
-        page.bind(&cx);
-        let height = |name| {
-            page.push(&cx, &sample(name).expect("sample"));
-            page.size(false).1
-        };
-        let searching = height("searching");
-        let ready = height("ready");
-        assert!(ready > searching, "ready {ready} searching {searching}");
-        assert_eq!(height("searching"), searching);
-        assert!(height("nonet") < searching);
-        assert_eq!(height("transfer"), ready);
-        let asking = height("incoming-asking");
-        let receiving = height("incoming-receiving");
-        let failed = height("incoming-failed");
-        assert!(
-            asking > receiving && receiving > failed,
-            "{asking} {receiving} {failed}"
-        );
-        assert!(height("incoming-asking-text") > receiving);
-        let done = height("incoming-done");
-        assert!(done < asking, "done {done} asking {asking}");
-        assert!(height("pin") > ready);
-        assert_eq!(height("pin-wrong"), height("pin"));
-        assert_eq!(height("ready"), ready);
+        with_window(|ui| {
+            let frames = FrameRequest::new(|| {});
+            let cx = PageCx { ui, frames: &frames };
+            let mut page = LocalSend::default();
+            page.bind(&cx);
+            let height = |name| {
+                page.push(&cx, &sample(name).expect("sample"));
+                page.size(false).1
+            };
+            let searching = height("searching");
+            let ready = height("ready");
+            assert!(ready > searching, "ready {ready} searching {searching}");
+            assert_eq!(height("searching"), searching);
+            assert!(height("nonet") < searching);
+            assert_eq!(height("transfer"), ready);
+            let asking = height("incoming-asking");
+            let receiving = height("incoming-receiving");
+            let failed = height("incoming-failed");
+            assert!(
+                asking > receiving && receiving > failed,
+                "{asking} {receiving} {failed}"
+            );
+            assert!(height("incoming-asking-text") > receiving);
+            let done = height("incoming-done");
+            assert!(done < asking, "done {done} asking {asking}");
+            assert!(height("pin") > ready);
+            assert_eq!(height("pin-wrong"), height("pin"));
+            assert_eq!(height("ready"), ready);
+        });
     }
 
     #[test]

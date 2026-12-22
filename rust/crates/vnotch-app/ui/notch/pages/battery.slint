@@ -1,16 +1,28 @@
 import { Midnight } from "../../theme/midnight.slint";
-import { MProgress, MReveal, MFlowPercent } from "../../theme/components.slint";
-// The Battery Hub page (`src/notch_ui/pages/battery.rs`, ported from `widgets/battery_page.rs`): this PC's battery and
-// the connected devices that report a level, three rows a column, two columns, the wheel turning the page.
-// Rust computes the rows (text, inks, icons, fill) and the column layout; this file only draws them.
+import { MEmpty, MReveal, MFlowPercent } from "../../theme/components.slint";
+// The Battery Hub page (`src/notch_ui/pages/battery.rs`): this PC's battery and the connected devices that report a
+// level, one card each, laid out like the AI usage page's cards. Rust places the cards (up to three side by side, up
+// to six in two rows, the wheel turning to the next six) and fills their text, inks and icons; this file only draws
+// them. A tall card shows the level as a large number over its bar; a short one stacks the name, the number and the bar.
+
+// Where Rust put a card. `tall` cards have room for the large number; `narrow` tall ones put the name under the icon.
+export struct BatteryFrame {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    tall: bool,
+    narrow: bool,
+}
 
 export struct BatteryRowData {
+    frame: BatteryFrame,
     name: string,
     percent: string,
     state: string,
     // 0 plain, 1 charging, 2 low, 3 asleep.
     tone: int,
-    // This PC's own battery: its name and glyph read brightest.
+    // This PC's own battery: its tile takes the accent.
     is-pc: bool,
     // Share of the bar that is filled, 0..1, or below 0 while there is no reading.
     fill: float,
@@ -21,21 +33,20 @@ export struct BatteryRowData {
 }
 
 export global BatteryBridge {
-    // The rows of the shown page only.
+    // The cards of the shown page only.
     in property <[BatteryRowData]> rows;
-    // Few rows share one wide column, centred from `first-top`.
-    in property <bool> wide;
-    in property <length> first-top: 44px;
-    in property <length> wide-height;
-    in property <length> wide-pitch;
-    // The device lists have not answered yet: placeholder rows shimmer where the rows will be.
+    // Where the placeholder cards sit while the device lists have not answered.
+    in property <[BatteryFrame]> bones;
+    // Top of the footer line under the cards (the searching caption, the page mark).
+    in property <length> footer-top;
+    // The device lists have not answered yet: placeholder cards shimmer where the cards will be.
     in property <bool> loading;
-    // A device list is still on its first read: a caption says the page is looking, whether or not rows show yet.
+    // A device list is still on its first read: a caption says the page is looking, whether or not cards show yet.
     in property <bool> searching;
     in property <string> searching-text;
     in property <string> empty-text;
     in property <string> empty-icon;
-    // The `n/N` mark; empty when the rows fit one page.
+    // The `n/N` mark; empty when the cards fit one page.
     in property <string> mark;
     // The wheel moved: positive is up (previous page).
     callback wheel(float);
@@ -48,26 +59,185 @@ component Glyph inherits Path {
     commands: d;
 }
 
-component Badge inherits Rectangle {
-    in property <string> icon;
-    in property <int> tone;
-    in property <bool> is-pc;
-    in property <length> glyph: 14px;
-    in property <length> size: 26px;
-    property <color> ink: root.tone == 1 ? Midnight.ok : root.tone == 2 ? Midnight.danger : root.is-pc ? Midnight.ink : Midnight.ink2;
-    animate ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
-    width: root.size;
-    height: root.size;
-    border-radius: self.height / 2;
-    background: root.tone == 1 ? Midnight.ok-soft : root.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+// The device's icon on a tile tinted by its state: green charging, red low, accent for this PC.
+component Tile inherits Rectangle {
+    in property <BatteryRowData> data;
+    in property <length> glyph;
+    border-radius: Midnight.notch-control-radius;
+    background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : data.is-pc ? Midnight.accent-soft : Midnight.s2;
     animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
     Glyph {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         width: root.glyph;
         height: self.width;
-        d: root.icon;
-        fill: root.ink;
+        d: data.device-icon;
+        fill: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.is-pc ? Midnight.accent-ink : data.tone == 3 ? Midnight.ink3 : Midnight.ink;
+        animate fill { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+    }
+}
+
+// The state word (Charging, Low, Asleep) as a tinted pill; `room` caps its width and the word is elided to fit.
+component Chip inherits Rectangle {
+    in property <BatteryRowData> data;
+    in property <length> room: root.natural;
+    out property <length> natural: word.preferred-width + 2 * Midnight.sp-8;
+    width: min(root.natural, root.room);
+    height: Midnight.notch-badge;
+    border-radius: self.height / 2;
+    background: data.tone == 1 ? Midnight.ok-soft : data.tone == 2 ? Midnight.danger-soft : Midnight.s2;
+    word := Text {
+        x: Midnight.sp-8;
+        width: root.width - 2 * Midnight.sp-8;
+        height: root.height;
+        text: data.state;
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.bold;
+        color: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// A level bar. It grows from empty with one light sweep when the card appears (the AI usage meters' entrance), then
+// follows a new reading and a new tone.
+component Meter inherits Rectangle {
+    in property <float> value;
+    in property <color> ink;
+    in property <int> order;
+    property <bool> go: false;
+    init => {
+        self.go = true;
+    }
+    property <float> grow: root.go ? 1 : 0;
+    animate grow { delay: Midnight.dur-fast + root.order * Midnight.dur-reveal-step; duration: Midnight.dur-flow; easing: Midnight.ease-exp-out; }
+    property <float> shown-fill: clamp(root.value, 0, 1);
+    animate shown-fill { duration: Midnight.dur-fill; easing: Midnight.ease-in-out; }
+    border-radius: self.height / 2;
+    background: Midnight.track;
+    clip: true;
+    bar := Rectangle {
+        x: 0px;
+        width: root.value < 0 ? 0px : max(root.height * root.grow, root.width * root.shown-fill * root.grow);
+        border-radius: root.height / 2;
+        background: root.ink;
+        animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+        clip: true;
+        Rectangle {
+            width: bar.width;
+            x: (root.grow * 2 - 1) * bar.width;
+            opacity: 0.5 * min(root.grow / 0.4, (1 - root.grow) / 0.6);
+            background: @linear-gradient(90deg, transparent 25%, Midnight.white 55%, transparent 85%);
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    in property <BatteryRowData> data;
+    in property <int> order;
+    property <bool> tall: data.frame.tall;
+    property <bool> narrow: data.frame.narrow;
+    property <length> inset: root.tall ? Midnight.sp-14 : Midnight.sp-12;
+    property <length> inner: root.width - 2 * root.inset;
+    property <color> level-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink;
+    animate level-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+    property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.accent;
+    property <color> name-ink: data.tone == 3 ? Midnight.ink2 : Midnight.ink;
+    property <length> tile: root.tall ? Midnight.notch-tile : Midnight.notch-badge;
+    property <length> bar-height: root.tall ? Midnight.sp-6 : Midnight.notch-track;
+    property <length> bar-top: root.height - root.inset - root.bar-height;
+
+    border-radius: Midnight.r-lg;
+    background: Midnight.notch-card;
+    border-width: Midnight.bw;
+    border-color: Midnight.notch-card-edge;
+
+    icon := Tile {
+        x: root.inset;
+        y: root.inset;
+        width: root.tile;
+        height: root.tile;
+        glyph: root.tall ? 16px : 12px;
+        data: data;
+    }
+
+    if root.tall && root.narrow && data.state != "": Chip {
+        x: root.width - root.inset - self.width;
+        y: icon.y + (icon.height - self.height) / 2;
+        room: root.width - root.inset - (icon.x + icon.width + Midnight.sp-8);
+        data: data;
+    }
+
+    property <bool> name-below: root.tall && root.narrow;
+    property <bool> subtitle: root.tall && !root.narrow && data.state != "";
+    name := Text {
+        x: root.name-below ? root.inset : icon.x + icon.width + Midnight.sp-10;
+        y: root.name-below ? icon.y + icon.height + Midnight.sp-8
+            : root.subtitle ? icon.y + icon.height / 2 - self.height + Midnight.sp-2
+            : icon.y + (icon.height - self.height) / 2;
+        width: root.name-below ? root.inner : root.width - root.inset - self.x;
+        height: max(16px, self.font-size * 1.45);
+        text: data.name;
+        font-size: root.tall ? Midnight.notch-text : Midnight.label;
+        font-weight: Midnight.bold;
+        color: root.name-ink;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.subtitle: Text {
+        x: name.x;
+        y: icon.y + icon.height / 2 - Midnight.sp-2;
+        width: name.width;
+        height: max(14px, self.font-size * 1.45);
+        text: data.state;
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.bold;
+        color: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink2;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    property <length> room: root.bar-top - (icon.y + icon.height) - Midnight.sp-4;
+    property <length> number-size: root.tall ? (root.narrow ? Midnight.display : Midnight.display * 1.3)
+        : root.room >= Midnight.heading * 1.1 ? Midnight.heading : Midnight.title-lg;
+    property <length> number-height: root.number-size * 1.2;
+    property <length> number-top: root.tall ? root.bar-top - Midnight.sp-6 - root.number-height
+        : (icon.y + icon.height + root.bar-top - root.number-height) / 2;
+    number := MFlowPercent {
+        x: root.inset;
+        y: root.number-top;
+        width: root.inner;
+        height: root.number-height;
+        value: data.pct;
+        fallback: data.percent;
+        size: root.number-size;
+        weight: Midnight.bold;
+        ink: root.level-ink;
+    }
+    if root.tall && !root.narrow: Glyph {
+        x: root.width - root.inset - self.width;
+        y: number.y + (number.height - self.height) / 2;
+        width: 32px;
+        height: 32px;
+        d: data.level-icon;
+        fill: data.tone == 0 ? Midnight.ink3 : root.level-ink;
+        visible: number.x + number.total + Midnight.sp-12 <= self.x;
+    }
+    if !root.tall && data.state != "": Chip {
+        x: root.width - root.inset - self.width;
+        y: number.y + (number.height - self.height) / 2;
+        data: data;
+        visible: number.x + number.total + Midnight.sp-8 + self.natural <= root.width - root.inset;
+    }
+
+    Meter {
+        x: root.inset;
+        y: root.bar-top;
+        width: root.inner;
+        height: root.bar-height;
+        value: data.fill;
+        ink: root.bar-ink;
+        order: root.order;
     }
 }
 
@@ -75,8 +245,9 @@ component Badge inherits Rectangle {
 // from the same `sweep` (window x), so it reads as one light passing over the page, not each bone on its own.
 component Bone inherits Rectangle {
     in property <length> sweep;
+    in property <length> radius: self.height / 2;
     clip: true;
-    border-radius: self.height / 2;
+    border-radius: root.radius;
     background: Midnight.s2;
     Rectangle {
         x: root.sweep - root.absolute-position.x - self.width / 2;
@@ -85,193 +256,19 @@ component Bone inherits Rectangle {
     }
 }
 
-component BoneRow {
-    in property <length> col-width;
+// A placeholder card: the icon tile, the name, the number and the bar of a tall card.
+component BoneCard inherits Rectangle {
     in property <length> name-width;
     in property <length> sweep;
-    width: root.col-width;
-    height: BatteryBridge.wide-height;
-    Rectangle {
-        width: root.col-width;
-        border-radius: Midnight.notch-card-radius;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
-    }
-    Bone { x: Midnight.sp-8; width: 26px; height: self.width; sweep: root.sweep; }
-    Bone { x: root.text-left; y: 8px; width: root.name-width; height: 9px; sweep: root.sweep; }
-    Bone { x: root.col-width - Midnight.sp-8 - 30px; y: 8px; width: 30px; height: 9px; sweep: root.sweep; }
-    Bone { x: root.text-left; y: root.height - 10px; width: root.col-width - root.text-left - Midnight.sp-8; height: Midnight.notch-track; sweep: root.sweep; }
-    property <length> text-left: Midnight.sp-8 + 26px + Midnight.sp-10;
-}
-
-component Row {
-    in property <BatteryRowData> data;
-    in property <length> col-width;
-    property <length> row-height: 36px;
-    property <length> text-left: 44px;
-    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink2;
-    animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
-
-    width: root.col-width;
-    height: root.row-height;
-    Rectangle {
-        width: root.col-width;
-        height: root.row-height;
-        border-radius: Midnight.notch-card-radius;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
-    }
-    Badge {
-        x: Midnight.sp-8;
-        y: (root.height - self.height) / 2;
-        icon: data.device-icon;
-        tone: data.tone;
-        is-pc: data.is-pc;
-    }
-
-    percent := MFlowPercent {
-        x: col-width - Midnight.sp-8 - 48px;
-        y: 4px;
-        width: 48px;
-        height: 18px;
-        value: data.pct;
-        fallback: data.percent;
-        size: Midnight.notch-text;
-        weight: Midnight.bold;
-        ink: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
-        align: right;
-    }
-    property <length> glyph-left: percent.x + percent.width - percent.total - Midnight.sp-6 - 16px;
-    Glyph {
-        x: root.glyph-left;
-        y: 5px;
-        width: 16px;
-        height: 16px;
-        d: data.level-icon;
-        fill: root.tone-ink;
-    }
-    name := Text {
-        x: root.text-left;
-        y: 4px;
-        height: max(18px, self.font-size * 1.45);
-        width: min(self.preferred-width, root.glyph-left - root.text-left - Midnight.sp-8);
-        text: data.name;
-        font-size: Midnight.notch-text;
-        font-weight: Midnight.regular;
-        color: data.tone == 3 ? Midnight.ink2 : Midnight.ink;
-        overflow: elide;
-        vertical-alignment: top;
-    }
-    // The state word, left out when it would not fit before the level glyph.
-    if data.state != "": Text {
-        property <length> at: name.x + name.width + Midnight.sp-8;
-        x: at;
-        y: 5px;
-        height: max(16px, self.font-size * 1.45);
-        width: self.preferred-width;
-        text: data.state;
-        font-size: Midnight.notch-meta;
-        font-weight: Midnight.bold;
-        color: root.tone-ink;
-        vertical-alignment: top;
-        visible: at + self.preferred-width + Midnight.sp-8 <= root.glyph-left;
-    }
-
-    MProgress {
-        x: root.text-left;
-        y: 26px;
-        width: root.col-width - root.text-left - Midnight.sp-8;
-        height: Midnight.notch-track;
-        value: max(0, data.fill);
-        animated: true;
-        fill: data.fill < 0 ? transparent : data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
-    }
-}
-
-component WideRow {
-    in property <BatteryRowData> data;
-    in property <bool> hero;
-    property <color> tone-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.ink2;
-    animate tone-ink { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
-    property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : Midnight.accent;
-    property <length> pad: hero ? Midnight.sp-16 : Midnight.sp-8;
-    property <length> badge: hero ? 44px : 26px;
-    property <length> text-left: pad + badge + Midnight.sp-10;
-    property <length> content-height: 24px + Midnight.notch-track;
-    property <length> line-top: (root.height - root.content-height) / 2;
-
-    height: BatteryBridge.wide-height;
-    Rectangle {
-        border-radius: Midnight.notch-card-radius;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
-    }
-    Badge {
-        x: root.pad;
-        y: root.hero ? root.pad - 2px : (root.height - self.height) / 2;
-        size: root.badge;
-        glyph: root.hero ? 22px : 14px;
-        icon: data.device-icon;
-        tone: data.tone;
-        is-pc: data.is-pc;
-    }
-    percent := MFlowPercent {
-        x: root.width - root.pad - self.width;
-        y: root.hero ? Midnight.sp-10 : root.line-top;
-        width: root.hero ? 140px : 48px;
-        height: root.hero ? 44px : 18px;
-        value: data.pct;
-        fallback: data.percent;
-        size: root.hero ? Midnight.display : Midnight.notch-text;
-        weight: Midnight.bold;
-        ink: (data.tone == 1 || data.tone == 2) ? root.tone-ink : Midnight.ink;
-        align: right;
-    }
-    property <length> glyph-left: percent.x + percent.width - percent.total - Midnight.sp-8 - 16px;
-    if !root.hero: Glyph {
-        x: root.glyph-left;
-        y: root.line-top + 1px;
-        width: 16px;
-        height: 16px;
-        d: data.level-icon;
-        fill: root.tone-ink;
-    }
-    name := Text {
-        x: root.text-left;
-        y: (root.hero ? (data.state != "" ? 20px : 27px) : root.line-top) - (self.height - 18px) / 2;
-        height: max(18px, self.font-size * 1.45);
-        width: min(self.preferred-width, (root.hero ? (percent.x + percent.width - percent.total) - Midnight.sp-12 : glyph-left - Midnight.sp-12 - (state.preferred-width > 0px ? state.preferred-width + Midnight.sp-8 : 0px)) - root.text-left);
-        text: data.name;
-        font-size: root.hero ? Midnight.notch-title : Midnight.notch-text;
-        font-weight: root.hero ? Midnight.bold : Midnight.regular;
-        color: data.tone == 3 ? Midnight.ink2 : Midnight.ink;
-        overflow: elide;
-        vertical-alignment: top;
-    }
-    state := Text {
-        x: root.hero ? root.text-left : name.x + name.width + Midnight.sp-8;
-        y: root.hero ? 40px : root.line-top + 1px;
-        height: max(16px, self.font-size * 1.45);
-        width: min(self.preferred-width, (root.hero ? (percent.x + percent.width - percent.total) - Midnight.sp-12 : glyph-left - Midnight.sp-8) - self.x);
-        text: data.state;
-        overflow: elide;
-        font-size: Midnight.notch-meta;
-        font-weight: Midnight.bold;
-        color: root.tone-ink;
-        vertical-alignment: top;
-    }
-    MProgress {
-        x: root.hero ? root.pad : root.text-left;
-        y: root.hero ? root.height - root.pad - 2px : root.line-top + 23px;
-        width: root.hero ? root.width - 2 * root.pad : root.width - root.text-left - root.pad;
-        height: Midnight.notch-track;
-        value: max(0, data.fill);
-        animated: true;
-        fill: data.fill < 0 ? transparent : root.bar-ink;
-    }
+    property <length> inset: Midnight.sp-14;
+    border-radius: Midnight.r-lg;
+    background: Midnight.notch-card;
+    border-width: Midnight.bw;
+    border-color: Midnight.notch-card-edge;
+    Bone { x: root.inset; y: root.inset; width: Midnight.notch-tile; height: self.width; radius: Midnight.notch-control-radius; sweep: root.sweep; }
+    Bone { x: root.inset; y: root.inset + Midnight.notch-tile + Midnight.sp-12; width: min(root.name-width, root.width - 2 * root.inset); height: 10px; sweep: root.sweep; }
+    Bone { x: root.inset; y: root.height - root.inset - Midnight.sp-6 - Midnight.sp-12 - 30px; width: 64px; height: 30px; radius: Midnight.notch-control-radius; sweep: root.sweep; }
+    Bone { x: root.inset; y: root.height - root.inset - Midnight.sp-6; width: root.width - 2 * root.inset; height: Midnight.sp-6; sweep: root.sweep; }
 }
 
 export component BatteryPage {
@@ -292,32 +289,19 @@ export component BatteryPage {
         }
     }
 
-    // Rows rise in one after another when they appear, like the C# popup menu rows.
-    if BatteryBridge.wide: Rectangle {
-        for r[i] in BatteryBridge.rows: MReveal {
+    for r[i] in BatteryBridge.rows: MReveal {
+        order: i;
+        rise: Midnight.sp-12;
+        x: r.frame.x;
+        y: r.frame.y;
+        width: r.frame.width;
+        height: r.frame.height;
+        animate x, y, width, height { duration: Midnight.dur-slow; easing: Midnight.ease-out; }
+        Card {
+            width: parent.width;
+            height: parent.height;
+            data: r;
             order: i;
-            x: 24px;
-            y: BatteryBridge.first-top + i * BatteryBridge.wide-pitch;
-            width: 432px;
-            height: BatteryBridge.wide-height;
-            WideRow {
-                width: 100%;
-                data: r;
-                hero: BatteryBridge.rows.length == 1;
-            }
-        }
-    }
-    if !BatteryBridge.wide: Rectangle {
-        for r[i] in BatteryBridge.rows: MReveal {
-            order: mod(i, 3);
-            x: i < 3 ? 24px : 248px;
-            y: BatteryBridge.first-top + mod(i, 3) * 40px;
-            width: 208px;
-            height: 36px;
-            Row {
-                data: r;
-                col-width: 208px;
-            }
         }
     }
 
@@ -325,56 +309,39 @@ export component BatteryPage {
     // only the bones read it, so `animation-tick()` asks for frames only while they show.
     property <length> sweep: root.absolute-position.x - 140px + mod(animation-tick() / 1.6s, 1.0) * (root.width + 280px);
     if BatteryBridge.loading && BatteryBridge.rows.length == 0: Rectangle {
-        for w[i] in [150px, 210px, 120px]: BoneRow {
-            x: 24px;
-            y: BatteryBridge.first-top + i * BatteryBridge.wide-pitch;
-            col-width: 432px;
-            name-width: w;
+        for f[i] in BatteryBridge.bones: BoneCard {
+            x: f.x;
+            y: f.y;
+            width: f.width;
+            height: f.height;
+            name-width: i == 1 ? 96px : i == 2 ? 64px : 80px;
             sweep: root.sweep;
         }
     }
 
-    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Rectangle {
-        x: root.width / 2 - 32px;
-        y: 62px;
-        width: 64px;
-        height: 64px;
-        border-radius: self.height / 2;
-        background: Midnight.s1;
-    }
-    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Glyph {
-        x: root.width / 2 - 16px;
-        y: 78px;
-        width: 32px;
-        height: 32px;
-        d: BatteryBridge.empty-icon;
-        fill: Midnight.ink3;
-    }
-    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: Text {
-        y: 142px;
+    if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: MEmpty {
+        x: 0px;
+        y: Midnight.top;
         width: root.width;
-        height: max(18px, self.font-size * 1.45);
+        height: root.height - Midnight.top - Midnight.pad;
+        icon: BatteryBridge.empty-icon;
         text: BatteryBridge.empty-text;
-        font-size: Midnight.notch-text;
-        font-weight: Midnight.regular;
-        color: Midnight.ink2;
-        horizontal-alignment: center;
-        vertical-alignment: top;
     }
     if BatteryBridge.searching: Text {
-        x: 36px;
-        y: 164px;
-        width: 240px;
+        x: Midnight.pad + Midnight.sp-4;
+        y: BatteryBridge.footer-top;
+        width: root.width / 2;
         height: max(14px, self.font-size * 1.45);
         text: BatteryBridge.searching-text;
         font-size: Midnight.notch-meta;
         font-weight: Midnight.regular;
         color: Midnight.ink2;
         vertical-alignment: top;
+        overflow: elide;
     }
     if BatteryBridge.mark != "": Text {
-        x: root.width - 120px;
-        y: 166px;
+        x: root.width - Midnight.pad - Midnight.sp-4 - self.width;
+        y: BatteryBridge.footer-top;
         width: 100px;
         height: max(14px, self.font-size * 1.45);
         text: BatteryBridge.mark;

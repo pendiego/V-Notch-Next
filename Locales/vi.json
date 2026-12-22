@@ -1359,6 +1359,7 @@
   "calendar.busy": "Bận",
   "nav.agents": "Tác tử",
   "agents.notRunning": "Không chạy",
+  "agents.noneRunning": "Không có tác nhân nào đang chạy",
   "agents.open": "Đang mở",
   "agents.inUse": "Đang dùng",
   "agents.running": "{0} đang chạy"

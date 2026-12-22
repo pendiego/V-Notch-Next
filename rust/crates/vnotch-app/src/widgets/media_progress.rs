@@ -10,9 +10,10 @@ use super::media_transport::Look;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::media_progress_model::{Frame, Media, Model, SpringState};
 
-const BAR_LEFT: f32 = 122.0;
-const BAR_WIDTH: f32 = 179.0;
-const BAR_CENTER_Y: f32 = 85.5;
+/// The bar spans the Media page's text column, midway between the artist row and the transport row.
+const BAR_LEFT: f32 = 128.0;
+pub(crate) const BAR_WIDTH: f32 = 196.0;
+const BAR_CENTER_Y: f32 = 95.0;
 /// `ProgressBarContainer` height in the compact layout.
 const CONTAINER_HEIGHT: f32 = 10.0;
 /// Duration in milliseconds and curve of the bar's hover growth.
@@ -48,8 +49,7 @@ pub(crate) struct BarView {
     pub ratio: f32,
     /// The live bar's white opacity, `None` for the normal bar.
     pub live: Option<f32>,
-    /// The time labels' baseline: scale about their edge and drop in DIPs.
-    pub times: (f32, f32),
+    pub time_scale: f32,
     /// Whether the bar, its hover or a label still moves.
     pub animating: bool,
 }
@@ -165,7 +165,7 @@ impl ProgressView {
             track: (left, BAR_CENTER_Y - height / 2.0, width, height),
             ratio: model.ratio(now) as f32,
             live: model.indeterminate_opacity(now).map(|o| o as f32),
-            times: (1.0 + 0.22 * h, 3.0 * h),
+            time_scale: 1.0 + 0.22 * h,
             animating: !self.hover.get().done(now) || model.animating(now),
         }
     }
@@ -237,5 +237,29 @@ impl ProgressView {
                 0.0
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_seek_box_is_the_drawn_bar_on_the_text_column() {
+        let bar = ProgressView::new(false);
+        let (left, top, width, height) = bar.pointer_box(now_ms());
+        assert!((left - 128.0).abs() < 1e-4 && (left + width - 324.0).abs() < 1e-4);
+        assert!(((top + height / 2.0) - 95.0).abs() < 1e-4);
+        let view = bar.view(now_ms());
+        assert!((view.track.0 - left).abs() < 1e-4 && (view.track.2 - width).abs() < 1e-4);
+        assert!(((view.track.1 + view.track.3 / 2.0) - 95.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_press_lands_inside_the_bar_only() {
+        let bar = ProgressView::new(false);
+        assert!(bar.contains(128.0, 95.0) && bar.contains(324.0, 95.0));
+        assert!(!bar.contains(127.0, 95.0) && !bar.contains(325.0, 95.0));
+        assert!(!bar.contains(200.0, 89.0) && !bar.contains(200.0, 101.0));
     }
 }

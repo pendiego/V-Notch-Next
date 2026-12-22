@@ -36,6 +36,9 @@ export global NotesBridge {
     in property <[NotesChip]> chips;
     in property <[NotesNote]> notes;
     in property <[NotesReminder]> reminders;
+    out property <length> reminders-top: root.notes.length * 42px + (root.notes.length > 0 ? 4px : 0px);
+    out property <length> list-h: max(40px, root.notes.length * 42px + (root.reminders.length > 0 ? 4px + 16px + root.reminders.length * 34px : 0px));
+    out property <length> page-height: root.has-note ? 324px : clamp(114px + root.list-h + Midnight.pad, 204px, 324px);
     // Translated labels.
     in property <string> t-search;
     in property <string> t-folder-name;
@@ -89,8 +92,8 @@ export global NotesBridge {
     callback reminder-snooze(int);
     callback delete-clicked();
     callback undo-clicked();
-    // The wheel over the list, in detents (positive up).
-    callback list-wheel(float);
+    // The wheel over the list, in detents (positive up), and the most the list can scroll.
+    callback list-wheel(float, length);
 }
 
 // A one-line field: a pill with a `TextInput` that scrolls to keep its caret in view, and a hint while empty.
@@ -200,6 +203,7 @@ component Field inherits Rectangle {
 export component NotesPage inherits FocusScope {
     // The page being left during a tab switch never takes the keyboard.
     in property <bool> outgoing;
+    property <length> foot-h: NotesBridge.has-undo || NotesBridge.notice != "" ? 32px : 0px;
     focus-on-click: false;
     // Escape ends the typing; the unhandled key bubbles up from the focused `TextInput`.
     key-pressed(event) => {
@@ -338,14 +342,14 @@ export component NotesPage inherits FocusScope {
 
     // The list pane: the notes (rows 40 high, pitch 42), then the reminders (at most two), scrolled by Rust and cut
     // to its band.
-    Rectangle {
+    pane := Rectangle {
         x: Midnight.pad;
         y: 114px;
         width: 240px;
-        height: 190px;
+        height: root.height - 114px - Midnight.pad;
         clip: true;
-        property <length> top: -NotesBridge.list-scroll;
-        property <length> reminders-top: NotesBridge.notes.length * 42px + (NotesBridge.notes.length > 0 ? 4px : 0px);
+        property <length> max-scroll: max(0px, NotesBridge.list-h - self.height);
+        property <length> top: -min(NotesBridge.list-scroll, self.max-scroll);
 
         if NotesBridge.notes.length == 0 && NotesBridge.reminders.length == 0: Text {
             y: parent.top;
@@ -370,7 +374,7 @@ export component NotesPage inherits FocusScope {
                     NotesBridge.note-clicked(i);
                 }
                 scroll-event(e) => {
-                    NotesBridge.list-wheel(e.delta-y / 60px);
+                    NotesBridge.list-wheel(e.delta-y / 60px, pane.max-scroll);
                     accept
                 }
             }
@@ -410,7 +414,7 @@ export component NotesPage inherits FocusScope {
         }
         if NotesBridge.reminders.length > 0: Text {
             x: 12px;
-            y: parent.top + parent.reminders-top - (self.height - 16px) / 2;
+            y: parent.top + NotesBridge.reminders-top - (self.height - 16px) / 2;
             width: parent.width - 24px;
             height: max(16px, self.font-size * 1.45);
             text: NotesBridge.t-reminders;
@@ -421,7 +425,7 @@ export component NotesPage inherits FocusScope {
             overflow: elide;
         }
         for r[i] in NotesBridge.reminders: Rectangle {
-            y: parent.top + parent.reminders-top + 16px + i * 34px;
+            y: parent.top + NotesBridge.reminders-top + 16px + i * 34px;
             width: parent.width;
             height: 32px;
             border-radius: Midnight.r-sm;
@@ -464,7 +468,7 @@ export component NotesPage inherits FocusScope {
         x: 276px;
         y: Midnight.top;
         width: 1px;
-        height: 260px;
+        height: root.height - Midnight.top - Midnight.pad;
         background: Midnight.hair;
     }
 
@@ -511,7 +515,7 @@ export component NotesPage inherits FocusScope {
         x: 292px;
         y: 84px;
         width: 308px;
-        height: 220px;
+        height: root.height - 84px - Midnight.pad - root.foot-h;
         background: Midnight.notch-card;
         border-radius: Midnight.r-md;
         border-width: Midnight.bw;
@@ -545,9 +549,9 @@ export component NotesPage inherits FocusScope {
             x: 16px;
             y: 44px;
             width: 276px;
-            height: 164px;
+            height: parent.height - 56px;
             clip: true;
-            property <length> view-h: 164px;
+            property <length> view-h: self.height;
             property <length> line: 16px;
             // The caret's top in the text, to keep it in view while the editor holds the keyboard.
             property <length> caret-top;
@@ -556,6 +560,9 @@ export component NotesPage inherits FocusScope {
             // While typing the viewport always contains the caret line.
             property <length> low: typing ? clamp(caret-top + line - view-h, 0px, max-scroll) : 0px;
             property <length> high: typing ? clamp(caret-top, 0px, max-scroll) : max-scroll;
+            changed view-h => {
+                NotesBridge.body-scroll = clamp(NotesBridge.body-scroll, self.low, self.high);
+            }
 
             TouchArea {
                 clicked => {
@@ -651,7 +658,7 @@ export component NotesPage inherits FocusScope {
     // Under the card: the undo of a delete, or a message.
     if NotesBridge.has-undo: Text {
         x: 292px;
-        y: 276px;
+        y: 84px + (root.height - 84px - Midnight.pad - root.foot-h) + 8px;
         width: 216px;
         height: 24px;
         text: NotesBridge.t-deleted;
@@ -662,7 +669,7 @@ export component NotesPage inherits FocusScope {
     }
     if NotesBridge.has-undo: MButton {
         x: 516px;
-        y: 276px;
+        y: 84px + (root.height - 84px - Midnight.pad - root.foot-h) + 8px;
         width: 84px;
         height: 24px;
         label: NotesBridge.t-undo;
@@ -672,7 +679,7 @@ export component NotesPage inherits FocusScope {
     }
     if !NotesBridge.has-undo && NotesBridge.notice != "": Text {
         x: 292px;
-        y: 276px;
+        y: 84px + (root.height - 84px - Midnight.pad - root.foot-h) + 8px;
         width: 308px;
         height: 24px;
         text: NotesBridge.notice;

@@ -1,9 +1,9 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 21 de dezembro de 2026
+**Data de vigência:** 22 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
-**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.4.4 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
+**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.4.5 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
 
 > **Importante:** o V-Notch Next é um projeto independente, gratuito e de código aberto. Não é um serviço pago nem hospedado. Este documento não altera a Apache-2.0 nem qualquer licença de terceiros, não retira direitos que a lei garante e que não podem ser renunciados, não concede direito algum sobre conteúdo de terceiros e não dá autorização de nenhum serviço online. Ele não promete proteção contra nenhuma reclamação jurídica.
 
@@ -29,6 +29,8 @@ O V-Notch Next é uma sobreposição para Windows em estilo notch. Conforme os r
 
 Quem vê sua tela pode ver prévias da área de transferência, títulos de mídia e nomes de dispositivos no notch expandido.
 
+O notch expandido ajusta sua altura ao conteúdo de cada página e agrupa os itens ociosos em uma linha, e a pílula recolhida ajusta a largura ao que mostra. Trata-se de uma mudança local de layout; não adiciona novo endpoint externo nem nova permissão (versão 0.4.5).
+
 Use o aplicativo apenas em dispositivos e contas que você tem permissão para usar. Tenha cuidado especial em computadores compartilhados e com senhas, área de transferência, tela e abas do navegador. O histórico da área de transferência pode guardar conteúdo sensível que você copia. Confira as configurações antes de depender dele e não capture nem compartilhe conteúdo de outras pessoas sem permissão. Os indicadores de privacidade (microfone, câmera, captura de tela) são uma conveniência e não garantem segurança nem detectam intrusões. O aplicativo pode alterar configurações do sistema quando você pede, por exemplo o tema do Windows, o brilho do monitor, Wi-Fi, Bluetooth e suspender, bloquear, reiniciar ou desligar. Salve seu trabalho antes de usar esses controles. O aplicativo também pode manter o computador ativo, fixar uma janela em foco acima das outras, entrar em uma nova rede Wi-Fi com um perfil temporário sem guardar a senha, abrir links de reunião dos eventos do calendário, silenciar o microfone padrão pela pílula recolhida, pausar atualizações automáticas em segundo plano enquanto a Economia de bateria estiver ativa e ler os limites do GitHub Copilot pela CLI do GitHub.
 
 Alterações de configurações entram em vigor e são salvas assim que você as faz, sem uma etapa separada de Aplicar ou Salvar. Isso inclui opções que ativam recursos opcionais de rede, serviços de terceiros ou outros recursos que exigem adesão: uma vez ativados, o recurso inicia o acesso ou a conexão descritos nestes Termos e na Política de Privacidade até que você o desative ou restaure as configurações. Importar um arquivo de configurações de outro computador aplica os valores na hora; por isso, confira o que ele ativa antes de importá-lo.
@@ -45,6 +47,7 @@ Alguns recursos conectam o seu dispositivo diretamente a serviços operados por 
 - Endpoints web do Spotify, para encontrar a faixa do Spotify que corresponde à música na busca de letras do AMLL TTML DB.
 - Endpoints do Spotify Canvas (`open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co`), quando o Spotify Canvas estiver explicitamente ativado, para buscar vídeos em loop exibidos atrás das letras.
 - YouTube, para legendas (pela interface de player Innertube) e para capas de faixas do navegador (imagens em miniatura e uma página de resultados de busca).
+- O site que está tocando no seu navegador (por exemplo Twitch ou Kick), para o ícone e a imagem de capa que a página publica.
 - Hugging Face, para baixar os modelos Whisper de voz que você escolher.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) ou GitHub, para baixar o motor local de digitação por voz quando você confirmar a instalação nas Configurações.
 - Feeds de calendário iCal nos endereços que você informar.
@@ -115,4 +118,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 21 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 22 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.

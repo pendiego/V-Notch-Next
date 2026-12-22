@@ -1359,6 +1359,7 @@
   "calendar.busy": "Meşgul",
   "nav.agents": "Ajanlar",
   "agents.notRunning": "Çalışmıyor",
+  "agents.noneRunning": "Çalışan ajan yok",
   "agents.open": "Açık",
   "agents.inUse": "Kullanımda",
   "agents.running": "{0} çalışıyor"

@@ -6,7 +6,7 @@ use crate::widgets::canvas::shim::{RectF, Result};
 use vnotch_core::agents::board::Status;
 
 use super::canvas::{Canvas, text};
-use super::pill_layout::{GAP_DIP, SECONDARY_DIP, font_dip, left_edge, mid_y, right_edge};
+use super::pill_layout::{GAP_DIP, INSET_DIP, SECONDARY_DIP, font_dip, left_edge, mid_y, right_edge};
 use crate::agents::glance::Glance;
 use crate::draw::{Anchor, Color};
 use crate::i18n;
@@ -18,6 +18,30 @@ fn amber() -> Color {
 }
 fn green() -> Color {
     theme::ok()
+}
+
+/// Width of the folded pill for `glance`: the dot and status at the left, the busy count at the right, symmetric
+/// insets and no empty middle.
+///
+/// # Errors
+/// Returns the failing text measurement.
+pub(crate) fn width(cx: &dyn Canvas, glance: &Glance) -> Result<f32> {
+    let key = match glance.status {
+        Status::NeedsAttention => "agents.needsYou",
+        Status::Working => "agents.working",
+        Status::Done => "agents.done",
+        Status::Idle => return Ok(0.0),
+    };
+    let s = cx.scale();
+    let label = i18n::tr(key);
+    let block = text(&label, font_dip(SECONDARY_DIP), theme::ink(), cx);
+    let mut content = DOT_DIP * 2.0 + GAP_DIP + cx.text_width(&block)? / s;
+    if glance.active > 1 {
+        let digits = super::pill_layout::stable(&glance.active.to_string());
+        let count = text(&digits, font_dip(SECONDARY_DIP), theme::ink_dim(), cx);
+        content += GAP_DIP + cx.text_width(&count)? / s;
+    }
+    Ok(2.0 * INSET_DIP + content)
 }
 
 /// Draws `glance` inside the collapsed notch `area` (window pixels).

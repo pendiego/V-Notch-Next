@@ -11,10 +11,10 @@ use vnotch_rust::sys::m10::smtc::TransportAction;
 use crate::easing::{Anim, Ease, Motion, keyframes, now_ms};
 use crate::theme;
 
-/// Vertical centre of the buttons.
-const ROW_Y: f32 = 122.25;
-/// Horizontal centres of previous, play/pause and next (`MediaControls` spans the 179-DIP progress row).
-const CENTERS: [f32; 3] = [138.0, 211.5, 285.0];
+/// Vertical centre of the buttons and the time labels that flank them (the disc's bottom meets the cover's at y 136).
+pub(crate) const ROW_Y: f32 = 122.0;
+/// Horizontal centres of previous, play/pause and next on the 196-DIP text column (x 128..324).
+pub(crate) const CENTERS: [f32; 3] = [186.0, 226.0, 266.0];
 /// The play/pause disc: a white circle of `DISC` diameter, inside the `PLAY_HIT` pointer box.
 const DISC: f32 = 28.0;
 const ARROW_BOX: f32 = 16.0;
@@ -22,8 +22,8 @@ const ARROW_CANVAS: f32 = 256.0;
 /// Distance the skip arrows slide, in canvas units.
 const SKIP_SLIDE: f32 = 110.0;
 const SKIP_MS: f64 = 250.0;
-/// The play/pause `Viewbox` (12.8 × 13) holding a 46-unit `Canvas`; the glyph `Path` sits at (0, 1).
-const GLYPH_BOX: (f32, f32) = (12.8, 13.0);
+/// The play/pause `Viewbox` (C# 12.8 × 13) scaled to an 11 DIP glyph for the 28 DIP disc.
+const GLYPH_BOX: (f32, f32) = (10.83, 11.0);
 const GLYPH_CANVAS: f32 = 46.0;
 const PLAY_SIZE: (f32, f32) = (48.0, 45.975);
 const PAUSE_SIZE: (f32, f32) = (48.0, 45.812);
@@ -389,4 +389,21 @@ fn glyph_rect(center: (f32, f32), size: (f32, f32), glyph_scale: f32) -> (f32, f
         size.0 * glyph_scale * fit,
         size.1 * glyph_scale * fit,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_buttons_are_drawn_on_their_pointer_centres() {
+        let view = Transport::new().view(now_ms());
+        let (x, y, d) = view.disc;
+        assert!((x + d / 2.0 - CENTERS[1]).abs() < 1e-4 && (y + d / 2.0 - ROW_Y).abs() < 1e-4);
+        assert!((y + d - 136.0).abs() < 1e-4, "the disc's bottom meets the cover's");
+        for (arrow, centre) in view.arrows.iter().zip([CENTERS[0], CENTERS[2]]) {
+            let (cx, cy, side) = arrow.clip;
+            assert!((cx + side / 2.0 - centre).abs() < 1e-4 && (cy + side / 2.0 - ROW_Y).abs() < 1e-4);
+        }
+    }
 }

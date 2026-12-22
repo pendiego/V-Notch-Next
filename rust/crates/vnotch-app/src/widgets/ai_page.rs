@@ -41,8 +41,6 @@ const RESET_LINE: f32 = 13.0;
 const ROW_GAP: f32 = 12.0;
 const FOOTER_GAP: f32 = 8.0;
 const FOOTER_LINE: f32 = 14.0;
-/// Height of the AI page when nothing needs more room (the notch's resting AI page size).
-pub const MIN_PAGE_HEIGHT: f64 = 154.0;
 const WEEKLY_MINUTES: i32 = 10_080;
 const CHARS_PER_EM: f32 = 0.55;
 

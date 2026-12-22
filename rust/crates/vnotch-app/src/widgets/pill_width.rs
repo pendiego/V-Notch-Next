@@ -1,11 +1,11 @@
-//! What the folded pill is showing and how wide it is for it. Island's pill is not a fixed width: it grows and
-//! shrinks with its content, so each kind of content has its own resting width (measured from Island's pill at 175%
-//! scale: body width without the flares, in DIPs).
+//! What the folded pill is showing. The pill hugs its content (`notch_ui::pill`); the per-kind widths here (measured
+//! from Island's pill at 175% scale: body width without the flares, in DIPs) size or cap the content that does not hug
+//! and stand in when there is nothing to measure.
 
 /// The kinds of content the folded pill can hold, in the order of the reference sheet (`ref/live-pills.png`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PillContent {
-    /// Weather glyph, the clock and the temperature.
+    /// The clock with the weather glyph and temperature.
     Idle,
     /// The clock with the battery level beside it.
     Charging,
@@ -83,14 +83,13 @@ impl PillContent {
             .find(|c| c.key().eq_ignore_ascii_case(key))
     }
 
-    /// The smallest fraction of [`Self::width_dip`] the Width setting may shrink this content to. The sensors row
-    /// drops readouts to fit; every other layout places its parts at fixed offsets from the pill's ends and centre,
-    /// so it only gives up the slack around them (the pet's temperature, for one, is clipped below ~90%).
+    /// The smallest fraction of the content's width the Width setting may shrink it to. Only the sensors row goes
+    /// below it, by dropping readouts.
     #[must_use]
     pub const fn shrink_floor(self) -> f64 {
         match self {
             Self::Sensors => 0.7,
-            _ => 0.9,
+            _ => 1.0,
         }
     }
 

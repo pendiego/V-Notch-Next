@@ -3,7 +3,7 @@
 use crate::widgets::canvas::shim::{RectF, Result};
 
 use super::canvas::{Canvas, Faded};
-use super::pill_layout::font_dip;
+use super::pill_layout::{INSET_DIP, font_dip};
 use crate::bluetooth_feed::{
     BluetoothBannerEvent, BluetoothDeviceInfo, BluetoothNotifier, NotchFlags, icon_path,
 };
@@ -22,6 +22,10 @@ const SLIDE_OUT_DIP: f32 = -4.0;
 const ICON_SIZE_DIP: f32 = 14.0;
 const ICON_CANVAS: (f32, f32) = (256.0, 256.0);
 const DOT_RADIUS_DIP: f32 = 2.5;
+/// Gaps in the row: icon to dot, dot to name and name to status, in DIPs.
+const ICON_GAP_DIP: f32 = 6.0;
+const DOT_GAP_DIP: f32 = 5.0;
+const STATUS_GAP_DIP: f32 = 5.0;
 const MAX_NAME_DIP: f32 = 140.0;
 const FONT_DIP: f32 = 11.0;
 
@@ -125,6 +129,27 @@ impl BluetoothPill {
         self.active.is_some()
     }
 
+    /// Width of the folded pill for the active device notice, symmetric insets included.
+    ///
+    /// # Errors
+    /// Returns the failing text measurement.
+    pub fn width(&self, cx: &dyn Canvas) -> Result<f32> {
+        let Some(active) = &self.active else {
+            return Ok(0.0);
+        };
+        let s = cx.scale();
+        let status_str = i18n::tr(if active.connected {
+            "bluetooth.connected"
+        } else {
+            "bluetooth.disconnected"
+        });
+        let name_text = label(&active.device.name, theme::ink(), cx);
+        let status_text = label(&status_str, status_ink(), cx);
+        let name_w = (cx.text_width(&name_text)? / s).min(MAX_NAME_DIP);
+        let status_w = cx.text_width(&status_text)? / s;
+        Ok(2.0 * INSET_DIP + row_width_dip(name_w, status_w))
+    }
+
     /// Whether the pill's entrance or exit motion still needs frames at `now_ms`.
     #[must_use]
     pub fn wants_frames(&self, now_ms: f64) -> bool {
@@ -157,16 +182,14 @@ impl BluetoothPill {
         let name_text = label(&active.device.name, theme::ink(), cx);
         let status_text = label(&status_str, status_ink(), cx);
         let name_w = cx.text_width(&name_text)?.min(MAX_NAME_DIP * s);
-        let total_w = (ICON_SIZE_DIP + 6.0 + DOT_RADIUS_DIP * 2.0 + 10.0) * s
-            + name_w
-            + cx.text_width(&status_text)?;
+        let total_w = row_width_dip(name_w / s, cx.text_width(&status_text)? / s) * s;
         let mut x = f32::midpoint(area.left, area.right) - total_w / 2.0;
         let cy = f32::midpoint(area.top, area.bottom) + (dy - 3.0) * s;
 
         draw_icon(cx, active, (x, cy), now_ms)?;
-        x += (ICON_SIZE_DIP + 6.0) * s;
+        x += (ICON_SIZE_DIP + ICON_GAP_DIP) * s;
         draw_dot(cx, active.connected, (x, cy))?;
-        x += (DOT_RADIUS_DIP * 2.0 + 5.0) * s;
+        x += (DOT_RADIUS_DIP * 2.0 + DOT_GAP_DIP) * s;
         draw_labels(cx, (&name_text, &status_text), (x, cy, name_w), area)
     }
 }
@@ -187,7 +210,11 @@ fn draw_labels(
     cx.clipped(name_rect, &mut || {
         cx.text_anchored(name, (x, cy + 1.0 * s), Anchor::Left)
     })?;
-    cx.text_anchored(status, (x + name_w + 5.0 * s, cy + 1.0 * s), Anchor::Left)
+    cx.text_anchored(
+        status,
+        (x + name_w + STATUS_GAP_DIP * s, cy + 1.0 * s),
+        Anchor::Left,
+    )
 }
 
 fn draw_dot(cx: &dyn Canvas, connected: bool, (x, cy): (f32, f32)) -> Result<()> {
@@ -203,6 +230,17 @@ fn draw_dot(cx: &dyn Canvas, connected: bool, (x, cy): (f32, f32)) -> Result<()>
         cy + 2.0 * s
     };
     cx.circle((x + DOT_RADIUS_DIP * s, dot_y), DOT_RADIUS_DIP * s, color)
+}
+
+/// The row's width in DIPs: icon, gap, dot, gap, name and status.
+fn row_width_dip(name_w: f32, status_w: f32) -> f32 {
+    ICON_SIZE_DIP
+        + ICON_GAP_DIP
+        + DOT_RADIUS_DIP * 2.0
+        + DOT_GAP_DIP
+        + name_w
+        + STATUS_GAP_DIP
+        + status_w
 }
 
 fn motion(active: &ActivePill, now_ms: f64) -> (f32, f32) {

@@ -1359,6 +1359,7 @@
   "calendar.busy": "Bezet",
   "nav.agents": "Agents",
   "agents.notRunning": "Gesloten",
+  "agents.noneRunning": "Geen agent actief",
   "agents.open": "Open",
   "agents.inUse": "In gebruik",
   "agents.running": "{0} actief"

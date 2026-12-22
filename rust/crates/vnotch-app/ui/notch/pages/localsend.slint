@@ -94,7 +94,7 @@ export global LocalSendBridge {
     out property <bool> pairing: root.state == 3 && root.qr-open && root.qr-on;
     out property <length> tile-x: Midnight.pad;
     public pure function tile-slot(width: length) -> length {
-        return (width - Midnight.pad - root.tile-x + root.tile-gap) / 4;
+        return (width - Midnight.pad - root.tile-x + root.tile-gap) / (root.mark != "" ? 4 : max(1, root.devices.length));
     }
     out property <length> tile-height: 82px;
     out property <length> tile-top: root.body-top;
@@ -1117,7 +1117,6 @@ export component LocalSendPage {
         }
     }
 
-    // Ready: the device tiles, four to a page.
     for d[i] in LocalSendBridge.devices: Tile {
         x: LocalSendBridge.tile-x + i * LocalSendBridge.tile-slot(root.width);
         y: LocalSendBridge.tile-top - (self.dragging && d.selected ? 2px : 0px);
@@ -1126,12 +1125,11 @@ export component LocalSendPage {
         data: d;
         dragging: LocalSendBridge.drag-active;
         visible: !LocalSendBridge.incoming && !root.pairing;
-        animate y { duration: Midnight.dur-base; easing: Midnight.ease-out; }
+        animate x, y, width { duration: Midnight.dur-base; easing: Midnight.ease-out; }
         clicked => {
             LocalSendBridge.device-clicked(i);
         }
     }
-    // The send buttons, packed left at their labels' widths.
     if root.ready && !LocalSendBridge.has-transfer && !LocalSendBridge.drag-active && !root.pairing: HorizontalLayout {
         x: Midnight.pad;
         y: root.action-y + (root.action-h - 32px) / 2;

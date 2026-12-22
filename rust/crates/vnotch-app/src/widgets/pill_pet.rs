@@ -5,6 +5,7 @@ use super::canvas::shim::Matrix3x2;
 use super::canvas::shim::RectF;
 use super::canvas::shim::Result;
 use vnotch_core::power::weather::WeatherForecast;
+use vnotch_core::settings::model::NotchSettings;
 
 use super::canvas::Canvas;
 use super::idle_pill;
@@ -116,8 +117,39 @@ fn draw_dot(cx: &dyn Canvas, area: RectF, pointer: (f32, f32)) -> Result<()> {
 /// each side of its centre, so the dot moves this far left and the weather this far right, and the pill widens by
 /// twice this.
 #[must_use]
-pub fn clock_shift_dip(cfg: &vnotch_core::settings::model::NotchSettings) -> f32 {
+pub fn clock_shift_dip(cfg: &NotchSettings) -> f32 {
     clock_chars(cfg).saturating_sub(5) as f32 * CLOCK_CHAR_DIP / 2.0
+}
+
+/// Reach of the pet's face from the pill's centre to the left, in DIPs, with the clock shift applied.
+#[must_use]
+pub fn face_reach_dip(cfg: &NotchSettings) -> f32 {
+    -(BODY.0 - BODY.2) + clock_shift_dip(cfg)
+}
+
+/// Reach of the pet's weather from the pill's centre to the right, in DIPs, with the clock shift applied.
+#[must_use]
+pub fn weather_reach_dip(cfg: &NotchSettings) -> f32 {
+    TEMP_RIGHT_DIP + weather_glance::TEMP_SHIFT_DIP + clock_shift_dip(cfg)
+}
+
+/// Full pill width of the pet, in DIPs, symmetric about its content, including the clock shift and the weather
+/// when `weather` is shown.
+///
+/// # Errors
+/// Returns the failing `DirectWrite` call.
+pub fn width(cx: &dyn Canvas, weather: bool) -> Result<f32> {
+    let cfg = crate::settings_ui::live::current();
+    let clock = idle_pill::clock_width(cx)?;
+    let centre = CLOCK_DX_DIP + idle_pill::ROW_SHIFT_DIP;
+    let left = face_reach_dip(&cfg).max(clock / 2.0 - centre);
+    let right_clock = clock / 2.0 + centre;
+    let right = if weather {
+        right_clock.max(weather_reach_dip(&cfg))
+    } else {
+        right_clock
+    };
+    Ok(2.0 * (left.max(right) + INSET_DIP))
 }
 
 /// The clock's area: the pill moved so the clock centres `CLOCK_DX_DIP` from the pill's centre.
@@ -167,7 +199,7 @@ pub fn draw_face(
         ..area
     };
     draw_dot(cx, dot_area, pointer)?;
-    idle_pill::draw_clock(cx, clock_area(area, cx.scale()), &clock_text(time), None)
+    idle_pill::draw_clock(cx, clock_area(area, cx.scale()), &clock_text(time))
 }
 
 /// Draws the weather of `forecast` beside the clock of the pet pill `area`; placeholders while it `loading`.
