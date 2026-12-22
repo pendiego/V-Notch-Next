@@ -485,6 +485,8 @@ struct ArtRequest {
     artist: String,
     /// The active browser tab's site origin, when URL inspection found one.
     browser_origin: String,
+    /// Address of the page that plays the track, when URL inspection found it.
+    browser_page: String,
 }
 
 /// State of the event thread.
@@ -634,7 +636,10 @@ impl Worker {
         let key = if s.track.is_empty() || s.is_metadata_pending {
             String::new()
         } else {
-            format!("{}|{}|{}", s.source_app_id, s.track, s.artist)
+            format!(
+                "{}|{}|{}|{}",
+                s.source_app_id, s.track, s.artist, s.browser_page
+            )
         };
         if key == self.art_key {
             return None;
@@ -644,10 +649,12 @@ impl Worker {
             key,
             source_app_id: s.source_app_id.clone(),
             online: self.config.online_artwork
-                && matches!(platform, MediaPlatform::YouTube | MediaPlatform::Browser),
+                && (matches!(platform, MediaPlatform::YouTube | MediaPlatform::Browser)
+                    || !s.browser_page.is_empty()),
             title: s.track.clone(),
             artist: s.artist.clone(),
             browser_origin: s.browser_origin.clone(),
+            browser_page: s.browser_page.clone(),
             decode: DecodeOptions {
                 keep_framing: platform == MediaPlatform::SoundCloud,
                 smart_crop: self.config.smart_crop,
@@ -863,6 +870,11 @@ fn read_art(
     shared: &Shared,
     request: &ArtRequest,
 ) -> Option<Artwork> {
+    if media_online_art::has_channel_path(&request.browser_page)
+        && let Some(art) = page_art(request)
+    {
+        return Some(art);
+    }
     if let Some(art) = known_video_art(shared, request) {
         return Some(art);
     }
@@ -910,11 +922,13 @@ fn known_video_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
     decode_logged(&bytes, request.decode)
 }
 
-/// The `YouTube` thumbnail of a browser track that has no SMTC cover; the video id is the engine's when it found one.
 #[cfg(windows)]
 fn online_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
     if !request.online {
         return None;
+    }
+    if !request.browser_page.is_empty() {
+        return page_art(request).or_else(|| favicon_art(request));
     }
     let video_id = shared
         .lock()
@@ -929,7 +943,7 @@ fn online_art(shared: &Shared, request: &ArtRequest) -> Option<Artwork> {
     favicon_art(request)
 }
 
-/// A browser track whose SMTC thumbnail is just the browser's own icon gets the site's favicon instead.
+/// A browser track whose SMTC thumbnail is just the browser's own icon gets the page's cover or the site icon.
 #[cfg(windows)]
 fn browser_icon_art(request: &ArtRequest, smtc: &[u8]) -> Option<Artwork> {
     if !request.online
@@ -938,7 +952,18 @@ fn browser_icon_art(request: &ArtRequest, smtc: &[u8]) -> Option<Artwork> {
     {
         return None;
     }
-    favicon_art(request)
+    page_art(request).or_else(|| favicon_art(request))
+}
+
+/// The cover named by the page that plays the track.
+#[cfg(windows)]
+fn page_art(request: &ArtRequest) -> Option<Artwork> {
+    if !request.online || request.browser_page.is_empty() {
+        return None;
+    }
+    let bytes = media_online_art::fetch_page(&request.browser_page)?;
+    log::info("MEDIA", "cover from the web page");
+    decode_logged(&bytes, request.decode)
 }
 
 /// The site favicon of the active browser tab, when the network lookup is allowed.
@@ -1013,6 +1038,7 @@ pub struct EngineSnapshot {
     pub album: String,
     pub youtube_video_id: String,
     pub browser_origin: String,
+    pub browser_page: String,
     pub playback_rate: f64,
     pub is_playing: bool,
     pub is_seek_enabled: bool,

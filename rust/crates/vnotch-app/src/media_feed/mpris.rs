@@ -348,6 +348,8 @@ impl Worker {
             artist: p.artists.join(", "),
             album: p.album.clone(),
             youtube_video_id: String::new(),
+            browser_origin: String::new(),
+            browser_page: String::new(),
             playback_rate: p.rate,
             is_playing: p.status == Status::Playing,
             is_seek_enabled: p.can_seek,

@@ -378,7 +378,7 @@ pub(crate) mod win32_sta {
     use std::collections::VecDeque;
     use std::ffi::c_void;
     use std::sync::{Arc, Condvar, Mutex};
-    use vnotch_core::media::platform::matches_platform_title;
+    use vnotch_core::media::platform::{is_known_browser_process, matches_platform_title};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows_sys::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
@@ -454,7 +454,8 @@ pub(crate) mod win32_sta {
                 return;
             }
             let title = read_window_text(hwnd);
-            if matches_platform_title(&title)
+            if (matches_platform_title(&title)
+                || is_known_browser_process(&read_process_stem_pub(pid)))
                 && ctx
                     .filter
                     .should_emit_caption_for_hwnd(hwnd as isize, pid, &title)
@@ -606,12 +607,15 @@ pub(crate) mod win32_sta {
                     return;
                 }
                 let title = read_window_text(hwnd);
-                if title.is_empty() || !matches_platform_title(&title) {
+                if title.is_empty() {
                     return;
                 }
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(hwnd, &raw mut pid);
                 let proc_name = read_process_stem_pub(pid);
+                if !matches_platform_title(&title) && !is_known_browser_process(&proc_name) {
+                    return;
+                }
                 let vec_ptr = lparam as *mut Vec<VisibleWindowInfo>;
                 if let Some(list) = vec_ptr.as_mut() {
                     list.push(VisibleWindowInfo {

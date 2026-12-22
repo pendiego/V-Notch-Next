@@ -40,6 +40,21 @@ pub fn is_track_compatible_with_window_title(track: &str, title: &str) -> bool {
     !norm_track.is_empty() && norm_title.contains(&norm_track)
 }
 
+/// Whether a browser caption names the playing track: by its title, or on Twitch by its artist, since Twitch
+/// publishes the stream title and shows the channel in the caption.
+#[must_use]
+pub fn caption_names_track(caption: &str, title: &str, artist: &str) -> bool {
+    if is_track_compatible_with_window_title(title, caption) {
+        return true;
+    }
+    let artist = normalize_for_loose_match(artist);
+    let artist = artist.trim();
+    let caption = format!(" {} ", normalize_for_loose_match(caption).trim());
+    !artist.is_empty()
+        && caption.contains(" twitch ")
+        && caption.contains(&format!(" {artist} "))
+}
+
 /// Returns `true` if `app_id` belongs to V-Notch itself (`MediaHeuristics.IsIgnoredSourceApp`).
 #[must_use]
 pub fn is_ignored_source_app(app_id: &str) -> bool {
@@ -368,5 +383,21 @@ mod tests {
         });
         assert!(!plan.is_potential_youtube);
         assert!(plan.is_potential_soundcloud);
+    }
+
+    #[test]
+    fn captions_name_the_track_by_title_or_twitch_channel() {
+        assert!(caption_names_track(
+            "eskimozin Live Stream - Watch Live on KICK - Brave",
+            "eskimozin Live Stream - Watch Live on KICK",
+            ""
+        ));
+        assert!(caption_names_track(
+            "(3) eskimozin - Twitch - Brave",
+            "to na casa dos meus pais",
+            "eskimozin"
+        ));
+        assert!(!caption_names_track("GitHub - Brave", "to na casa", "eskimozin"));
+        assert!(!caption_names_track("eskimozin2 - Twitch", "x y z", "eskimozin"));
     }
 }
