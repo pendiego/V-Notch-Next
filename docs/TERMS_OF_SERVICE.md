@@ -3,7 +3,7 @@
 **Effective date:** December 23, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
-**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.5 and later changes). The open-source licenses named below always prevail over this document.
+**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
 
 > **Important:** V-Notch Next is an independent, free and open-source project. It is not a paid or hosted service. This document does not change Apache-2.0 or any third-party license, does not remove rights that the law gives you and cannot be waived, does not give you any right to third-party content, and does not give you permission from any online service. It does not promise protection against any legal claim.
 
