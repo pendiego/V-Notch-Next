@@ -7,9 +7,8 @@ mod card;
 mod downloads;
 mod glance;
 mod hydra;
-mod obs;
 mod shelf_chip;
-mod steam;
+pub(crate) mod steam;
 mod vpn;
 
 pub use card::draw as draw_download;
@@ -52,8 +51,6 @@ struct Wanted {
     downloads: bool,
     obs: bool,
     vpn: bool,
-    port: u16,
-    password: String,
 }
 
 impl Wanted {
@@ -64,22 +61,17 @@ impl Wanted {
             downloads: cfg.pill_status_downloads,
             obs: cfg.pill_status_obs,
             vpn: cfg.pill_status_vpn,
-            port: u16::try_from(cfg.obs_websocket_port).unwrap_or(4455),
-            password: cfg.obs_websocket_password.clone().unwrap_or_default(),
         }
     }
 }
 
-/// What the workers last found. The OBS recording keeps the instant it was seen running and the seconds it had
-/// then, so the shown time keeps counting between polls.
+/// What the workers last found.
 #[derive(Debug, Default)]
 struct Snapshot {
     steam: Option<Chip>,
     hydra: Option<Chip>,
     downloads: Option<Chip>,
     vpn: Option<Chip>,
-    recording: Option<(Instant, u64)>,
-    streaming: bool,
 }
 
 /// The status chips and the workers that feed them.
@@ -95,6 +87,7 @@ impl PillStatus {
     /// Starts the workers. They idle until a source is switched on.
     #[must_use]
     pub fn start(cfg: &NotchSettings) -> Self {
+        crate::obs::configure(cfg);
         let status = Self {
             wanted: Arc::new(Mutex::new(Wanted::from_settings(cfg))),
             shared: Arc::new(Mutex::new(Snapshot::default())),
@@ -103,7 +96,6 @@ impl PillStatus {
             shelf: Arc::new(Shelf::default()),
         };
         status.spawn("pill-status", |w, s, c| poll_worker(&w, &s, &c));
-        status.spawn("pill-obs", |w, s, c| obs::worker(&w, &s, &c));
         status
     }
 
@@ -127,6 +119,7 @@ impl PillStatus {
 
     /// Applies the settings. Turning a source off drops its chip at once.
     pub fn sync(&self, cfg: &NotchSettings) {
+        crate::obs::configure(cfg);
         let next = Wanted::from_settings(cfg);
         if *self.applied.borrow() == next {
             return;
@@ -151,17 +144,13 @@ impl PillStatus {
             if !next.vpn {
                 shared.vpn = None;
             }
-            if !next.obs {
-                shared.recording = None;
-                shared.streaming = false;
-            }
         }
         self.changed.store(true, Ordering::Relaxed);
     }
 
     /// Whether the chips changed since the last call; the shell repaints when it did.
     pub fn take_changed(&self) -> bool {
-        self.changed.swap(false, Ordering::Relaxed)
+        self.changed.swap(false, Ordering::Relaxed) | crate::obs::take_changed()
     }
 
     /// The chips to show, most important first: recording, streaming, Steam, Hydra, browser downloads, VPN.
@@ -171,12 +160,15 @@ impl PillStatus {
             return Vec::new();
         };
         let mut chips = Vec::new();
-        if let Some((since, base)) = shared.recording {
-            chips.push(Chip::Recording {
-                elapsed_secs: base + since.elapsed().as_secs(),
-            });
+        let glance = if self.applied.borrow().obs {
+            crate::obs::glance()
+        } else {
+            crate::obs::Glance::default()
+        };
+        if let Some(elapsed_secs) = glance.elapsed {
+            chips.push(Chip::Recording { elapsed_secs });
         }
-        if shared.streaming {
+        if glance.streaming {
             chips.push(Chip::Streaming);
         }
         chips.extend(shared.steam.iter().cloned());
@@ -235,7 +227,7 @@ impl PillStatus {
     /// Whether an OBS recording is running, so its elapsed time is redrawn on each clock tick.
     #[must_use]
     pub fn counting(&self) -> bool {
-        self.shared.lock().is_ok_and(|s| s.recording.is_some())
+        self.applied.borrow().obs && crate::obs::glance().counting
     }
 }
 

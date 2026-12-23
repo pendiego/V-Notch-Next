@@ -1,4 +1,4 @@
-//! The Devices page: active monitor, visualizer speaker and battery source.
+//! The device rows: active monitor, visualizer speaker and battery source.
 //!
 //! Enumeration runs on worker threads and publishes into one slot per device kind. The choice
 //! functions only read those slots, so opening a dropdown never waits on the operating system.
@@ -36,29 +36,25 @@ use super::window::request_repaint;
 use crate::i18n::tr;
 use crate::log;
 
-/// The Devices page rows, in C# order: monitor, visualizer speaker, battery source.
-///
-/// Labels and hints are the C# `Loc` keys (`label` and `label + ".hint"`).
-pub const ROWS: &[Row] = &[
-    Row::section("settings.section.devices"),
-    Row::choice(
-        "settings.activeMonitor",
-        Store::Custom(monitor_get, monitor_set),
-        Options::Dynamic(monitor_choices),
-    ),
-    Row::choice(
-        "settings.visualizerAudio",
-        Store::Custom(audio_get, audio_set),
-        Options::Dynamic(audio_choices),
-    ),
-    Row::choice(
-        "settings.batteryDevice",
-        Store::Custom(battery_get, battery_set),
-        Options::Dynamic(battery_choices),
-    ),
-];
+pub const MONITOR: Row = Row::choice(
+    "settings.activeMonitor",
+    Store::Custom(monitor_get, monitor_set),
+    Options::Dynamic(monitor_choices),
+);
 
-/// Starts a background enumeration of every source the page lists, then repaints the window.
+pub const VISUALIZER: Row = Row::choice(
+    "settings.visualizerAudio",
+    Store::Custom(audio_get, audio_set),
+    Options::Dynamic(audio_choices),
+);
+
+pub const BATTERY_SOURCE: Row = Row::choice(
+    "settings.batteryDevice",
+    Store::Custom(battery_get, battery_set),
+    Options::Dynamic(battery_choices),
+);
+
+/// Starts a background enumeration of every device kind, then repaints the window.
 ///
 /// Calls made while a pass runs are coalesced into one more pass after it, so a device change that
 /// lands mid-enumeration is never missed.

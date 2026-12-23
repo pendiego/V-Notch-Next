@@ -1,6 +1,5 @@
-//! The settings pages, as data, in the order and with the rules of the C# `SettingsWindow.xaml`
-//! panels. Keys are the `NotchSettings` JSON fields, so every change lands in the shared
-//! `settings.json`; labels and hints are the C# i18n keys.
+//! The settings pages, as data: groups of rows, each headed by a [`Row::section`]. Keys are the `NotchSettings`
+//! JSON fields, so every change lands in the shared `settings.json`.
 
 #![allow(
     clippy::unnecessary_wraps,
@@ -16,6 +15,7 @@ use super::schema::{
 };
 use super::{actions, ai_usage_page, devices, glass, has_tr, speech_page};
 use crate::i18n::{tr, tr_with};
+use crate::icon_data::{NAV_CALENDAR, NAV_LOCALSEND, NAV_OBS, NAV_TRAY};
 use crate::updates::{CheckState, DownloadState};
 
 const EXPERIMENTAL: &str = "settings.badge.experimental";
@@ -82,9 +82,6 @@ fn weather_feed(s: &NotchSettings) -> bool {
 fn online(s: &NotchSettings) -> bool {
     !s.enable_local_only_mode
 }
-fn local_only(s: &NotchSettings) -> bool {
-    s.enable_local_only_mode
-}
 fn lyrics(s: &NotchSettings) -> bool {
     s.enable_spotify_lyrics
 }
@@ -115,8 +112,8 @@ pub(crate) fn liquid_pill(s: &NotchSettings) -> bool {
 fn clock_widget(s: &NotchSettings) -> bool {
     s.expanded_widget.eq_ignore_ascii_case("clock")
 }
-fn obs_chip(s: &NotchSettings) -> bool {
-    s.pill_status_obs
+fn obs_used(s: &NotchSettings) -> bool {
+    s.pill_status_obs || super::edit::nav_tab_visible(s, "Obs")
 }
 fn spotlight(s: &NotchSettings) -> bool {
     s.spotlight_enabled
@@ -286,13 +283,6 @@ fn reset_tabs(cx: &mut ActionCx<'_>) -> Option<Notice> {
     None
 }
 
-/// The Controls tab shows only while `ModuleControls` is on and `VisibleNavTabs` lists it: the "Controls module" row
-/// keeps both in step, so turning the module back on brings a tab the list had dropped back too.
-fn sync_controls_tab(s: &mut NotchSettings) {
-    s.visible_nav_tabs =
-        super::value::csv_with_token(&s.visible_nav_tabs, "Controls", s.module_controls);
-}
-
 /// Look of the settings window, in the order of the preview cards.
 pub(super) const WINDOW_THEMES: &[(&str, &str)] = &[
     ("dark", "settings.windowTheme.dark"),
@@ -318,34 +308,19 @@ const CARD_STYLE_OPTIONS: &[(&str, &str)] = &[
 ];
 
 const APPEARANCE: &[Row] = &[
-    Row::section("settings.appearance"),
+    Row::section("settings.appearance.colors"),
     Row::choice(
         "settings.windowTheme",
         Store::Str(|s| &mut s.settings_window_theme),
         Options::Fixed(WINDOW_THEMES),
     ),
+    Row::custom("settings.accentColor", Control::Accent),
     Row::choice(
         "settings.theme",
         Store::Str(|s| &mut s.theme),
         Options::Dynamic(theme_options),
     ),
-    Row::custom("settings.accentColor", Control::Accent),
-    Row::choice(
-        "settings.notchRoundness",
-        Store::Str(|s| &mut s.notch_roundness),
-        Options::Fixed(ROUNDNESS_OPTIONS),
-    ),
-    Row::choice(
-        "settings.notchTextSize",
-        Store::Str(|s| &mut s.notch_text_size),
-        Options::Fixed(TEXT_SIZE_OPTIONS),
-    ),
-    Row::choice(
-        "settings.notchCardStyle",
-        Store::Str(|s| &mut s.notch_card_style),
-        Options::Fixed(CARD_STYLE_OPTIONS),
-    ),
-    Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line).when(liquid_pill),
+    Row::section("settings.secSize"),
     Row::toggle("settings.dynamicIslandMode", |s| {
         &mut s.enable_dynamic_island_mode
     }),
@@ -363,15 +338,6 @@ const APPEARANCE: &[Row] = &[
     )
     .when(island)
     .child(),
-    Row::section("settings.secTabs"),
-    Row::custom("settings.navTabs", Control::NavTabs),
-    Row::button(
-        "settings.tab.reset",
-        Button::new("settings.tab.reset", reset_tabs),
-    )
-    .hint(Hint::None)
-    .child(),
-    Row::section("settings.secSize"),
     Row::slider(
         "settings.width",
         Num::Int(|s| &mut s.width),
@@ -398,6 +364,22 @@ const APPEARANCE: &[Row] = &[
         Button::new("settings.resetAppearance", reset_appearance).confirm(RESET_APPEARANCE_CONFIRM),
     )
     .hint(Hint::None),
+    Row::section("settings.appearance.cards"),
+    Row::choice(
+        "settings.notchRoundness",
+        Store::Str(|s| &mut s.notch_roundness),
+        Options::Fixed(ROUNDNESS_OPTIONS),
+    ),
+    Row::choice(
+        "settings.notchTextSize",
+        Store::Str(|s| &mut s.notch_text_size),
+        Options::Fixed(TEXT_SIZE_OPTIONS),
+    ),
+    Row::choice(
+        "settings.notchCardStyle",
+        Store::Str(|s| &mut s.notch_card_style),
+        Options::Fixed(CARD_STYLE_OPTIONS),
+    ),
     Row::section("settings.skins"),
     Row::choice(
         "settings.skin",
@@ -425,7 +407,12 @@ const APPEARANCE: &[Row] = &[
     Row::warning("settings.glass.ultimateGpu.warning")
         .shown(ultimate)
         .child(),
-    Row::section("settings.secPill"),
+];
+
+const PILL: &[Row] = &[
+    Row::section("settings.pill.info"),
+    Row::toggle("settings.pillClock24h", |s| &mut s.pill_clock_24h),
+    Row::toggle("settings.pillClockSeconds", |s| &mut s.pill_clock_seconds),
     Row::toggle("settings.pillShowWeather", |s| &mut s.pill_show_weather)
         .when(weather_feed)
         .why_off("settings.why.weather"),
@@ -435,26 +422,14 @@ const APPEARANCE: &[Row] = &[
     Row::toggle("settings.pillMeeting", |s| &mut s.pill_meeting)
         .when(|s| s.enable_privacy_indicators)
         .why_off("settings.why.privacy"),
-    Row::toggle_with(
-        "settings.pillPet",
-        |s| &mut s.pill_pet,
-        Some(|s, on| {
-            s.pill_pet = on;
-            s.pill_garland &= !on;
-        }),
-        None,
-    ),
-    Row::toggle_with(
-        "settings.pillGarland",
-        |s| &mut s.pill_garland,
-        Some(|s, on| {
-            s.pill_garland = on;
-            s.pill_pet &= !on;
-        }),
-        None,
-    ),
-    Row::toggle("settings.pillClockSeconds", |s| &mut s.pill_clock_seconds),
-    Row::toggle("settings.pillClock24h", |s| &mut s.pill_clock_24h),
+    Row::section("settings.secPillStatus"),
+    Row::toggle("settings.pillStatusSteam", |s| &mut s.pill_status_steam),
+    Row::toggle("settings.pillStatusHydra", |s| &mut s.pill_status_hydra),
+    Row::toggle("settings.pillStatusDownloads", |s| {
+        &mut s.pill_status_downloads
+    }),
+    Row::toggle("settings.pillStatusVpn", |s| &mut s.pill_status_vpn),
+    Row::section("settings.pill.motion"),
     Row::toggle("settings.pillAnimate", |s| &mut s.pill_animate)
         .when(liquid_edge)
         .why_off("settings.why.liquidEdge"),
@@ -475,25 +450,37 @@ const APPEARANCE: &[Row] = &[
     Row::toggle("settings.pillCursorReach", |s| &mut s.pill_cursor_reach)
         .when(liquid_pill)
         .child(),
-    Row::section("settings.secPillStatus"),
-    Row::toggle("settings.pillStatusSteam", |s| &mut s.pill_status_steam),
-    Row::toggle("settings.pillStatusHydra", |s| &mut s.pill_status_hydra),
-    Row::toggle("settings.pillStatusDownloads", |s| {
-        &mut s.pill_status_downloads
-    }),
-    Row::toggle("settings.pillStatusObs", |s| &mut s.pill_status_obs),
-    Row::slider(
-        "settings.obsPort",
-        Num::Int(|s| &mut s.obs_websocket_port),
-        whole(1.0, 65_535.0, 1.0),
+    Row::toggle("settings.pillShowLine", |s| &mut s.pill_show_line).when(liquid_pill),
+    Row::toggle_with(
+        "settings.pillPet",
+        |s| &mut s.pill_pet,
+        Some(|s, on| {
+            s.pill_pet = on;
+            s.pill_garland &= !on;
+        }),
+        None,
+    ),
+    Row::toggle_with(
+        "settings.pillGarland",
+        |s| &mut s.pill_garland,
+        Some(|s, on| {
+            s.pill_garland = on;
+            s.pill_pet &= !on;
+        }),
+        None,
+    ),
+];
+
+const EXPANDED: &[Row] = &[
+    Row::section("settings.secTabs"),
+    Row::custom("settings.navTabs", Control::NavTabs),
+    Row::button(
+        "settings.tab.reset",
+        Button::new("settings.tab.reset", reset_tabs),
     )
-    .when(obs_chip)
+    .hint(Hint::None)
     .child(),
-    Row::secret("settings.obsPassword", |s| &mut s.obs_websocket_password)
-        .when(obs_chip)
-        .child(),
-    Row::toggle("settings.pillStatusVpn", |s| &mut s.pill_status_vpn),
-    Row::section("settings.secExpanded"),
+    Row::section("settings.expanded.widget"),
     Row::choice(
         "settings.expandedWidget",
         Store::Str(|s| &mut s.expanded_widget),
@@ -506,32 +493,14 @@ const APPEARANCE: &[Row] = &[
     )
     .when(clock_widget)
     .child(),
-    Row::toggle("settings.mediaArtBackground", |s| {
-        &mut s.show_media_art_background
-    }),
-    Row::toggle("settings.enableSubjectBlur", |s| &mut s.enable_subject_blur)
-        .when(blur)
-        .child(),
-    Row::toggle("settings.enableSmartCrop", |s| &mut s.enable_smart_crop),
+    Row::toggle("settings.showBattery", |s| &mut s.show_battery_indicator),
+    devices::BATTERY_SOURCE,
 ];
 
 // ---- Behavior -----------------------------------------------------------------------------------
 
 const BEHAVIOR: &[Row] = &[
-    Row::section("settings.behavior"),
-    Row::toggle("settings.remindersEnabled", |s| &mut s.reminders_enabled),
-    Row::toggle("settings.autoStart", |s| &mut s.auto_start),
-    Row::toggle("settings.allowNotchDragging", |s| {
-        &mut s.allow_notch_dragging
-    }),
-    Row::toggle("settings.helloGreeting", |s| &mut s.enable_hello_greeting),
-    Row::section("settings.secAutoHide"),
-    Row::toggle("settings.hideExclusiveFs", |s| {
-        &mut s.hide_on_exclusive_fullscreen
-    }),
-    Row::toggle("settings.hideWindowedFs", |s| {
-        &mut s.hide_on_windowed_fullscreen
-    }),
+    Row::section("settings.behavior.openClose"),
     Row::toggle("settings.hoverExpand", |s| &mut s.enable_hover_expand),
     Row::slider(
         "settings.expandDelay",
@@ -546,8 +515,17 @@ const BEHAVIOR: &[Row] = &[
     Row::toggle("settings.reopenLastView", |s| {
         &mut s.reopen_last_view_on_expand
     }),
-    Row::toggle("settings.keepMediaPinned", |s| {
-        &mut s.keep_media_pinned_on_track_change
+    Row::section("settings.behavior.position"),
+    devices::MONITOR,
+    Row::toggle("settings.allowNotchDragging", |s| {
+        &mut s.allow_notch_dragging
+    }),
+    Row::section("settings.secAutoHide"),
+    Row::toggle("settings.hideExclusiveFs", |s| {
+        &mut s.hide_on_exclusive_fullscreen
+    }),
+    Row::toggle("settings.hideWindowedFs", |s| {
+        &mut s.hide_on_windowed_fullscreen
     }),
     Row::toggle("settings.idleAutoHide", |s| &mut s.enable_idle_auto_hide)
         .keywords("settings.idleAutoHide.keywords"),
@@ -575,49 +553,13 @@ const BEHAVIOR: &[Row] = &[
     )
     .when(auto_dismiss)
     .child(),
-    Row::section("settings.secModules"),
-    Row::toggle("settings.moduleControls", |s| &mut s.module_controls).then(sync_controls_tab),
-    hotkey_row!(
-        "settings.clipboardHotkey",
-        clipboard_hotkey,
-        crate::notch::hotkey::CLIPBOARD_ID
-    ),
-    Row::toggle("settings.spotlight.enabled", |s| &mut s.spotlight_enabled),
-    Row::text("settings.searchUrl", |s| &mut s.search_url, TextKind::Plain)
-        .badge("settings.badge.new")
-        .when(spotlight)
-        .child(),
-    hotkey_row!(
-        "settings.spotlight.hotkey",
-        spotlight_hotkey,
-        crate::notch::hotkey::SPOTLIGHT_ID
-    )
-    .when(spotlight)
-    .child(),
-    hotkey_row!(
-        "settings.plainPasteHotkey",
-        clipboard_plain_paste_hotkey,
-        crate::notch::hotkey::PLAIN_PASTE_ID
-    ),
-    Row::toggle("settings.showBattery", |s| &mut s.show_battery_indicator),
-    Row::section("settings.secCalendar"),
-    Row::secret("settings.calendar.sources", |s| &mut s.calendar_sources)
-        .hint(Hint::Key("settings.calendar.sourcesHint")),
-    Row::slider(
-        "settings.calendar.days",
-        Num::Int(|s| &mut s.calendar_days),
-        whole(1.0, 14.0, 1.0),
-    ),
-    Row::slider(
-        "settings.calendar.refresh",
-        Num::Int(|s| &mut s.calendar_refresh_minutes),
-        whole(5.0, 240.0, 5.0),
-    ),
-    Row::toggle("settings.calendar.hideTitles", |s| {
-        &mut s.calendar_hide_titles
-    }),
-    Row::section("settings.capture"),
-    Row::note("settings.capture.hint"),
+    Row::toggle("settings.remindersEnabled", |s| &mut s.reminders_enabled),
+];
+
+// ---- Screenshots --------------------------------------------------------------------------------
+
+const CAPTURE: &[Row] = &[
+    Row::section("settings.capture.saving"),
     Row::toggle("settings.capture.saveToDisk", |s| {
         &mut s.capture_save_to_disk
     }),
@@ -636,13 +578,8 @@ const BEHAVIOR: &[Row] = &[
             crate::capture::open_folder_action,
         ),
     ),
-    Row::button(
-        "settings.capture.ocrFile",
-        Button::new(
-            "settings.capture.ocrFile.btn",
-            crate::capture::ocr_file_action,
-        ),
-    ),
+    Row::section("settings.secShortcuts"),
+    Row::note("settings.capture.hint"),
     hotkey_row!(
         "settings.capture.areaHotkey",
         capture_area_hotkey,
@@ -668,6 +605,14 @@ const BEHAVIOR: &[Row] = &[
         capture_qr_hotkey,
         crate::capture::hotkeys::Command::Qr.id()
     ),
+    Row::section("settings.capture.ocr"),
+    Row::button(
+        "settings.capture.ocrFile",
+        Button::new(
+            "settings.capture.ocrFile.btn",
+            crate::capture::ocr_file_action,
+        ),
+    ),
     Row::text(
         "settings.capture.ocrLanguage",
         |s| &mut s.capture_ocr_language,
@@ -675,15 +620,43 @@ const BEHAVIOR: &[Row] = &[
     ),
 ];
 
-// ---- System -------------------------------------------------------------------------------------
+// ---- OBS ----------------------------------------------------------------------------------------
 
-const SYSTEM: &[Row] = &[
-    Row::section("settings.system"),
-    Row::choice(
-        "settings.language",
-        Store::Str(|s| &mut s.language),
-        Options::Languages,
+const OBS: &[Row] = &[
+    Row::section("nav.obs"),
+    Row::toggle("settings.pillStatusObs", |s| &mut s.pill_status_obs),
+    Row::slider(
+        "settings.obsPort",
+        Num::Int(|s| &mut s.obs_websocket_port),
+        whole(1.0, 65_535.0, 1.0),
+    )
+    .when(obs_used)
+    .why_off("settings.why.obs"),
+    Row::secret("settings.obsPassword", |s| &mut s.obs_websocket_password)
+        .when(obs_used)
+        .why_off("settings.why.obs"),
+];
+
+// ---- Calendar and weather -----------------------------------------------------------------------
+
+const CALENDAR: &[Row] = &[
+    Row::section("settings.secCalendar"),
+    Row::secret("settings.calendar.sources", |s| &mut s.calendar_sources)
+        .hint(Hint::Key("settings.calendar.sourcesHint")),
+    Row::slider(
+        "settings.calendar.days",
+        Num::Int(|s| &mut s.calendar_days),
+        whole(1.0, 14.0, 1.0),
     ),
+    Row::slider(
+        "settings.calendar.refresh",
+        Num::Int(|s| &mut s.calendar_refresh_minutes),
+        whole(5.0, 240.0, 5.0),
+    ),
+    Row::toggle("settings.calendar.hideTitles", |s| {
+        &mut s.calendar_hide_titles
+    }),
+    Row::section("settings.widget.weather"),
     Row::toggle("settings.enableWeather", |s| &mut s.enable_weather),
     Row::text(
         "settings.manualCity",
@@ -693,15 +666,24 @@ const SYSTEM: &[Row] = &[
     .placeholder("settings.manualCity.placeholder")
     .when(weather)
     .child(),
-    Row::section("settings.section.backup"),
-    Row::button(
-        "settings.exportSettings",
-        Button::new("settings.exportSettings.btn", actions::export),
-    ),
-    Row::button(
-        "settings.importSettings",
-        Button::new("settings.importSettings.btn", actions::import),
-    ),
+];
+
+// ---- Spotlight ----------------------------------------------------------------------------------
+
+const SPOTLIGHT: &[Row] = &[
+    Row::section("settings.nav.spotlight"),
+    Row::toggle("settings.spotlight.enabled", |s| &mut s.spotlight_enabled),
+    Row::text("settings.searchUrl", |s| &mut s.search_url, TextKind::Plain)
+        .badge("settings.badge.new")
+        .when(spotlight)
+        .child(),
+    hotkey_row!(
+        "settings.spotlight.hotkey",
+        spotlight_hotkey,
+        crate::notch::hotkey::SPOTLIGHT_ID
+    )
+    .when(spotlight)
+    .child(),
 ];
 
 // ---- Privacy ------------------------------------------------------------------------------------
@@ -723,18 +705,10 @@ const CLEAR_LOG_CONFIRM: Confirm = Confirm {
 };
 
 const PRIVACY: &[Row] = &[
-    Row::section("settings.header.privacy"),
+    Row::section("settings.privacy.section.network"),
     Row::toggle("settings.privacy.localOnly", |s| {
         &mut s.enable_local_only_mode
     }),
-    Row::toggle("settings.privacy.pauseOnSaver", |s| {
-        &mut s.pause_refresh_on_battery_saver
-    })
-    .hint(Hint::Key("settings.privacy.pauseOnSaver.hint"))
-    .when(online)
-    .why_off("settings.why.localOnly"),
-    Row::section("settings.privacy.section.network")
-        .badge_if("settings.privacy.localOnly.badge", local_only),
     Row::toggle("settings.privacy.onlineLyrics", |s| {
         &mut s.enable_online_lyrics
     })
@@ -748,17 +722,15 @@ const PRIVACY: &[Row] = &[
     })
     .when(online)
     .why_off("settings.why.localOnly"),
-    Row::toggle_with(
-        "settings.privacy.canvas",
-        |s| &mut s.enable_spotify_canvas,
-        Some(set_canvas),
-        Some(CANVAS_CONFIRM),
-    )
-    .when(online)
-    .why_off("settings.why.localOnly"),
     Row::toggle("settings.privacy.weather", |s| &mut s.allow_online_weather)
         .when(online)
         .why_off("settings.why.localOnly"),
+    Row::toggle("settings.privacy.pauseOnSaver", |s| {
+        &mut s.pause_refresh_on_battery_saver
+    })
+    .hint(Hint::Key("settings.privacy.pauseOnSaver.hint"))
+    .when(online)
+    .why_off("settings.why.localOnly"),
     Row::section("settings.privacy.section.sensors"),
     Row::toggle("settings.privacy.indicators", |s| {
         &mut s.enable_privacy_indicators
@@ -766,6 +738,8 @@ const PRIVACY: &[Row] = &[
     Row::toggle("settings.privacy.browserUrl", |s| {
         &mut s.enable_browser_url_inspection
     }),
+    Row::toggle("settings.privacy.invisible", |s| &mut s.invisible_mode)
+        .hint(Hint::Dynamic(invisible_hint)),
     Row::section("settings.privacy.section.storage"),
     Row::custom(
         "settings.privacy.clearLog",
@@ -774,11 +748,14 @@ const PRIVACY: &[Row] = &[
         ),
     )
     .hint(Hint::None),
-    Row::toggle("settings.privacy.invisible", |s| &mut s.invisible_mode)
-        .hint(Hint::Dynamic(invisible_hint)),
+    Row::button(
+        "settings.clearCache",
+        Button::new("settings.clearCache", actions::clear_cache)
+            .confirm(actions::CLEAR_CACHE_CONFIRM),
+    ),
 ];
 
-// ---- File tray ----------------------------------------------------------------------------------
+// ---- Clipboard and LocalSend --------------------------------------------------------------------
 
 const CAPTURE_MODES: &[(&str, &str)] = &[
     ("off", "settings.trayCaptureMode.off"),
@@ -787,17 +764,60 @@ const CAPTURE_MODES: &[(&str, &str)] = &[
     ("all", "settings.trayCaptureMode.all"),
 ];
 
-const FILE_TRAY: &[Row] = &[
-    Row::section("settings.trayAdvanced"),
+const CLIPBOARD: &[Row] = &[
+    Row::section("settings.tray.saving"),
     Row::note("settings.trayAdvanced.hint"),
     Row::choice(
         "settings.trayCaptureMode",
         Store::Str(|s| &mut s.clipboard_capture_mode),
         Options::Fixed(CAPTURE_MODES),
     ),
+    Row::slider(
+        "settings.trayCaptureDelay",
+        Num::Int(|s| &mut s.clipboard_capture_delay),
+        Range::new(100.0, 2000.0, 50.0, " ms"),
+    )
+    .when(any_capture)
+    .why_off("settings.why.capture"),
     Row::toggle("settings.trayDeleteSensitive", |s| {
         &mut s.clipboard_auto_delete_sensitive
     }),
+    Row::section("settings.secTrayLimits"),
+    Row::text(
+        "settings.trayExcludedApps",
+        |s| &mut s.clipboard_excluded_apps,
+        TextKind::Plain,
+    ),
+    Row::slider(
+        "settings.trayMaxEntries",
+        Num::Int(|s| &mut s.clipboard_max_entries),
+        Range::new(10.0, 10_000.0, 10.0, ""),
+    ),
+    Row::slider(
+        "settings.trayMaxSize",
+        Num::Int(|s| &mut s.clipboard_max_size_mb),
+        Range::new(64.0, 16_384.0, 64.0, " MB"),
+    ),
+    Row::slider(
+        "settings.trayRetentionDays",
+        Num::Int(|s| &mut s.clipboard_retention_days),
+        Range::new(1.0, 3650.0, 1.0, "settings.unit.days"),
+    ),
+    Row::section("settings.secShortcuts"),
+    hotkey_row!(
+        "settings.clipboardHotkey",
+        clipboard_hotkey,
+        crate::notch::hotkey::CLIPBOARD_ID
+    ),
+    hotkey_row!(
+        "settings.plainPasteHotkey",
+        clipboard_plain_paste_hotkey,
+        crate::notch::hotkey::PLAIN_PASTE_ID
+    ),
+];
+
+const LOCALSEND: &[Row] = &[
+    Row::section("nav.localsend"),
     Row::toggle("settings.trayLocalSend", |s| &mut s.clipboard_localsend),
     Row::note("settings.trayLocalSend.applied")
         .shown(localsend_applied)
@@ -848,37 +868,9 @@ const FILE_TRAY: &[Row] = &[
     .when(localsend_receiving)
     .why_off("settings.why.localsendReceive")
     .child(),
-    Row::section("settings.secTrayLimits"),
-    Row::slider(
-        "settings.trayCaptureDelay",
-        Num::Int(|s| &mut s.clipboard_capture_delay),
-        Range::new(100.0, 2000.0, 50.0, " ms"),
-    )
-    .when(any_capture)
-    .why_off("settings.why.capture"),
-    Row::text(
-        "settings.trayExcludedApps",
-        |s| &mut s.clipboard_excluded_apps,
-        TextKind::Plain,
-    ),
-    Row::slider(
-        "settings.trayMaxEntries",
-        Num::Int(|s| &mut s.clipboard_max_entries),
-        Range::new(10.0, 10_000.0, 10.0, ""),
-    ),
-    Row::slider(
-        "settings.trayMaxSize",
-        Num::Int(|s| &mut s.clipboard_max_size_mb),
-        Range::new(64.0, 16_384.0, 64.0, " MB"),
-    ),
-    Row::slider(
-        "settings.trayRetentionDays",
-        Num::Int(|s| &mut s.clipboard_retention_days),
-        Range::new(1.0, 3650.0, 1.0, "settings.unit.days"),
-    ),
 ];
 
-// ---- Advanced -----------------------------------------------------------------------------------
+// ---- Media --------------------------------------------------------------------------------------
 
 fn lyrics_items(s: &NotchSettings) -> Vec<String> {
     normalize_provider_order(Some(&s.lyrics_provider_priority))
@@ -983,8 +975,8 @@ fn canvas_on(s: &NotchSettings) -> bool {
     canvas_available(s) && s.enable_spotify_canvas
 }
 
-const ADVANCED: &[Row] = &[
-    Row::section("settings.advanced"),
+const MEDIA: &[Row] = &[
+    Row::section("settings.media.lyrics"),
     Row::toggle("settings.enableSpotifyLyrics", |s| {
         &mut s.enable_spotify_lyrics
     })
@@ -993,13 +985,6 @@ const ADVANCED: &[Row] = &[
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
         .when(lyrics)
         .child(),
-    Row::slider(
-        "settings.spotifyCanvasBrightness",
-        Num::Float(|s| &mut s.spotify_canvas_brightness),
-        glass_percent(20.0, 100.0, 5.0),
-    )
-    .when(canvas_on)
-    .child(),
     Row::section("settings.secSubtitles"),
     Row::toggle("settings.enableYouTubeSubtitles", |s| {
         &mut s.enable_you_tube_subtitles
@@ -1015,14 +1000,36 @@ const ADVANCED: &[Row] = &[
     Row::custom("settings.subtitlePriority", Control::Order(SUBTITLE_ORDER))
         .when(subtitles)
         .child(),
-    Row::section("settings.secReset"),
-    Row::button(
-        "settings.btn.reset",
-        Button::new("settings.btn.reset", reset_defaults).confirm(RESET_CONFIRM),
-    ),
+    Row::section("settings.media.cover"),
+    Row::toggle("settings.mediaArtBackground", |s| {
+        &mut s.show_media_art_background
+    }),
+    Row::toggle("settings.enableSubjectBlur", |s| &mut s.enable_subject_blur)
+        .when(blur)
+        .child(),
+    Row::toggle("settings.enableSmartCrop", |s| &mut s.enable_smart_crop),
+    Row::toggle_with(
+        "settings.privacy.canvas",
+        |s| &mut s.enable_spotify_canvas,
+        Some(set_canvas),
+        Some(CANVAS_CONFIRM),
+    )
+    .when(online)
+    .why_off("settings.why.localOnly"),
+    Row::slider(
+        "settings.spotifyCanvasBrightness",
+        Num::Float(|s| &mut s.spotify_canvas_brightness),
+        glass_percent(20.0, 100.0, 5.0),
+    )
+    .when(canvas_on)
+    .child(),
+    Row::toggle("settings.keepMediaPinned", |s| {
+        &mut s.keep_media_pinned_on_track_change
+    }),
+    devices::VISUALIZER,
 ];
 
-// ---- Performance --------------------------------------------------------------------------------
+// ---- System -------------------------------------------------------------------------------------
 
 const GPU: &[(&str, &str)] = &[
     ("0", "settings.gpuPreference.auto"),
@@ -1042,39 +1049,6 @@ fn gpu_restart_note(_: &NotchSettings) -> String {
         tr("settings.gpuPreference.restart")
     )
 }
-
-const PERFORMANCE: &[Row] = &[
-    Row::section("settings.performance"),
-    Row::custom("settings.performance.presets", Control::Presets),
-    Row::toggle("settings.enableDebugMode", |s| &mut s.enable_debug_mode),
-    Row::section("settings.secAnim"),
-    Row::toggle("settings.animationFps.auto", |s| &mut s.auto_animation_fps)
-        .hint(Hint::Key("settings.animationFps.hint")),
-    Row::slider(
-        "settings.animationFps",
-        Num::Int(|s| &mut s.animation_fps),
-        whole(30.0, 550.0, 1.0),
-    )
-    .when(manual_fps)
-    .child(),
-    Row::section("settings.secEffects"),
-    Row::toggle("settings.enableBlurEffects", |s| &mut s.enable_blur_effects),
-    Row::section("settings.secHardware"),
-    Row::choice(
-        "settings.gpuPreference",
-        Store::Int(|s| &mut s.gpu_preference),
-        Options::Fixed(GPU),
-    )
-    .hint(Hint::Dynamic(gpu_restart_note))
-    .badge("settings.badge.restartRequired"),
-    Row::choice(
-        "settings.processPriority",
-        Store::Str(|s| &mut s.process_priority),
-        Options::Fixed(PRIORITIES),
-    ),
-];
-
-// ---- Updates ------------------------------------------------------------------------------------
 
 /// Starts an update check; the status line shows the progress and the result.
 fn check_updates(_: &mut ActionCx<'_>) -> Option<Notice> {
@@ -1132,8 +1106,54 @@ fn download_status(_: &NotchSettings) -> Option<Notice> {
     }
 }
 
-const UPDATES: &[Row] = &[
-    Row::section("settings.updates"),
+const SYSTEM: &[Row] = &[
+    Row::section("settings.system.start"),
+    Row::toggle("settings.autoStart", |s| &mut s.auto_start),
+    Row::toggle("settings.helloGreeting", |s| &mut s.enable_hello_greeting),
+    Row::choice(
+        "settings.language",
+        Store::Str(|s| &mut s.language),
+        Options::Languages,
+    ),
+    Row::section("settings.performance"),
+    Row::custom("settings.performance.presets", Control::Presets),
+    Row::toggle("settings.enableBlurEffects", |s| &mut s.enable_blur_effects),
+    Row::toggle("settings.animationFps.auto", |s| &mut s.auto_animation_fps)
+        .hint(Hint::Key("settings.animationFps.hint")),
+    Row::slider(
+        "settings.animationFps",
+        Num::Int(|s| &mut s.animation_fps),
+        whole(30.0, 550.0, 1.0),
+    )
+    .when(manual_fps)
+    .child(),
+    Row::choice(
+        "settings.gpuPreference",
+        Store::Int(|s| &mut s.gpu_preference),
+        Options::Fixed(GPU),
+    )
+    .hint(Hint::Dynamic(gpu_restart_note))
+    .badge("settings.badge.restartRequired"),
+    Row::choice(
+        "settings.processPriority",
+        Store::Str(|s| &mut s.process_priority),
+        Options::Fixed(PRIORITIES),
+    ),
+    Row::toggle("settings.enableDebugMode", |s| &mut s.enable_debug_mode),
+    Row::section("settings.section.backup"),
+    Row::button(
+        "settings.exportSettings",
+        Button::new("settings.exportSettings.btn", actions::export),
+    ),
+    Row::button(
+        "settings.importSettings",
+        Button::new("settings.importSettings.btn", actions::import),
+    ),
+    Row::button(
+        "settings.btn.reset",
+        Button::new("settings.btn.reset", reset_defaults).confirm(RESET_CONFIRM),
+    ),
+    Row::section("settings.nav.updates"),
     Row::toggle("settings.privacy.autoUpdates", |s| {
         &mut s.auto_check_updates
     })
@@ -1165,14 +1185,9 @@ const UPDATES: &[Row] = &[
     .shown(|_| update_on_offer())
     .when(online)
     .why_off("settings.why.localOnly"),
-    Row::button(
-        "settings.clearCache",
-        Button::new("settings.clearCache", actions::clear_cache)
-            .confirm(actions::CLEAR_CACHE_CONFIRM),
-    ),
 ];
 
-/// Every page, in sidebar order (C# `Nav*` buttons).
+/// Every page, in sidebar order.
 pub const PAGES: &[Page] = &[
     Page {
         id: "appearance",
@@ -1181,28 +1196,52 @@ pub const PAGES: &[Page] = &[
         rows: APPEARANCE,
     },
     Page {
+        id: "pill",
+        label: "settings.secPill",
+        tooltip: "tooltip.nav.pill",
+        rows: PILL,
+    },
+    Page {
+        id: "expanded",
+        label: "settings.secExpanded",
+        tooltip: "tooltip.nav.expanded",
+        rows: EXPANDED,
+    },
+    Page {
         id: "behavior",
         label: "settings.nav.behavior",
         tooltip: "tooltip.nav.behavior",
         rows: BEHAVIOR,
     },
     Page {
-        id: "devices",
-        label: "settings.nav.devices",
-        tooltip: "tooltip.nav.devices",
-        rows: devices::ROWS,
+        id: "media",
+        label: "nav.media",
+        tooltip: "tooltip.nav.media",
+        rows: MEDIA,
     },
     Page {
-        id: "system",
-        label: "settings.nav.system",
-        tooltip: "tooltip.nav.system",
-        rows: SYSTEM,
+        id: "clipboard",
+        label: "nav.clipboard",
+        tooltip: "tooltip.nav.clipboard",
+        rows: CLIPBOARD,
     },
     Page {
-        id: "privacy",
-        label: "settings.nav.privacy",
-        tooltip: "tooltip.nav.privacy",
-        rows: PRIVACY,
+        id: "localsend",
+        label: "nav.localsend",
+        tooltip: "tooltip.nav.localsend",
+        rows: LOCALSEND,
+    },
+    Page {
+        id: "capture",
+        label: "settings.capture",
+        tooltip: "tooltip.nav.capture",
+        rows: CAPTURE,
+    },
+    Page {
+        id: "obs",
+        label: "nav.obs",
+        tooltip: "tooltip.nav.obs",
+        rows: OBS,
     },
     Page {
         id: "aiusage",
@@ -1217,28 +1256,28 @@ pub const PAGES: &[Page] = &[
         rows: speech_page::ROWS,
     },
     Page {
-        id: "filetray",
-        label: "settings.trayAdvanced",
-        tooltip: "tooltip.nav.filetray",
-        rows: FILE_TRAY,
+        id: "calendar",
+        label: "settings.nav.calendarWeather",
+        tooltip: "tooltip.nav.calendarWeather",
+        rows: CALENDAR,
     },
     Page {
-        id: "advanced",
-        label: "settings.nav.advanced",
-        tooltip: "tooltip.nav.advanced",
-        rows: ADVANCED,
+        id: "spotlight",
+        label: "settings.nav.spotlight",
+        tooltip: "tooltip.nav.spotlight",
+        rows: SPOTLIGHT,
     },
     Page {
-        id: "performance",
-        label: "settings.nav.performance",
-        tooltip: "tooltip.nav.performance",
-        rows: PERFORMANCE,
+        id: "system",
+        label: "settings.nav.system",
+        tooltip: "tooltip.nav.system",
+        rows: SYSTEM,
     },
     Page {
-        id: "updates",
-        label: "settings.nav.updates",
-        tooltip: "tooltip.nav.updates",
-        rows: UPDATES,
+        id: "privacy",
+        label: "settings.nav.privacy",
+        tooltip: "tooltip.nav.privacy",
+        rows: PRIVACY,
     },
 ];
 
@@ -1250,15 +1289,16 @@ pub fn index_of(id: &str) -> Option<usize> {
 
 /// Icon of the sidebar page `id`: a Phosphor path on the 256-unit grid, fitted to the 16-DIP slot.
 pub(super) fn icon(id: &str) -> &'static str {
+    /// Some notch icons start with a XAML fill rule, which Slint's path parser rejects.
+    fn plain(d: &'static str) -> &'static str {
+        d.strip_prefix("F1 ").unwrap_or(d)
+    }
     match id {
         "appearance" => {
             "M120 40V16a8 8 0 0 1 16 0v24a8 8 0 0 1-16 0m72 88a64 64 0 1 1-64-64a64.07 64.07 0 0 1 64 64m-16 0a48 48 0 1 0-48 48a48.05 48.05 0 0 0 48-48M58.34 69.66a8 8 0 0 0 11.32-11.32l-16-16a8 8 0 0 0-11.32 11.32Zm0 116.68l-16 16a8 8 0 0 0 11.32 11.32l16-16a8 8 0 0 0-11.32-11.32M192 72a8 8 0 0 0 5.66-2.34l16-16a8 8 0 0 0-11.32-11.32l-16 16A8 8 0 0 0 192 72m5.66 114.34a8 8 0 0 0-11.32 11.32l16 16a8 8 0 0 0 11.32-11.32ZM48 128a8 8 0 0 0-8-8H16a8 8 0 0 0 0 16h24a8 8 0 0 0 8-8m80 80a8 8 0 0 0-8 8v24a8 8 0 0 0 16 0v-24a8 8 0 0 0-8-8m112-88h-24a8 8 0 0 0 0 16h24a8 8 0 0 0 0-16"
         }
         "behavior" => {
             "M176 56H80a72 72 0 0 0 0 144h96a72 72 0 0 0 0-144m0 128H80a56 56 0 0 1 0-112h96a56 56 0 0 1 0 112M80 88a40 40 0 1 0 40 40a40 40 0 0 0-40-40m0 64a24 24 0 1 1 24-24a24 24 0 0 1-24 24"
-        }
-        "devices" => {
-            "M208 40H48a24 24 0 0 0-24 24v112a24 24 0 0 0 24 24h160a24 24 0 0 0 24-24V64a24 24 0 0 0-24-24m8 136a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8V64a8 8 0 0 1 8-8h160a8 8 0 0 1 8 8Zm-48 48a8 8 0 0 1-8 8H96a8 8 0 0 1 0-16h64a8 8 0 0 1 8 8"
         }
         "system" => {
             "M152 96h-48a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8h48a8 8 0 0 0 8-8v-48a8 8 0 0 0-8-8m-8 48h-32v-32h32Zm88 0h-16v-32h16a8 8 0 0 0 0-16h-16V56a16 16 0 0 0-16-16h-40V24a8 8 0 0 0-16 0v16h-32V24a8 8 0 0 0-16 0v16H56a16 16 0 0 0-16 16v40H24a8 8 0 0 0 0 16h16v32H24a8 8 0 0 0 0 16h16v40a16 16 0 0 0 16 16h40v16a8 8 0 0 0 16 0v-16h32v16a8 8 0 0 0 16 0v-16h40a16 16 0 0 0 16-16v-40h16a8 8 0 0 0 0-16m-32 56H56V56h144z"
@@ -1272,18 +1312,25 @@ pub(super) fn icon(id: &str) -> &'static str {
         "speech" => {
             "M128 176a48.05 48.05 0 0 0 48-48V64a48 48 0 0 0-96 0v64a48.05 48.05 0 0 0 48 48M96 64a32 32 0 0 1 64 0v64a32 32 0 0 1-64 0Zm40 143.6V240a8 8 0 0 1-16 0v-32.4A80.11 80.11 0 0 1 48 128a8 8 0 0 1 16 0a64 64 0 0 0 128 0a8 8 0 0 1 16 0a80.11 80.11 0 0 1-72 79.6"
         }
-        "filetray" => {
-            "M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16m0 16v104h-28.7a15.86 15.86 0 0 0-11.3 4.69L148.69 176h-41.38L88 156.69A15.86 15.86 0 0 0 76.69 152H48V48Zm0 160H48v-40h28.69L96 187.31a15.86 15.86 0 0 0 11.31 4.69h41.38a15.86 15.86 0 0 0 11.31-4.69L179.31 168H208z"
+        "pill" => {
+            "M176 56H80a72 72 0 0 0 0 144h96a72 72 0 0 0 0-144m0 128H80a56 56 0 0 1 0-112h96a56 56 0 0 1 0 112"
         }
-        "advanced" => {
-            "m117.31 134l-72 64a8 8 0 1 1-10.63-12L100 128L34.69 70a8 8 0 1 1 10.63-12l72 64a8 8 0 0 1 0 12ZM216 184h-96a8 8 0 0 0 0 16h96a8 8 0 0 0 0-16"
+        "expanded" => {
+            "M208 40H48a16 16 0 0 0-16 16v144a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V56a16 16 0 0 0-16-16m0 160H48V104h160Zm0-112H48V56h160Z"
         }
-        "performance" => {
-            "M207.06 72.67A111.24 111.24 0 0 0 128 40h-.4C66.07 40.21 16 91 16 153.13V176a16 16 0 0 0 16 16h192a16 16 0 0 0 16-16v-24a111.25 111.25 0 0 0-32.94-79.33M224 176H119.71l54.76-75.3a8 8 0 0 0-12.94-9.42L99.92 176H32v-22.87c0-3.08.15-6.12.43-9.13H56a8 8 0 0 0 0-16H35.27c10.32-38.86 44-68.24 84.73-71.66V80a8 8 0 0 0 16 0V56.33A96.14 96.14 0 0 1 221 128h-21a8 8 0 0 0 0 16h23.67c.21 2.65.33 5.31.33 8Z"
+        "media" => {
+            "M212.92 17.69a8 8 0 0 0-6.86-1.45l-128 32A8 8 0 0 0 72 56v110.08A36 36 0 1 0 88 196V62.25l112-28v99.83A36 36 0 1 0 216 164V24a8 8 0 0 0-3.08-6.31M52 216a20 20 0 1 1 20-20a20 20 0 0 1-20 20m128-32a20 20 0 1 1 20-20a20 20 0 0 1-20 20"
         }
-        "updates" => {
-            "M224 48v48a8 8 0 0 1-8 8h-48a8 8 0 0 1 0-16h28.69l-14.63-14.63a79.56 79.56 0 0 0-56.13-23.43h-.45a79.52 79.52 0 0 0-55.89 22.77a8 8 0 0 1-11.18-11.44a96 96 0 0 1 135 .79L208 76.69V48a8 8 0 0 1 16 0m-37.59 135.29a80 80 0 0 1-112.47-.66L59.31 168H88a8 8 0 0 0 0-16H40a8 8 0 0 0-8 8v48a8 8 0 0 0 16 0v-28.69l14.63 14.63A95.43 95.43 0 0 0 130 222.06h.53a95.36 95.36 0 0 0 67.07-27.33a8 8 0 0 0-11.18-11.44Z"
+        "capture" => {
+            "M208 56h-27.72l-13.63-20.44A8 8 0 0 0 160 32H96a8 8 0 0 0-6.65 3.56L75.71 56H48a24 24 0 0 0-24 24v112a24 24 0 0 0 24 24h160a24 24 0 0 0 24-24V80a24 24 0 0 0-24-24m8 136a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8V80a8 8 0 0 1 8-8h32a8 8 0 0 0 6.66-3.56L100.28 48h55.43l13.63 20.44A8 8 0 0 0 176 72h32a8 8 0 0 1 8 8ZM128 88a44 44 0 1 0 44 44a44.05 44.05 0 0 0-44-44m0 72a28 28 0 1 1 28-28a28 28 0 0 1-28 28"
         }
+        "spotlight" => {
+            "m229.66 218.34l-50.07-50.06a88.11 88.11 0 1 0-11.31 11.31l50.06 50.07a8 8 0 0 0 11.32-11.32M40 112a72 72 0 1 1 72 72a72.08 72.08 0 0 1-72-72"
+        }
+        "clipboard" => plain(NAV_TRAY),
+        "localsend" => plain(NAV_LOCALSEND),
+        "calendar" => plain(NAV_CALENDAR),
+        "obs" => plain(NAV_OBS),
         _ => {
             "m213.66 82.34l-56-56A8 8 0 0 0 152 24H56a16 16 0 0 0-16 16v176a16 16 0 0 0 16 16h144a16 16 0 0 0 16-16V88a8 8 0 0 0-2.34-5.66M160 51.31L188.69 80H160ZM200 216H56V40h88v48a8 8 0 0 0 8 8h48zm-32-80a8 8 0 0 1-8 8H96a8 8 0 0 1 0-16h64a8 8 0 0 1 8 8m0 32a8 8 0 0 1-8 8H96a8 8 0 0 1 0-16h64a8 8 0 0 1 8 8"
         }
@@ -1293,6 +1340,34 @@ pub(super) fn icon(id: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_page_overloads_the_reader() {
+        let s = NotchSettings::default();
+        assert!(PAGES.len() <= 15, "{} pages", PAGES.len());
+        for page in PAGES {
+            let is_heading = |r: &Row| matches!(r.control, Control::Section);
+            assert!(
+                page.rows.first().is_some_and(is_heading),
+                "{} starts with a group heading",
+                page.id
+            );
+            let groups = page.rows.iter().filter(|r| is_heading(r)).count();
+            assert!(groups <= 7, "{}: {groups} groups", page.id);
+            let (mut heading, mut count) = ("", 0);
+            for row in page.rows {
+                if is_heading(row) {
+                    (heading, count) = (row.label, 0);
+                } else if !row.child
+                    && !matches!(row.control, Control::Note | Control::Warning)
+                    && row.visible.is_none_or(|shown| shown(&s))
+                {
+                    count += 1;
+                    assert!(count <= 7, "{} / {heading}: {count} rows", page.id);
+                }
+            }
+        }
+    }
 
     #[test]
     fn subtitle_order_keeps_known_tokens_and_appends_missing() {
@@ -1393,18 +1468,6 @@ mod tests {
         assert!(s.pill_pet && !s.pill_garland);
         set_toggle(row("settings.pillPet"), &mut s, false);
         assert!(!s.pill_pet && !s.pill_garland);
-    }
-
-    #[test]
-    fn module_controls_row_brings_the_controls_tab_back() {
-        use crate::settings_ui::edit::{nav_tab_visible, set_toggle};
-        let mut s = NotchSettings::default();
-        set_toggle(row("settings.moduleControls"), &mut s, false);
-        assert!(!nav_tab_visible(&s, "Controls"));
-        // The tab list had dropped Controls while the module was on; turning the module on again must show it.
-        s.visible_nav_tabs = "Media,Timer".to_owned();
-        set_toggle(row("settings.moduleControls"), &mut s, true);
-        assert!(nav_tab_visible(&s, "Controls"));
     }
 
     #[test]

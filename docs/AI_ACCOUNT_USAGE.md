@@ -6,16 +6,22 @@ feature only monitors limits. It does not send prompts, create AI sessions, or
 add another chat interface.
 
 Open **Settings → AI Subscriptions** and enable **Track my subscriptions**.
-Monitoring is off by default. The section has three tabs:
+Monitoring is off by default. The page has seven groups:
 
-- **Overview** shows current account limits and the refresh action.
-- **Appearance** provides a sample preview and saved controls for visible providers,
-  order, density, remaining/used percentages, weekly limits, resets, logos, account
-  details, colors, bar thickness, and motion strength. Detail, color, and motion
-  controls are collapsed until needed. Replay previews without making requests.
-- **Connections** has a toggle per provider (Codex, Claude Code, Antigravity, and
-  OpenCode Go), Claude Code connection setup, and manual executable selection and
-  disconnecting under **Advanced setup**.
+- **Accounts** shows current account limits and the refresh action, has a toggle per
+  provider (Codex, Claude Code, Antigravity, and OpenCode Go), and provides the
+  install action and the bridge status.
+- **Visible details** chooses what each account shows, such as Codex and Claude
+  details, weekly limits, resets, plan, and logos.
+- **Customize** provides a sample preview and saved controls for order, density,
+  metric, Antigravity group, palette, Codex and Claude colours, bar height, and
+  **Reset appearance**. Replay previews without making requests.
+- **Folded pill** controls the pill rings, pill window, pill percentage, and the pill
+  over music.
+- **Agent status & permissions** shows agent status and provides ask, install, and
+  remove actions.
+- **Codex connection** provides executable detection and management.
+- **Claude connection** provides removal, management, and the setup guide.
 
 Appearance changes do not restart quota polling. **Reset appearance** keeps account
 connections and monitoring preferences. Apply saves edits; Cancel restores the
@@ -122,7 +128,7 @@ official usage page for the account you want to inspect.
 
 ## Antigravity
 
-Enable **Antigravity** in **Settings → AI Subscriptions → Connections**. V-Notch
+Enable **Antigravity** in **Settings → AI Subscriptions → Accounts**. V-Notch
 looks for `agy.exe` in `%LOCALAPPDATA%\agy\bin` or on `PATH` and runs
 `agy -p "/usage" --print-timeout 30s` every five minutes, with auto-update off and
 no console window. The report is a local slash command that prints each model
@@ -138,7 +144,7 @@ pill rings are on.
 
 ## OpenCode Go
 
-Enable **OpenCode Go** in **Settings → AI Subscriptions → Connections**. Every two
+Enable **OpenCode Go** in **Settings → AI Subscriptions → Accounts**. Every two
 minutes V-Notch first reads limits from Oh My Pi with `omp usage --json --provider
 opencode-go`. If OMP is missing or prints nothing, it calls
 `https://opencode.ai/zen/go/v1/usage` with the API key saved by the OpenCode CLI:

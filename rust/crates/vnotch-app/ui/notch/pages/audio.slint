@@ -1,5 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
-import { MFlowPercent } from "../../theme/components.slint";
+import { MCap, MCard, MFlowPercent, MKeyFace } from "../../theme/components.slint";
 // Audio mixer page (`src/notch_ui/pages/audio.rs`): the System and Applications sections in one scrolling viewport,
 // the device menu, the loading badge and the scrollbar, with the positions of the board (`parts/ai_audio.py`).
 // Rust lays every element out (page coordinates in DIPs, per-element opacity, hover emphasis) and hit-tests the pointer;
@@ -131,17 +131,13 @@ component Glyph {
     }
 }
 
-// The device field at the right of a row (board `Field/Device`), centred on the row.
-component Pill {
+component PillContent inherits Rectangle {
     in property <AudioRowData> rd;
-    x: 428px;
-    y: -14px;
-    width: 172px;
-    height: 28px;
-    Rectangle {
-        border-radius: Midnight.notch-control-radius;
-        background: rd.pill-hovered && rd.pill-interactive ? Midnight.s3 : Midnight.s2;
-    }
+    in property <color> text-ink;
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 100%;
     if rd.kind < 2: FitPath {
         x: 10px;
         y: 7px;
@@ -168,7 +164,7 @@ component Pill {
         text: rd.pill-label;
         font-size: Midnight.notch-text;
         font-weight: Midnight.regular;
-        color: rd.pill-interactive ? Midnight.ink : Midnight.ink2;
+        color: root.text-ink;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -187,6 +183,32 @@ component Pill {
     }
 }
 
+// The device field at the right of a row (board `Field/Device`), centred on the row.
+component Pill {
+    in property <AudioRowData> rd;
+    x: 428px;
+    y: -14px;
+    width: 172px;
+    height: 28px;
+    if rd.pill-interactive: key := MKeyFace {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        hot: rd.pill-hovered;
+        PillContent { rd: root.rd; text-ink: key.ink; }
+    }
+    if !rd.pill-interactive: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        border-radius: Midnight.notch-control-radius;
+        background: Midnight.s1;
+        PillContent { rd: root.rd; text-ink: Midnight.ink2; }
+    }
+}
+
 // One volume row: icon, label, speaker, slider, percentage and device field. Its origin is the row centre. A muted row
 // is dimmed except for its device field.
 component RowView {
@@ -194,7 +216,6 @@ component RowView {
     // Page y of the panel's top; the row sits at `rd.y` in page coordinates.
     in property <length> origin;
     property <length> bar: Midnight.notch-track * (1 + 0.75 * rd.hover);
-    property <length> knob: Midnight.notch-knob * 0.5 * (1 + 0.18 * rd.hover);
     x: 0;
     y: rd.y - origin;
     width: 620px;
@@ -264,13 +285,10 @@ glyph: rd.muted ? "M53.92 34.62a8 8 0 1 0-11.84 10.76L73.55 80H32a16 16 0 0 0-16
             border-radius: self.height / 2;
             background: Midnight.accent;
         }
-        Rectangle {
-            x: rd.thumb-x - knob;
-            y: -knob;
-            width: knob * 2;
-            height: knob * 2;
-            border-radius: knob;
-            background: Midnight.white;
+        MCap {
+            x: rd.thumb-x - self.width / 2;
+            y: -self.height / 2;
+            swell: rd.hover;
         }
         MFlowPercent {
             x: 412px - 40px;
@@ -458,15 +476,11 @@ component Menu {
         border-radius: 9px + spread;
         background: Colors.black.with-alpha(0.5 / 6 * (1 - (5 - step) / 6));
     }
-    Rectangle {
+    MCard {
         x: 428px;
         y: y0;
         width: 172px;
         height: menu-h;
-        border-radius: Midnight.notch-card-radius;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
     }
     for item[i] in items: Rectangle {
         x: 428px;

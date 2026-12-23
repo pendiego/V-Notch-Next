@@ -41,8 +41,19 @@ export global Midnight {
     in-out property <float> radius-scale: 1;
     in-out property <bool> card-outline: false;
 
-    out property <color> notch-card: card-outline ? transparent : s1;
     out property <color> notch-card-edge: card-outline ? hair-strong : transparent;
+
+    out property <color> deck-lit: s1.mix(white, 0.92);
+    out property <color> well: light ? s2 : s1.darker(0.9);
+    out property <color> key-top: light ? s1 : s3;
+    out property <color> key-top-hot: light ? s2 : s3.mix(white, 0.92);
+    out property <color> key-bottom: s2;
+    out property <color> key-bottom-hot: s3;
+    out property <color> key-lip: light ? s3.darker(0.2) : s1.darker(0.7);
+    out property <length> key-depth: 2px;
+    out property <length> cap-w: 12px;
+    out property <length> cap-h: 18px;
+    out property <length> meter: 6px;
 
     // Radius scale. Pills and circles use `self.height / 2` (or `r-pill`), never a literal.
     out property <length> r-hair: 2px * radius-scale;    // bar ends, tracks, tiny ticks
@@ -87,7 +98,8 @@ export global Midnight {
     out property <string> font: "Segoe UI";
     out property <string> mono: "Consolas";
     out property <length> display: 40px * text-scale;
-    out property <length> hero: 31px * text-scale;       // weather temperature
+    out property <length> hero: 31px * text-scale;
+    out property <length> readout: 20px * text-scale;
     out property <length> heading: 24px * text-scale;
     out property <length> title-lg: 16px * text-scale;
     out property <length> title: 15px * text-scale;
@@ -109,7 +121,6 @@ export global Midnight {
     out property <length> notch-card-radius: r-md;
     out property <length> notch-control-radius: r-ctl;
     out property <length> notch-track: 4px;
-    out property <length> notch-knob: 14px;
     out property <length> notch-badge: 20px;         // status badges and tags inside a row
     out property <length> notch-tile: 28px;          // the icon tile that leads a list row
 

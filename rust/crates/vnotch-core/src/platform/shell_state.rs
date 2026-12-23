@@ -48,6 +48,8 @@ pub enum NotchView {
     Calendar = 11,
     /// Agents view: which coding-agent CLIs run and what their sessions do.
     Agents = 12,
+    /// OBS view: recording, streaming and scenes.
+    Obs = 13,
 }
 
 impl NotchView {
@@ -67,6 +69,7 @@ impl NotchView {
             10 => Some(Self::LocalSend),
             11 => Some(Self::Calendar),
             12 => Some(Self::Agents),
+            13 => Some(Self::Obs),
             _ => None,
         }
     }

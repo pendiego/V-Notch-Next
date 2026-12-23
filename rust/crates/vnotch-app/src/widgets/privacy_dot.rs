@@ -16,11 +16,11 @@ use crate::ticks::now_ticks;
 /// `PrivacyDotSize`.
 const DIAMETER: f32 = 7.0;
 const RIGHT_MARGIN: f32 = 27.0;
-/// The music pill keeps the dot this much farther from its right edge, in DIPs (`PrivacyDotCompactMusicRightMargin`).
+/// While a track shows, the dot's right margin moves in by this many DIPs (`PrivacyDotCompactMusicRightMargin`).
 pub const MUSIC_RIGHT_SHIFT: f32 = 7.0;
-/// Space between the dot and the temperature it keeps clear of, in DIPs.
+/// Space between the dot and the edge it keeps clear of, in DIPs.
 const GAP: f32 = 7.0;
-/// Gap between the pair of dots and the temperature, in DIPs.
+/// Gap between the pair of dots and the edge it keeps clear of, in DIPs.
 const PAIR_GAP: f32 = 9.0;
 /// Centre-to-centre distance of the microphone and camera dots, in DIPs.
 const PAIR_SPACING: f32 = 12.0;
@@ -53,8 +53,8 @@ pub fn color_for(state: &PrivacyIndicatorState) -> Option<[f64; 3]> {
     }
 }
 
-/// Width the dot (or the mic and camera pair) takes left of the weather, in DIPs: from the weather's left edge to the
-/// dot's far side, glow included; 0 when no dot shows. Rows that end with the weather keep this clear.
+/// Width the dot (or the mic and camera pair) takes left of the weather or the music bars, in DIPs: from that edge to
+/// the dot's far side, glow included; 0 when no dot shows.
 #[must_use]
 pub fn reserved_dip(state: &PrivacyIndicatorState) -> f32 {
     if state.microphone_in_use && state.camera_in_use && !state.screen_recording_active {
@@ -128,8 +128,8 @@ impl DotAnimation {
         motion.busy(now)
     }
 
-    /// Draws the dot in the collapsed notch `area` (window pixels) for `state`. `place` is the notch area and the left
-    /// edge of the weather, when the pill's row ends with one: the dot then sits just left of it instead of under it.
+    /// Draws the dot in the collapsed notch for `state`. `place` is the notch area (window pixels) and an optional left
+    /// edge (the weather, the pet pill's temperature or the music bars) that the dot stays left of.
     ///
     /// # Errors
     /// Returns the failing painter call.
@@ -171,8 +171,6 @@ fn glow(
     Ok(())
 }
 
-/// Centre of the dot in window pixels: vertically centred like the rest of the pill's content, at the right margin
-/// or, when `keep_left_of` names the weather's left edge, `gap` DIPs to its left.
 fn dot_center(scale: f32, area: RectF, keep_left_of: Option<f32>, gap: f32) -> (f32, f32) {
     let radius = DIAMETER / 2.0 * scale;
     let at_margin = area.right - RIGHT_MARGIN * scale - radius;

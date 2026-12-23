@@ -884,7 +884,7 @@ impl NotchPage for LocalSend {
         });
         bridge.on_refresh(|| hub().wake(true));
         bridge.on_open_settings(|| {
-            crate::app_settings::open_settings(crate::app_settings::SECTION_FILE_TRAY);
+            crate::app_settings::open_settings(crate::app_settings::SECTION_LOCALSEND);
         });
         bridge.on_primary(|| {
             // The button is "Turn on" while the setting is off, "Try again" otherwise.

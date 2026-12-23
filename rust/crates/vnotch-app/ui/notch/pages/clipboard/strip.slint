@@ -1,5 +1,5 @@
 import { Midnight } from "../../../theme/midnight.slint";
-import { MButton } from "../../../theme/components.slint";
+import { MButton, MCard } from "../../../theme/components.slint";
 // The Clipboard page's header, category chips and card strip (`src/widgets/clipboard_page/view.rs`), after the board's
 // `build_secondary` (`parts/camera_notes_clip.py`). Positions are DIPs from the notch's top-left.
 
@@ -107,9 +107,9 @@ export component Header inherits Rectangle {
         width: 200px;
         height: 28px;
         border-radius: Midnight.notch-control-radius;
-        background: Midnight.s2;
+        background: Midnight.well;
         border-width: Midnight.bw;
-        border-color: search.has-focus ? Midnight.accent : Midnight.accent.with-alpha(0);
+        border-color: search.has-focus ? Midnight.accent : Midnight.hair;
         animate border-color {
             duration: ClipboardBridge.dur(Midnight.dur-fast);
             easing: Midnight.ease-out;
@@ -379,7 +379,7 @@ component Preview inherits Rectangle {
     property <length> my: self.height / 2;
     clip: true;
     border-radius: Midnight.notch-control-radius;
-    background: Midnight.s2;
+    background: Midnight.well;
     // The body fades with the old blur of a sensitive card.
     Rectangle {
         opacity: root.card.fade;
@@ -511,7 +511,7 @@ component Preview inherits Rectangle {
 
 // One card tile (136x144): the preview tile, the name and the source, and the selection, pin, action and copied marks.
 // One `TouchArea` takes the press, the drag-out and the pin and more squares.
-component Card inherits Rectangle {
+component Card inherits MCard {
     in property <ClipCard> card;
     in property <int> index;
     // The place among the cards listed (for the entrance stagger) and whether the strip is in its own entrance.
@@ -548,10 +548,6 @@ component Card inherits Rectangle {
     }
     width: 136px;
     height: 144px;
-    border-radius: Midnight.notch-card-radius;
-    background: Midnight.notch-card;
-    border-width: Midnight.bw;
-    border-color: Midnight.notch-card-edge;
     // Press: the card shrinks to 0.95 in 120 ms and settles back in 180 ms (`AnimateCardPress`).
     transform-scale: ta.pressed && ta.has-hover && !ta.dragged && ta.target == 0 ? 0.95 : 1.0;
     animate transform-scale {

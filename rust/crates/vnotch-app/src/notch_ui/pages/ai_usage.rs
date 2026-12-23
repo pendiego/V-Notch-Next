@@ -21,7 +21,7 @@ use crate::settings_ui::live;
 use crate::slint_ui::generated::{AiPaneData, AiRowData, AiUsageBridge, FlowCell};
 use crate::widgets::ai_page::{self, PaneLayout, RowLayout};
 use crate::widgets::ai_stat_widget::view::Roll;
-use crate::widgets::notch_chrome::{EMPTY_ACTION_PAGE, NARROW, WIDE};
+use crate::widgets::notch_chrome::{EMPTY_TALL_PAGE, NARROW, WIDE};
 use crate::{app_settings, i18n, icon_data, local_time};
 
 /// How often the page re-reads the model: the reset texts and row fades change with the clock, and the feed publishes
@@ -398,7 +398,7 @@ fn geometry(pane: &PaneLayout, width: f32) -> Geo {
 
 fn page_height(panes: &[PaneLayout]) -> f64 {
     if panes.is_empty() {
-        return EMPTY_ACTION_PAGE;
+        return EMPTY_TALL_PAGE;
     }
     let count = panes.len();
     let tallest = panes

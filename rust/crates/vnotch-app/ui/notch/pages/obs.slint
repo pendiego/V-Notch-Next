@@ -1,0 +1,285 @@
+import { Midnight } from "../../theme/midnight.slint";
+import { MCard, MKey, MLamp, MEmpty } from "../../theme/components.slint";
+
+export struct ObsScene {
+    name: string,
+    current: bool,
+}
+
+export global ObsBridge {
+    in property <bool> connected;
+    in property <string> recording-title;
+    in property <string> recording-state;
+    in property <bool> recording-active;
+    in property <bool> can-pause;
+    in property <string> pause-icon;
+    in property <string> pause-label;
+    in property <string> streaming-title;
+    in property <string> streaming-state;
+    in property <bool> streaming-on;
+    in property <bool> streaming-warn;
+    in property <string> broadcast-icon;
+    in property <[ObsScene]> scenes;
+    in property <string> mark;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in property <string> empty-icon;
+    in property <string> empty-action;
+    in property <length> empty-height: 148px;
+    out property <int> rows: root.scenes.length == 0 ? 0
+        : root.mark != "" ? 2
+        : Math.floor((root.scenes.length + 2) / 3);
+    out property <length> page-height: !root.connected ? root.empty-height
+        : root.scenes.length == 0 ? Midnight.top + 84px + Midnight.pad
+        : Midnight.top + 84px + Midnight.sp-8 + root.rows * 38px + (root.rows - 1) * Midnight.sp-8
+            + (root.mark == "" ? 0px : 20px) + Midnight.pad;
+    callback record-clicked();
+    callback pause-clicked();
+    callback stream-clicked();
+    callback scene-clicked(int);
+    callback open-clicked();
+    callback wheel(float);
+}
+
+component Glyph inherits Path {
+    in property <string> d;
+    viewbox-width: 256;
+    viewbox-height: 256;
+    commands: d;
+}
+
+component SceneCell inherits MKey {
+    measure := Text {
+        visible: false;
+        text: root.label;
+        font-size: Midnight.notch-text;
+        font-weight: Midnight.bold;
+    }
+    property <length> dot-w: root.latched ? 14px : 0px;
+    property <length> name-w: min(measure.preferred-width, root.width - 2 * Midnight.sp-10 - root.dot-w);
+    property <length> group-x: (root.width - (root.name-w + root.dot-w)) / 2;
+    if root.latched: MLamp {
+        x: root.group-x;
+        y: (parent.height - self.height) / 2;
+        hue: root.tone == 2 ? Midnight.danger : Midnight.accent;
+    }
+    Text {
+        x: root.group-x + root.dot-w;
+        y: 0px;
+        width: root.name-w;
+        height: parent.height;
+        text: root.label;
+        font-size: Midnight.notch-text;
+        font-weight: root.latched ? Midnight.bold : Midnight.regular;
+        color: root.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component ObsPage {
+    property <length> rec-text-w: 330px - 86px - Midnight.sp-12 - (ObsBridge.can-pause ? 58px : 0px);
+    property <length> stream-text-w: 242px - 86px - Midnight.sp-12;
+    property <length> cell-w: (root.width - 2 * Midnight.pad - 2 * Midnight.sp-8) / 3;
+    property <length> grid-y: Midnight.top + 84px + Midnight.sp-8;
+    property <length> grid-h: ObsBridge.rows == 0 ? 0px : ObsBridge.rows * 38px + (ObsBridge.rows - 1) * Midnight.sp-8;
+
+    if ObsBridge.connected: Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: root.height * 3;
+        content-y: -root.height;
+        changed content-y => {
+            if self.content-y != -root.height {
+                ObsBridge.wheel(self.content-y > -root.height ? 1 : -1);
+                self.content-y = -root.height;
+            }
+        }
+    }
+
+    if ObsBridge.connected: MCard {
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: 330px;
+        height: 84px;
+        rec-key := MKey {
+            x: 12px;
+            y: 12px;
+            width: 58px;
+            height: 60px;
+            tone: 2;
+            level: ObsBridge.recording-active ? 2 : 0;
+            halo: ObsBridge.recording-active;
+            label: ObsBridge.recording-title + " — " + ObsBridge.recording-state;
+            clicked => {
+                ObsBridge.record-clicked();
+            }
+            if ObsBridge.recording-active: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 17px;
+                height: 17px;
+                border-radius: Midnight.r-2xs;
+                background: rec-key.ink;
+            }
+            if !ObsBridge.recording-active: Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 16px;
+                height: 16px;
+                border-radius: self.height / 2;
+                background: Midnight.danger;
+            }
+        }
+        Text {
+            x: 86px;
+            y: 12px;
+            width: root.rec-text-w;
+            height: 18px;
+            text: ObsBridge.recording-title;
+            font-size: Midnight.notch-meta;
+            color: Midnight.ink2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: 86px;
+            y: 28px;
+            width: root.rec-text-w;
+            height: 44px;
+            text: ObsBridge.recording-state;
+            font-size: ObsBridge.recording-active ? Midnight.hero : Midnight.readout;
+            font-weight: Midnight.semibold;
+            color: ObsBridge.recording-active ? Midnight.ink : Midnight.ink2;
+            vertical-alignment: top;
+            overflow: elide;
+        }
+        if ObsBridge.can-pause: pause-key := MKey {
+            x: 330px - Midnight.sp-12 - 46px;
+            y: 18px;
+            width: 46px;
+            height: 48px;
+            label: ObsBridge.pause-label;
+            clicked => {
+                ObsBridge.pause-clicked();
+            }
+            Glyph {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                d: ObsBridge.pause-icon;
+                fill: pause-key.ink;
+            }
+        }
+    }
+
+    if ObsBridge.connected: MCard {
+        x: Midnight.pad + 338px;
+        y: Midnight.top;
+        width: 242px;
+        height: 84px;
+        stream-key := MKey {
+            x: 12px;
+            y: 12px;
+            width: 58px;
+            height: 60px;
+            tone: 2;
+            level: ObsBridge.streaming-on ? 2 : 0;
+            halo: ObsBridge.streaming-on;
+            label: ObsBridge.streaming-title + " — " + ObsBridge.streaming-state;
+            clicked => {
+                ObsBridge.stream-clicked();
+            }
+            Glyph {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 26px;
+                height: 26px;
+                d: ObsBridge.broadcast-icon;
+                fill: ObsBridge.streaming-on ? stream-key.ink : Midnight.ink2;
+            }
+        }
+        Text {
+            x: 86px;
+            y: 12px;
+            width: root.stream-text-w;
+            height: 18px;
+            text: ObsBridge.streaming-title;
+            font-size: Midnight.notch-meta;
+            color: Midnight.ink2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if ObsBridge.streaming-warn: Text {
+            x: 86px;
+            y: 28px;
+            width: root.stream-text-w;
+            height: 44px;
+            text: ObsBridge.streaming-state;
+            font-size: Midnight.notch-text;
+            font-weight: Midnight.semibold;
+            color: Midnight.warn;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        if !ObsBridge.streaming-warn: Text {
+            x: 86px;
+            y: 28px;
+            width: root.stream-text-w;
+            height: 44px;
+            text: ObsBridge.streaming-state;
+            font-size: ObsBridge.streaming-on ? Midnight.hero : Midnight.readout;
+            font-weight: Midnight.semibold;
+            color: ObsBridge.streaming-on ? Midnight.ink : Midnight.ink2;
+            vertical-alignment: top;
+            overflow: elide;
+        }
+    }
+
+    for s[i] in ObsBridge.scenes: SceneCell {
+        visible: ObsBridge.connected;
+        x: Midnight.pad + Math.mod(i, 3) * (root.cell-w + Midnight.sp-8);
+        y: root.grid-y + Math.floor(i / 3) * (38px + Midnight.sp-8);
+        width: root.cell-w;
+        height: 38px;
+        label: s.name;
+        latched: s.current;
+        level: s.current ? 1 : 0;
+        tone: (ObsBridge.recording-active || ObsBridge.streaming-on) ? 2 : 1;
+        clicked => {
+            ObsBridge.scene-clicked(i);
+        }
+    }
+
+    if ObsBridge.connected && ObsBridge.mark != "": Text {
+        x: root.width - Midnight.pad - 100px;
+        y: root.grid-y + root.grid-h;
+        width: 100px;
+        height: 20px;
+        text: ObsBridge.mark;
+        font-size: Midnight.notch-meta;
+        font-weight: Midnight.regular;
+        color: Midnight.ink2;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    if !ObsBridge.connected: MEmpty {
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: root.width - 2 * Midnight.pad;
+        height: root.height - Midnight.top - Midnight.pad;
+        icon: ObsBridge.empty-icon;
+        title: ObsBridge.empty-title;
+        hint: ObsBridge.empty-hint;
+        action: ObsBridge.empty-action;
+        acted => {
+            ObsBridge.open-clicked();
+        }
+    }
+}

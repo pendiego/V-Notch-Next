@@ -1,4 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MCap, MCard } from "../../theme/components.slint";
 import { MediaSlots } from "media_slots.slint";
 // The Media page on Slint (`src/notch_ui/pages/media.rs`): the artwork backdrop, the cover and its halo, the title and
 // artist rows, the progress bar, the transport row, the volume row and the widget slot (calendar strip or clock face).
@@ -292,11 +293,19 @@ component Transport {
         }
         Rectangle {
             x: MediaBridge.disc.x;
+            y: MediaBridge.disc.y + Midnight.key-depth;
+            width: MediaBridge.disc.w;
+            height: MediaBridge.disc.h - Midnight.key-depth;
+            border-radius: self.width * 0.32;
+            background: MediaBridge.tint.darker(1.6);
+        }
+        Rectangle {
+            x: MediaBridge.disc.x;
             y: MediaBridge.disc.y;
             width: MediaBridge.disc.w;
-            height: MediaBridge.disc.h;
-            border-radius: self.width / 2;
-            background: MediaBridge.tint;
+            height: MediaBridge.disc.h - Midnight.key-depth;
+            border-radius: self.width * 0.32;
+            background: @linear-gradient(180deg, MediaBridge.tint.mix(Midnight.white, 0.86) 0%, MediaBridge.tint.darker(0.08) 100%);
         }
         if MediaBridge.pause.opacity > 0: Path {
             x: MediaBridge.pause.area.x;
@@ -438,13 +447,9 @@ component Volume {
         border-radius: self.height / 2;
         background: MediaBridge.tint;
     }
-    Rectangle {
+    MCap {
         x: root.bar-x + root.bar-w * root.level - self.width / 2;
         y: root.cy - self.height / 2;
-        width: Midnight.notch-knob;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: Midnight.white;
         opacity: root.active ? 1 : 0;
         transform-scale: root.active ? 1 : 0.5;
         animate opacity, transform-scale { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
@@ -484,12 +489,12 @@ component Volume {
         }
     }
     bar := TouchArea {
-        x: root.bar-x - Midnight.notch-knob / 2;
+        x: root.bar-x - Midnight.cap-w / 2;
         y: root.cy - self.height / 2;
-        width: root.bar-w + Midnight.notch-knob;
+        width: root.bar-w + Midnight.cap-w;
         height: Midnight.notch-tile;
         function ratio() -> float {
-            clamp((self.mouse-x - Midnight.notch-knob / 2) / root.bar-w, 0, 1)
+            clamp((self.mouse-x - Midnight.cap-w / 2) / root.bar-w, 0, 1)
         }
         pointer-event(event) => {
             if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
@@ -1019,15 +1024,11 @@ export component MediaPage {
         height: root.height;
         opacity: MediaBridge.slot-alpha;
         visible: MediaBridge.slot-alpha > 0.001;
-        if MediaBridge.card-on: Rectangle {
+        if MediaBridge.card-on: MCard {
             x: MediaBridge.slot-box.x;
             y: MediaBridge.slot-box.y;
             width: MediaBridge.slot-box.w;
             height: MediaBridge.slot-box.h;
-            border-radius: Midnight.notch-card-radius;
-            background: Midnight.notch-card;
-            border-width: Midnight.bw;
-            border-color: Midnight.notch-card-edge;
         }
         if MediaBridge.month-on: Rectangle {
             x: MediaBridge.slot-box.x + (MediaBridge.slot-box.w - self.width) / 2;

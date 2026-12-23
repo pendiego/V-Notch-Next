@@ -1,6 +1,6 @@
-//! `vnotch.exe --snapshot-window settings [--page <id>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] <png>`:
+//! `vnotch.exe --snapshot-window settings [--page <id>] [--section <n>] [--search <text>] [--scroll <dip>] [--scale <n>] [--confirm] <png>`:
 //! renders one page offscreen with Slint's software renderer, to a PNG. The window is never shown.
-//! `--confirm` opens the page's first button confirmation over it.
+//! `--section` opens the page's group `n` (0-based). `--confirm` opens the page's first button confirmation over it.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,7 +13,7 @@ use super::super::pages::PAGES;
 use super::super::schema::{Button, Control};
 use super::super::search::Entry;
 use super::super::textbuf::TextBuf;
-use super::super::ui::{Pending, Then, Ui};
+use super::super::ui::{Pending, Target, Then, Ui};
 use super::session::{Mirror, WINDOW_SIZE, logo, sync};
 use crate::i18n;
 use crate::slint_ui::generated::SettingsWindow;
@@ -25,6 +25,7 @@ const DEFAULT_SCALE: f32 = 2.0;
 /// The parsed `--snapshot-window settings` arguments.
 struct Args {
     page: String,
+    section: Option<usize>,
     search: Option<String>,
     scroll: f32,
     scale: f32,
@@ -36,6 +37,7 @@ struct Args {
 fn parse(args: &[String]) -> Option<Args> {
     let mut out = Args {
         page: DEFAULT_PAGE.to_owned(),
+        section: None,
         search: None,
         scroll: 0.0,
         scale: DEFAULT_SCALE,
@@ -48,6 +50,7 @@ fn parse(args: &[String]) -> Option<Args> {
         match arg.as_str() {
             "settings" => {}
             "--page" => out.page.clone_from(it.next()?),
+            "--section" => out.section = Some(it.next()?.parse().ok()?),
             "--search" => out.search = Some(it.next()?.clone()),
             "--confirm" => out.confirm = true,
             "--scroll" => {
@@ -84,6 +87,12 @@ pub fn run(args: &[String]) -> ExitCode {
     let settings = (*live::current()).clone();
     i18n::init(&settings.language);
     let mut ui = Ui::new(page, settings, null_mut());
+    if let Some(n) = opts.section {
+        let Some(row) = ui.sections().get(n).map(|s| s.heading) else {
+            return ExitCode::from(2);
+        };
+        ui.activate(Target::Section(Entry { page, row }));
+    }
     if let Some(query) = &opts.search {
         ui.query = TextBuf::new(query);
         ui.research();
@@ -160,6 +169,13 @@ mod tests {
             .map(str::to_owned)
             .to_vec();
         assert!(parse(&bad).is_none());
+    }
+
+    #[test]
+    fn parses_section() {
+        let args = |n: &str| ["settings", "--section", n, "out.png"].map(str::to_owned).to_vec();
+        assert_eq!(parse(&args("2")).expect("valid").section, Some(2));
+        assert!(parse(&args("two")).is_none());
     }
 
     #[test]

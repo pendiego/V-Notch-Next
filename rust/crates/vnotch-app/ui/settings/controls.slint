@@ -76,7 +76,7 @@ export component SliderCtl inherits Rectangle {
     opacity: data.enabled ? 1 : Theme.disabled-opacity;
 
     function fraction-at(x: length) -> float {
-        return max(0, min(1, (x - 7px) / max(1px, root.width - 14px)));
+        return max(0, min(1, (x - Midnight.cap-w / 2) / max(1px, root.width - Midnight.cap-w)));
     }
 
     MSlider {
@@ -86,11 +86,11 @@ export component SliderCtl inherits Rectangle {
     }
 
     Rectangle {
-        y: (root.height - 14px) / 2 - 1px;
-        x: root.shown * (root.width - 14px) - 1px;
-        width: 16px;
-        height: 16px;
-        border-radius: self.height / 2;
+        y: (root.height - Midnight.cap-h) / 2 - 1px;
+        x: root.shown * (root.width - Midnight.cap-w) - 1px;
+        width: Midnight.cap-w + 2px;
+        height: Midnight.cap-h + 2px;
+        border-radius: Midnight.r-xs;
         border-width: fs.has-focus ? Midnight.bw : 0px;
         border-color: Theme.accent;
     }
@@ -721,8 +721,9 @@ export component ThemeGrid inherits Rectangle {
     property <int> rows: ceil(count / cols);
     property <length> gap: Midnight.sp-10;
     property <length> cell-w: (root.width - (cols - 1) * root.gap) / cols;
-    property <bool> big: cols <= Theme.theme-big-cols;
-    property <length> prev-h: big ? cell-w * Theme.theme-big-ratio : Theme.theme-preview-h;
+    property <bool> big: count <= Theme.theme-big-cols;
+    property <length> full-row-cell-w: (root.width - (Theme.theme-cols - 1) * root.gap) / Theme.theme-cols;
+    property <length> prev-h: big ? full-row-cell-w * Theme.theme-big-ratio : Theme.theme-preview-h;
     property <length> name-h: big ? Theme.theme-big-name-h : Theme.theme-name-h;
     property <length> pitch: prev-h + Midnight.sp-6 + name-h + Midnight.sp-12;
 

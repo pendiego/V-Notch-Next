@@ -23,6 +23,13 @@ use windows_sys::Win32::System::Registry::{
 use crate::wide::wide;
 
 #[cfg(not(windows))]
+/// Steam's library folders; none are read on this platform.
+#[must_use]
+pub(crate) fn libraries() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
 /// Steam is not read on this platform yet.
 pub fn poll() -> Option<Chip> {
     None
@@ -39,15 +46,28 @@ pub fn reset() {
     }
 }
 
+/// Steam's install folder and every library in `libraryfolders.vdf`; empty when Steam is not installed.
 #[cfg(windows)]
-/// The first Steam app that is downloading, as a chip, or `None` when Steam is not installed or nothing downloads.
 #[must_use]
-pub fn poll() -> Option<Chip> {
-    let root = steam_root()?;
+pub(crate) fn libraries() -> Vec<PathBuf> {
+    let Some(root) = steam_root() else {
+        return Vec::new();
+    };
     let vdf =
         fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
     let mut libraries = vec![root];
     libraries.extend(steam::library_paths(&vdf).into_iter().map(PathBuf::from));
+    libraries
+}
+
+#[cfg(windows)]
+/// The first Steam app that is downloading, as a chip, or `None` when Steam is not installed or nothing downloads.
+#[must_use]
+pub fn poll() -> Option<Chip> {
+    let libraries = libraries();
+    if libraries.is_empty() {
+        return None;
+    }
     let writes = steam_writes();
     let chip = libraries
         .iter()
@@ -202,7 +222,7 @@ fn is_manifest(name: &str) -> bool {
 
 #[cfg(windows)]
 /// Reads a `REG_SZ` value, or `None` when the key or value is missing.
-fn read_registry_string(hive: HKEY, subkey: &str, value: &str) -> Option<String> {
+pub(crate) fn read_registry_string(hive: HKEY, subkey: &str, value: &str) -> Option<String> {
     let key = wide(subkey);
     let name = wide(value);
     let mut bytes: u32 = 0;

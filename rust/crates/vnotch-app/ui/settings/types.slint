@@ -1,7 +1,7 @@
 // Slint mirrors of the settings view model. Field and variant names match the Rust side.
 
 export enum RowKind {
-    section,
+    link,
     note,
     warning,
     toggle,
@@ -87,7 +87,6 @@ export struct RowData {
     previews: [ThemePreview],
 }
 
-// Where a block sits in a run of consecutive rows. `free` is not a control row (heading, note, warning).
 export enum Seat {
     free,
     lone,
@@ -99,8 +98,6 @@ export enum Seat {
 export struct BlockData {
     seat: Seat,
     row: RowData,
-    section: int,
-    first: bool,
 }
 
 export struct NavData {
@@ -119,6 +116,8 @@ export enum TargetKind {
     confirm-yes,
     confirm-no,
     row,
+    section,
+    back,
     quit,
 }
 

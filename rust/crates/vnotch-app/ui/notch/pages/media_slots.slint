@@ -1,4 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MMeter } from "../../theme/components.slint";
 import { AiStatView, StatData } from "ai_stat.slint";
 
 // The Media page's widget slot when it shows the system monitor, the AI usage stat or the weather
@@ -63,18 +64,13 @@ component SysmonBlock inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    Rectangle {
+    MMeter {
+        x: 0px;
         y: 21px;
+        width: parent.width;
         height: Midnight.notch-track;
-        border-radius: self.height / 2;
-        background: Midnight.track;
-        Rectangle {
-            x: 0;
-            width: max(self.height, parent.width * clamp(root.fill, 0, 1));
-            visible: root.fill > 0;
-            border-radius: self.height / 2;
-            background: Midnight.ink2;
-        }
+        value: root.fill;
+        fill: Midnight.ink2;
     }
 }
 

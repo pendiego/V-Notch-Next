@@ -380,16 +380,6 @@ mod tests {
 
     use super::*;
 
-    fn behavior_entry(label: &str) -> Entry {
-        let page = PAGES.iter().position(|p| p.id == "behavior").unwrap();
-        let row = PAGES[page]
-            .rows
-            .iter()
-            .position(|r| r.label == label)
-            .unwrap();
-        Entry { page, row }
-    }
-
     fn any_entry(label: &str) -> Entry {
         for (page, p) in PAGES.iter().enumerate() {
             if let Some(row) = p.rows.iter().position(|r| r.label == label) {
@@ -400,7 +390,7 @@ mod tests {
     }
 
     fn type_shortcut(label: &str, vk: u32) -> (Ui, Entry) {
-        let entry = behavior_entry(label);
+        let entry = any_entry(label);
         let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
         ui.focus = Focus::Field(entry);
         ui.field = TextBuf::default();
@@ -416,7 +406,7 @@ mod tests {
 
     #[test]
     fn plain_text_ending_in_an_ellipsis_is_saved() {
-        let entry = behavior_entry("settings.searchUrl");
+        let entry = any_entry("settings.searchUrl");
         let mut ui = Ui::new(entry.page, NotchSettings::default(), std::ptr::null_mut());
         ui.focus = Focus::Field(entry);
         ui.field = TextBuf::new("https://example.com/?q=%s…");
@@ -437,7 +427,7 @@ mod tests {
 
     #[test]
     fn a_switched_off_spotlight_does_not_hold_its_shortcut() {
-        let entry = behavior_entry("settings.capture.areaHotkey");
+        let entry = any_entry("settings.capture.areaHotkey");
         let key = Key {
             vk: 0x4B,
             mods: Mods {

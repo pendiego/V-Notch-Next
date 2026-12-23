@@ -57,7 +57,7 @@ Requires Windows 10 or later (x64). Settings and user data are stored under your
 ## Features
 
 The notch collapses into a small pill at the top of the display and expands into pages when you click it (or on hover, with **Expand on hover** on). In
-**Settings -> Appearance**, you can choose which pages appear and drag to reorder them; any page can be hidden as
+**Settings -> Expanded notch -> Notch tabs**, you can choose which pages appear and drag to reorder them; any page can be hidden as
 long as at least one remains enabled.
 
 ### Expanded pages
@@ -74,6 +74,7 @@ long as at least one remains enabled.
 | **Calendar** | Upcoming events from configured iCal feeds (tab off by default). |
 | **LocalSend** | Send the clipboard or files to phones and PCs on your local network running [LocalSend](https://localsend.org), and receive their files and text in the notch (each offer is asked first; optional PIN). |
 | **AI Subscriptions** | Remaining allowance and reset times for your Codex, Claude Code, Antigravity, OpenCode Go, and GitHub Copilot plans (off by default). |
+| **OBS** | Record, stream and switch scenes in OBS Studio through its local WebSocket server (off by default). |
 | **Agents** | Shows which coding-agent CLIs are running (Claude Code, Codex, Antigravity, Oh My Pi), what their sessions are doing, on which project, and which one is active (off by default). |
 
 ### Beyond the pages
@@ -84,12 +85,12 @@ long as at least one remains enabled.
 - **Spotlight search (`Alt+Space`):** expands out of the notch with `Ctrl+1..9` quick selection, inline completion, pinned apps, quick actions (open, run as administrator, show in folder, copy path), and an agent card to answer Claude Code and Codex permission requests directly from the notch.
 - **Screen capture:** configurable global hotkeys for area screenshots, full-monitor screenshots, OCR text recognition, a screen colour picker, and QR code scanning.
 - **Voice typing:** press a shortcut, speak, and the transcribed text is typed into the focused window. Runs locally using OpenVINO on an Intel NPU (from `storage.openvinotoolkit.org`), `whisper.cpp` with Vulkan GPU acceleration via `Whisper.net.Runtime.Vulkan` (from `api.nuget.org` on Vulkan 1.2+ GPUs), or topology-tuned `whisper.cpp` on CPU (from GitHub), with models from Hugging Face (Tiny to Large v3 Turbo, 30 to 570 MB) installed from Settings only after you confirm. You can also use your own Whisper ggml `.bin` model file, set a single-key shortcut such as Right Ctrl, and choose whether the transcript goes to the active window, the clipboard, or both, with a Copy button on the notch. Settings also let you pick the microphone, adjust input gain, and test its level. Downloaded models keep working across in-app updates, and the uninstaller keeps them by default.
-- **Settings window:** includes backup and transfer, accent colour customization, and per-feature privacy switches.
+- **Settings window:** 15 pages that show one group at a time, with search, backup and transfer, accent colour customization, and per-feature privacy switches.
 - **17 languages:** Arabic, Chinese, Dutch, English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish, and Vietnamese.
 
 ### AI usage monitoring
 
-Turn on **Settings -> AI Subscriptions -> Track subscription limits** (off by default) to view the limits of your Codex,
+Turn on **Settings -> AI Subscriptions -> Accounts -> Track subscription limits** (off by default) to view the limits of your Codex,
 Claude Code, Antigravity, OpenCode Go, and GitHub Copilot subscriptions in the expanded notch. It only reads usage limits; it never sends prompts or
 opens a Claude Code session.
 

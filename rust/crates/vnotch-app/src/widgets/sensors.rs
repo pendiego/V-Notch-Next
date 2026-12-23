@@ -320,7 +320,7 @@ impl Sensors {
         }
     }
 
-    /// Draws the privacy dot in the collapsed notch `area`; `keep_left_of` is the temperature's left edge, if shown.
+    /// Draws the privacy dot in the collapsed notch `area`, left of `keep_left_of` if given.
     ///
     /// # Errors
     /// Returns the failing painter call.

@@ -1,8 +1,7 @@
 //! The AI Subscriptions settings page: C# `PanelAiUsage` (`SettingsWindow.xaml`) with
 //! `SettingsWindow.AiUsage.cs` and `SettingsWindow.AiSubscriptions.cs`.
 //!
-//! The rows follow the panel: monitoring and its refresh, the Codex and Claude Code accounts with
-//! their status lines, the appearance studio, then the connection options. Disk reads and the Codex
+//! Disk reads and the Codex
 //! executable lookup run on a worker and are read back from a cache, so painting never waits on them.
 //! The monitor belongs to the notch side and is reached through [`AiUsageSource`]. The live preview
 //! cards (`AiUsageNotchView`, `AiUsageStatWidget`) are not part of this page.
@@ -674,8 +673,8 @@ const fn action(button: Button) -> Row {
     Row::button("", button).hint(Hint::None)
 }
 
-/// The AI Subscriptions page rows, in C# `PanelAiUsage` order.
 pub const ROWS: &[Row] = &[
+    Row::section("aiUsage.connections"),
     Row::toggle_with(
         "aiUsage.enable",
         |s| &mut s.enable_ai_usage_monitoring,
@@ -690,7 +689,6 @@ pub const ROWS: &[Row] = &[
     .shown(monitoring)
     .when(can_refresh)
     .child(),
-    Row::section("aiUsage.connections"),
     Row::toggle("Codex", |s| &mut s.track_codex_usage)
         .hint(Hint::Dynamic(codex_hint))
         .when(monitoring)
@@ -715,16 +713,14 @@ pub const ROWS: &[Row] = &[
         .shown(claude_disconnected)
         .child(),
     Row::status("", bridge_feedback).child(),
-    Row::section("agents.section"),
-    Row::note("agents.hint"),
-    Row::toggle("agents.status", |s| &mut s.agents_status),
-    Row::toggle("agents.ask", |s| &mut s.agents_ask),
-    action(Button::new("agents.install", install_agent_hooks)),
-    action(Button::new("agents.remove", remove_agent_hooks)),
-    Row::section("aiUsage.customize"),
-    Row::note("aiUsage.customizeHint"),
+    Row::section("aiUsage.visibleDetails"),
     Row::toggle("aiUsage.showCodex", |s| &mut s.ai_usage_show_codex),
     Row::toggle("aiUsage.showClaude", |s| &mut s.ai_usage_show_claude),
+    Row::toggle("aiUsage.showWeekly", |s| &mut s.ai_usage_show_weekly),
+    Row::toggle("aiUsage.showResets", |s| &mut s.ai_usage_show_resets),
+    Row::toggle("aiUsage.showPlan", |s| &mut s.ai_usage_show_plan),
+    Row::toggle("aiUsage.showLogos", |s| &mut s.ai_usage_show_logos),
+    Row::section("aiUsage.customize"),
     Row::radio(
         "aiUsage.order",
         |s| &mut s.ai_usage_claude_first,
@@ -751,31 +747,6 @@ pub const ROWS: &[Row] = &[
     )
     .when(antigravity_tracked)
     .child(),
-    Row::section("aiUsage.pillSection"),
-    Row::toggle("aiUsage.pillRings", |s| &mut s.pill_show_ai)
-        .hint(Hint::Key("aiUsage.pillHint"))
-        .when(monitoring)
-        .why_off("aiUsage.why.monitoring"),
-    Row::radio(
-        "aiUsage.pillWindow",
-        |s| &mut s.pill_ai_weekly,
-        "aiUsage.pillSession",
-        "aiUsage.pillWeekly",
-    )
-    .when(pill_rings_on)
-    .child(),
-    Row::toggle("aiUsage.pillPercent", |s| &mut s.pill_ai_percent)
-        .when(pill_rings_on)
-        .child(),
-    Row::toggle("aiUsage.pillOverMusic", |s| &mut s.pill_ai_over_music)
-        .when(pill_rings_on)
-        .child(),
-    Row::section("aiUsage.visibleDetails"),
-    Row::toggle("aiUsage.showWeekly", |s| &mut s.ai_usage_show_weekly),
-    Row::toggle("aiUsage.showResets", |s| &mut s.ai_usage_show_resets),
-    Row::toggle("aiUsage.showPlan", |s| &mut s.ai_usage_show_plan),
-    Row::toggle("aiUsage.showLogos", |s| &mut s.ai_usage_show_logos),
-    Row::section("aiUsage.colorsAndBars"),
     Row::radio(
         "aiUsage.palette",
         |s| &mut s.ai_usage_status_colors,
@@ -795,18 +766,38 @@ pub const ROWS: &[Row] = &[
         Range::new(3.0, 10.0, 1.0, " px"),
     ),
     action(Button::new("aiUsage.resetAppearance", reset_appearance)),
-    Row::section("Codex"),
-    action(Button::new("aiUsage.browse", browse_codex)).child(),
-    action(Button::new("aiUsage.autoDetect", detect_codex).caption_fn(codex_auto_caption))
+    Row::section("aiUsage.pillSection"),
+    Row::toggle("aiUsage.pillRings", |s| &mut s.pill_show_ai)
+        .hint(Hint::Key("aiUsage.pillHint"))
+        .when(monitoring)
+        .why_off("aiUsage.why.monitoring"),
+    Row::radio(
+        "aiUsage.pillWindow",
+        |s| &mut s.pill_ai_weekly,
+        "aiUsage.pillSession",
+        "aiUsage.pillWeekly",
+    )
+    .when(pill_rings_on)
+    .child(),
+    Row::toggle("aiUsage.pillPercent", |s| &mut s.pill_ai_percent)
+        .when(pill_rings_on)
         .child(),
-    action(Button::new("aiUsage.manage", open_codex_manage).caption_fn(codex_manage_caption))
+    Row::toggle("aiUsage.pillOverMusic", |s| &mut s.pill_ai_over_music)
+        .when(pill_rings_on)
         .child(),
-    Row::section("Claude"),
-    action(Button::new("aiUsage.remove", disconnect_claude))
-        .when(claude_connected)
-        .child(),
-    action(Button::new("aiUsage.manage", open_claude_manage).caption_fn(claude_manage_caption))
-        .child(),
+    Row::section("agents.section"),
+    Row::note("agents.hint"),
+    Row::toggle("agents.status", |s| &mut s.agents_status),
+    Row::toggle("agents.ask", |s| &mut s.agents_ask),
+    action(Button::new("agents.install", install_agent_hooks)),
+    action(Button::new("agents.remove", remove_agent_hooks)),
+    Row::section("aiUsage.setupCodex"),
+    action(Button::new("aiUsage.browse", browse_codex)),
+    action(Button::new("aiUsage.autoDetect", detect_codex).caption_fn(codex_auto_caption)),
+    action(Button::new("aiUsage.manage", open_codex_manage).caption_fn(codex_manage_caption)),
+    Row::section("aiUsage.setupClaude"),
+    action(Button::new("aiUsage.remove", disconnect_claude)).shown(claude_connected),
+    action(Button::new("aiUsage.manage", open_claude_manage).caption_fn(claude_manage_caption)),
     action(Button::new("aiUsage.guide", open_guide)),
 ];
 

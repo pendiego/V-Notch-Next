@@ -1,5 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
-import { MEmpty } from "../../theme/components.slint";
+import { MEmpty, MKey } from "../../theme/components.slint";
 // The Calendar page (`src/notch_ui/pages/calendar.rs`): events of the coming days from the iCal feeds, grouped under
 // day headers, the wheel turning the page. Rust computes the rows, their heights and y; this file only draws them.
 
@@ -201,14 +201,13 @@ component Event {
     }
 }
 
-component JoinButton inherits Rectangle {
+component JoinButton inherits MKey {
     in property <int> index;
     width: 48px;
-    height: 22px;
-    border-radius: Midnight.r-md;
-    background: area.pressed ? Midnight.s1 : area.has-hover ? Midnight.s3 : Midnight.s2;
-    area := TouchArea {
-        clicked => { CalendarBridge.join-clicked(root.index); }
+    height: 24px;
+    label: CalendarBridge.join-label;
+    clicked => {
+        CalendarBridge.join-clicked(root.index);
     }
     Text {
         width: 100%;
@@ -216,7 +215,7 @@ component JoinButton inherits Rectangle {
         text: CalendarBridge.join-label;
         font-size: Midnight.caption;
         font-weight: Midnight.bold;
-        color: Midnight.accent-ink;
+        color: root.ink;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -404,9 +403,9 @@ export component CalendarPage {
         x: pane-x;
         y: 44px;
         width: pane-w;
-        height: 150px;
+        height: 84px;
         icon: CalendarBridge.message-icon;
-        text: CalendarBridge.message;
+        title: CalendarBridge.message;
     }
     if CalendarBridge.can-go-today: Rectangle {
         x: Midnight.pad;

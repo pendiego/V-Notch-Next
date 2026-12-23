@@ -1,4 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MCard, MKey, MKeyFace, MLamp } from "../../theme/components.slint";
 // The LocalSend page (`src/notch_ui/pages/localsend.rs`): the devices heard on the network and what can be sent to the
 // selected one. Rust decides the state and every text; this file only draws them.
 // state: 0 off, 1 searching, 2 problem (no network / port busy), 3 ready.
@@ -183,56 +184,71 @@ component Mark inherits Path {
     stroke-width: 0px;
 }
 
-// A raised surface: the theme's card triple.
-component Raised inherits Rectangle {
-    in property <bool> hot;
+component Raised inherits MCard {
     border-radius: Ls.r-card;
-    background: root.hot ? (Midnight.card-outline ? Midnight.hair : Midnight.s2) : Midnight.notch-card;
-    border-width: Midnight.bw;
-    border-color: Midnight.notch-card-edge;
     @children
 }
 
-// 0 primary (accent, lit rim), 1 secondary (raised), 2 ghost (edge only).
 component LsButton inherits Rectangle {
     in property <string> label;
     in property <int> kind: 1;
     in property <bool> enabled: true;
     callback clicked();
 
-    private property <bool> hot: ta.has-hover && root.enabled;
-    private property <bool> down: ta.pressed && root.enabled;
-    private property <bool> live-primary: root.kind == 0 && root.enabled;
-
-    border-radius: Ls.r-control;
     // Sized to its label so a long translation is not elided; in a layout it keeps that width instead of stretching.
-    preferred-width: label-text.preferred-width + 2 * 14px;
+    preferred-width: measure.preferred-width + 2 * 14px;
     horizontal-stretch: 0;
-    border-width: Midnight.bw;
-    border-color: root.live-primary ? Midnight.accent.mix(Midnight.white, 0.55) : Midnight.hair-strong;
-    background: root.live-primary ? (root.down ? Midnight.accent.darker(0.12) : root.hot ? Midnight.accent.brighter(0.08) : Midnight.accent)
-        : root.kind == 2 ? (root.hot ? Midnight.s2 : transparent)
-        : (root.down ? Midnight.s1 : root.hot ? Midnight.s3 : Midnight.s2);
-    drop-shadow-color: root.live-primary ? Midnight.accent.transparentize(0.75) : Midnight.scrim;
-    drop-shadow-blur: root.live-primary ? 6px : 2px;
-    drop-shadow-offset-y: root.live-primary ? 2px : 1px;
-    // The lit top edge of the primary.
-    if root.live-primary: Rectangle {
-        x: root.border-radius;
-        y: 1px;
-        width: root.width - 2 * root.border-radius;
-        height: 1px;
-        background: Midnight.white-30;
-    }
-    label-text := Text {
+    measure := Text {
+        visible: false;
         text: root.label;
-        color: root.live-primary ? Midnight.on-accent : root.enabled ? Midnight.ink : Midnight.ink3;
         font-size: Ls.body;
-        font-weight: root.live-primary ? Ls.semibold : Ls.medium;
-        letter-spacing: -0.1px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+        font-weight: root.kind == 0 ? Ls.semibold : Ls.medium;
+    }
+    if root.kind == 2: Rectangle {
+        border-radius: Ls.r-control;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair-strong;
+        background: ta.has-hover && root.enabled ? Midnight.s2 : transparent;
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.label;
+            color: root.enabled ? Midnight.ink : Midnight.ink3;
+            font-size: Ls.body;
+            font-weight: Ls.medium;
+            letter-spacing: -0.1px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if root.kind != 2: face := MKeyFace {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        radius: Ls.r-control;
+        tone: 1;
+        level: root.kind == 0 ? 2 : 0;
+        enabled: root.enabled;
+        hot: ta.has-hover && root.enabled;
+        down: ta.pressed && root.enabled;
+        focused: fs.has-focus;
+        Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            text: root.label;
+            color: face.ink;
+            font-size: Ls.body;
+            font-weight: root.kind == 0 ? Ls.semibold : Ls.medium;
+            letter-spacing: -0.1px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     fs := FocusScope {
         enabled: root.enabled;
@@ -252,22 +268,27 @@ component LsButton inherits Rectangle {
     }
 }
 
-// A square icon button (no label): a stroked mark, a hairline edge, focusable like the others.
 component LsIconButton inherits Rectangle {
     in property <string> mark;
     callback clicked();
 
-    border-radius: Ls.r-control;
-    border-width: Midnight.bw;
-    border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
-    background: ta.pressed ? Midnight.s1 : ta.has-hover ? Midnight.s3 : transparent;
-    Mark {
-        x: (parent.width - 10px) / 2;
-        y: (parent.height - 10px) / 2;
-        width: 10px;
-        height: 10px;
-        d: root.mark;
-        stroke: ta.has-hover || fs.has-focus ? Midnight.ink : Midnight.ink2;
+    key := MKeyFace {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        radius: Ls.r-control;
+        hot: ta.has-hover;
+        down: ta.pressed;
+        focused: fs.has-focus;
+        Mark {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            d: root.mark;
+            stroke: key.ink;
+        }
     }
     fs := FocusScope {
         key-pressed(e) => {
@@ -285,35 +306,21 @@ component LsIconButton inherits Rectangle {
     }
 }
 
-// A status dot, optionally with a soft halo.
-component Dot inherits Rectangle {
-    in property <color> hue;
+component Dot inherits MLamp {
     width: 7px;
     height: 7px;
-    border-radius: self.width / 2;
-    background: root.hue;
-    Rectangle {
-        x: -3px;
-        y: -3px;
-        width: 13px;
-        height: 13px;
-        border-radius: self.width / 2;
-        background: root.hue.transparentize(0.8);
-    }
 }
 
-component Tile inherits Raised {
+component Tile inherits MKey {
     in property <LsDevice> data;
     in property <bool> dragging;
-    callback clicked();
 
-    hot: ta.has-hover;
-    border-color: root.data.selected ? Midnight.accent : Midnight.notch-card-edge;
-    border-width: root.data.selected ? Midnight.bw-strong : Midnight.bw;
+    label: root.data.alias;
+    tone: 1;
+    level: root.data.selected ? 1 : 0;
+    halo: root.dragging && root.data.selected;
     opacity: root.dragging && !root.data.selected ? 0.55 : 1;
-    drop-shadow-color: root.dragging && root.data.selected ? Midnight.accent.transparentize(0.55) : transparent;
-    drop-shadow-blur: root.dragging && root.data.selected ? 14px : 0px;
-    animate opacity, drop-shadow-color, drop-shadow-blur { duration: Midnight.dur-base; easing: Midnight.ease-out; }
+    animate opacity { duration: Midnight.dur-base; easing: Midnight.ease-out; }
 
     // The device's avatar: a round well tinted with the accent.
     Rectangle {
@@ -376,11 +383,6 @@ component Tile inherits Raised {
         overflow: elide;
         vertical-alignment: top;
     }
-    ta := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
 }
 
 global LsIcons {
@@ -402,7 +404,7 @@ component PinField inherits Rectangle {
     callback armed();
 
     border-radius: Ls.r-control;
-    background: Midnight.s2;
+    background: Midnight.well;
     border-width: Midnight.bw;
     border-color: input.has-focus ? Midnight.accent : Midnight.hair-strong;
     if input.text == "": Text {
@@ -458,7 +460,8 @@ component PinField inherits Rectangle {
 // A send the device wants a PIN for: what it asks, the field and Send / Cancel.
 component PinCard inherits Raised {
     border-radius: Midnight.r-sm;
-    border-color: LocalSendBridge.pin-error != "" ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
+    edge: LocalSendBridge.pin-error != "" ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
+    edged: Midnight.card-outline || LocalSendBridge.pin-error != "";
     Dot {
         x: 14px;
         y: 15.5px;
@@ -533,7 +536,8 @@ component PinCard inherits Raised {
 component IncomingCard inherits Raised {
     private property <int> kind: LocalSendBridge.in-kind;
     private property <length> text-w: root.width - 50px - 12px;
-    border-color: self.kind == 3 ? Midnight.ok.transparentize(0.55) : self.kind == 4 ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
+    edge: self.kind == 3 ? Midnight.ok.transparentize(0.55) : self.kind == 4 ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
+    edged: Midnight.card-outline || self.kind == 3 || self.kind == 4;
 
     Rectangle {
         x: 12px;
@@ -1241,7 +1245,8 @@ export component LocalSendPage {
         width: root.inner;
         height: root.action-h;
         border-radius: Midnight.r-sm;
-        border-color: self.tone == 1 ? Midnight.ok.transparentize(0.55) : self.tone == 2 ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
+        edge: self.tone == 1 ? Midnight.ok.transparentize(0.55) : self.tone == 2 ? Midnight.danger.transparentize(0.5) : Midnight.notch-card-edge;
+        edged: Midnight.card-outline || self.tone == 1 || self.tone == 2;
 
         if card.tone == 0: Dot {
             x: 14px;

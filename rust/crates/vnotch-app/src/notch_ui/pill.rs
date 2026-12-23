@@ -607,18 +607,12 @@ impl PillModel {
                 Takeover::Download(_) => Ok(0.0),
             };
         }
-        let privacy = self.sensors.privacy_state();
         if self.compact_shown.get() {
             let weather = self.weather();
-            let (left, mut right) = music_pill::reach();
-            if let Some(state) = privacy.as_ref() {
-                let dot = privacy_dot::edge_reach_dip(state);
-                if dot > 0.0 {
-                    right = right.max(dot + privacy_dot::MUSIC_RIGHT_SHIFT);
-                }
-            }
+            let (left, bars) = music_pill::reach();
+            let dot = self.privacy_dot_dip();
             let clock = music_pill::clock_row_width(cx, &weather)?;
-            return Ok(hug_width(clock, left, right));
+            return Ok(hug_width(clock, left, bars + dot));
         }
         if content == PillContent::Pet {
             return pill_pet::width(cx, self.weather_on());
@@ -635,6 +629,7 @@ impl PillModel {
         if shelf > 0 {
             left = left.max(crate::pill_status::shelf_reach(cx, shelf, chip > 0.0)?);
         }
+        let privacy = self.sensors.privacy_state();
         let right = privacy.as_ref().map_or(0.0, privacy_dot::edge_reach_dip);
         Ok(hug_width(centre, left, right))
     }
@@ -844,12 +839,15 @@ impl PillModel {
         if self.content() == PillContent::Garland {
             pill_garland::draw(cx, area, now)?;
         }
-        let weather_left = if pet_weather {
+        let keep_left_of = if self.compact_shown.get() {
+            let (_, bars) = music_pill::reach();
+            Some(area.right - bars * cx.scale())
+        } else if pet_weather {
             pill_pet::temp_left(cx, area, self.sensors.pill_forecast().as_ref())?
         } else {
             None
         };
-        self.privacy_dot(scene, weather_left)?;
+        self.privacy_dot(scene, keep_left_of)?;
         let charge = self.charge_row();
         *thumb = self.compact(scene)?;
         if pet {
@@ -994,8 +992,7 @@ impl PillModel {
             .map_or(0.0, privacy_dot::reserved_dip)
     }
 
-    /// The privacy dot, faded by the greeting; left of the weather at `weather_left`.
-    fn privacy_dot(&self, scene: &Scene<'_>, weather_left: Option<f32>) -> Result<()> {
+    fn privacy_dot(&self, scene: &Scene<'_>, keep_left_of: Option<f32>) -> Result<()> {
         let alpha = scene.input.privacy_alpha;
         if alpha <= 0.0 {
             return Ok(());
@@ -1005,7 +1002,7 @@ impl PillModel {
         if self.compact_shown.get() {
             area.right -= privacy_dot::MUSIC_RIGHT_SHIFT * scene.cx.scale();
         }
-        self.sensors.draw_collapsed(&faded, area, weather_left)
+        self.sensors.draw_collapsed(&faded, area, keep_left_of)
     }
 
     /// The weather beside the pill's clock: hidden when the setting is off or a status chip shows.
