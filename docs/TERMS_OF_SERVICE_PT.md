@@ -1,6 +1,6 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 23 de dezembro de 2026
+**Data de vigência:** 24 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
 **Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.5.0 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.

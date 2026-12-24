@@ -1,6 +1,6 @@
 # Privacy Policy - V-Notch Next
 
-**Effective date:** December 23, 2026
+**Effective date:** December 24, 2026
 
 **Scope:** the current source tree of V-Notch Next (version 0.2.3 plus later changes in the repository). Feature availability depends on the build you installed.
 

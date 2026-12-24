@@ -1,6 +1,6 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 23 tháng 12 năm 2026
+**Ngày hiệu lực:** 24 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
 **Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.5.0 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.

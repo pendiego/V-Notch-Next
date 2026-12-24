@@ -1,6 +1,6 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 23, 2026
+**Effective date:** December 24, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
 **Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
