@@ -120,4 +120,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 23, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 24, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
