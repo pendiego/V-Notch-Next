@@ -380,6 +380,8 @@ fn target(t: &Tgt) -> Target {
         TargetKind::ConfirmYes => Target::Confirm(true),
         TargetKind::ConfirmNo => Target::Confirm(false),
         TargetKind::Row => Target::Row(e),
+        TargetKind::Section => Target::Section(e),
+        TargetKind::Back => Target::Back,
         TargetKind::Quit => Target::Quit,
     }
 }
@@ -439,7 +441,7 @@ fn tone(t: Tone) -> ToneKind {
 fn row_kind(kind: model::Kind) -> RowKind {
     use model::Kind as K;
     match kind {
-        K::Section => RowKind::Section,
+        K::Link => RowKind::Link,
         K::Note => RowKind::Note,
         K::Warning => RowKind::Warning,
         K::Toggle => RowKind::Toggle,
@@ -542,8 +544,6 @@ fn block_data(block: &Block) -> BlockData {
     BlockData {
         seat: seat(block.seat),
         row: row_data(&block.row),
-        section: int(block.section),
-        first: block.first,
     }
 }
 
@@ -561,12 +561,13 @@ fn same_layout(a: &[Block], b: &[Block]) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b)
-            .all(|(x, y)| {
-                x.seat == y.seat
-                    && x.row.entry == y.row.entry
-                    && x.section == y.section
-                    && x.first == y.first
-            })
+            .all(|(x, y)| x.seat == y.seat && x.row.entry == y.row.entry)
+}
+
+#[derive(PartialEq)]
+struct Shown {
+    page: i32,
+    open_heading: Option<usize>,
 }
 
 /// The models the window reads, kept between refreshes. Unchanged rows keep their components, so
@@ -578,9 +579,7 @@ pub(super) struct Mirror {
     views: Vec<Block>,
     nav: Rc<VecModel<NavData>>,
     nav_views: Vec<NavView>,
-    sections: Vec<String>,
-    /// The page last shown (`-1` while searching); `None` before the first sync.
-    page: Option<i32>,
+    shown: Option<Shown>,
 }
 
 impl Mirror {
@@ -595,8 +594,7 @@ impl Mirror {
             views: Vec::new(),
             nav,
             nav_views: Vec::new(),
-            sections: Vec::new(),
-            page: None,
+            shown: None,
         }
     }
 
@@ -647,20 +645,20 @@ impl Mirror {
 }
 
 /// Pushes the state of `ui` into `view`. Returns whether the content must scroll back to its top:
-/// the page changed (including entering or leaving search). The caller asks for the scroll once
-/// the new layout exists.
+/// the page (including entering or leaving search) or the open group changed. The caller asks for the
+/// scroll once the new layout exists.
 pub(super) fn sync(ui: &mut Ui, view: &SettingsWindow, mirror: &mut Mirror) -> bool {
     ui.recommended = window::recommended_tier();
     let chrome = model::chrome(ui);
     set_chrome(view, &chrome, &ui.draft);
     mirror.sync_nav(&chrome.nav);
-    if chrome.sections != mirror.sections {
-        view.set_sections(model_of(chrome.sections.iter().map(|s| s.as_str().into())));
-        mirror.sections.clone_from(&chrome.sections);
-    }
     mirror.sync_blocks(model::blocks(ui));
-    let moved = mirror.page.is_some_and(|p| p != chrome.page);
-    mirror.page = Some(chrome.page);
+    let shown = Shown {
+        page: chrome.page,
+        open_heading: chrome.section,
+    };
+    let moved = mirror.shown.as_ref().is_some_and(|last| *last != shown);
+    mirror.shown = Some(shown);
     moved
 }
 
@@ -672,6 +670,8 @@ fn set_chrome(view: &SettingsWindow, c: &Chrome, draft: &NotchSettings) {
     crate::slint_ui::sync_settings_theme(view, draft);
     view.set_window_title(format!("{} Settings", vnotch_core::branding::DISPLAY_NAME).into());
     view.set_heading(c.title.as_str().into());
+    view.set_trail(c.trail.as_str().into());
+    view.set_back_label(c.back_label.as_str().into());
     view.set_subtitle(c.subtitle.as_str().into());
     view.set_subtitle_tone(tone(c.subtitle_tone));
     view.set_page(c.page);
@@ -764,14 +764,21 @@ mod tests {
 
     use super::*;
     use crate::settings_ui::live;
-    use crate::settings_ui::pages::index_of;
+    use crate::settings_ui::pages::{PAGES, index_of};
     use crate::slint_ui::offscreen;
     use slint::platform::software_renderer::MinimalSoftwareWindow;
-    use slint::platform::{PointerEventButton, WindowEvent, update_timers_and_animations};
+    use slint::platform::{Key as SlintKey, PointerEventButton, WindowEvent, update_timers_and_animations};
     use slint::{LogicalPosition, PhysicalSize, Rgb8Pixel};
 
     const SIDEBAR_X: f32 = 116.0;
     const NAV_TOP: f32 = 116.0;
+    const NAV_GROUP_H: f32 = 28.0;
+    const NAV_ITEM_H: f32 = 28.0;
+    const NAV_GAP: f32 = 2.0;
+    const LIST_X: f32 = 500.0;
+    const LIST_TOP: f32 = 97.0;
+    const LINK_H: f32 = 64.0;
+    const BACK_KEY: (f32, f32) = (276.0, 37.0);
 
     struct Rig {
         window: Rc<MinimalSoftwareWindow>,
@@ -812,31 +819,37 @@ mod tests {
             with_session(|s| s.ui.page).expect("session")
         }
 
-        fn wheel(&mut self, delta_y: f32, times: usize) {
-            let position = Self::at(600.0, 400.0);
+        fn press(&mut self, key: SlintKey) {
+            let text: slint::SharedString = key.into();
             self.window
-                .dispatch_event(WindowEvent::PointerMoved { position });
-            for _ in 0..times {
-                self.window
-                    .dispatch_event(WindowEvent::PointerScrolled {
-                        position,
-                        delta_x: 0.0,
-                        delta_y,
-                    });
-                self.pump();
-            }
+                .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            self.window.dispatch_event(WindowEvent::KeyReleased { text });
+            self.pump();
+        }
+
+        fn group(&self) -> Option<&'static str> {
+            with_session(|s| {
+                let row = model::chrome(&s.ui).section?;
+                Some(PAGES[s.ui.page].rows[row].label)
+            })
+            .expect("session")
+        }
+
+        fn content(&self) -> Vec<Rgb8Pixel> {
+            let w = WINDOW_SIZE.0 as usize;
+            self.pixels
+                .chunks(w)
+                .flat_map(|line| &line[240..])
+                .copied()
+                .collect()
         }
     }
 
     fn rig() -> Rig {
-        rig_page("appearance")
-    }
-
-    fn rig_page(id: &str) -> Rig {
         let window = offscreen::install().expect("fresh slint platform on this thread");
         let settings = live::baseline();
         crate::i18n::init(&settings.language);
-        let page = index_of(id).expect("page");
+        let page = index_of("appearance").expect("page");
         let mut ui = Ui::new(page, settings, null_mut());
         let view = SettingsWindow::new().expect("window");
         view.set_logo(logo());
@@ -862,64 +875,38 @@ mod tests {
     }
 
     #[test]
-    fn a_section_click_scrolls_the_content_and_a_page_change_resets_the_highlight() {
+    fn a_link_opens_its_group_and_the_back_key_returns_to_the_list() {
         let mut rig = rig();
-        let content = |p: &Vec<Rgb8Pixel>| -> Vec<Rgb8Pixel> {
-            let w = WINDOW_SIZE.0 as usize;
-            (0..p.len()).filter(|i| i % w >= 240).map(|i| p[i]).collect()
-        };
-        assert!(with_session(|s| model::chrome(&s.ui).sections.len() > 1).expect("session"));
-        let before = content(&rig.pixels);
-        // Sidebar: 28 px group header, 32 px page row, then one 28 px sub-item per section, 2 px gaps.
-        let sub_y = |j: f32| NAV_TOP + 28.0 + 2.0 + 32.0 + 2.0 + j * 30.0 + 14.0;
-        rig.click(SIDEBAR_X, sub_y(1.0));
-        assert_eq!(with_session(|s| s.view.get_active_section()).expect("session"), 1);
-        assert_ne!(content(&rig.pixels), before, "clicking a sub-item scrolls the page");
-        act(|ui| ui.activate(Target::Nav(1)));
-        rig.pump();
+        assert_eq!(rig.group(), None);
+        let list = rig.content();
+        rig.click(LIST_X, LIST_TOP + 1.5 * LINK_H);
+        assert_eq!(rig.group(), Some("settings.secSize"));
+        assert_ne!(rig.content(), list, "the group replaces the list");
+        rig.click(BACK_KEY.0, BACK_KEY.1);
+        assert_eq!(rig.group(), None);
+    }
+
+    #[test]
+    fn a_sidebar_click_opens_the_page() {
+        let mut rig = rig();
+        let second_item = NAV_TOP + NAV_GROUP_H + NAV_GAP + NAV_ITEM_H + NAV_GAP;
+        rig.click(SIDEBAR_X, second_item + NAV_ITEM_H / 2.0);
         assert_eq!(rig.page(), 1);
-        assert_eq!(with_session(|s| s.view.get_active_section()).expect("session"), 0);
     }
 
     #[test]
-    fn a_short_page_keeps_the_first_section_highlighted_at_the_top() {
-        let _rig = rig_page("system");
-        let sections = with_session(|s| model::chrome(&s.ui).sections.len()).expect("session");
-        assert!(sections > 1, "the system page has sections");
-        assert_eq!(
-            with_session(|s| s.view.get_active_section()).expect("session"),
-            0,
-            "a page that fits without scrolling highlights the first section"
-        );
-    }
-
-    #[test]
-    fn scrolling_moves_the_sidebar_highlight_and_returning_to_top_resets_it() {
+    fn escape_still_works_after_a_link_is_opened_with_the_keyboard() {
         let mut rig = rig();
-        let active = || with_session(|s| s.view.get_active_section()).expect("session");
-        let content = |p: &Vec<Rgb8Pixel>| -> Vec<Rgb8Pixel> {
-            let w = WINDOW_SIZE.0 as usize;
-            (0..p.len()).filter(|i| i % w >= 240).map(|i| p[i]).collect()
-        };
-        let before = content(&rig.pixels);
-        let sections = with_session(|s| model::chrome(&s.ui).sections.len()).expect("session");
-        assert!(sections > 1, "the appearance page has sections");
-        assert_eq!(active(), 0);
-        let mut highest = 0;
-        for _ in 0..30 {
-            rig.wheel(-200.0, 1);
-            let now = active();
-            assert!(now >= highest, "scrolling down keeps the highlight moving forward");
-            highest = now;
+        for _ in 0..5 {
+            rig.press(SlintKey::Tab);
+            rig.press(SlintKey::Return);
+            if rig.group().is_some() {
+                break;
+            }
         }
-        assert_ne!(content(&rig.pixels), before, "the wheel scrolls the content");
-        assert_eq!(
-            highest,
-            i32::try_from(sections - 1).expect("sections fit i32"),
-            "scrolling to the bottom highlights the last section"
-        );
-        rig.wheel(120.0, 40);
-        assert_eq!(active(), 0, "scrolling back to the top highlights the first section");
+        assert!(rig.group().is_some(), "Tab reaches a link and Enter opens it");
+        rig.press(SlintKey::Escape);
+        assert_eq!(rig.group(), None, "the focused link is gone, but Escape still leaves the group");
     }
 
     /// Runs in its own test process with scratch APPDATA from [`auto_saved_edits_reach_disk_on_close`],
@@ -927,7 +914,6 @@ mod tests {
     #[test]
     #[ignore = "helper run in a child process by auto_saved_edits_reach_disk_on_close"]
     fn autosave_child_roundtrip() {
-        use crate::settings_ui::pages::{PAGES, index_of};
         use crate::settings_ui::schema::{Control, TextKind};
         use crate::settings_ui::store::SettingsFile;
 

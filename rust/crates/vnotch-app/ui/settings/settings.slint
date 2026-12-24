@@ -1,6 +1,6 @@
 import { Midnight } from "../theme/midnight.slint";
 import { ScrollView } from "std-widgets.slint";
-import { MButton } from "../theme/components.slint";
+import { MButton, MKey } from "../theme/components.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
 import {
@@ -63,6 +63,8 @@ export component SettingsWindow inherits Window {
     in property <string> build;
     in property <string> window-title;
     in property <string> heading;
+    in property <string> trail;
+    in property <string> back-label;
     in property <string> subtitle;
     in property <string> search-placeholder;
     in property <string> quit-label;
@@ -86,30 +88,6 @@ export component SettingsWindow inherits Window {
     in property <bool> has-dialog;
     in property <bool> dialog-danger;
     in property <int> page;
-    in property <[string]> sections;
-    in-out property <int> active-section: 0;
-    property <int> last-crossed-section: 0;
-    property <int> spy-seq: 0;
-    property <length> spy-y: scroll.content-y;
-    changed spy-y => {
-        root.spy-seq += 1;
-    }
-    property <length> content-h: content.height;
-    changed content-h => {
-        root.spy-seq += 1;
-    }
-    property <int> spy-root-watch: root.spy-seq;
-    changed spy-root-watch => {
-        if (root.sections.length > 1) {
-            root.active-section = scroll.content-height > scroll.visible-height
-                && scroll.content-height + scroll.content-y <= scroll.visible-height + Midnight.bw
-                ? max(0, root.sections.length - 1)
-                : root.last-crossed-section;
-        }
-    }
-    // Section whose first block the content scrolled to; bump jump-seq to jump again.
-    in-out property <int> jump-section: 0;
-    in-out property <int> jump-seq: 0;
     in property <int> scroll-seq: 0;
     // Sidebar tooltip: the hovered page and its y (drawn above the nav list, which clips).
     property <int> tip-nav: -1;
@@ -124,25 +102,9 @@ export component SettingsWindow inherits Window {
 
     changed scroll-seq => {
         scroll.viewport-y = 0px;
-    }
-
-    changed page => {
-        root.active-section = 0;
-        root.last-crossed-section = 0;
-    }
-
-    function spy-move(section: int, passed: bool) {
-        if (passed) {
-            root.last-crossed-section = max(root.last-crossed-section, section);
-            root.active-section = max(root.active-section, section);
-        } else {
-            if (section <= root.last-crossed-section) {
-                root.last-crossed-section = max(0, section - 1);
-            }
-            root.active-section = scroll.content-height > scroll.visible-height
-                && scroll.content-height + scroll.content-y <= scroll.visible-height + Midnight.bw
-                ? max(0, root.sections.length - 1)
-                : root.last-crossed-section;
+        // The focused control may be gone with the old rows, and Slint drops keys without a focused item.
+        if (!search.has-focus) {
+            keys.focus();
         }
     }
 
@@ -153,7 +115,7 @@ export component SettingsWindow inherits Window {
     }
 
     // Escape cancels whatever the user is doing. It wraps every control: Slint delivers a key to the focused item and its ancestors only.
-    FocusScope {
+    keys := FocusScope {
         x: 0;
         y: 0;
         width: root.width;
@@ -185,44 +147,25 @@ export component SettingsWindow inherits Window {
         height: root.height - self.y;
         visible: !root.empty-search;
 
-        content := VerticalLayout {
+        VerticalLayout {
             // An element with an explicit width is centred in its parent unless it has an x.
             x: 0px;
             width: scroll.width - Theme.scroll-gutter;
             alignment: start;
             padding-top: Midnight.sp-8;
-            padding-bottom: Theme.side-foot-h;
+            padding-bottom: Midnight.sp-16;
 
-            for b[i] in root.blocks : VerticalLayout {
+            for b in root.blocks : VerticalLayout {
                 vertical-stretch: 0;
-
-                property <bool> spy-first: b.first && root.sections.length > 1;
-                property <bool> spy-passed: false;
-                property <int> spy-watch: root.spy-seq;
-                changed spy-watch => {
-                    if (self.spy-first) {
-                        let passed = content.y + self.y + scroll.content-y <= Theme.spy-top-offset;
-                        if (passed != self.spy-passed) {
-                            self.spy-passed = passed;
-                            root.spy-move(b.section, passed);
-                        }
-                    }
-                }
-
-                property <int> jump: root.jump-seq;
-                changed jump => {
-                    if (b.first && b.section == root.jump-section) {
-                        scroll.viewport-y = scroll.viewport-y - (self.absolute-position.y - scroll.absolute-position.y);
-                    }
-                }
 
                 SettingRow {
                     data: b.row;
+                    seat: b.seat;
                     avail-width: scroll.width - Theme.scroll-gutter;
-                    rule: (b.seat == Seat.free && b.row.kind == RowKind.section && i > 0) || b.seat == Seat.middle || b.seat == Seat.last;
+                    rule: b.row.kind != RowKind.link && (b.seat == Seat.middle || b.seat == Seat.last);
                 }
 
-                if b.seat == Seat.free && (b.row.kind == RowKind.note || b.row.kind == RowKind.warning || b.row.kind == RowKind.section) : Rectangle {
+                if b.seat == Seat.free : Rectangle {
                     height: Theme.row-gap;
                 }
             }
@@ -302,13 +245,52 @@ export component SettingsWindow inherits Window {
     }
 
     // Header.
-    Text {
+    if root.trail != "" : MKey {
         x: Theme.content-x;
+        y: 20px;
+        width: Midnight.h-ctl;
+        height: Midnight.h-ctl + Midnight.key-depth;
+        radius: Midnight.r-ctl;
+        label: root.back-label;
+        clicked => {
+            SettingsBridge.activate({ kind: TargetKind.back, page: 0, row: 0, part: PartKind.main, index: 0 });
+        }
+
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            d: Icons.chevron-left;
+            stroke: Midnight.ink;
+        }
+    }
+
+    HorizontalLayout {
+        x: Theme.content-x + (root.trail == "" ? 0px : Midnight.h-ctl + Midnight.sp-12);
         y: 22px;
-        text: root.heading;
-        font-size: Midnight.heading;
-        font-weight: Midnight.bold;
-        color: Midnight.ink;
+        width: root.width - self.x - Theme.content-r;
+        height: 32px;
+        spacing: Midnight.sp-6;
+
+        if root.trail != "" : Text {
+            horizontal-stretch: 0;
+            text: root.trail + " ›";
+            font-size: Midnight.heading;
+            font-weight: Midnight.bold;
+            color: Midnight.ink3;
+            vertical-alignment: center;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.heading;
+            font-size: Midnight.heading;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 
     Text {
@@ -578,49 +560,6 @@ export component SettingsWindow inherits Window {
                         }
                         clicked => {
                             SettingsBridge.activate({ kind: TargetKind.nav, page: 0, row: 0, part: PartKind.main, index: i });
-                        }
-                    }
-                }
-
-                // `if`, not `visible`: a hidden child still takes its layout slot.
-                if i == root.page && root.sections.length > 1 : VerticalLayout {
-                    spacing: Midnight.sp-2;
-
-                    for s[j] in root.sections : Rectangle {
-                        property <bool> on: root.active-section == j;
-
-                        height: Theme.nav-sub-h;
-                        border-radius: Midnight.r-xs;
-                        background: on ? Midnight.s2 : (sub-ta.has-hover ? Midnight.s1 : Midnight.s1.with-alpha(0.0));
-                        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-
-                        Rectangle {
-                            x: 18px;
-                            y: (parent.height - self.height) / 2;
-                            width: 2px;
-                            height: 14px;
-                            border-radius: Midnight.r-hair;
-                            background: on ? Midnight.accent : Midnight.hair;
-                        }
-
-                        Text {
-                            x: 36px;
-                            width: parent.width - 36px - 12px;
-                            height: parent.height;
-                            text: s;
-                            font-size: Midnight.ui;
-                            font-weight: on ? Midnight.semibold : Midnight.regular;
-                            color: on ? Midnight.ink : Midnight.ink2;
-                            overflow: elide;
-                            vertical-alignment: center;
-                        }
-
-                        sub-ta := TouchArea {
-                            clicked => {
-                                root.active-section = j;
-                                root.jump-section = j;
-                                root.jump-seq = root.jump-seq + 1;
-                            }
                         }
                     }
                 }

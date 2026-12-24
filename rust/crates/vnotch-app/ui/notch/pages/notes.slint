@@ -4,7 +4,7 @@
 // the page component is rebuilt; Rust enforces the character limits on every edit.
 
 import { Midnight } from "../../theme/midnight.slint";
-import { MButton, MChip } from "../../theme/components.slint";
+import { MButton, MCard, MChip } from "../../theme/components.slint";
 
 export struct NotesChip {
     label: string,
@@ -127,10 +127,10 @@ component Field inherits Rectangle {
         apply-caret();
     }
     in property <bool> search-icon;
-    background: Midnight.s2;
+    background: Midnight.well;
     border-radius: min(Midnight.r-md, root.height / 2);
-    border-width: input.has-focus ? Midnight.bw : 0px;
-    border-color: Midnight.accent;
+    border-width: Midnight.bw;
+    border-color: input.has-focus ? Midnight.accent : Midnight.hair;
     // A press on the pill's padding focuses the field too.
     TouchArea {
         clicked => {
@@ -511,15 +511,11 @@ export component NotesPage inherits FocusScope {
 
     // The editor card: the note's title with the delete button, and the text. A press on the area with no note
     // selected is taken (and does nothing), as before.
-    Rectangle {
+    MCard {
         x: 292px;
         y: 84px;
         width: 308px;
         height: root.height - 84px - Midnight.pad - root.foot-h;
-        background: Midnight.notch-card;
-        border-radius: Midnight.r-md;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
         clip: true;
 
         if NotesBridge.has-note: Text {

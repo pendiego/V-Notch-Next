@@ -23,6 +23,7 @@ mod localsend;
 pub(crate) mod localsend_incoming;
 pub(crate) mod media;
 mod notes;
+pub(crate) mod obs;
 pub(crate) mod svg;
 pub(crate) mod timer;
 
@@ -75,10 +76,12 @@ pub(crate) trait NotchPage {
 }
 
 /// The height of a page that follows its content. Data that arrives while the page is open may grow it but never
-/// shrink it; [`release`](Self::release) lets it follow again: a new visit, or something the user did.
+/// shrink it, except that the first reading replaces the placeholder. [`release`](Self::release) lets it follow
+/// again: a new visit, or something the user did.
 pub(crate) struct FitHeight {
     wanted: Cell<f64>,
     held: Cell<f64>,
+    placeholder: Cell<bool>,
 }
 
 impl FitHeight {
@@ -86,10 +89,14 @@ impl FitHeight {
         Self {
             wanted: Cell::new(first),
             held: Cell::new(0.0),
+            placeholder: Cell::new(true),
         }
     }
 
     pub(crate) fn want(&self, height: f64) {
+        if self.placeholder.replace(false) {
+            self.held.set(0.0);
+        }
         self.wanted.set(height.min(MAX_PAGE_SIZE.1));
     }
 
@@ -157,6 +164,7 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(notes::Notes::default()),
         Box::new(clipboard::Clipboard::default()),
         Box::new(agent_sessions::AgentSessions::default()),
+        Box::new(obs::ObsPage::default()),
     ]
 }
 
@@ -230,5 +238,15 @@ mod tests {
         assert!((fit.get() - 378.0).abs() < f64::EPSILON);
         fit.release();
         assert!((fit.get() - 378.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn fit_height_does_not_hold_the_placeholder_over_the_first_reading() {
+        let fit = FitHeight::new(344.0);
+        assert!((fit.get() - 344.0).abs() < f64::EPSILON);
+        fit.want(278.0);
+        assert!((fit.get() - 278.0).abs() < f64::EPSILON);
+        fit.want(260.0);
+        assert!((fit.get() - 278.0).abs() < f64::EPSILON);
     }
 }

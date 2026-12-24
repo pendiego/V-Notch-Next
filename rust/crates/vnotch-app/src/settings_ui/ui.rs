@@ -60,16 +60,17 @@ pub enum Target {
     Confirm(bool),
     /// A row's card outside its control: clicking it flips a switch row.
     Row(Entry),
+    /// A group's link in the page's list: opens the group whose heading is this row.
+    Section(Entry),
+    Back,
     /// The red Quit row under the sidebar pages.
     Quit,
 }
 
-/// One section of a page: its heading row and its rows. The sidebar lists the page's sections as
-/// sub-items; every section of the page is stacked in one scroll.
+/// One group of a page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionSpan {
-    /// The heading row, when the section has one.
-    pub heading: Option<usize>,
+    pub heading: usize,
     pub rows: std::ops::Range<usize>,
 }
 
@@ -117,6 +118,7 @@ pub struct Pending {
 pub struct Ui {
     /// Selected page index into [`PAGES`].
     pub page: usize,
+    open_heading: Option<usize>,
     /// Sidebar search text; a non-blank query shows search results.
     pub query: TextBuf,
     /// Results of the current query.
@@ -156,8 +158,9 @@ impl Ui {
     #[must_use]
     pub fn new(page: usize, draft: NotchSettings, hwnd: HWND) -> Self {
         let presets = live::preset_status(&draft);
-        Self {
+        let mut ui = Self {
             page,
+            open_heading: None,
             query: TextBuf::default(),
             results: Vec::new(),
             index: None,
@@ -175,7 +178,9 @@ impl Ui {
             presets,
             recommended: -1,
             hwnd,
-        }
+        };
+        ui.enter_page(page);
+        ui
     }
 
     /// Whether the content shows search results instead of a page.
@@ -199,56 +204,58 @@ impl Ui {
             .map_or_else(Vec::new, |i| i.find(self.query.text()));
     }
 
-    /// Rows shown by the current view and allowed by their visibility rules. Outside search that is
-    /// the whole page in one scroll: every section heading (unless it repeats the page title) and
-    /// every visible row under it.
+    /// Rows shown by the current view and allowed by their visibility rules: the search results, the
+    /// rows of the open group, or the heading of every group when none is open.
     #[must_use]
     pub fn entries(&self) -> Vec<Entry> {
         if self.searching() {
             return self.results.iter().copied().filter(|e| self.visible(*e)).collect();
         }
-        let title = i18n::tr(PAGES[self.page].label);
-        self.sections()
-            .into_iter()
-            .flat_map(|s| {
-                let heading = s
-                    .heading
-                    .filter(|h| i18n::tr(PAGES[self.page].rows[*h].label) != title);
-                heading.into_iter().chain(s.rows).map(|row| Entry { page: self.page, row })
-            })
+        let spans = self.sections();
+        let rows: Vec<usize> = match self.open_in(&spans) {
+            Some(i) => spans[i].rows.clone().collect(),
+            None => spans.iter().map(|s| s.heading).collect(),
+        };
+        rows.into_iter()
+            .map(|row| Entry { page: self.page, row })
             .filter(|e| self.visible(*e))
             .collect()
     }
 
-    /// The shown sections of the current page, in order: the rows before its first heading, then one
-    /// per heading. A section without a visible row is left out. Empty while searching (results are
-    /// not grouped by section).
+    /// The groups of the current page, in order, one per heading. A group without a visible row is
+    /// left out. Empty while searching (results are not grouped).
     #[must_use]
     pub fn sections(&self) -> Vec<SectionSpan> {
         if self.searching() {
             return Vec::new();
         }
         let rows = PAGES[self.page].rows;
-        let is_heading = |row: usize| matches!(rows[row].control, Control::Section);
-        let mut starts: Vec<usize> = vec![0];
-        starts.extend((1..rows.len()).filter(|row| is_heading(*row)));
+        let mut starts: Vec<usize> = (0..rows.len())
+            .filter(|row| matches!(rows[*row].control, Control::Section))
+            .collect();
         starts.push(rows.len());
-        let mut out = Vec::new();
-        for w in starts.windows(2) {
-            let raw_heading = is_heading(w[0]).then_some(w[0]);
-            let content = w[0] + usize::from(raw_heading.is_some())..w[1];
-            let shown = content
-                .clone()
-                .any(|row| self.visible(Entry { page: self.page, row }));
-            if !shown {
-                continue;
-            }
-            out.push(SectionSpan {
-                heading: raw_heading,
-                rows: content,
-            });
+        starts
+            .windows(2)
+            .map(|w| SectionSpan {
+                heading: w[0],
+                rows: w[0] + 1..w[1],
+            })
+            .filter(|s| {
+                s.rows
+                    .clone()
+                    .any(|row| self.visible(Entry { page: self.page, row }))
+            })
+            .collect()
+    }
+
+    /// Position in `spans`, the page's [`Self::sections`], of the group on screen; `None` when the page
+    /// shows its list. A page with one group always shows it.
+    pub(super) fn open_in(&self, spans: &[SectionSpan]) -> Option<usize> {
+        if spans.len() == 1 {
+            return Some(0);
         }
-        out
+        let heading = self.open_heading?;
+        spans.iter().position(|s| s.heading == heading)
     }
 
     /// Whether `entry` is shown: its visibility rule holds, and a sub-option of a switched-off parent is
@@ -405,6 +412,15 @@ impl Ui {
             Target::Banner(b) => self.banner(b),
             Target::Confirm(yes) => self.answer(yes),
             Target::Row(entry) if self.enabled(entry) => self.activate_row(entry),
+            Target::Section(entry) => {
+                self.blur_field();
+                self.open_heading = Some(entry.row);
+                Reaction::Redraw
+            }
+            Target::Back => {
+                self.back();
+                Reaction::Redraw
+            }
             Target::Quit => self.quit(),
             Target::Control(..) | Target::Row(_) => Reaction::Redraw,
         }
@@ -417,12 +433,33 @@ impl Ui {
         Reaction::Redraw
     }
 
-    fn select_page(&mut self, index: usize) -> Reaction {
+    fn enter_page(&mut self, index: usize) {
         self.page = index;
+        let sole_heading = match self.sections().as_slice() {
+            [only] => Some(only.heading),
+            _ => None,
+        };
+        self.open_heading = sole_heading;
+    }
+
+    /// Leaves the open group for the page's list; `false` when there is no list to go back to.
+    fn back(&mut self) -> bool {
+        let spans = self.sections();
+        if spans.len() < 2 || self.open_in(&spans).is_none() {
+            return false;
+        }
+        self.blur_field();
+        self.open_heading = None;
+        true
+    }
+
+    fn select_page(&mut self, index: usize) -> Reaction {
+        self.blur_field();
         self.query = TextBuf::default();
         self.results.clear();
+        self.enter_page(index);
         crate::log::info("SETTINGS", &format!("page {}", PAGES[index].id));
-        if PAGES[index].id == "devices" {
+        if matches!(PAGES[index].id, "behavior" | "expanded" | "media") {
             // Hardware may have changed since the window opened.
             super::devices::refresh();
         }
@@ -726,7 +763,7 @@ impl Ui {
         Reaction::Redraw
     }
 
-    /// Escape: closes the innermost layer (dialog, field, search), else the window.
+    /// Escape: closes the innermost layer (dialog, field, search, open group), else the window.
     pub fn escape(&mut self) -> Reaction {
         if self.confirm.take().is_some() {
             return Reaction::Redraw;
@@ -738,6 +775,9 @@ impl Ui {
         }
         if self.focus != Focus::None {
             self.blur_field();
+            return Reaction::Redraw;
+        }
+        if self.back() {
             return Reaction::Redraw;
         }
         self.request_close()
@@ -797,59 +837,80 @@ mod tests {
         (page, Ui::new(page, live::baseline(), std::ptr::null_mut()))
     }
 
+    fn open_section(ui: &Ui) -> Option<usize> {
+        ui.open_in(&ui.sections())
+    }
+
     #[test]
-    fn a_page_shows_every_visible_row_in_one_scroll() {
+    fn every_visible_row_is_reached_through_exactly_one_group() {
         for page in 0..PAGES.len() {
-            let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-            let entries = ui.entries();
-            for row in 0..PAGES[page].rows.len() {
-                let e = Entry { page, row };
-                if !matches!(e.row().control, Control::Section) && ui.visible(e) {
-                    assert!(
-                        entries.contains(&e),
-                        "{} on page {} is hidden",
-                        e.row().label,
-                        PAGES[page].id
-                    );
-                }
+            let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+            let spans = ui.sections();
+            if spans.len() > 1 {
+                let listed: Vec<usize> = ui.entries().iter().map(|e| e.row).collect();
+                let headings: Vec<usize> = spans.iter().map(|s| s.heading).collect();
+                assert_eq!(listed, headings, "{} lists its groups", PAGES[page].id);
             }
-        }
-    }
-
-    #[test]
-    fn section_headings_never_repeat_the_page_title() {
-        for page in 0..PAGES.len() {
-            let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
-            let title = i18n::tr(PAGES[page].label);
-            let shown: Vec<&str> = ui
-                .entries()
-                .iter()
-                .filter(|e| matches!(e.row().control, Control::Section))
-                .map(|e| e.row().label)
+            let mut reached = Vec::new();
+            for span in &spans {
+                ui.activate(Target::Section(Entry { page, row: span.heading }));
+                reached.extend(ui.entries());
+            }
+            let expected: Vec<Entry> = (0..PAGES[page].rows.len())
+                .map(|row| Entry { page, row })
+                .filter(|e| !matches!(e.row().control, Control::Section) && ui.visible(*e))
                 .collect();
-            assert!(
-                shown.iter().all(|l| i18n::tr(l) != title),
-                "{} repeats its title",
-                PAGES[page].id
-            );
+            assert_eq!(reached, expected, "page {}", PAGES[page].id);
         }
     }
 
     #[test]
-    fn every_section_has_a_visible_row_and_covers_the_page() {
-        let (page, ui) = appearance();
-        let sections = ui.sections();
-        assert!(sections.len() > 1, "appearance has several sections");
-        for s in &sections {
-            assert!(s.rows.clone().any(|row| ui.visible(Entry { page, row })));
-        }
-        for row in 0..PAGES[page].rows.len() {
-            let hits = sections
-                .iter()
-                .filter(|s| s.heading == Some(row) || s.rows.contains(&row))
-                .count();
-            assert_eq!(hits, 1, "row {row} belongs to exactly one section");
-        }
+    fn escape_goes_from_group_to_list_to_close() {
+        let (page, mut ui) = appearance();
+        assert_eq!(open_section(&ui), None, "a page with several groups opens on its list");
+        let row = ui.sections()[1].heading;
+        ui.activate(Target::Section(Entry { page, row }));
+        assert_eq!(open_section(&ui), Some(1));
+        assert_eq!(ui.escape(), Reaction::Redraw);
+        assert_eq!(open_section(&ui), None);
+        assert_eq!(ui.escape(), Reaction::Close);
+    }
+
+    #[test]
+    fn a_page_with_one_group_opens_it() {
+        let page = super::super::pages::index_of("localsend").expect("page");
+        let mut ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+        assert_eq!(open_section(&ui), Some(0));
+        assert!(!ui.back(), "there is no list to go back to");
+        assert_eq!(open_section(&ui), Some(0));
+    }
+
+    #[test]
+    fn a_sole_group_stays_open_when_more_groups_appear() {
+        let page = super::super::pages::index_of("localsend").expect("page");
+        let ui = Ui::new(page, live::baseline(), std::ptr::null_mut());
+        let mut spans = ui.sections();
+        assert_eq!(spans.len(), 1);
+        let end = PAGES[page].rows.len();
+        spans.insert(0, SectionSpan { heading: end, rows: end..end });
+        assert_eq!(ui.open_in(&spans), Some(1), "a group appearing above does not take its place");
+    }
+
+    #[test]
+    fn leaving_a_group_commits_the_typed_text() {
+        let entry = PAGES
+            .iter()
+            .enumerate()
+            .find_map(|(page, p)| {
+                let row = p.rows.iter().position(|r| r.label == "settings.searchUrl")?;
+                Some(Entry { page, row })
+            })
+            .expect("search URL row");
+        let mut ui = Ui::new(entry.page, live::baseline(), std::ptr::null_mut());
+        ui.edit_field(entry, "https://example.com/?q=%s");
+        ui.activate(Target::Nav(0));
+        assert_eq!(ui.draft.search_url, "https://example.com/?q=%s");
+        assert_eq!(ui.focus, Focus::None);
     }
 
     #[test]

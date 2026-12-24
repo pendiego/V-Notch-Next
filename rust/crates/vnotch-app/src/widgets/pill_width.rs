@@ -83,8 +83,8 @@ impl PillContent {
             .find(|c| c.key().eq_ignore_ascii_case(key))
     }
 
-    /// The smallest fraction of the content's width the Width setting may shrink it to. Only the sensors row goes
-    /// below it, by dropping readouts.
+    /// The smallest fraction of the content's width the Width setting may shrink it to. Only the sensors floor is
+    /// below 1: that row drops readouts.
     #[must_use]
     pub const fn shrink_floor(self) -> f64 {
         match self {

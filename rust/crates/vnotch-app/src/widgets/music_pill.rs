@@ -36,7 +36,7 @@ pub(crate) fn ripple_phase(now_ms: f64) -> f32 {
     (turns * f64::from(TAU)) as f32
 }
 
-/// Width of the music pill's centred clock and weather row, in DIPs, with its digits widened.
+/// Width of the centred clock and weather row, in DIPs, with its digits widened.
 ///
 /// # Errors
 /// Returns the failing `DirectWrite` call.

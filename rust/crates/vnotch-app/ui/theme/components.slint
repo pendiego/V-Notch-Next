@@ -1,6 +1,188 @@
 // Board builders (docs/design/build/parts/ui_kit.py) as Slint components.
 import { Midnight } from "midnight.slint";
 
+// A physical key: a lit top edge, a face that sinks onto its lip while `down`, and light by `level`:
+// 0 unlit, 1 lit from inside (selected, on), 2 solid (primary action, on air). `tone`: 1 accent, 2 danger.
+export component MKeyFace inherits Rectangle {
+    in property <int> tone: 1;
+    in property <int> level;
+    in property <bool> hot;
+    in property <bool> down;
+    in property <bool> enabled: true;
+    in property <bool> focused;
+    in property <bool> halo;
+    in property <length> radius: min(Midnight.r-pane, self.height / 2);
+    property <color> hue: root.tone == 2 ? Midnight.danger : Midnight.accent;
+    property <bool> solid: root.enabled && root.level == 2;
+    property <bool> soft: root.enabled && root.level == 1 && !(Midnight.light && root.tone == 2);
+    out property <color> ink: !root.enabled ? Midnight.ink3
+        : root.solid ? (root.tone == 2 ? Midnight.white : Midnight.on-accent)
+        : root.level == 1 ? (root.tone == 1 ? Midnight.accent-ink : Midnight.light ? Midnight.danger : Midnight.white)
+        : Midnight.ink;
+    property <color> top: !root.enabled ? Midnight.s1
+        : root.solid ? (root.tone == 2 ? root.hue.darker(0.45) : Midnight.light ? root.hue : root.hue.mix(Midnight.white, 0.86))
+        : root.soft ? Midnight.s3.mix(root.hue, 0.80)
+        : root.hot ? Midnight.key-top-hot : Midnight.key-top;
+    property <color> bottom: !root.enabled ? Midnight.s1
+        : root.solid ? root.hue.darker(root.tone == 2 ? 1.0 : 0.08)
+        : root.soft ? Midnight.s2.mix(root.hue, 0.86)
+        : root.hot ? Midnight.key-bottom-hot : Midnight.key-bottom;
+    property <color> lit: !root.enabled ? Midnight.s1
+        : root.solid ? root.hue.mix(Midnight.white, 0.6)
+        : root.soft ? root.top.mix(root.hue, 0.6)
+        : root.top.mix(Midnight.white, 0.84);
+    animate top, bottom, lit { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+
+    if root.halo && root.enabled: Rectangle {
+        x: -14px;
+        y: -14px;
+        width: root.width + 28px;
+        height: root.height + 28px;
+        background: @radial-gradient(circle, root.hue.with-alpha(0.38) 30%, root.hue.with-alpha(0) 70%);
+    }
+    if root.enabled: Rectangle {
+        y: Midnight.key-depth;
+        height: root.height - Midnight.key-depth;
+        border-radius: root.radius;
+        background: root.solid ? root.hue.darker(root.tone == 2 ? 3.0 : 1.6) : Midnight.key-lip;
+    }
+    face := Rectangle {
+        property <float> rim: 1px / max(1px, self.height);
+        x: 0px;
+        y: root.down && root.enabled ? Midnight.key-depth : 0px;
+        width: root.width;
+        height: root.height - Midnight.key-depth;
+        border-radius: root.radius;
+        background: @linear-gradient(180deg, root.lit 0%, root.lit self.rim, root.top self.rim, root.bottom 100%);
+        border-width: root.focused || Midnight.light ? Midnight.bw : 0px;
+        border-color: !root.focused ? Midnight.hair-strong : root.solid ? Midnight.ink : Midnight.accent;
+        animate y {
+            duration: root.down ? Midnight.dur-press : Midnight.dur-pop;
+            easing: root.down ? Midnight.ease-out : Midnight.ease-back;
+        }
+        @children
+    }
+}
+
+export component MKey inherits Rectangle {
+    in property <string> label;
+    in property <int> tone: 1;
+    in property <int> level;
+    in property <bool> halo;
+    in property <bool> enabled: true;
+    in property <bool> latched;
+    in property <length> radius: min(Midnight.r-pane, self.height / 2);
+    callback clicked();
+    out property <color> ink: face.ink;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        if root.enabled && !root.latched {
+            root.clicked();
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled && !root.latched;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled && !root.latched;
+        clicked => {
+            root.clicked();
+        }
+    }
+    face := MKeyFace {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        tone: root.tone;
+        level: root.level;
+        halo: root.halo;
+        enabled: root.enabled;
+        hot: ta.has-hover && !root.latched;
+        down: ta.pressed || root.latched;
+        focused: fs.has-focus;
+        radius: root.radius;
+        @children
+    }
+}
+
+// An LED ladder: `value` 0..1 lights cells left to right; below 0 is no reading (all dark).
+export component MMeter inherits Rectangle {
+    in property <float> value;
+    in property <color> fill: Midnight.accent;
+    in property <float> grow: 1;
+    in property <bool> animated: false;
+    height: Midnight.meter;
+    property <int> count: max(4, Math.floor((root.width + 2px) / 11px));
+    property <length> cell: (root.width - (root.count - 1) * 2px) / root.count;
+    property <float> shown: clamp(root.value, 0, 1);
+    animate shown { duration: root.animated ? Midnight.dur-fill : Midnight.dur-none; easing: Midnight.ease-in-out; }
+    for i in root.count: Rectangle {
+        x: i * (root.cell + 2px);
+        width: root.cell;
+        height: root.height;
+        border-radius: min(Midnight.r-hair, self.height / 2);
+        background: Midnight.track;
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: min(Midnight.r-hair, self.height / 2);
+            background: root.fill;
+            opacity: (i == 0 && root.value > 0 && root.grow > 0)
+                ? max(0.35, clamp(root.shown * root.grow * root.count - i, 0, 1))
+                : clamp(root.shown * root.grow * root.count - i, 0, 1);
+            animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
+        }
+    }
+}
+
+export component MCap inherits Rectangle {
+    in property <float> swell: 0;
+    width: Midnight.cap-w;
+    height: Midnight.cap-h;
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: Midnight.r-2xs;
+        background: @linear-gradient(180deg, Midnight.white 0%, Midnight.white.darker(0.22) 100%);
+        border-width: Midnight.light ? Midnight.bw : 0px;
+        border-color: Midnight.edge;
+        transform-scale: 1 + 0.18 * root.swell;
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 4px;
+            width: 2px;
+            height: parent.height - 8px;
+            border-radius: self.width / 2;
+            background: Midnight.notch.with-alpha(0.35);
+        }
+    }
+}
+
+export component MLamp inherits Rectangle {
+    in property <color> hue;
+    in property <bool> lit: true;
+    width: 6px;
+    height: 6px;
+    border-radius: self.height / 2;
+    background: root.lit ? root.hue : Midnight.ink3;
+    if root.lit: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        background: @radial-gradient(circle, root.hue.with-alpha(0.45) 0%, root.hue.with-alpha(0) 70%);
+    }
+}
+
 // kind: 0 primary, 1 secondary, 2 danger, 3 ghost.
 export component MButton inherits Rectangle {
     in property <string> label;
@@ -8,28 +190,54 @@ export component MButton inherits Rectangle {
     in property <bool> enabled: true;
     in property <length> radius: min(Midnight.r-md, self.height / 2);
     callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
 
     private property <bool> hot: ta.has-hover && root.enabled;
     private property <bool> down: ta.pressed && root.enabled;
 
-    border-radius: root.radius;
-    opacity: root.enabled ? 1.0 : 0.4;
-    border-width: root.kind == 3 || fs.has-focus ? Midnight.bw : 0px;
-    border-color: fs.has-focus ? (root.kind == 0 ? Midnight.ink : Midnight.accent) : Midnight.hair-strong;
-    background: root.kind == 0 ? (root.down ? Midnight.accent.darker(0.1) : root.hot ? Midnight.accent.brighter(0.1) : Midnight.accent)
-        : root.kind == 2 ? Midnight.danger-soft
-        : root.kind == 3 ? (root.down ? Midnight.s1 : root.hot ? Midnight.s2 : Midnight.s2.with-alpha(0.0))
-        : (root.down ? Midnight.s1 : root.hot ? Midnight.s3 : Midnight.s2);
-    animate background, border-color { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
-
-    Text {
-        text: root.label;
-        color: root.kind == 0 ? Midnight.on-accent : root.kind == 2 ? Midnight.danger : Midnight.ink;
-        font-size: Midnight.ui;
-        font-weight: Midnight.bold;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+    if root.kind == 3: Rectangle {
+        border-radius: root.radius;
+        background: root.down ? Midnight.s1 : root.hot ? Midnight.s2 : Midnight.s2.with-alpha(0.0);
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+        border-width: Midnight.bw;
+        border-color: fs.has-focus ? Midnight.accent : Midnight.hair-strong;
+        Text {
+            text: root.label;
+            color: root.enabled ? Midnight.ink : Midnight.ink3;
+            font-size: Midnight.ui;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if root.kind != 3: face := MKeyFace {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        radius: root.radius;
+        tone: root.kind == 2 ? 2 : 1;
+        level: root.kind == 0 ? 2 : root.kind == 2 ? 1 : 0;
+        enabled: root.enabled;
+        hot: root.hot;
+        down: root.down;
+        focused: fs.has-focus;
+        Text {
+            text: root.label;
+            color: face.ink;
+            font-size: Midnight.ui;
+            font-weight: Midnight.bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     fs := FocusScope {
         enabled: root.enabled;
@@ -56,7 +264,7 @@ export component MChip inherits Rectangle {
 
     height: 24px;
     border-radius: self.height / 2;
-    background: root.selected ? Midnight.accent-soft : Midnight.s2;
+    background: root.selected ? Midnight.accent-soft : (ta.has-hover ? Midnight.s3 : Midnight.s2);
     animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
     Text {
         text: root.label;
@@ -68,7 +276,7 @@ export component MChip inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    TouchArea {
+    ta := TouchArea {
         clicked => {
             root.clicked();
         }
@@ -79,7 +287,7 @@ export component MSlider inherits Rectangle {
     in-out property <float> value;
     callback changed(float);
 
-    height: Midnight.notch-knob;
+    height: Midnight.cap-h;
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: Midnight.notch-track;
@@ -92,19 +300,12 @@ export component MSlider inherits Rectangle {
             background: Midnight.accent;
         }
     }
-    Rectangle {
-        x: clamp(root.value, 0, 1) * (root.width - self.width);
-        width: Midnight.notch-knob;
-        height: self.width;
-        border-radius: self.height / 2;
-        background: Midnight.white;
-        // A white knob on a white window needs an edge.
-        border-width: Midnight.light ? Midnight.bw : 0px;
-        border-color: Midnight.edge;
+    MCap {
+        x: clamp(root.value, 0, 1) * (root.width - Midnight.cap-w);
     }
     TouchArea {
         function set(x: length) {
-            root.value = clamp((x - Midnight.notch-knob / 2) / max(1px, root.width - Midnight.notch-knob), 0, 1);
+            root.value = clamp((x - Midnight.cap-w / 2) / max(1px, root.width - Midnight.cap-w), 0, 1);
             root.changed(root.value);
         }
         pointer-event(e) => {
@@ -118,8 +319,6 @@ export component MSlider inherits Rectangle {
 export component MProgress inherits Rectangle {
     in property <float> value;
     in property <color> fill: Midnight.accent;
-    // A reading's bar: the fill follows a new value over 300 ms and a new tone over 200 ms (C# battery fill).
-    in property <bool> animated: false;
 
     height: Midnight.notch-track;
     border-radius: self.height / 2;
@@ -129,8 +328,6 @@ export component MProgress inherits Rectangle {
         width: max(root.height, root.width * clamp(root.value, 0, 1));
         border-radius: root.height / 2;
         background: root.fill;
-        animate width { duration: root.animated ? Midnight.dur-fill : Midnight.dur-none; easing: Midnight.ease-in-out; }
-        animate background { duration: root.animated ? Midnight.dur-tone : Midnight.dur-none; easing: Midnight.ease-in-out; }
     }
 }
 
@@ -141,7 +338,7 @@ export component MToggle inherits Rectangle {
     width: 34px;
     height: 20px;
     border-radius: self.height / 2;
-    background: root.on ? Midnight.accent : Midnight.track;
+    background: root.on ? @linear-gradient(180deg, Midnight.accent.mix(Midnight.white, 0.86) 0%, Midnight.accent 100%) : Midnight.track;
     border-width: !root.on ? Midnight.bw : 0px;
     border-color: Midnight.edge;
     animate background { duration: Midnight.dur-base; easing: Midnight.ease-out; }
@@ -152,7 +349,7 @@ export component MToggle inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: self.height / 2;
-        background: Midnight.white;
+        background: @linear-gradient(180deg, Midnight.white 0%, Midnight.white.darker(0.18) 100%);
         border-width: !root.on ? Midnight.bw : 0px;
         border-color: Midnight.edge;
     }
@@ -197,11 +394,14 @@ export component MSegmented inherits Rectangle {
 }
 
 export component MCard inherits Rectangle {
-    in property <bool> bordered: false;
-    background: Midnight.s1;
-    border-radius: Midnight.r-md;
-    border-width: root.bordered ? Midnight.bw : 0px;
-    border-color: Midnight.hair;
+    in property <color> edge: Midnight.notch-card-edge;
+    in property <bool> edged: Midnight.card-outline;
+    property <float> rim: 1px / max(1px, self.height);
+    border-radius: Midnight.notch-card-radius;
+    background: Midnight.card-outline ? transparent
+        : @linear-gradient(180deg, Midnight.deck-lit 0%, Midnight.deck-lit root.rim, Midnight.s1 root.rim, Midnight.s1 100%);
+    border-width: root.edged ? Midnight.bw : 0px;
+    border-color: root.edge;
     @children
 }
 
@@ -213,7 +413,7 @@ export component MField inherits Rectangle {
 
     height: 36px;
     clip: true;
-    background: Midnight.s2;
+    background: Midnight.well;
     border-radius: Midnight.r-sm;
     border-width: Midnight.bw;
     border-color: root.error ? Midnight.danger : root.focused ? Midnight.accent : Midnight.edge;
@@ -376,10 +576,10 @@ component EmptyGlyph inherits Path {
     commands: d;
 }
 
-// An empty page: a mark, one line and, when something can be done, one button. The block is centred in its box.
-export component MEmpty inherits Rectangle {
+export component MEmpty inherits MCard {
     in property <string> icon;    // path on the 256 canvas
-    in property <string> text;
+    in property <string> title;
+    in property <string> hint;
     in property <string> action;  // empty: no button
     callback acted();
 
@@ -389,50 +589,56 @@ export component MEmpty inherits Rectangle {
         font-size: Midnight.ui;
         font-weight: Midnight.bold;
     }
+    property <length> action-w: root.action == "" ? 0px : measure.preferred-width + 2 * Midnight.sp-16 + Midnight.sp-12;
+
+    Rectangle {
+        x: Midnight.sp-12;
+        y: (root.height - self.height) / 2;
+        width: 58px;
+        height: 60px;
+        border-radius: Midnight.r-pane;
+        background: Midnight.well;
+        border-width: Midnight.bw;
+        border-color: Midnight.hair;
+        EmptyGlyph {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 26px;
+            height: 26px;
+            d: root.icon;
+            fill: Midnight.ink2;
+        }
+    }
 
     VerticalLayout {
-        width: 100%;
-        height: 100%;
+        x: 86px;
+        y: 0px;
+        width: root.width - 86px - Midnight.sp-12 - root.action-w;
+        height: root.height;
         alignment: center;
-        spacing: Midnight.sp-10;
-
-        HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: 48px;
-                height: 48px;
-                border-radius: self.height / 2;
-                background: Midnight.s1;
-                EmptyGlyph {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 24px;
-                    height: 24px;
-                    d: root.icon;
-                    fill: Midnight.ink2;
-                }
-            }
-        }
-
-        Text {
-            width: root.width - 2 * Midnight.pad;
-            height: self.preferred-height;
-            text: root.text;
-            font-size: Midnight.body;
-            color: Midnight.ink2;
-            horizontal-alignment: center;
+        spacing: Midnight.sp-2;
+        if root.title != "": Text {
+            text: root.title;
+            font-size: Midnight.title-lg;
+            font-weight: Midnight.bold;
+            color: Midnight.ink;
             wrap: word-wrap;
         }
-
-        if root.action != "": HorizontalLayout {
-            alignment: center;
-            MButton {
-                label: root.action;
-                kind: 1;
-                height: Midnight.h-ctl;
-                width: measure.preferred-width + 2 * Midnight.sp-16;
-                clicked => { root.acted(); }
-            }
+        if root.hint != "": Text {
+            text: root.hint;
+            font-size: Midnight.notch-text;
+            color: Midnight.ink2;
+            wrap: word-wrap;
         }
+    }
+
+    if root.action != "": MButton {
+        x: root.width - Midnight.sp-12 - self.width;
+        y: (root.height - self.height) / 2;
+        width: measure.preferred-width + 2 * Midnight.sp-16;
+        height: Midnight.h-field;
+        label: root.action;
+        kind: 0;
+        clicked => { root.acted(); }
     }
 }

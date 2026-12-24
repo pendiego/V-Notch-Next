@@ -1,4 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
+import { MCap, MCard, MKeyFace, MLamp } from "../../theme/components.slint";
 
 // The Timer page: the countdown card, the month calendar card, the white-noise chips and the volume row, plus the
 // countdown-complete overlay on the folded pill. Rust (`src/notch_ui/pages/timer.rs`) keeps every motion (the
@@ -204,15 +205,11 @@ swap-icon := Timer {
     property <length> day-pitch: Math.ceil((TimerBridge.lead + TimerBridge.days) / 7.0) > 5 ? 20px : 24px;
 
     // The countdown card.
-    Rectangle {
+    MCard {
         x: 20px;
         y: 44px;
         width: 270px;
         height: 218px;
-        border-radius: Midnight.r-md;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
     }
     Text {
         x: 36px;
@@ -244,12 +241,10 @@ swap-icon := Timer {
         width: 246px;
         height: 62px;
         clip: true;
-        // ds-allow: CountdownDisplayPanel gradient of the original
-        background: @linear-gradient(180deg, #0b0b0bf2 0%, #050505f7 100%);
+        background: Midnight.well;
         border-radius: Midnight.r-md;
         border-width: Midnight.bw;
-        // ds-allow: CountdownDisplayPanel border of the original
-        border-color: #ffffff22;
+        border-color: Midnight.hair;
         if look.digits-visible: Rectangle {
             x: 4px;
             y: 6px + look.digits-dy;
@@ -302,13 +297,11 @@ swap-icon := Timer {
         }
     }
     // Status: dot and caption.
-    Rectangle {
+    MLamp {
         x: 36px;
         y: 157px;
-        width: 6px;
-        height: 6px;
-        border-radius: self.width / 2;
-        background: look.running ? Midnight.accent : Midnight.ink3;
+        hue: Midnight.accent;
+        lit: look.running;
     }
     Text {
         x: 48px;
@@ -350,23 +343,20 @@ swap-icon := Timer {
         }
     }
     // Start / pause.
-    Rectangle {
+    start-key := MKeyFace {
         x: 36px;
         y: 204px;
         width: 104px;
         height: 36px;
-        border-radius: Midnight.r-md;
-        background: look.running ? Midnight.accent-soft : @linear-gradient(180deg, Midnight.accent.mix(Midnight.white, 0.18) 0%, Midnight.accent 100%);
-        border-width: Midnight.bw;
-        border-color: look.running ? transparent : Midnight.hair-strong;
-        drop-shadow-color: look.running ? transparent : Midnight.accent.transparentize(0.6);
-        drop-shadow-blur: 16px;
+        tone: 1;
+        level: look.running ? 1 : 2;
+        radius: Midnight.r-md;
         transform-scale: look.start-scale;
         Text {
             width: parent.width;
             height: parent.height;
             text: look.running ? TimerBridge.pause-label : TimerBridge.start-label;
-            color: look.running ? Midnight.accent-ink : Midnight.on-accent;
+            color: start-key.ink;
             font-size: Midnight.ui;
             font-weight: Midnight.bold;
             horizontal-alignment: center;
@@ -374,15 +364,12 @@ swap-icon := Timer {
         }
     }
     // Reset: a round icon button right of it.
-    Rectangle {
+    MKeyFace {
         x: 150px;
         y: 204px;
         width: 36px;
         height: 36px;
-        border-radius: self.width / 2;
-        background: Midnight.s2;
-        border-width: Midnight.bw;
-        border-color: Midnight.hair-strong;
+        radius: self.width / 2;
         transform-scale: look.reset-scale;
         Rectangle {
             x: 12px;
@@ -393,57 +380,36 @@ swap-icon := Timer {
             background: Midnight.ink2;
         }
     }
-    // The step capsule: less, more.
-    Rectangle {
+    minus-key := MKeyFace {
         x: 196px;
         y: 204px;
-        width: 78px;
+        width: 38px;
         height: 36px;
         opacity: look.stepper-alpha;
-        Rectangle {
-            border-radius: Midnight.r-md;
-            background: Midnight.s2;
-            border-width: Midnight.bw;
-            border-color: Midnight.hair;
-        }
-        Rectangle {
-            x: 0;
-            width: 39px;
-            border-radius: Midnight.r-md;
-            background: Midnight.s3;
-            opacity: look.minus-hover;
-        }
-        Rectangle {
-            x: 39px;
-            width: 39px;
-            border-radius: Midnight.r-md;
-            background: Midnight.s3;
-            opacity: look.plus-hover;
-        }
-        Rectangle {
-            x: 39px;
-            y: 9px;
-            width: 1px;
-            height: 18px;
-            background: Midnight.hair;
-        }
+        hot: look.minus-hover > 0.5;
         Text {
-            x: 0;
-            width: 39px;
+            width: parent.width;
             height: parent.height;
             text: "−";
-            color: Midnight.ink;
+            color: minus-key.ink;
             font-size: Midnight.title;
             font-weight: Midnight.bold;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+    plus-key := MKeyFace {
+        x: 236px;
+        y: 204px;
+        width: 38px;
+        height: 36px;
+        opacity: look.stepper-alpha;
+        hot: look.plus-hover > 0.5;
         Text {
-            x: 39px;
-            width: 39px;
+            width: parent.width;
             height: parent.height;
             text: "+";
-            color: Midnight.ink;
+            color: plus-key.ink;
             font-size: Midnight.title;
             font-weight: Midnight.bold;
             horizontal-alignment: center;
@@ -452,15 +418,11 @@ swap-icon := Timer {
     }
 
     // The month calendar card.
-    Rectangle {
+    MCard {
         x: 310px;
         y: 44px;
         width: 270px;
         height: 218px;
-        border-radius: Midnight.r-md;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
     }
     FlowRow {
         x: 326px;
@@ -587,13 +549,9 @@ swap-icon := Timer {
             background: Midnight.accent;
         }
     }
-    Rectangle {
-        x: 46px + max(7px, 310px * look.fill) - 7px;
-        y: 329px;
-        width: 14px;
-        height: 14px;
-        border-radius: self.width / 2;
-        background: Midnight.white;
+    MCap {
+        x: 46px + max(7px, 310px * look.fill) - self.width / 2;
+        y: 336px - self.height / 2;
         visible: look.fill > 0 || !look.muted;
     }
     Text {
@@ -614,7 +572,7 @@ swap-icon := Timer {
         width: 34px;
         height: 20px;
         border-radius: self.height / 2;
-        background: look.sync-on ? Midnight.accent : Midnight.track;
+        background: look.sync-on ? @linear-gradient(180deg, Midnight.accent.mix(Midnight.white, 0.86) 0%, Midnight.accent 100%) : Midnight.track;
         Rectangle {
             // The model's knob travels 12 DIPs; the board's 14.
             x: 2px + look.knob * 14 / 12;
@@ -622,7 +580,7 @@ swap-icon := Timer {
             width: 16px;
             height: 16px;
             border-radius: self.width / 2;
-            background: Midnight.white;
+            background: @linear-gradient(180deg, Midnight.white 0%, Midnight.white.darker(0.18) 100%);
         }
     }
 

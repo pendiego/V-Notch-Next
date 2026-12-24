@@ -363,7 +363,7 @@ impl Inner {
         self.frames.request();
     }
 
-    /// A tile press (`id`: the tile's place in [`TILES`]). A machine without the adapter has nothing to switch.
+    /// A tile press (`id`: the tile's place in [`TILES`]).
     fn tile(&self, id: i32) {
         let snap = self.snapshot();
         let Some(tile) = usize::try_from(id)
@@ -565,7 +565,7 @@ impl NotchPage for Controls {
         let inner = Rc::new(Inner {
             feed: Feed::start(),
             frames: cx.frames.clone(),
-            fit: FitHeight::new(328.0),
+            fit: FitHeight::new(344.0),
             list: Cell::new(fixture().and_then(|f| f.list)),
             confirm: RefCell::new(Confirm::default()),
             told: Cell::new((false, None)),
@@ -638,7 +638,7 @@ impl NotchPage for Controls {
             inner.password_row.set(i32::try_from(index).unwrap_or(-1));
         }
         let key = Key {
-            version: inner.feed.version(),
+            version: snap.version,
             list: inner.list.get(),
             armed,
             battery: (
@@ -654,8 +654,10 @@ impl NotchPage for Controls {
             push(cx, &snap, &self.battery, key, &inner.password.borrow());
             self.pushed = Some(key);
         }
-        let bridge = cx.ui.global::<ControlsBridge<'_>>();
-        inner.fit.want(f64::from(bridge.get_page_height()));
+        if fixture().is_some() || snap.state_read {
+            let bridge = cx.ui.global::<ControlsBridge<'_>>();
+            inner.fit.want(f64::from(bridge.get_page_height()));
+        }
         Wake::After(POLL)
     }
 
@@ -739,7 +741,7 @@ struct Fixture {
     armed: bool,
     /// No displays and no VPN: the empty states.
     bare: bool,
-    /// No Wi-Fi, Bluetooth or battery, two equal monitors: Diego's desktop.
+    /// No Wi-Fi, Bluetooth or battery, two equal monitors.
     desktop: bool,
 }
 
@@ -986,9 +988,9 @@ mod tests {
                 f64::from(ui.global::<ControlsBridge<'_>>().get_page_height())
             };
             let base = Fixture { list: None, armed: false, bare: false, desktop: false }.snapshot();
-            assert!((push_height(&base, None) - 328.0).abs() < f64::EPSILON);
+            assert!((push_height(&base, None) - 344.0).abs() < f64::EPSILON);
             let desktop = Fixture { list: None, armed: false, bare: false, desktop: true }.snapshot();
-            assert!((push_height(&desktop, None) - 270.0).abs() < f64::EPSILON);
+            assert!((push_height(&desktop, None) - 282.0).abs() < f64::EPSILON);
             let net = |i: usize| crate::controls::wlan::Network {
                 name: format!("n{i}"),
                 signal: None,
@@ -997,11 +999,11 @@ mod tests {
                 auth: crate::controls::wlan::Auth::Open,
             };
             let one = Snapshot { networks: vec![net(0)], ..base.clone() };
-            assert!((push_height(&one, Some(List::Wifi)) - 256.0).abs() < f64::EPSILON);
+            assert!((push_height(&one, Some(List::Wifi)) - 260.0).abs() < f64::EPSILON);
             let four = Snapshot { networks: (0..4).map(net).collect(), ..base.clone() };
-            assert!((push_height(&four, Some(List::Wifi)) - 334.0).abs() < f64::EPSILON);
+            assert!((push_height(&four, Some(List::Wifi)) - 338.0).abs() < f64::EPSILON);
             let failed = Snapshot { error: Some("controls.noNetworks"), ..base };
-            assert!((push_height(&failed, None) - 350.0).abs() < f64::EPSILON);
+            assert!((push_height(&failed, None) - 366.0).abs() < f64::EPSILON);
         });
     }
 }

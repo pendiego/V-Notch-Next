@@ -66,6 +66,7 @@ pub fn view_for_key(key: &str) -> Option<NotchView> {
         "localsend" => Some(NotchView::LocalSend),
         "calendar" => Some(NotchView::Calendar),
         "agents" => Some(NotchView::Agents),
+        "obs" => Some(NotchView::Obs),
         _ => None,
     }
 }
@@ -83,6 +84,7 @@ const fn key_for(view: NotchView) -> &'static str {
         NotchView::LocalSend => "LocalSend",
         NotchView::Calendar => "Calendar",
         NotchView::Agents => "Agents",
+        NotchView::Obs => "Obs",
         NotchView::Media | NotchView::Compact => "Media",
     }
 }
@@ -113,6 +115,7 @@ fn base_icon(view: NotchView) -> &'static str {
         NotchView::LocalSend => icon_data::NAV_LOCALSEND,
         NotchView::Calendar => icon_data::NAV_CALENDAR,
         NotchView::Agents => icon_data::NAV_AGENTS,
+        NotchView::Obs => icon_data::NAV_OBS,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
     }
 }
@@ -128,6 +131,7 @@ fn active_icon(view: NotchView) -> &'static str {
         NotchView::Battery => icon_data::NAV_BATTERY_ON,
         NotchView::Calendar => icon_data::NAV_CALENDAR_ON,
         NotchView::Agents => icon_data::NAV_AGENTS_ON,
+        NotchView::Obs => icon_data::NAV_OBS_ON,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME_ON,
         NotchView::LocalSend => icon_data::NAV_LOCALSEND,
     }
@@ -161,11 +165,12 @@ fn visible_tabs(order: &str, visible: &str) -> Vec<NotchView> {
 pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
     match view {
         NotchView::Timer => (WIDE, 366.0),
-        NotchView::Controls => (WIDE, 328.0),
+        NotchView::Controls => (WIDE, 344.0),
         NotchView::Battery => battery_page::PAGE_SIZE,
         NotchView::LocalSend => (NARROW, 204.0),
         NotchView::Calendar => (WIDE, 222.0),
         NotchView::Agents => (WIDE, 152.0),
+        NotchView::Obs => (WIDE, 148.0),
         NotchView::AudioMixer => (WIDE, 208.0),
         NotchView::AiUsage => (NARROW, 154.0),
         NotchView::Notes => (WIDE, 324.0),
@@ -177,9 +182,8 @@ pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
 pub const NARROW: f64 = 480.0;
 pub const WIDE: f64 = 620.0;
 
-/// Page heights that fit `MEmpty` without and with its button.
-pub const EMPTY_PAGE: f64 = 144.0;
-pub const EMPTY_ACTION_PAGE: f64 = 186.0;
+pub const EMPTY_PAGE: f64 = 148.0;
+pub const EMPTY_TALL_PAGE: f64 = 166.0;
 
 /// Largest page size; the window is created this big so every page fits.
 pub const MAX_PAGE_SIZE: (f64, f64) = (620.0, 378.0);

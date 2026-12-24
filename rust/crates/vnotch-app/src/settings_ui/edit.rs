@@ -299,7 +299,7 @@ pub fn is_last_visible_tab(s: &NotchSettings, token: &str) -> bool {
 }
 
 /// Supported navigation tabs and the i18n keys of their names (C# `GetNavTabDefinitions`).
-pub(super) const NAV_TABS: [(&str, &str); 11] = [
+pub(super) const NAV_TABS: [(&str, &str); 12] = [
     ("Media", "nav.media"),
     ("Secondary", "nav.clipboard"),
     ("Timer", "nav.timer"),
@@ -311,6 +311,7 @@ pub(super) const NAV_TABS: [(&str, &str); 11] = [
     ("LocalSend", "nav.localsend"),
     ("Calendar", "nav.calendar"),
     ("Agents", "nav.agents"),
+    ("Obs", "nav.obs"),
 ];
 
 /// Selection ids of the preset list rows: the user backup first when one exists, then the presets.

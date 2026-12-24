@@ -301,7 +301,7 @@ pub fn uninstall_file(path: &Path, stamp: u64) -> Result<Change, String> {
 }
 
 /// The file's JSON object, or an empty object when the file is missing or blank. The flag says whether it exists.
-fn read_root(path: &Path) -> Result<(Value, bool), String> {
+pub(crate) fn read_root(path: &Path) -> Result<(Value, bool), String> {
     if !path.exists() {
         return Ok((Value::Object(Map::new()), false));
     }
@@ -352,7 +352,7 @@ fn backup_file(path: &Path, stamp: u64) -> Result<PathBuf, String> {
     Ok(backup)
 }
 
-fn write_atomic(path: &Path, root: &Value) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, root: &Value) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }

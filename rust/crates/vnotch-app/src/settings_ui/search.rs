@@ -1,5 +1,5 @@
 //! Settings search (C# `SettingsWindow.Search.cs`): every labelled row is indexed by its label and
-//! hint in the current language and in English, with its page as the section, and ranked by the
+//! hint in the current language and in English, with its page and group as the section, and ranked by the
 //! core scorer (`settings::search::evaluate_batch`, fuzzy retry included).
 
 use vnotch_core::i18n::LocaleService;
@@ -27,7 +27,7 @@ impl Entry {
 }
 
 /// Whether a row is a search result candidate (it has a label naming a setting or an action).
-fn searchable(row: &Row) -> bool {
+pub(super) fn searchable(row: &Row) -> bool {
     !matches!(
         row.control,
         Control::Section | Control::Note | Control::Warning | Control::Status(_)
@@ -86,9 +86,12 @@ impl Index {
             entries: Vec::new(),
         };
         for (page, p) in PAGES.iter().enumerate() {
-            let section = format!("{} {}", local(p.label), en(p.label));
+            let page_text = format!("{} {}", local(p.label), en(p.label));
+            let mut section = String::new();
             for (row, r) in p.rows.iter().enumerate() {
-                if searchable(r) {
+                if matches!(r.control, Control::Section) {
+                    section = format!("{page_text} {} {}", local(r.label), en(r.label));
+                } else if searchable(r) {
                     index.push((Entry { page, row }, r), &section, (&local, &en));
                 }
             }
@@ -144,7 +147,7 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::super::schema::{ActionCx, Button, Notice, Row};
-    use super::texts;
+    use super::{Index, LocaleService, texts};
 
     fn noop(_cx: &mut ActionCx<'_>) -> Option<Notice> {
         None
@@ -155,5 +158,14 @@ mod tests {
         let row = Row::button("", Button::new("aiUsage.browse", noop));
         let (title, _) = texts(&row, &|key| key.to_owned());
         assert_eq!(title, "aiUsage.browse");
+    }
+
+    #[test]
+    fn a_group_name_finds_the_rows_of_the_group() {
+        let svc = LocaleService::new(&[]);
+        svc.set_language("en");
+        let index = Index::build_with("en".to_owned(), &|key| svc.get(key));
+        let found = index.find(&svc.get("settings.appearance.cards"));
+        assert!(found.iter().any(|e| e.row().label == "settings.notchRoundness"));
     }
 }

@@ -144,14 +144,13 @@ fn current_live() -> Option<Live> {
 ///
 /// # Errors
 /// Returns the failing text measurement.
-#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
 pub fn width(cx: &dyn Canvas) -> Result<f32> {
     let Some(live) = current_live() else {
         return Ok(0.0);
     };
-    let today = PillContent::Voice.width_dip() as f32;
+    let resting_width = PillContent::Voice.width_dip() as f32;
     if live.phase == LivePhase::Done || !live.partial.is_empty() {
-        return Ok(today);
+        return Ok(resting_width);
     }
     let words = if live.phase == LivePhase::Transcribing {
         i18n::tr("speech.transcribing")
@@ -163,7 +162,7 @@ pub fn width(cx: &dyn Canvas) -> Result<f32> {
         ..text(&words, font_dip(PRIMARY_DIP), theme::ink(), cx)
     };
     let text_w = cx.text_width(&block)? / cx.scale();
-    let room = today - (VOICE_TIME_LEFT + TEXT_GAP + CROSS_DISC_RADIUS + CROSS_RIGHT_INSET);
+    let room = resting_width - (VOICE_TIME_LEFT + TEXT_GAP + CROSS_DISC_RADIUS + CROSS_RIGHT_INSET);
     Ok(VOICE_TIME_LEFT + text_w.min(room) + TEXT_GAP + CROSS_DISC_RADIUS + CROSS_RIGHT_INSET)
 }
 

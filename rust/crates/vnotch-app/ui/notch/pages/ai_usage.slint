@@ -3,7 +3,7 @@
 // board's numbers) and pushes them through `AiUsageBridge`; this file only draws them. Every length is in DIPs; card
 // contents are relative to the card, which starts at `Midnight.top`.
 import { Midnight } from "../../theme/midnight.slint";
-import { MButton, MEmpty } from "../../theme/components.slint";
+import { MButton, MCard, MEmpty, MMeter } from "../../theme/components.slint";
 import { FlowCell, FlowText } from "ai_stat.slint";
 
 // One quota row: its label, percentage, reset line and bar.
@@ -137,19 +137,13 @@ component Row inherits Rectangle {
     in property <int> pane;
     in property <int> section;
     opacity: root.data.opacity;
-    // The meter grows from empty 65 ms behind its row, with one light sweep over it (C# `RevealViewMeter`).
     property <duration> lead: 70ms + 65ms + root.pane * 65ms + root.section * 55ms;
     property <float> grow: root.go ? 1 : 0;
-    property <float> sweep: root.go ? 1 : 0;
     // ds-allow: C# entrance timings
     animate grow { delay: root.go ? root.lead : 0ms; duration: root.go ? 520ms : 0ms; easing: Ease.view; }
-    // ds-allow: C# entrance timings
-    animate sweep { delay: root.go ? root.lead : 0ms; duration: root.go ? 600ms : 0ms; easing: Ease.view; }
-    // The bar eases to a new reading in 300 ms (C# `BindBar`) and flashes white while it moves.
     property <float> shown-fill: root.data.fill;
     // ds-allow: C# BindBar timing
     animate shown-fill { duration: 300ms; easing: Ease.view; }
-    property <float> flash: min(abs(root.data.fill - root.shown-fill) * 0.2, 0.24);
     percent := FlowText {
         x: 14px + root.inner-width - self.preferred-width;
         width: self.preferred-width;
@@ -169,31 +163,14 @@ component Row inherits Rectangle {
         text: root.data.label;
         color: Midnight.ink2;
     }
-    track := Rectangle {
+    MMeter {
         x: 14px;
         y: root.data.bar-top;
         width: root.inner-width;
         height: root.data.bar-height;
-        border-radius: self.height / 2;
-        background: Midnight.track;
-        clip: true;
-        bar := Rectangle {
-            x: 0px;
-            width: max(track.height * root.grow, track.width * clamp(root.shown-fill / 100 * root.grow, 0, 1));
-            border-radius: track.height / 2;
-            background: root.data.state == 0 ? Midnight.ok : root.data.state == 1 ? Midnight.warn : root.data.state == 2 ? Midnight.danger : Midnight.accent;
-            clip: true;
-            Rectangle {
-                width: bar.width;
-                x: (root.sweep * 2 - 1) * bar.width;
-                opacity: 0.5 * min(root.sweep / 0.4, (1 - root.sweep) / 0.6);
-                background: @linear-gradient(90deg, transparent 25%, white 55%, transparent 85%);
-            }
-            Rectangle {
-                background: white;
-                opacity: root.flash;
-            }
-        }
+        value: root.shown-fill / 100;
+        fill: root.data.state == 0 ? Midnight.ok : root.data.state == 1 ? Midnight.warn : root.data.state == 2 ? Midnight.danger : Midnight.accent;
+        grow: root.grow;
     }
     if root.data.has-reset: Line {
         x: 14px;
@@ -206,16 +183,16 @@ component Row inherits Rectangle {
 
 export component AiUsagePage {
     if AiUsageBridge.panes.length == 0: MEmpty {
-        x: 0px;
+        x: Midnight.pad;
         y: Midnight.top;
-        width: root.width;
+        width: root.width - 2 * Midnight.pad;
         height: root.height - Midnight.top - Midnight.pad;
         icon: AiUsageBridge.empty-icon;
-        text: AiUsageBridge.empty-message;
+        hint: AiUsageBridge.empty-message;
         action: AiUsageBridge.settings-label;
         acted => { AiUsageBridge.activate(0); }
     }
-    for pane[index] in AiUsageBridge.panes: Rectangle {
+    for pane[index] in AiUsageBridge.panes: MCard {
         // The card unfolds from the centre of the page: slides in 12 + 8 DIPs, rises 20 and grows from 96 %
         // (C# `RevealViewPane`; the blur of the original has no Slint counterpart).
         property <float> arrive: AiUsageBridge.go ? 1 : 0;
@@ -227,9 +204,6 @@ export component AiUsagePage {
         width: pane.width;
         height: pane.height;
         border-radius: Midnight.r-lg;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
         property <length> inner: pane.width - 28px;
         Reveal {
             go: AiUsageBridge.go;

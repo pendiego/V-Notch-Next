@@ -379,14 +379,35 @@ fn test_status(s: &NotchSettings) -> Option<Notice> {
 macro_rules! model_rows {
     ($($i:literal)*) => {
         &[
-            Row::section("settings.speech.title"),
-            Row::note("settings.speech.intro"),
-            Row::note("settings.speech.start").shown(|s| !selected_installed(s)),
+            Row::section("settings.speech.use").shown(selected_installed),
             Row::toggle("settings.speech.enabled", |s| &mut s.speech_to_text_enabled)
                 .keywords("settings.speech.keywords")
                 .shown(selected_installed),
+            hotkey_row!(
+                "settings.speech.hotkey",
+                speech_to_text_hotkey,
+                crate::notch::hotkey::SPEECH_ID
+            )
+            .shown(selected_installed)
+            .when(typing_on),
+            hotkey_row!(
+                "settings.speech.ptt",
+                speech_to_text_ptt_hotkey,
+                crate::notch::hotkey::SPEECH_PTT_ID
+            )
+            .shown(selected_installed)
+            .when(typing_on),
+            Row::choice(
+                "settings.speech.output",
+                Store::Str(|s| &mut s.speech_to_text_output),
+                Options::Fixed(OUTPUT_OPTIONS),
+            )
+            .shown(selected_installed)
+            .when(typing_on),
             Row::section("settings.speech.models"),
-            Row::note("settings.speech.models.intro"),
+            Row::note("settings.speech.intro").shown(|s| !selected_installed(s)),
+            Row::note("settings.speech.start").shown(|s| !selected_installed(s)),
+            Row::note("settings.speech.models.intro").shown(selected_installed),
             Row::choice(
                 "settings.speech.model",
                 Store::Str(|s| &mut s.speech_to_text_model),
@@ -445,21 +466,6 @@ macro_rules! model_rows {
                 .when(|_| !is_listening() && !any_downloading())
                 .why_off("settings.speech.why.listening")
                 .child(),
-            Row::section("settings.speech.shortcuts").shown(selected_installed),
-            hotkey_row!(
-                "settings.speech.hotkey",
-                speech_to_text_hotkey,
-                crate::notch::hotkey::SPEECH_ID
-            )
-            .shown(selected_installed)
-            .when(typing_on),
-            hotkey_row!(
-                "settings.speech.ptt",
-                speech_to_text_ptt_hotkey,
-                crate::notch::hotkey::SPEECH_PTT_ID
-            )
-            .shown(selected_installed)
-            .when(typing_on),
             Row::section("settings.speech.input").shown(selected_installed),
             Row::choice(
                 "settings.speech.language",
@@ -492,14 +498,6 @@ macro_rules! model_rows {
             .shown(selected_installed)
             .when(|s| typing_on(s) && !is_listening())
             .why_off("settings.speech.why.listening"),
-            Row::section("settings.speech.after").shown(selected_installed),
-            Row::choice(
-                "settings.speech.output",
-                Store::Str(|s| &mut s.speech_to_text_output),
-                Options::Fixed(OUTPUT_OPTIONS),
-            )
-            .shown(selected_installed)
-            .when(typing_on),
         ]
     };
 }

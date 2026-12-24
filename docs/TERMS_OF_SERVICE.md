@@ -1,9 +1,9 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 22, 2026
+**Effective date:** December 24, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
-**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.4.5 and later changes). The open-source licenses named below always prevail over this document.
+**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
 
 > **Important:** V-Notch Next is an independent, free and open-source project. It is not a paid or hosted service. This document does not change Apache-2.0 or any third-party license, does not remove rights that the law gives you and cannot be waived, does not give you any right to third-party content, and does not give you permission from any online service. It does not promise protection against any legal claim.
 
@@ -30,6 +30,8 @@ V-Notch Next is a Windows notch-style overlay. Depending on the features you use
 The expanded overlay can show clipboard previews, media titles and device names to anyone who can see your screen.
 
 The expanded overlay resizes its height to fit the content of each page and folds idle items into one line, and the collapsed pill now sizes its width to what it shows. This is a local layout change; it adds no new external endpoint and no new permission (version 0.4.5).
+
+Settings are grouped into pages, and each page opens one group at a time. This is a local layout change: it adds no data collection, network endpoint or permission.
 
 Use the app only on devices and accounts that you are allowed to use. Take special care on shared computers and with passwords, the clipboard, the screen and browser tabs. The clipboard history can hold sensitive content that you copy. Check the settings before you rely on it, and do not capture or share other people's content without their permission. The privacy indicators (microphone, camera, screen capture) are a convenience and not a security or intrusion-detection guarantee. The app can change system settings when you ask it to, for example the Windows theme, display brightness, Wi-Fi, Bluetooth, and sleep, lock, restart or shutdown. Save your work before you use those controls. The app can also keep the computer awake, pin a focused window above others, join a new Wi-Fi network with a temporary profile without saving its password, open meeting links from calendar events, mute the default microphone from the folded pill, pause automatic background refreshes while Battery Saver is on, and read GitHub Copilot limits through the GitHub CLI.
 
@@ -66,7 +68,7 @@ Some features connect directly from your device to services that other parties o
 
 These features are optional and are off by default. The AI usage page runs command-line tools that you have installed yourself, as your own user, and shows the limits that they report. The tools that it can run are the Codex CLI (OpenAI), the Claude Code CLI (Anthropic), the Antigravity CLI (Google) and OMP, which may also report OpenCode Go limits (opencode.ai). V-Notch Next does not send prompts or model requests of its own and has no account with these providers; for OpenCode Go when OMP is missing or has no OpenCode Go entry, it calls the opencode.ai usage endpoint itself with the API key your OpenCode CLI saved (read from its `auth.json`, `OPENCODE_API_KEY`, or, on opencode v2, by running `opencode auth export`, sent only to opencode.ai and never stored by V-Notch Next). The tools themselves contact their providers, so the terms and policies of those providers apply to that use, and each tool may count the call against your account or limits. You alone are responsible for your accounts, your subscriptions and your compliance with the terms of those providers. Provider limits, plan names and usage figures shown by the app are a convenience copy of what the tool reports and may be late or wrong; the provider's own dashboard is the authoritative source.
 
-If you press the buttons to install them, the app changes the configuration files of other programs on your device: the status line setting of Claude Code and the hook files of Claude Code and Codex. It makes a backup first and removes only what it added when you press Remove. The hook helper then forwards agent events (such as the agent name, the working folder and a short description of a tool call) to the app through a local server that listens on your own computer only (`127.0.0.1`). When the optional OBS status indicator is enabled, the app also connects only to your local OBS WebSocket server on `127.0.0.1`. Install the hooks or enable local integrations only if you accept this. The app is not part of, and is not supported by, any of these tools.
+If you press the buttons to install them, the app changes the configuration files of other programs on your device: the status line setting of Claude Code and the hook files of Claude Code and Codex. It makes a backup first and removes only what it added when you press Remove. The hook helper then forwards agent events (such as the agent name, the working folder and a short description of a tool call) to the app through a local server that listens on your own computer only (`127.0.0.1`). When the optional OBS status indicator or the **OBS** tab is enabled, the app connects only to your local OBS WebSocket server on `127.0.0.1`. It reads the port and password from OBS's own `obs-studio\plugin_config\obs-websocket\config.json` (or uses a port and password you typed in Settings), uses them only for that connection and does not copy or log them. The **OBS** tab reads the scene names and sends OBS the commands you click (recording, streaming, scene). The **Connect to OBS** button changes that config file only when you click it and with OBS closed: it turns the WebSocket server on, requires a password and creates one when none is saved; to undo it, turn the server off in OBS under Tools → WebSocket Server Settings. Install the hooks or enable local integrations only if you accept this. The app is not part of, and is not supported by, any of these tools.
 
 ## 6. LocalSend
 
@@ -118,4 +120,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 22, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 23, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.

@@ -58,8 +58,8 @@ export global Theme {
     out property <length> ctrl-gap: Midnight.sp-24;
     out property <length> scroll-gutter: 16px;
     out property <length> nav-group-h: 28px;
-    out property <length> nav-item-h: 32px;
-    out property <length> nav-sub-h: 28px;
+    out property <length> nav-item-h: 28px;
+    out property <length> link-h: 64px;
     out property <length> theme-preview-h: 64px;
     out property <float> disabled-opacity: Midnight.disabled;
 
@@ -73,10 +73,9 @@ export global Theme {
     out property <length> window-h: 720px;
     out property <length> theme-name-h: 16px;
     out property <int> theme-big-cols: 3;
-    out property <float> theme-big-ratio: 0.56;
+    out property <float> theme-big-ratio: 0.5;
     out property <length> theme-big-name-h: 20px;
     out property <length> header-rule-y: 88px;
-    out property <length> spy-top-offset: Midnight.sp-12;
 
     public pure function tone(t: ToneKind) -> color {
         if (t == ToneKind.success) {

@@ -1,9 +1,9 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 22 tháng 12 năm 2026
+**Ngày hiệu lực:** 24 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
-**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.4.5 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
+**Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.5.0 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
 
 > **Lưu ý:** V-Notch Next là dự án độc lập, miễn phí và mã nguồn mở. Đây không phải dịch vụ trả phí hay dịch vụ lưu trữ. Văn bản này không sửa đổi Apache-2.0 hay bất kỳ giấy phép bên thứ ba nào, không tước các quyền mà pháp luật bảo đảm và không thể từ bỏ, không cấp quyền nào đối với nội dung của bên thứ ba và không thay thế sự cho phép của bất kỳ dịch vụ trực tuyến nào. Văn bản này không cam kết bảo vệ khỏi bất kỳ khiếu nại pháp lý nào.
 
@@ -30,6 +30,8 @@ V-Notch Next là lớp phủ kiểu notch cho Windows. Tùy tính năng bạn d�
 Khi bạn mở rộng notch, người xem màn hình có thể thấy bản xem trước của nội dung trong bộ nhớ tạm, tiêu đề nội dung đa phương tiện và tên thiết bị.
 
 Notch mở rộng tự điều chỉnh chiều cao cho vừa nội dung của từng trang và gộp các mục đang nhàn rỗi vào một dòng, và viên thu gọn tự điều chỉnh chiều rộng theo nội dung hiển thị. Đây là thay đổi bố cục cục bộ; nó không thêm điểm cuối bên ngoài mới và không thêm quyền mới (phiên bản 0.4.5).
+
+Cài đặt được nhóm thành các trang, và mỗi trang mở một nhóm tại một thời điểm. Đây là thay đổi bố cục cục bộ: không thêm thu thập dữ liệu, điểm cuối mạng hay quyền nào.
 
 Chỉ dùng ứng dụng trên thiết bị và tài khoản mà bạn được phép dùng. Hãy đặc biệt cẩn thận trên máy dùng chung và với mật khẩu, clipboard, màn hình và các tab trình duyệt. Lịch sử clipboard có thể giữ nội dung nhạy cảm mà bạn sao chép. Hãy kiểm tra cài đặt trước khi dựa vào nó, và đừng chụp hay chia sẻ nội dung của người khác khi chưa được phép. Các chỉ báo quyền riêng tư (micro, camera, chụp màn hình) chỉ là tiện ích, không bảo đảm an toàn và không phát hiện xâm nhập. Ứng dụng cũng có thể giữ máy tính luôn thức, ghim cửa sổ đang được chọn lên trên các cửa sổ khác, kết nối mạng Wi-Fi mới bằng hồ sơ tạm thời mà không lưu mật khẩu, mở liên kết cuộc họp từ sự kiện lịch, tắt tiếng micro mặc định từ viên thu gọn, tạm dừng làm mới tự động khi Tiết kiệm pin bật và đọc giới hạn GitHub Copilot qua GitHub CLI. Ứng dụng có thể thay đổi cài đặt hệ thống khi bạn yêu cầu, ví dụ giao diện sáng/tối của Windows, độ sáng màn hình, Wi-Fi, Bluetooth và ngủ, khóa, khởi động lại hoặc tắt máy. Hãy lưu công việc trước khi dùng các điều khiển đó.
 
@@ -66,7 +68,7 @@ Một số tính năng kết nối trực tiếp từ thiết bị của bạn t
 
 Các tính năng này là tùy chọn và tắt theo mặc định. Trang mức dùng AI chạy các công cụ dòng lệnh mà chính bạn đã cài, bằng tài khoản người dùng của bạn, và hiển thị các giới hạn mà chúng báo cáo. Các công cụ có thể được chạy là Codex CLI (OpenAI), Claude Code CLI (Anthropic), Antigravity CLI (Google) và OMP, công cụ này cũng có thể báo cáo hạn mức OpenCode Go (opencode.ai). V-Notch Next không tự gửi prompt hay yêu cầu tới mô hình và không có tài khoản với các nhà cung cấp này; đối với OpenCode Go, khi không có OMP hoặc OMP không có mục OpenCode Go, nó tự gọi endpoint mức sử dụng của opencode.ai bằng khóa API mà OpenCode CLI của bạn đã lưu (đọc từ `auth.json` của công cụ đó, `OPENCODE_API_KEY` hoặc, trên opencode v2, chạy `opencode auth export`, chỉ gửi tới opencode.ai và không bao giờ được V-Notch Next lưu trữ). Chính các công cụ đó liên hệ với nhà cung cấp của chúng, nên điều khoản và chính sách của các nhà cung cấp đó áp dụng cho việc sử dụng này, và mỗi công cụ có thể tính lệnh gọi vào tài khoản hoặc giới hạn của bạn. Chỉ bạn chịu trách nhiệm về tài khoản, gói đăng ký của mình và việc tuân thủ điều khoản của các nhà cung cấp. Giới hạn, tên gói và số liệu sử dụng hiển thị trong ứng dụng là bản sao tiện ích của những gì công cụ báo cáo và có thể chậm hoặc sai; bảng điều khiển của chính nhà cung cấp mới là nguồn chính thức.
 
-Nếu bạn nhấn các nút cài đặt, ứng dụng sẽ thay đổi tệp cấu hình của các chương trình khác trên thiết bị của bạn: cấu hình dòng trạng thái của Claude Code và các tệp hook của Claude Code và Codex. Ứng dụng sao lưu trước và chỉ gỡ những gì nó đã thêm khi bạn nhấn Gỡ bỏ. Trình hỗ trợ hook sau đó chuyển các sự kiện của tác nhân (như tên tác nhân, thư mục làm việc và mô tả ngắn về một lệnh gọi công cụ) tới ứng dụng qua một máy chủ cục bộ chỉ lắng nghe trên chính máy tính của bạn (`127.0.0.1`). Khi chỉ báo trạng thái OBS tùy chọn được bật, ứng dụng cũng chỉ kết nối tới máy chủ OBS WebSocket cục bộ trên `127.0.0.1`. Chỉ cài hook hoặc bật tích hợp cục bộ nếu bạn chấp nhận điều này. Ứng dụng không phải một phần của các công cụ đó và không được chúng hỗ trợ.
+Nếu bạn nhấn các nút cài đặt, ứng dụng sẽ thay đổi tệp cấu hình của các chương trình khác trên thiết bị của bạn: cấu hình dòng trạng thái của Claude Code và các tệp hook của Claude Code và Codex. Ứng dụng sao lưu trước và chỉ gỡ những gì nó đã thêm khi bạn nhấn Gỡ bỏ. Trình hỗ trợ hook sau đó chuyển các sự kiện của tác nhân (như tên tác nhân, thư mục làm việc và mô tả ngắn về một lệnh gọi công cụ) tới ứng dụng qua một máy chủ cục bộ chỉ lắng nghe trên chính máy tính của bạn (`127.0.0.1`). Khi chỉ báo trạng thái OBS hoặc thẻ **OBS** được bật, ứng dụng chỉ kết nối tới máy chủ OBS WebSocket cục bộ trên `127.0.0.1`. Ứng dụng đọc cổng và mật khẩu từ chính tệp `obs-studio\plugin_config\obs-websocket\config.json` của OBS (hoặc dùng cổng và mật khẩu bạn đã nhập trong Cài đặt), chỉ dùng chúng cho kết nối đó và không sao chép hay ghi log chúng. Thẻ **OBS** đọc tên các cảnh và gửi tới OBS các lệnh bạn bấm (quay, phát trực tiếp, cảnh). Nút **Kết nối với OBS** chỉ thay đổi tệp cấu hình đó khi bạn bấm và khi OBS đang đóng: nó bật máy chủ WebSocket, yêu cầu mật khẩu và tạo mật khẩu nếu chưa có; để hoàn tác, hãy tắt máy chủ trong OBS ở Công cụ → Cài đặt máy chủ WebSocket. Chỉ cài hook hoặc bật tích hợp cục bộ nếu bạn chấp nhận điều này. Ứng dụng không phải một phần của các công cụ đó và không được chúng hỗ trợ.
 
 ## 6. LocalSend
 
@@ -118,4 +120,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 22 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 23 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.

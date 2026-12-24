@@ -240,7 +240,7 @@ mod tests {
             ]);
             page.shown(&cx, true);
             let _ = page.sync(&cx, std::time::Instant::now());
-            assert!((page.size(false).1 - 144.0).abs() < 0.01, "{}", page.size(false).1);
+            assert!((page.size(false).1 - 148.0).abs() < 0.01, "{}", page.size(false).1);
         });
     }
 }

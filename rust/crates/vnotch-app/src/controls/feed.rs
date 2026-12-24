@@ -6,7 +6,6 @@
 //! for a monitor replaces the one still queued for it, so a fast slider drag writes once per pending value.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -106,10 +105,13 @@ pub enum Command {
 /// The state the page draws. Each list and reading is empty or `None` until the worker has read it.
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
+    /// Increases each time the worker publishes, so the page can tell that the snapshot changed.
+    pub version: u64,
     /// Whether the Wi-Fi radio is on, or `None` when it cannot be read.
     pub wifi_on: Option<bool>,
     /// Whether the machine has no Wi-Fi adapter at all (Windows lists no Wi-Fi radio).
     pub wifi_missing: bool,
+    pub state_read: bool,
     /// Whether the machine has a battery.
     pub battery_presence: crate::power::Presence,
     /// The network the adapter is joined to.
@@ -143,7 +145,6 @@ struct Shared {
     inbox: Mutex<Inbox>,
     wake: Condvar,
     snapshot: Mutex<Arc<Snapshot>>,
-    version: AtomicU64,
 }
 
 /// What the page asked for and what it is showing.
@@ -168,7 +169,6 @@ impl Feed {
             inbox: Mutex::new(Inbox::default()),
             wake: Condvar::new(),
             snapshot: Mutex::new(Arc::new(Snapshot::default())),
-            version: AtomicU64::new(0),
         });
         let worker = Arc::clone(&shared);
         let spawned = std::thread::Builder::new()
@@ -212,12 +212,6 @@ impl Feed {
     pub fn snapshot(&self) -> Arc<Snapshot> {
         Arc::clone(&lock(&self.shared.snapshot))
     }
-
-    /// Increases each time the worker publishes, so the page can tell that the snapshot changed.
-    #[must_use]
-    pub fn version(&self) -> u64 {
-        self.shared.version.load(Ordering::Acquire)
-    }
 }
 
 /// Whether `queued` and `incoming` are commands for the same slot, so the newer one replaces the older.
@@ -252,7 +246,6 @@ impl Shared {
     /// Publishes `snapshot` to the page.
     fn publish(&self, snapshot: &Snapshot) {
         *lock(&self.snapshot) = Arc::new(snapshot.clone());
-        self.version.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -266,6 +259,7 @@ fn run(shared: &Shared) {
             worker.execute(command);
         }
         worker.refresh(active, list);
+        worker.snap.version += 1;
         shared.publish(&worker.snap);
     }
 }
@@ -383,6 +377,7 @@ impl Worker {
 
     /// Re-reads the radios, theme, displays, joined network and VPN.
     fn refresh_state(&mut self) {
+        self.snap.state_read = true;
         let wifi = radio::radio_reading(RadioKind::WiFi);
         self.snap.wifi_on = wifi.on();
         self.snap.wifi_missing = wifi == radio::Reading::Missing;

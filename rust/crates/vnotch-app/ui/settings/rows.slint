@@ -1,11 +1,100 @@
 import { Midnight } from "../theme/midnight.slint";
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
-import { RowData, RowKind, TargetKind, PartKind, Tgt } from "types.slint";
+import { RowData, RowKind, Seat, TargetKind, PartKind, Tgt } from "types.slint";
 import {
     SettingsBridge, Toggle, SliderCtl, Dropdown, Radio, TextField, SecretField,
     HotkeyField, Swatches, RowButton, ListBlock, PresetList, ThemeGrid,
 } from "controls.slint";
+
+component SectionLink inherits Rectangle {
+    in property <RowData> data;
+    in property <Seat> seat;
+    property <bool> starts: root.seat == Seat.first || root.seat == Seat.lone;
+    property <bool> ends: root.seat == Seat.last || root.seat == Seat.lone;
+
+    height: Theme.link-h;
+    accessible-role: button;
+    accessible-label: data.label;
+    accessible-description: data.lines[0].text;
+    accessible-action-default => {
+        root.open();
+    }
+
+    function open() {
+        SettingsBridge.activate({ kind: TargetKind.section, page: data.page, row: data.row, part: PartKind.main, index: 0 });
+    }
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.open();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Rectangle {
+        x: Theme.pad-x;
+        width: parent.width - 2 * Theme.pad-x;
+        height: parent.height;
+        border-top-left-radius: root.starts ? Midnight.r-pane : 0px;
+        border-top-right-radius: root.starts ? Midnight.r-pane : 0px;
+        border-bottom-left-radius: root.ends ? Midnight.r-pane : 0px;
+        border-bottom-right-radius: root.ends ? Midnight.r-pane : 0px;
+        border-width: fs.has-focus ? Midnight.bw : 0px;
+        border-color: Midnight.accent;
+        background: ta.has-hover || ta.pressed
+            ? (Midnight.light ? Midnight.s3 : Midnight.s2)
+            : (Midnight.light ? Midnight.s2 : Midnight.s1);
+        animate background { duration: Midnight.dur-fast; easing: Midnight.ease-out; }
+
+        if !root.starts && !fs.has-focus : Rectangle {
+            y: 0px;
+            height: Midnight.bw;
+            background: Midnight.hair;
+        }
+
+        VerticalLayout {
+            x: Midnight.sp-16;
+            width: parent.width - 3 * Midnight.sp-16 - 14px;
+            height: parent.height;
+            alignment: center;
+            spacing: Midnight.sp-4;
+
+            Text {
+                text: data.label;
+                font-size: Midnight.body-lg;
+                font-weight: Midnight.semibold;
+                color: Midnight.ink;
+                overflow: elide;
+            }
+
+            Text {
+                text: data.lines[0].text;
+                font-size: Midnight.ui;
+                color: Midnight.ink2;
+                overflow: elide;
+            }
+        }
+
+        Icon {
+            x: parent.width - self.width - Midnight.sp-16;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            d: Icons.chevron-right;
+            stroke: Midnight.ink3;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.open();
+        }
+    }
+}
 
 export component SettingRow inherits VerticalLayout {
     in property <RowData> data;
@@ -13,8 +102,9 @@ export component SettingRow inherits VerticalLayout {
     // wrapping text gets an explicit width derived from this, and its height follows.
     in property <length> avail-width;
     in property <bool> rule: false;
+    in property <Seat> seat;
 
-    property <bool> is-card: data.kind != RowKind.section
+    property <bool> is-card: data.kind != RowKind.link
         && data.kind != RowKind.note
         && data.kind != RowKind.warning;
     property <bool> is-slider: data.kind == RowKind.slider;
@@ -76,23 +166,9 @@ export component SettingRow inherits VerticalLayout {
         font-weight: Midnight.semibold;
     }
 
-    if data.kind == RowKind.section : Rectangle {
-        height: 32px;
-        opacity: data.enabled ? 1 : Theme.disabled-opacity;
-
-        Text {
-            x: Theme.pad-x;
-            y: 0px;
-            width: parent.width - 2 * Theme.pad-x;
-            height: parent.height - Midnight.sp-6;
-            text: data.label;
-            font-size: Midnight.caption;
-            font-weight: Midnight.semibold;
-            letter-spacing: 0.6px;
-            color: Midnight.ink3;
-            vertical-alignment: bottom;
-            overflow: elide;
-        }
+    if data.kind == RowKind.link : SectionLink {
+        data: data;
+        seat: root.seat;
     }
 
     if data.kind == RowKind.note : VerticalLayout {

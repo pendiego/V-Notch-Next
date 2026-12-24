@@ -1,5 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
-import { MEmpty } from "../../theme/components.slint";
+import { MCard, MEmpty, MLamp } from "../../theme/components.slint";
 
 export struct AgentSessionRow {
     name: string,
@@ -107,14 +107,12 @@ component SessionRow inherits Rectangle {
         width: badge-text.preferred-width + 2 * Midnight.sp-8 + 6px + Midnight.sp-8;
         height: Midnight.notch-badge;
         border-radius: self.height / 2;
-        background: data.tone == 1 ? Midnight.s2 : data.tone == 2 ? Midnight.ok-soft : data.tone == 3 ? Midnight.accent-soft : Midnight.warn-soft;
-        Rectangle {
+        background: data.tone == 1 ? transparent : data.tone == 2 ? Midnight.ok-soft : data.tone == 3 ? Midnight.accent-soft : Midnight.warn-soft;
+        MLamp {
             x: Midnight.sp-8;
             y: (parent.height - self.height) / 2;
-            width: 6px;
-            height: 6px;
-            border-radius: self.height / 2;
-            background: root.dot-ink;
+            hue: root.dot-ink;
+            lit: data.tone != 1;
         }
         badge-text := Text {
             x: Midnight.sp-8 + 6px + Midnight.sp-8;
@@ -175,15 +173,11 @@ component SessionRow inherits Rectangle {
 }
 
 export component AgentSessionsPage {
-    Rectangle {
+    MCard {
         x: Midnight.pad;
         y: Midnight.top;
         width: root.width - 2 * Midnight.pad;
         height: AgentSessionsBridge.card-h;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
-        border-radius: Midnight.notch-card-radius;
         clip: true;
         for r[i] in AgentSessionsBridge.rows: SessionRow {
             y: i * AgentSessionsBridge.row-h;
@@ -231,20 +225,16 @@ export component AgentSessionsPage {
         width: root.width - 2 * Midnight.pad;
         height: root.height - Midnight.top - Midnight.pad;
         icon: AgentSessionsBridge.empty-icon;
-        text: AgentSessionsBridge.empty-text;
+        title: AgentSessionsBridge.empty-text;
     }
 
     // Only the bones read it, so frames run only while they show.
     property <length> sweep: root.absolute-position.x - 140px + mod(animation-tick() / 1.6s, 1.0) * (root.width + 280px);
-    if AgentSessionsBridge.loading: Rectangle {
+    if AgentSessionsBridge.loading: MCard {
         x: Midnight.pad;
         y: Midnight.top;
         width: root.width - 2 * Midnight.pad;
         height: AgentSessionsBridge.card-h;
-        background: Midnight.notch-card;
-        border-width: Midnight.bw;
-        border-color: Midnight.notch-card-edge;
-        border-radius: Midnight.notch-card-radius;
         clip: true;
         for w[i] in [104px, 84px]: Rectangle {
             y: i * AgentSessionsBridge.row-h;

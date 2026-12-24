@@ -137,12 +137,11 @@ fn format_elapsed(ms: i64) -> String {
 ///
 /// # Errors
 /// Returns the failing text measurement.
-#[allow(clippy::cast_possible_truncation, reason = "pill widths are exact DIPs")]
 pub fn width(cx: &dyn Canvas) -> Result<f32> {
     if !active() {
         return Ok(0.0);
     }
-    let today = PillContent::Meeting.width_dip() as f32;
+    let resting_width = PillContent::Meeting.width_dip() as f32;
     let elapsed = format_elapsed(elapsed_ms());
     let stable = super::pill_layout::stable(&elapsed);
     let size = super::pill_layout::font_dip(super::pill_layout::PRIMARY_DIP);
@@ -151,7 +150,7 @@ pub fn width(cx: &dyn Canvas) -> Result<f32> {
         ..text(&stable, size, theme::ink(), cx)
     };
     let text_w = cx.text_width(&block)? / cx.scale();
-    let room = today - TEXT_X - RIGHT_INSET;
+    let room = resting_width - TEXT_X - RIGHT_INSET;
     Ok(TEXT_X + text_w.min(room) + RIGHT_INSET)
 }
 

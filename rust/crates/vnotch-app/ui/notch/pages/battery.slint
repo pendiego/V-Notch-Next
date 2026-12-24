@@ -1,5 +1,5 @@
 import { Midnight } from "../../theme/midnight.slint";
-import { MEmpty, MReveal, MFlowPercent } from "../../theme/components.slint";
+import { MCard, MEmpty, MFlowPercent, MMeter, MReveal } from "../../theme/components.slint";
 // The Battery Hub page (`src/notch_ui/pages/battery.rs`): this PC's battery and the connected devices that report a
 // level, one card each, laid out like the AI usage page's cards. Rust places the cards (up to three side by side, up
 // to six in two rows, the wheel turning to the next six) and fills their text, inks and icons; this file only draws
@@ -99,40 +99,7 @@ component Chip inherits Rectangle {
     }
 }
 
-// A level bar. It grows from empty with one light sweep when the card appears (the AI usage meters' entrance), then
-// follows a new reading and a new tone.
-component Meter inherits Rectangle {
-    in property <float> value;
-    in property <color> ink;
-    in property <int> order;
-    property <bool> go: false;
-    init => {
-        self.go = true;
-    }
-    property <float> grow: root.go ? 1 : 0;
-    animate grow { delay: Midnight.dur-fast + root.order * Midnight.dur-reveal-step; duration: Midnight.dur-flow; easing: Midnight.ease-exp-out; }
-    property <float> shown-fill: clamp(root.value, 0, 1);
-    animate shown-fill { duration: Midnight.dur-fill; easing: Midnight.ease-in-out; }
-    border-radius: self.height / 2;
-    background: Midnight.track;
-    clip: true;
-    bar := Rectangle {
-        x: 0px;
-        width: root.value < 0 ? 0px : max(root.height * root.grow, root.width * root.shown-fill * root.grow);
-        border-radius: root.height / 2;
-        background: root.ink;
-        animate background { duration: Midnight.dur-tone; easing: Midnight.ease-in-out; }
-        clip: true;
-        Rectangle {
-            width: bar.width;
-            x: (root.grow * 2 - 1) * bar.width;
-            opacity: 0.5 * min(root.grow / 0.4, (1 - root.grow) / 0.6);
-            background: @linear-gradient(90deg, transparent 25%, Midnight.white 55%, transparent 85%);
-        }
-    }
-}
-
-component Card inherits Rectangle {
+component Card inherits MCard {
     in property <BatteryRowData> data;
     in property <int> order;
     property <bool> tall: data.frame.tall;
@@ -144,13 +111,15 @@ component Card inherits Rectangle {
     property <color> bar-ink: data.tone == 1 ? Midnight.ok : data.tone == 2 ? Midnight.danger : data.tone == 3 ? Midnight.ink3 : Midnight.accent;
     property <color> name-ink: data.tone == 3 ? Midnight.ink2 : Midnight.ink;
     property <length> tile: root.tall ? Midnight.notch-tile : Midnight.notch-badge;
-    property <length> bar-height: root.tall ? Midnight.sp-6 : Midnight.notch-track;
+    property <length> bar-height: root.tall ? Midnight.sp-8 : Midnight.meter;
     property <length> bar-top: root.height - root.inset - root.bar-height;
-
+    property <bool> go: false;
+    init => {
+        self.go = true;
+    }
+    property <float> grow: root.go ? 1 : 0;
+    animate grow { delay: Midnight.dur-fast + root.order * Midnight.dur-reveal-step; duration: Midnight.dur-flow; easing: Midnight.ease-exp-out; }
     border-radius: Midnight.r-lg;
-    background: Midnight.notch-card;
-    border-width: Midnight.bw;
-    border-color: Midnight.notch-card-edge;
 
     icon := Tile {
         x: root.inset;
@@ -230,14 +199,15 @@ component Card inherits Rectangle {
         visible: number.x + number.total + Midnight.sp-8 + self.natural <= root.width - root.inset;
     }
 
-    Meter {
+    MMeter {
         x: root.inset;
         y: root.bar-top;
         width: root.inner;
         height: root.bar-height;
         value: data.fill;
-        ink: root.bar-ink;
-        order: root.order;
+        fill: root.bar-ink;
+        animated: true;
+        grow: root.grow;
     }
 }
 
@@ -257,14 +227,11 @@ component Bone inherits Rectangle {
 }
 
 // A placeholder card: the icon tile, the name, the number and the bar of a tall card.
-component BoneCard inherits Rectangle {
+component BoneCard inherits MCard {
     in property <length> name-width;
     in property <length> sweep;
     property <length> inset: Midnight.sp-14;
     border-radius: Midnight.r-lg;
-    background: Midnight.notch-card;
-    border-width: Midnight.bw;
-    border-color: Midnight.notch-card-edge;
     Bone { x: root.inset; y: root.inset; width: Midnight.notch-tile; height: self.width; radius: Midnight.notch-control-radius; sweep: root.sweep; }
     Bone { x: root.inset; y: root.inset + Midnight.notch-tile + Midnight.sp-12; width: min(root.name-width, root.width - 2 * root.inset); height: 10px; sweep: root.sweep; }
     Bone { x: root.inset; y: root.height - root.inset - Midnight.sp-6 - Midnight.sp-12 - 30px; width: 64px; height: 30px; radius: Midnight.notch-control-radius; sweep: root.sweep; }
@@ -320,12 +287,12 @@ export component BatteryPage {
     }
 
     if BatteryBridge.rows.length == 0 && !BatteryBridge.loading: MEmpty {
-        x: 0px;
+        x: Midnight.pad;
         y: Midnight.top;
-        width: root.width;
+        width: root.width - 2 * Midnight.pad;
         height: root.height - Midnight.top - Midnight.pad;
         icon: BatteryBridge.empty-icon;
-        text: BatteryBridge.empty-text;
+        title: BatteryBridge.empty-text;
     }
     if BatteryBridge.searching: Text {
         x: Midnight.pad + Midnight.sp-4;

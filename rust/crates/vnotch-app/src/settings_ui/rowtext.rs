@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpeci
 use super::edit::preset_ids;
 use super::pages::PAGES;
 use super::schema::{Button, Control, Hint, Range, Row, Tone};
-use super::search::Entry;
+use super::search::{Entry, searchable};
 use super::ui::Ui;
 use super::{has_tr, tr_fmt, value};
 use crate::i18n;
@@ -47,6 +47,24 @@ pub(super) fn label_text(ui: &Ui, entry: Entry) -> String {
     } else {
         label
     }
+}
+
+pub(super) fn section_summary(ui: &Ui, heading: usize) -> String {
+    let mut labels: Vec<String> = Vec::new();
+    let rows = PAGES[ui.page].rows.iter().enumerate().skip(heading + 1);
+    for (row, r) in rows.take_while(|(_, r)| !matches!(r.control, Control::Section)) {
+        if r.child || !searchable(r) || !ui.visible(Entry { page: ui.page, row }) {
+            continue;
+        }
+        let label = match r.control {
+            Control::Button(b) if r.label.is_empty() => caption(&b, &ui.draft),
+            _ => i18n::tr(r.label),
+        };
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels.join(", ")
 }
 
 /// Status, hint and notice lines of a row in drawing order, each with its tone and optional progress percent.
