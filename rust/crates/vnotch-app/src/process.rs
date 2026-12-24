@@ -1,5 +1,3 @@
-//! Whether a process with a given executable name is running.
-
 /// Whether a process named `exe` is running.
 #[cfg(windows)]
 #[must_use]
@@ -38,7 +36,6 @@ pub fn running(exe: &str) -> bool {
     found
 }
 
-/// Whether a process named `exe` is running; never on this platform.
 #[cfg(not(windows))]
 #[must_use]
 pub fn running(_exe: &str) -> bool {

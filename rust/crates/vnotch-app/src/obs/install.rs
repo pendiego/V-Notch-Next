@@ -55,7 +55,6 @@ pub fn executable() -> Option<PathBuf> {
         .find(|exe| exe.is_file())
 }
 
-/// OBS Studio is only located on Windows.
 #[cfg(not(windows))]
 #[must_use]
 pub fn executable() -> Option<PathBuf> {
@@ -120,7 +119,6 @@ pub fn launch(exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// OBS is only launched on Windows.
 #[cfg(not(windows))]
 pub fn launch(_exe: &Path) -> Result<(), String> {
     Err("OBS is only supported on Windows".to_owned())

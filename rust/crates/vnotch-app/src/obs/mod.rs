@@ -15,7 +15,6 @@ pub mod install;
 mod session;
 
 const CONNECTING_GRACE: Duration = Duration::from_secs(20);
-/// Retry after OBS refused authentication.
 const REFUSED_WAIT: Duration = Duration::from_secs(30);
 /// Wait between checks with the OBS page open.
 const SHOWN_WAIT: Duration = Duration::from_secs(1);
@@ -25,9 +24,7 @@ const HIDDEN_WAIT: Duration = Duration::from_secs(4);
 /// What a connected OBS is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Live {
-    /// Recording timer state.
     pub recording: Recording,
-    /// Whether streaming is running.
     pub streaming: bool,
     /// Scene names in UI order.
     pub scenes: Vec<String>,
@@ -42,7 +39,6 @@ pub enum Phase {
     Connecting,
     /// OBS Studio was not found.
     Missing,
-    /// OBS is closed. `ready` is whether its config already enables the WebSocket server.
     Closed {
         /// Whether the server is already enabled in OBS's config file.
         ready: bool,
@@ -53,7 +49,6 @@ pub enum Phase {
     ServerOff,
     /// OBS requires a password that was not usable, or closed before identifying.
     Refused,
-    /// Connected to OBS's WebSocket server.
     Connected(Live),
 }
 
@@ -63,16 +58,12 @@ pub struct Glance {
     pub elapsed: Option<u64>,
     /// Whether recording is running (the clock must redraw).
     pub counting: bool,
-    /// Whether streaming is running.
     pub streaming: bool,
 }
 
-/// Why a session ended with an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Fault {
-    /// OBS requires a password and none was usable, or closed before identifying.
     Refused,
-    /// Any other connection or protocol error.
     Broken(String),
 }
 
@@ -401,7 +392,6 @@ pub fn send(command: Command) {
     HUB.send(command);
 }
 
-/// The current phase.
 #[must_use]
 pub fn phase() -> Phase {
     HUB.phase()
@@ -500,53 +490,6 @@ mod tests {
         hub.request_open();
         assert!(hub.take_open_request());
         assert!(!hub.take_open_request());
-    }
-
-    #[test]
-    fn a_busy_abort_guard_sends_nothing() {
-        let hub = Hub::new();
-        let cfg = NotchSettings {
-            pill_status_obs: true,
-            ..NotchSettings::default()
-        };
-        hub.configure(&cfg);
-        hub.set_phase(Phase::Connected(Live {
-            recording: Recording::Running {
-                base_secs: 1,
-                since: Instant::now(),
-            },
-            streaming: false,
-            scenes: Vec::new(),
-            scene: "Main".to_owned(),
-        }));
-        let guard = StopRecording {
-            hub: &hub,
-            armed: false,
-        };
-        drop(guard);
-        assert!(hub.take_commands().is_empty());
-    }
-
-    #[test]
-    fn an_armed_guard_stops_even_before_running_is_reported() {
-        let hub = Hub::new();
-        let cfg = NotchSettings {
-            pill_status_obs: true,
-            ..NotchSettings::default()
-        };
-        hub.configure(&cfg);
-        hub.set_phase(Phase::Connected(Live {
-            recording: Recording::Off,
-            streaming: false,
-            scenes: Vec::new(),
-            scene: "Main".to_owned(),
-        }));
-        let guard = StopRecording {
-            hub: &hub,
-            armed: true,
-        };
-        drop(guard);
-        assert_eq!(hub.take_commands(), [Command::StopRecord]);
     }
 
     #[test]

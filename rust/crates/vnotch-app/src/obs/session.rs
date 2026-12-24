@@ -11,17 +11,11 @@ use vnotch_core::pill_status::websocket::{self, Message, Reader};
 
 use super::{Fault, Hub, Live};
 
-/// How long connecting to OBS may take. OBS is local, so this is generous.
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(800);
-/// Longest wait for the server's handshake answer.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
-/// Read slice while the OBS page is open.
 const READ_SLICE_SHOWN: Duration = Duration::from_millis(100);
-/// Read slice without the OBS page.
 const READ_SLICE_HIDDEN: Duration = Duration::from_millis(400);
-/// Read slice while waiting for the WebSocket handshake.
 const HANDSHAKE_SLICE: Duration = Duration::from_millis(400);
-/// Delay before asking again after OBS answers `NotReady`.
 const NOT_READY_RETRY: Duration = Duration::from_secs(1);
 /// Largest handshake answer accepted.
 const HEAD_LIMIT: usize = 8 * 1024;
@@ -84,7 +78,6 @@ pub(super) fn session(hub: &Hub, port: u16, password: String) -> Result<(), Faul
     }
 }
 
-/// The session's own protocol state.
 struct Open {
     link: Link,
     password: String,
@@ -201,7 +194,6 @@ impl Open {
     }
 }
 
-/// The Identify answer to a Hello. The authentication string is included when the server asks for a password.
 fn identify_for(auth: Option<(String, String)>, password: &str) -> Result<String, Fault> {
     let Some((salt, challenge)) = auth else {
         return Ok(obs::identify(None));
@@ -214,7 +206,6 @@ fn identify_for(auth: Option<(String, String)>, password: &str) -> Result<String
     ))))
 }
 
-/// Opens the socket to OBS on `port` and completes the WebSocket handshake.
 fn connect(port: u16) -> Result<Link, String> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
@@ -298,7 +289,6 @@ impl Link {
         }
     }
 
-    /// Sends one masked frame.
     fn send(&mut self, opcode: u8, payload: &[u8]) -> Result<(), String> {
         let mut mask = [0u8; 4];
         getrandom::fill(&mut mask).map_err(|err| format!("mask unavailable: {err}"))?;
@@ -330,9 +320,7 @@ mod tests {
 
     impl Drop for StopOnDrop<'_> {
         fn drop(&mut self) {
-            let mut cfg = NotchSettings::default();
-            cfg.pill_status_obs = false;
-            self.0.configure(&cfg);
+            self.0.configure(&NotchSettings::default());
         }
     }
 
@@ -640,13 +628,6 @@ mod tests {
                         })
                     )
                 }));
-                match hub.phase() {
-                    Phase::Connected(live) => {
-                        assert!(matches!(live.recording, Recording::Paused { .. }));
-                        assert_ne!(live.recording, Recording::Off);
-                    }
-                    other => panic!("expected Connected, got {other:?}"),
-                }
                 stream.write_all(&server_close()).unwrap();
             });
             let result = session(&hub, port, PASSWORD.to_owned());

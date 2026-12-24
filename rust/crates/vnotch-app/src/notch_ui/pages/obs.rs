@@ -28,7 +28,6 @@ use crate::widgets::notch_chrome::EMPTY_PAGE;
 /// Tick period while recording runs or a click is armed.
 const TICK: Duration = Duration::from_millis(250);
 
-/// One scene cell as the bridge shows it.
 #[derive(Clone, PartialEq)]
 struct SceneRow {
     name: String,

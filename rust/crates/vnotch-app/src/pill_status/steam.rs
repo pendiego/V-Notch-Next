@@ -23,13 +23,6 @@ use windows_sys::Win32::System::Registry::{
 use crate::wide::wide;
 
 #[cfg(not(windows))]
-/// Steam's library folders; none are read on this platform.
-#[must_use]
-pub(crate) fn libraries() -> Vec<std::path::PathBuf> {
-    Vec::new()
-}
-
-#[cfg(not(windows))]
 /// Steam is not read on this platform yet.
 pub fn poll() -> Option<Chip> {
     None

@@ -39,7 +39,6 @@ const DOWNLOADS_EVERY: Duration = Duration::from_secs(2);
 /// How often the VPN connections are listed.
 const VPN_EVERY: Duration = Duration::from_secs(6);
 
-/// Which sources are switched on, and how to reach OBS.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[allow(
     clippy::struct_excessive_bools,
