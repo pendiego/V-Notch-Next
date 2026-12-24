@@ -120,4 +120,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 23 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 24 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.

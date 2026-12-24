@@ -120,4 +120,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 23 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 24 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
