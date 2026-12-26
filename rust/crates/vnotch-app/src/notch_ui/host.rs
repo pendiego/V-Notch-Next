@@ -1820,7 +1820,7 @@ impl Host {
     clippy::cast_precision_loss,
     reason = "frame counts are far below f64's exact range"
 )]
-fn summary(v: &mut Vec<f64>, wall: f64) -> String {
+pub(crate) fn summary(v: &mut Vec<f64>, wall: f64) -> String {
     if v.is_empty() {
         return "n=0".to_owned();
     }
@@ -1914,7 +1914,7 @@ fn exe_dir() -> std::path::PathBuf {
 ///
 /// # Safety
 /// The caller takes ownership of the returned region and must hand it to the window or delete it.
-unsafe fn union_region(region: &Region) -> HRGN {
+pub(crate) unsafe fn union_region(region: &Region) -> HRGN {
     // SAFETY: every region created here is combined into `combined` and deleted before returning.
     unsafe {
         let combined = CreateRectRgn(0, 0, 0, 0);
@@ -1944,7 +1944,7 @@ fn ex_style(hwnd: HWND) -> isize {
 
 /// Makes the window a topmost tool window that never activates. Slint drops these on hide and show, so every show
 /// reapplies them.
-fn apply_styles(hwnd: HWND) {
+pub(crate) fn apply_styles(hwnd: HWND) {
     let flags = (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST) as isize;
     let next = (ex_style(hwnd) | flags) & !(WS_EX_APPWINDOW as isize);
     // SAFETY: `hwnd` is the live notch window, changed on its UI thread.

@@ -50,9 +50,9 @@
 
 pub(crate) mod bridge;
 mod dictation;
-mod geometry;
+pub(crate) mod geometry;
 #[cfg(windows)]
-mod host;
+pub(crate) mod host;
 #[cfg(windows)]
 mod hotkeys;
 

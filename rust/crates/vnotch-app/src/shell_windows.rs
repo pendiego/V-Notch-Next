@@ -102,12 +102,14 @@ fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSetti
     if let Err(e) = notch_ui::start(args) {
         return fail_startup(&e);
     }
+    gpui_ui::probe::open(args);
     start_updates(cfg, options.whats_new);
     crate::localsend::hub::keep_alive();
     if let Err(e) = settings_ui::register_host() {
         log::error("SETTINGS", &e);
     }
     notch::run_message_loop();
+    gpui_ui::runtime::stop();
     slint_ui::runtime::stop();
     log::info("SYSTEM", "shutdown");
     log::shutdown();

@@ -59,6 +59,8 @@ mod flow;
 mod fonts;
 mod glass;
 mod glass_backdrop;
+#[cfg(windows)]
+mod gpui_ui;
 mod greeting;
 mod i18n;
 mod icon_data;

@@ -34,3 +34,13 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - name: Build
         run: cargo build --release --locked -p vnotch-app
+      # The VPS has no fxc.exe: it builds with the shaders compiled here (rust/shaders/).
+      - name: Collect GPUI shaders
+        run: |
+          New-Item -ItemType Directory gpui-shaders | Out-Null
+          Get-ChildItem target/release/build -Recurse -Filter *.cso | Copy-Item -Destination gpui-shaders
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpui-shaders
+          path: rust/gpui-shaders
+          if-no-files-found: error
