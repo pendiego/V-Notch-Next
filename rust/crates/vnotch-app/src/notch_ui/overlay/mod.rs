@@ -25,7 +25,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use vnotch_core::settings::model::NotchSettings;
 
-use super::bridge::{FrameRequest, Wake};
+use super::bridge::{FrameRequest, Wake, rest_wake};
 use super::geometry::NotchRect;
 use crate::banner::{AppNotice, Banners, Frame, Gate, NoticeOptions, Step};
 use crate::debug_hud::DebugHud;
@@ -622,8 +622,8 @@ impl Overlays {
     }
 
     /// When the overlays want their next tick: every frame while something moves or a card is up; the panel's period while
-    /// the debug panel is up; otherwise the poll for feeds. The greeting's still hold (handwriting done, not yet faded)
-    /// wakes at its end instead of every frame.
+    /// the debug panel is up; otherwise the poll while open and [`rest_wake`] while folded. The greeting's still hold
+    /// (handwriting done, not yet faded) wakes at its end instead of every frame.
     fn wake(&self, now: f64, animating: bool) -> Wake {
         let hold = self.greeting.as_ref().and_then(|g| g.hold_for(now));
         let busy = animating
@@ -635,8 +635,13 @@ impl Overlays {
         if busy {
             return Wake::Frame;
         }
-        hold.map_or(Wake::After(POLL), |ms| {
-            Wake::After(POLL.min(Duration::from_secs_f64(ms / 1000.0)))
+        let poll = if self.expanded {
+            Wake::After(POLL)
+        } else {
+            rest_wake()
+        };
+        hold.map_or(poll, |ms| {
+            poll.min(Wake::After(Duration::from_secs_f64(ms / 1000.0)))
         })
     }
 

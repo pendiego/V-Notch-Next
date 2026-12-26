@@ -392,6 +392,7 @@ fn publish(shared: &Shared, next: WeatherState) {
     if let Ok(mut slot) = shared.state.lock() {
         *slot = next;
     }
+    crate::notch::wake();
 }
 
 /// Weather needs the Windows m05 weather engine; on this platform nothing is fetched.

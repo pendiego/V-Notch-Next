@@ -593,6 +593,7 @@ static PILL: Mutex<Option<(SendPill, Instant)>> = Mutex::new(None);
 /// The hub publishes its send for the folded pill (`None` clears it).
 fn set_pill(pill: Option<SendPill>) {
     *PILL.lock().unwrap_or_else(PoisonError::into_inner) = pill.map(|p| (p, Instant::now()));
+    crate::notch::wake();
 }
 
 fn clear_pill(direction: Direction) {
@@ -602,6 +603,8 @@ fn clear_pill(direction: Direction) {
         .is_some_and(|(pill, _)| pill.direction == direction)
     {
         *slot = None;
+        drop(slot);
+        crate::notch::wake();
     }
 }
 

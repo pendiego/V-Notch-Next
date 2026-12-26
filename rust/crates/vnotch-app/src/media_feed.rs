@@ -530,23 +530,33 @@ impl Worker {
         };
         let started = Instant::now();
         let mut events = Vec::with_capacity(DRAIN_LIMIT);
+        let mut polled = false;
         loop {
             // Events and commands wake this wait; until the first-poll grace ends, a timeout marks the poll as done.
             bell.wait_with(&queue, FIRST_POLL_GRACE.checked_sub(started.elapsed()));
             events.clear();
             queue.drain_into(&mut events, DRAIN_LIMIT);
+            let mut published = !events.is_empty();
             for event in events.drain(..) {
                 self.handle(event);
             }
-            if started.elapsed() >= FIRST_POLL_GRACE {
+            if !polled && started.elapsed() >= FIRST_POLL_GRACE {
+                polled = true;
+                published = true;
                 update(&self.shared, |st| st.polled = true);
             }
             loop {
                 match inbox.try_recv() {
-                    Ok(command) => self.execute(&engine.host, command),
+                    Ok(command) => {
+                        self.execute(&engine.host, command);
+                        published = true;
+                    }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
                 }
+            }
+            if published {
+                crate::notch::wake();
             }
         }
     }
@@ -836,6 +846,7 @@ fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
             log::error("MEDIA", &e);
             while inbox.recv().is_ok() {
                 update(shared, |st| st.artwork_pending = false);
+                crate::notch::wake();
             }
             return;
         }
@@ -859,6 +870,7 @@ fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
                 st.artwork_pending = false;
             }
         });
+        crate::notch::wake();
     }
 }
 

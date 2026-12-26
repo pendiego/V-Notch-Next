@@ -1125,6 +1125,10 @@ impl Host {
                 .step(f64::from(cursor.x), f64::from(cursor.y), now as i64);
             (out, now, rt.is_expanded(), rt.animating(), shell.view())
         };
+        // The folded pill rests at one tick a second; the pointer over it still grows it at this poll's pace.
+        if !expanded && (out.hovering || out.leave_edge) {
+            self.pacer.request();
+        }
         let mut due = self.hover.get();
         if !cfg.enable_hover_expand {
             // Hover expansion switched off while one was pending: it must not fire after the switch.

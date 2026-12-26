@@ -15,7 +15,7 @@ use crate::widgets::canvas::shim::{RectF, Result};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use vnotch_core::settings::model::NotchSettings;
 
-use super::bridge::Wake;
+use super::bridge::{Wake, rest_wake};
 use super::pill_cx::PillCx;
 use crate::ai_feed::AiUsageFeed;
 use crate::debug_samples;
@@ -765,7 +765,12 @@ impl PillModel {
             crate::log::error("PILL", &format!("pill frame failed: {e}"));
         }
         // The liquid edge's own pace is the shell's (`Shell::liquid_period`).
-        let mut wake = Wake::After(POLL);
+        // Takeovers leave on a timer and the pet watches the pointer: both keep the quick poll.
+        let mut wake = if self.current_takeover().is_some() || self.content() == PillContent::Pet {
+            Wake::After(POLL)
+        } else {
+            rest_wake()
+        };
         if self.wants_smooth(now_ms) {
             wake = Wake::Frame;
         } else if self.visualizer.borrow().wants_frames()

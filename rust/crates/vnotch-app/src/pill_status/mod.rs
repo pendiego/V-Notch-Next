@@ -235,6 +235,7 @@ fn store(slot: &mut Option<Chip>, chip: Option<Chip>, changed: &AtomicBool) {
     if *slot != chip {
         *slot = chip;
         changed.store(true, Ordering::Relaxed);
+        crate::notch::wake();
     }
 }
 

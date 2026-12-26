@@ -24,7 +24,7 @@ use crate::weather_feed::{WeatherFeed, WeatherSettings, WeatherState};
 
 /// How often the battery is re-read; the C# module ticks every 15 s and on power events, which a
 /// one-second poll covers.
-const BATTERY_POLL_MS: f64 = 1_000.0;
+const BATTERY_POLL_MS: f64 = 900.0;
 
 fn now_ms() -> f64 {
     now_ticks() as f64 / 10_000.0

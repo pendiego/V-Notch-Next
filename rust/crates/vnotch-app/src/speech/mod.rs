@@ -123,6 +123,7 @@ fn notify(title: &str, body: &str) {
         logo: None,
         action: None,
     });
+    crate::notch::wake();
 }
 
 #[cfg(windows)]

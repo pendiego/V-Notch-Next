@@ -97,6 +97,7 @@ pub(super) fn begin() {
         copied: false,
         until: None,
     });
+    crate::notch::wake();
 }
 
 #[cfg(windows)]
@@ -107,6 +108,7 @@ pub(super) fn update(levels: [f32; 3], partial: Option<String>) {
             s.partial = partial;
         }
     }
+    crate::notch::wake();
 }
 
 /// Marks the recording as over: the final transcription runs.
@@ -115,11 +117,13 @@ pub(super) fn transcribing() {
     if let Some(s) = state().as_mut() {
         s.phase = LivePhase::Transcribing;
     }
+    crate::notch::wake();
 }
 
 #[cfg(windows)]
 pub(super) fn end() {
     *state() = None;
+    crate::notch::wake();
 }
 
 /// Shows the finished transcript with its Copy button for a few seconds.
@@ -133,6 +137,7 @@ pub(super) fn done(text: String, copied: bool) {
         copied,
         until: Some(Instant::now() + DONE_FOR),
     });
+    crate::notch::wake();
 }
 
 /// Turns the Copy button into a check and keeps it up at least [`COPIED_FOR`] longer.
@@ -146,6 +151,7 @@ pub(super) fn mark_copied() {
         let until = s.until.unwrap_or(now).max(now + COPIED_FOR);
         s.until = Some(until);
     }
+    crate::notch::wake();
 }
 
 /// Each update a level keeps at least this fraction of the previous one, so the bars sink smoothly.

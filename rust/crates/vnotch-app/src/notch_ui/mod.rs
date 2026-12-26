@@ -500,6 +500,8 @@ mod shell;
 mod thumb_morph;
 
 use std::path::Path;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -517,10 +519,22 @@ pub(crate) use host::window_attributes;
 /// How long [`start`] waits for the Slint thread to create the window.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Asks the notch for a frame from any thread (a coding agent's state changed).
+/// Asks the notch for a frame from any thread (something it draws changed). Requests made before the Slint thread
+/// runs the last one collapse into it.
 #[cfg(windows)]
 pub(crate) fn wake() {
-    runtime::post(host::request_frame);
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    if PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let posted = runtime::try_post(|| {
+        PENDING.store(false, Ordering::Release);
+        host::request_frame();
+    });
+    if posted.is_err() {
+        // No Slint loop (a snapshot process, or shutting down): nothing draws, so nothing to report.
+        PENDING.store(false, Ordering::Release);
+    }
 }
 
 /// Runs tray menu command `command` on the notch from any thread (`notch::post_command`).

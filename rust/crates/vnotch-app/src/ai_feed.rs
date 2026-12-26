@@ -462,6 +462,7 @@ impl Core {
         if let Ok(mut slot) = self.model.lock() {
             *slot = Arc::new(model);
         }
+        crate::notch::wake();
     }
 
     /// The model as of the last update.
@@ -515,6 +516,9 @@ impl Core {
             }
             state.last = Some(combined);
             changed = true;
+        }
+        if changed {
+            crate::notch::wake();
         }
         changed
     }

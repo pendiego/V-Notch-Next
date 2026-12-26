@@ -218,6 +218,7 @@ fn await_decision(stream: &TcpStream, envelope: Envelope, timeout: Duration) -> 
         }
     }
     hub::close_ask(id);
+    crate::notch::wake();
     Decision::Fallback
 }
 
