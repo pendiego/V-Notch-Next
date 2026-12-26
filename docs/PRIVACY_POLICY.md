@@ -1,6 +1,6 @@
 # Privacy Policy - V-Notch Next
 
-**Effective date:** December 24, 2026
+**Effective date:** December 26, 2026
 
 **Scope:** the current source tree of V-Notch Next (version 0.2.3 plus later changes in the repository). Feature availability depends on the build you installed.
 
@@ -95,6 +95,8 @@ When **Privacy indicators** is on (default on), V-Notch Next checks which apps h
 
 ### 3.10 Notifications from other apps
 When **System notifications** is on (default on), V-Notch Next uses the Windows notification listener (Windows asks for your consent) to show the app name, title, body and logo of toast notifications as a banner. For a browser notification, the sender's attribution line (for example `web.whatsapp.com`) is read; when `enable_online_artwork_lookup` is on and local-only mode is off, V-Notch Next fetches that site's `/favicon.ico` (2-second timeout, 1 MiB cap) and uses it in place of the browser's logo. Memory only.
+
+To notice new notifications without reading the list every second, the app reads only the size and last write time of the notification database's write-ahead log (`wpndatabase.db-wal`), never its contents. Both values are kept in memory only and are not sent anywhere. It applies to the source tree after version 0.5.0.
 
 ### 3.11 Steam, downloads, OBS (optional pill chips, default off)
 Steam download progress is read from the Steam install location and library manifests (read-only), and from the bytes-written counter Windows keeps for the running `steam.exe` process (a count only; no file contents or memory of Steam are read). Browser download progress is derived from the growth of partial files in your `Downloads` folder (never written). With the **OBS** pill chip or the **OBS** tab on, V-Notch Next connects only to OBS's WebSocket server on `127.0.0.1` (section 8). It reads the port and password from OBS's own `obs-studio\plugin_config\obs-websocket\config.json` (or uses the port and password you typed in Settings), uses them only for that connection and does not copy or log them. The **OBS** tab reads the scene names and sends OBS the commands you click (recording, streaming, scene). **Connect to OBS** changes that config file only when you click it and with OBS closed: it turns the WebSocket server on, requires a password and creates one when none is set; to undo it, turn the server off in OBS under Tools → WebSocket Server Settings.

@@ -1,6 +1,6 @@
 # Chính Sách Bảo Mật - V-Notch Next
 
-**Ngày hiệu lực:** 24 tháng 12, 2026
+**Ngày hiệu lực:** 26 tháng 12, 2026
 
 **Phạm vi:** cây mã nguồn hiện tại của V-Notch Next (phiên bản 0.2.3 cùng các thay đổi về sau trong kho mã). Tính năng khả dụng phụ thuộc vào bản bạn đã cài đặt.
 
@@ -93,6 +93,8 @@ Khi **Privacy indicators** bật (mặc định bật), V-Notch Next kiểm tra 
 
 ### 3.10 Thông báo từ ứng dụng khác
 Khi **System notifications** bật (mặc định bật), V-Notch Next dùng trình lắng nghe thông báo của Windows (Windows hỏi sự đồng ý của bạn) để hiển thị tên ứng dụng, tiêu đề, nội dung và logo của thông báo toast dưới dạng biểu ngữ. Với thông báo của trình duyệt, dòng ghi nguồn (ví dụ `web.whatsapp.com`) được đọc; khi `enable_online_artwork_lookup` bật và chế độ chỉ cục bộ tắt, V-Notch Next tải `/favicon.ico` của trang đó (thời gian chờ 2 giây, giới hạn 1 MiB) và dùng thay cho logo của trình duyệt. Chỉ trong bộ nhớ.
+
+Để nhận biết thông báo mới mà không phải đọc danh sách mỗi giây, ứng dụng chỉ đọc kích thước và thời điểm ghi cuối của tệp nhật ký ghi trước (WAL) thuộc cơ sở dữ liệu thông báo (`wpndatabase.db-wal`), không bao giờ đọc nội dung tệp. Hai giá trị này chỉ được giữ trong bộ nhớ và không được gửi đi đâu. Áp dụng cho mã nguồn sau phiên bản 0.5.0.
 
 ### 3.11 Steam, tải xuống, OBS (chip pill tùy chọn, mặc định tắt)
 Tiến độ tải Steam được đọc từ vị trí cài đặt Steam và các manifest thư viện (chỉ đọc), và từ bộ đếm số byte đã ghi mà Windows lưu cho tiến trình `steam.exe` đang chạy (chỉ là một con số; không đọc nội dung tệp hay bộ nhớ của Steam). Tiến độ tải của trình duyệt được suy ra từ sự tăng kích thước của các tệp một phần trong thư mục `Downloads` của bạn (không bao giờ ghi vào). Khi chip **OBS** của pill hoặc thẻ **OBS** được bật, V-Notch Next chỉ kết nối tới máy chủ WebSocket của OBS trên `127.0.0.1` (mục 8). Ứng dụng đọc cổng và mật khẩu từ chính tệp `obs-studio\plugin_config\obs-websocket\config.json` của OBS (hoặc dùng cổng và mật khẩu bạn đã nhập trong Cài đặt), chỉ dùng chúng cho kết nối đó và không sao chép hay ghi log chúng. Thẻ **OBS** đọc tên các cảnh và gửi tới OBS các lệnh bạn bấm (quay, phát trực tiếp, cảnh). **Kết nối với OBS** chỉ thay đổi tệp cấu hình đó khi bạn bấm và khi OBS đang đóng: nó bật máy chủ WebSocket, yêu cầu mật khẩu và tạo một mật khẩu nếu chưa có; để hoàn tác, hãy tắt máy chủ trong OBS ở Công cụ → Cài đặt máy chủ WebSocket.

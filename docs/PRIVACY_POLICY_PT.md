@@ -1,6 +1,6 @@
 # Política de Privacidade - V-Notch Next
 
-**Data de vigência:** 24 de dezembro de 2026
+**Data de vigência:** 26 de dezembro de 2026
 
 **Escopo:** a árvore de código-fonte atual do V-Notch Next (versão 0.2.3 mais as alterações posteriores no repositório). A disponibilidade dos recursos depende da compilação que você instalou.
 
@@ -94,6 +94,8 @@ Quando os **Indicadores de privacidade** estão ativados (padrão ativado), o V-
 
 ### 3.10 Notificações de outros aplicativos
 Quando as **Notificações do sistema** estão ativadas (padrão ativado), o V-Notch Next usa o ouvinte de notificações do Windows (o Windows pede o seu consentimento) para mostrar como banner o nome do aplicativo, o título, o corpo e o logotipo das notificações toast. Para notificações de navegadores, a linha de atribuição do remetente (por exemplo `web.whatsapp.com`) é lida; quando `enable_online_artwork_lookup` está ativado e o modo somente local está desligado, o V-Notch Next busca o `/favicon.ico` desse site (limite de 2 segundos, teto de 1 MiB) e o usa no lugar do logotipo do navegador. Apenas na memória.
+
+Para perceber notificações novas sem ler a lista a cada segundo, o aplicativo lê apenas o tamanho e a data da última gravação do log de escrita antecipada (WAL) do banco de notificações (`wpndatabase.db-wal`), nunca o conteúdo. Os dois valores ficam somente na memória e não são enviados a lugar nenhum. Vale para o código-fonte posterior à versão 0.5.0.
 
 ### 3.11 Steam, downloads, OBS (chips opcionais da pílula, padrão desativado)
 O progresso de downloads da Steam é lido do local de instalação da Steam e dos manifestos das bibliotecas (somente leitura), e do contador de bytes gravados que o Windows mantém para o processo `steam.exe` em execução (apenas uma contagem; nenhum conteúdo de arquivo nem memória da Steam é lido). O progresso de downloads do navegador é derivado do crescimento de arquivos parciais na sua pasta `Downloads` (nunca gravada). Com o chip **OBS** da pílula ou a aba **OBS** ativados, o V-Notch Next se conecta somente ao servidor WebSocket do OBS em `127.0.0.1` (seção 8). Ele lê a porta e a senha do próprio arquivo `obs-studio\plugin_config\obs-websocket\config.json` do OBS (ou usa a porta e a senha que você digitou nas Configurações), as usa somente para essa conexão e não as copia nem registra em log. A aba **OBS** lê os nomes das cenas e envia ao OBS os comandos que você clica (gravação, transmissão, cena). **Conectar ao OBS** altera esse arquivo de configuração somente quando você clica e com o OBS fechado: liga o servidor WebSocket, exige senha e cria uma se não houver; para desfazer, desligue o servidor no OBS em Ferramentas → Configurações do servidor WebSocket.
