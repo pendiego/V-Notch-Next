@@ -85,6 +85,13 @@ pub(super) fn installed_backend(
         .find(|&backend| layout.is_installed(model, backend))
 }
 
+/// Whether any engine has `model`'s files. The preferred engine is always one of these, so it needs no detection.
+fn any_installed(layout: &Layout, model: &SpeechModel) -> bool {
+    [Backend::WhisperVulkan, Backend::WhisperCpp, Backend::OpenVino]
+        .into_iter()
+        .any(|backend| layout.is_installed(model, backend))
+}
+
 pub(super) fn state(model: &'static SpeechModel) -> InstallState {
     let running = if RUNNING.load(Ordering::Acquire) {
         lock(&INSTALLING).map(|id| {
@@ -103,7 +110,7 @@ pub(super) fn state(model: &'static SpeechModel) -> InstallState {
         match *cache {
             Some((at, id, installed)) if id == model.id && at.elapsed() < CACHE_FOR => installed,
             _ => {
-                let installed = layout().is_some_and(|l| installed_backend(&l, model, detect()).is_some());
+                let installed = layout().is_some_and(|l| any_installed(&l, model));
                 *cache = Some((Instant::now(), model.id, installed));
                 installed
             }

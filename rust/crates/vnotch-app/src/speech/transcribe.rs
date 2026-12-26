@@ -150,7 +150,7 @@ pub(super) fn spawn_gpu_warm_up(
     Ok(worker)
 }
 
-fn worker_exe() -> Result<std::path::PathBuf, &'static str> {
+pub(super) fn worker_exe() -> Result<std::path::PathBuf, &'static str> {
     if let Some(exe) = std::env::var_os("VNOTCH_SPEECH_WORKER_EXE") {
         return Ok(exe.into());
     }

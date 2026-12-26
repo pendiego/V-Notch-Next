@@ -27,6 +27,8 @@ mod transcribe;
 mod typing;
 #[cfg(windows)]
 pub(crate) mod whisper_worker;
+#[cfg(windows)]
+pub(crate) use hardware::{PROBE_FLAG, run_probe};
 
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -173,6 +175,12 @@ pub fn custom_engine_state() -> InstallState {
 #[cfg(windows)]
 pub fn custom_engine_bytes() -> u64 {
     backend::ggml().engine().asset.size_bytes
+}
+
+/// Runs the one-time engine detection ahead of the first dictation, which would otherwise lose the start of the speech.
+#[cfg(windows)]
+pub fn warm_backend() {
+    backend::detect();
 }
 
 /// Where the selected model's files stand. Cheap: the disk check is cached for about a second.

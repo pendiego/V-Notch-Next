@@ -1,9 +1,14 @@
 //! Windows CPU topology and Vulkan GPU probing for voice typing.
 
 use std::ffi::{c_char, c_void};
+use std::io::{Read, Write};
 use std::mem::{offset_of, size_of};
+use std::os::windows::process::CommandExt;
+use std::process::{Command, ExitCode, Stdio};
 use std::ptr::{null, null_mut};
+use std::sync::LazyLock;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use vnotch_core::speech::topology::{CoreInfo, fallback_cpu_threads, optimal_cpu_threads};
 use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, FreeLibrary, GetLastError, HMODULE};
@@ -17,6 +22,9 @@ use windows_sys::Win32::System::SystemInformation::{
 use windows_sys::Win32::System::Threading::{
     IsProcessorFeaturePresent, PF_AVX2_INSTRUCTIONS_AVAILABLE,
 };
+
+use super::transcribe;
+use crate::log;
 
 /// A hardware Vulkan 1.2+ GPU adapter usable by `ggml-vulkan`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,12 +48,88 @@ pub(super) fn cpu_supports_avx2() -> bool {
     unsafe { IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != 0 }
 }
 
-/// Best hardware Vulkan 1.2+ GPU when both a GPU and an AVX2-capable CPU are present.
+/// The argument that makes this exe print its Vulkan GPU and exit.
+pub(crate) const PROBE_FLAG: &str = "--speech-gpu-probe";
+/// How long the probe process may take.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Best hardware Vulkan 1.2+ GPU when both a GPU and an AVX2-capable CPU are present, probed once in a process of its
+/// own: loading Vulkan maps the GPU vendor's driver DLLs, which never unload.
 pub(super) fn has_vulkan_gpu() -> Option<VulkanGpu> {
-    if !cpu_supports_avx2() {
-        return None;
+    static GPU: LazyLock<Option<VulkanGpu>> = LazyLock::new(|| {
+        if !cpu_supports_avx2() {
+            return None;
+        }
+        query_probe().unwrap_or_else(|e| {
+            log::error("SPEECH", &format!("GPU probe failed: {e}"));
+            None
+        })
+    });
+    GPU.clone()
+}
+
+/// The probe process: prints `1<TAB>name` for a discrete GPU, `0<TAB>name` for another, nothing without one.
+pub(crate) fn run_probe() -> ExitCode {
+    if let Some(gpu) = detect_vulkan_gpu() {
+        // A closed pipe only means nobody waits for the answer any more.
+        let (kind, name) = (u8::from(gpu.discrete), gpu.name);
+        let _ = writeln!(std::io::stdout(), "{kind}\t{name}");
     }
-    detect_vulkan_gpu()
+    ExitCode::SUCCESS
+}
+
+fn parse_probe(line: &str) -> Option<VulkanGpu> {
+    let (discrete, name) = line.split_once('\t')?;
+    let discrete = match discrete {
+        "1" => true,
+        "0" => false,
+        _ => return None,
+    };
+    Some(VulkanGpu {
+        name: name.to_owned(),
+        discrete,
+    })
+}
+
+fn query_probe() -> Result<Option<VulkanGpu>, String> {
+    let mut child = Command::new(transcribe::worker_exe().map_err(str::to_owned)?)
+        .arg(PROBE_FLAG)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("not started: {e}"))?;
+    let deadline = Instant::now() + PROBE_TIMEOUT;
+    // One short line fits the pipe buffer, so waiting before reading cannot block the child.
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            waited => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("no answer: {waited:?}"));
+            }
+        }
+    };
+    if !status.success() {
+        return Err(format!("exited with {status}"));
+    }
+    let mut out = String::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        stdout
+            .read_to_string(&mut out)
+            .map_err(|e| format!("unreadable: {e}"))?;
+    }
+    let line = out.trim_end_matches(['\r', '\n']);
+    if line.is_empty() {
+        return Ok(None);
+    }
+    parse_probe(line)
+        .map(Some)
+        .ok_or_else(|| format!("unexpected output {line:?}"))
 }
 
 fn probe_cores() -> Option<Vec<CoreInfo>> {
@@ -370,4 +454,19 @@ fn inspect_vulkan_device(
         return None;
     }
     Some(VulkanGpu { name, discrete })
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    #[test]
+    fn the_probe_line_names_the_gpu_and_its_kind() {
+        let gpu = parse_probe("1\tNVIDIA GeForce RTX 5060").unwrap();
+        assert_eq!(gpu.name, "NVIDIA GeForce RTX 5060");
+        assert!(gpu.discrete);
+        assert!(!parse_probe("0\tIntel Arc").unwrap().discrete);
+        assert_eq!(parse_probe(""), None);
+        assert_eq!(parse_probe("x"), None);
+    }
 }
