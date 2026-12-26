@@ -50,7 +50,9 @@ O driver NVIDIA pesa mais que o vídeo por software, então a RAM do ensaio não
 
 O roteiro está na VPS: `~/.cache/vnotch-gpui-gate/run-pc.sh diego desktop` e
 `~/.cache/vnotch-gpui-gate/run-pc.sh usuario@100.75.98.97 notebook`. Ele fecha o V-Notch, mede com uma cópia das
-configurações em pasta temporária, clica uma vez na pílula de teste e reabre o V-Notch. Leva cerca de 25 minutos por PC.
+configurações em pasta temporária, clica uma vez na pílula de teste e reabre o V-Notch.
+O clique só acontece com a sessão desbloqueada e a pílula de teste sob o cursor; senão ele é pulado e o critério de foco fica
+sem resultado (`CLICK SKIPPED` em `result.txt`). Leva cerca de 25 minutos por PC.
 
 ## Pendências para o merge, se passar
 
