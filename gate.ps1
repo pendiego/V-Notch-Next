@@ -85,7 +85,7 @@ function Probe-Window($app) {
     [pscustomobject]@{ H = [IntPtr][int64]$Matches[1]; X = [int]$Matches[2]; Y = [int]$Matches[3]; W = [int]$Matches[4]; Ht = [int]$Matches[5] }
 }
 function At([int]$x, [int]$y) { $p = New-Object W+P; $p.X = $x; $p.Y = $y; [W]::GetAncestor([W]::WindowFromPoint($p), 2) }
-function Class([IntPtr]$h) { $s = New-Object Text.StringBuilder 200; [W]::GetClassName($h, $s, 200) | Out-Null; $s.ToString() }
+function ClassOf([IntPtr]$h) { $s = New-Object Text.StringBuilder 200; [W]::GetClassName($h, $s, 200) | Out-Null; $s.ToString() }
 
 try {
     if ($Phases -match 'env') {
@@ -117,8 +117,8 @@ try {
             $r = New-Object W+R; [W]::GetWindowRect($w.H, [ref]$r) | Out-Null
             Say ("scale={0} rect={1},{2},{3},{4} style=0x{5:X8} ex=0x{6:X8}" -f $k, $r.L, $r.T, $r.Rt, $r.B, [W]::GetWindowLong($w.H, -16), [W]::GetWindowLong($w.H, -20))
             Say "over the pill hits probe=$((At $cx $cy) -eq $w.H)"
-            foreach ($dx in @(-140, 140)) { $o = At ($cx + [int]($dx * $k)) $cy; Say "beside the pill ($dx dip) hits probe=$($o -eq $w.H) class=$(Class $o)" }
-            $o = At $cx ($cy + [int](60 * $k)); Say "below the pill hits probe=$($o -eq $w.H) class=$(Class $o)"
+            foreach ($dx in @(-140, 140)) { $o = At ($cx + [int]($dx * $k)) $cy; Say "beside the pill ($dx dip) hits probe=$($o -eq $w.H) class=$(ClassOf $o)" }
+            $o = At $cx ($cy + [int](60 * $k)); Say "below the pill hits probe=$($o -eq $w.H) class=$(ClassOf $o)"
             (Shot $w.X $w.Y $w.W $w.Ht 'closed').Dispose()
             $old = New-Object W+P; [W]::GetCursorPos([ref]$old) | Out-Null
             $before = [W]::GetForegroundWindow()
@@ -127,7 +127,7 @@ try {
             Start-Sleep 2
             $after = [W]::GetForegroundWindow()
             [W]::SetCursorPos($old.X, $old.Y) | Out-Null
-            Say "foreground before=$before after=$after same=$($before -eq $after) class=$(Class $before)"
+            Say "foreground before=$before after=$after same=$($before -eq $after) class=$(ClassOf $before)"
             $low = At $cx ($cy + [int](200 * $k)); Say "after the click the open page hits probe=$($low -eq $w.H)"
             (Shot $w.X $w.Y $w.W $w.Ht 'open').Dispose()
         }

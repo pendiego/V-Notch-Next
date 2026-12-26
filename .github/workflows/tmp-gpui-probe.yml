@@ -4,8 +4,9 @@ on:
     branches: [ci/tmp-gpui-probe]
 permissions:
   contents: read
+  actions: read
 jobs:
-  probe:
+  build:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -16,10 +17,24 @@ jobs:
           path: |
             ~/.cargo/registry
             rust/target
-          key: gpui-probe-${{ hashFiles('rust/Cargo.lock') }}
+          key: gpui-probe-${{ hashFiles('rust/Cargo.lock', 'rust/crates/**') }}
       - run: cargo build --release --locked -p vnotch-app
         working-directory: rust
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File gate.ps1 -Exe "$PWD\rust\target\release\vnotch.exe" -Out "$PWD\out" -Rounds 1 -RestS 20 -MeasureS 40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: rust/target/release/vnotch.exe
+  probe:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: exe
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File gate.ps1 -Exe "$PWD\exe\vnotch.exe" -Out "$PWD\out" -Rounds 1 -RestS 20 -MeasureS 40
       - if: always()
         run: Get-Content out/result.txt
       - if: always()
