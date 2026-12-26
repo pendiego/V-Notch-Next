@@ -1,6 +1,6 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 24, 2026
+**Effective date:** December 26, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
 **Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
@@ -38,6 +38,8 @@ Use the app only on devices and accounts that you are allowed to use. Take speci
 Settings changes take effect and are saved as soon as you make them, without a separate Apply or Save step. This includes toggles that enable optional network features, third-party services or other opt-ins: once turned on, a feature starts the access or connection described in these Terms and in the Privacy Policy until you turn it off or reset the settings. Importing a settings file from another computer applies its values at once, so review what it turns on before you import it.
 
 Notification banners can show the sending app, its icon or initials, the title and a preview of the message. If you share your screen, others may see this information.
+
+To notice new notifications without reading the notification list every second, the app reads only the size and last write time of the Windows notification database's write-ahead log (`wpndatabase.db-wal`), never its contents. Both values are kept in memory only; this adds no new external endpoint and no new permission. It applies to the source tree after version 0.5.0.
 
 ## 4. External services and content
 
@@ -120,4 +122,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 23, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 26, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.

@@ -1,6 +1,6 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 24 de dezembro de 2026
+**Data de vigência:** 26 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
 **Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.5.0 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
@@ -38,6 +38,8 @@ Use o aplicativo apenas em dispositivos e contas que você tem permissão para u
 Alterações de configurações entram em vigor e são salvas assim que você as faz, sem uma etapa separada de Aplicar ou Salvar. Isso inclui opções que ativam recursos opcionais de rede, serviços de terceiros ou outros recursos que exigem adesão: uma vez ativados, o recurso inicia o acesso ou a conexão descritos nestes Termos e na Política de Privacidade até que você o desative ou restaure as configurações. Importar um arquivo de configurações de outro computador aplica os valores na hora; por isso, confira o que ele ativa antes de importá-lo.
 
 Os banners de notificação podem mostrar o aplicativo de origem, o ícone ou as iniciais, o título e uma prévia da mensagem. Se você compartilhar a tela, outras pessoas poderão ver essas informações.
+
+Para perceber notificações novas sem ler a lista de notificações a cada segundo, o aplicativo lê apenas o tamanho e a data da última gravação do log de escrita antecipada (WAL) do banco de notificações do Windows (`wpndatabase.db-wal`), nunca o conteúdo. Os dois valores ficam somente na memória; isso não acrescenta endpoint externo nem permissão. Vale para o código-fonte posterior à versão 0.5.0.
 
 ## 4. Serviços externos e conteúdo
 
@@ -120,4 +122,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 23 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 26 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.

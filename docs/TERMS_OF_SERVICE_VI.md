@@ -1,6 +1,6 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 24 tháng 12 năm 2026
+**Ngày hiệu lực:** 26 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
 **Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.5.0 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
@@ -38,6 +38,8 @@ Chỉ dùng ứng dụng trên thiết bị và tài khoản mà bạn được 
 Các thay đổi cài đặt có hiệu lực và được lưu ngay khi bạn thực hiện, không cần thêm bước Áp dụng hay Lưu riêng. Điều này bao gồm các công tắc bật tính năng mạng tùy chọn, dịch vụ bên thứ ba hoặc các tùy chọn tham gia khác: khi được bật, tính năng sẽ bắt đầu việc truy cập hoặc kết nối được mô tả trong các Điều khoản này và trong Chính sách quyền riêng tư cho đến khi bạn tắt nó hoặc khôi phục cài đặt. Việc nhập tệp cài đặt từ máy tính khác sẽ áp dụng các giá trị của tệp đó ngay lập tức, vì vậy hãy kiểm tra những gì nó bật trước khi nhập.
 
 Biểu ngữ thông báo có thể hiển thị tên ứng dụng gửi, biểu tượng hoặc chữ cái đầu, tiêu đề và bản xem trước tin nhắn. Nếu bạn chia sẻ màn hình, người khác có thể thấy những thông tin này.
+
+Để nhận biết thông báo mới mà không phải đọc danh sách thông báo mỗi giây, ứng dụng chỉ đọc kích thước và thời điểm ghi cuối của tệp nhật ký ghi trước (WAL) thuộc cơ sở dữ liệu thông báo Windows (`wpndatabase.db-wal`), không bao giờ đọc nội dung tệp. Hai giá trị này chỉ được giữ trong bộ nhớ; việc này không thêm điểm cuối bên ngoài mới và không thêm quyền mới. Áp dụng cho mã nguồn sau phiên bản 0.5.0.
 
 ## 4. Dịch vụ bên ngoài và nội dung
 
@@ -120,4 +122,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 23 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 26 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
