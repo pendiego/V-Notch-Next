@@ -201,6 +201,8 @@ struct Host {
     press: Cell<Option<Press>>,
     drag: Cell<Option<WindowDrag>>,
     hover: Cell<HoverDue>,
+    /// The pointer was in the hover zone at the last poll.
+    near: Cell<bool>,
     fullscreen: RefCell<FullscreenAutoHideState>,
     idle: Cell<IdleAutoHideState>,
     /// The window waits for its slide-out to end before it is hidden.
@@ -363,6 +365,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         press: Cell::new(None),
         drag: Cell::new(None),
         hover: Cell::new(HoverDue::default()),
+        near: Cell::new(false),
         fullscreen: RefCell::default(),
         idle: Cell::default(),
         hiding: Cell::new(false),
@@ -1108,7 +1111,7 @@ impl Host {
         let rect = self.rect.get();
         let place = self.place.get();
         let scale = f64::from(self.view.window().scale_factor());
-        let (out, now, expanded, animating, view) = {
+        let (out, near, now, expanded, animating, view) = {
             let mut shell = self.shell.borrow_mut();
             let top = shell.metrics().top_offset_dip();
             let rt = shell.runtime_mut();
@@ -1120,13 +1123,15 @@ impl Host {
             );
             rt.hover.update_bounds(bounds);
             let now = rt.now_ms();
-            let out = rt
-                .hover
-                .step(f64::from(cursor.x), f64::from(cursor.y), now as i64);
-            (out, now, rt.is_expanded(), rt.animating(), shell.view())
+            let (x, y) = (f64::from(cursor.x), f64::from(cursor.y));
+            let out = rt.hover.step(x, y, now as i64);
+            let near = rt.hover.is_in_hover_zone(x, y);
+            (out, near, now, rt.is_expanded(), rt.animating(), shell.view())
         };
-        // The folded pill rests at one tick a second; the pointer over it still grows it at this poll's pace.
-        if !expanded && (out.hovering || out.leave_edge) {
+        // The folded pill rests at one tick a second; the pointer over it still grows it, and lets it shrink, at this
+        // poll's pace.
+        let was_near = self.near.replace(near);
+        if !expanded && (near || was_near || out.leave_edge) {
             self.pacer.request();
         }
         let mut due = self.hover.get();

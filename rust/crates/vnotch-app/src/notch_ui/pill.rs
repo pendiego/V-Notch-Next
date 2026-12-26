@@ -762,8 +762,11 @@ impl PillModel {
             crate::log::error("PILL", &format!("pill frame failed: {e}"));
         }
         // The liquid edge's own pace is the shell's (`Shell::liquid_period`).
-        // Takeovers leave on a timer and the pet watches the pointer: both keep the quick poll.
-        let mut wake = if self.current_takeover().is_some() || self.content() == PillContent::Pet {
+        // Takeovers and a paused track leave on a timer and the pet watches the pointer: all keep the quick poll.
+        let mut wake = if self.current_takeover().is_some()
+            || self.content() == PillContent::Pet
+            || (self.compact_shown.get() && !self.media_playing())
+        {
             Wake::After(POLL)
         } else {
             rest_wake()

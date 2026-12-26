@@ -180,8 +180,10 @@ fn listen(shared: &Shared, on_pending: fn()) -> windows::core::Result<()> {
         if shared.enabled.load(Ordering::Acquire) {
             let stamp = wal.as_deref().and_then(store_stamp);
             if recheck.due(stamp, Instant::now()) {
-                // A transient WinRT error skips this tick; a later read retries.
-                let _ = poll(&listener, shared, on_pending);
+                // A transient WinRT error must not wait for `FULL_EVERY`: read again on the next tick.
+                if poll(&listener, shared, on_pending).is_err() {
+                    recheck = Recheck::default();
+                }
             }
         } else {
             recheck = Recheck::default();

@@ -716,8 +716,8 @@ impl Shell {
             self.set_reduce_motion(saver);
         }
         // The folded pill's content sets its width.
-        self.rt
-            .set_pill_width(self.pill.target_width(cfg), &self.metrics);
+        let width = self.pill.target_width(cfg);
+        self.rt.set_pill_width(width, &self.metrics);
         // A page whose box follows its content (the audio rows, the AI quota rows) re-tweens the panel when it changed.
         let size = self.page_size();
         let target = self.rt.page_target();
@@ -969,6 +969,13 @@ impl Shell {
         if pages::timer::take_open() {
             self.set_expanded(true, cfg);
             self.set_view(NotchView::Timer);
+            wake = Wake::Frame;
+        }
+        // A card, HUD, glance or layout can end during this frame, after the rows and width were decided: draw once
+        // more, or the folded pill stays blank or at the old width until the next resting tick.
+        if (self.overlays.covers() || self.overlays.covers_pill()) != hidden
+            || (!self.rt.is_expanded() && (self.pill.target_width(cfg) - width).abs() >= 0.5)
+        {
             wake = Wake::Frame;
         }
         FrameOut { rect, bounds, wake }

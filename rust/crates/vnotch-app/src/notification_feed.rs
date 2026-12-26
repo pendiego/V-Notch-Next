@@ -126,6 +126,8 @@ fn take_toasts(toasts: Vec<MonitoredToast>) -> Vec<AppNotice> {
                 origin,
                 started: Instant::now(),
             });
+            // The fetch wakes the notch when it ends; a slow one must still give up on time.
+            slint::Timer::single_shot(HOLD_LIMIT, crate::notch::wake);
         }
     }
     if let Ok(mut queue) = held.lock() {
