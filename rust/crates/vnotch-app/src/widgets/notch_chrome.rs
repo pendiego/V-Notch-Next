@@ -131,7 +131,7 @@ fn active_icon(view: NotchView) -> &'static str {
         NotchView::Battery => icon_data::NAV_BATTERY_ON,
         NotchView::Calendar => icon_data::NAV_CALENDAR_ON,
         NotchView::Agents => icon_data::NAV_AGENTS_ON,
-        NotchView::Obs => icon_data::NAV_OBS_ON,
+        NotchView::Obs => icon_data::NAV_OBS,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME_ON,
         NotchView::LocalSend => icon_data::NAV_LOCALSEND,
     }

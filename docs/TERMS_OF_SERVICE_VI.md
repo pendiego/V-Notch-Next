@@ -1,6 +1,6 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 24 tháng 12 năm 2026
+**Ngày hiệu lực:** 26 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
 **Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.5.0 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
@@ -19,7 +19,7 @@ V-Notch Next được phát triển từ V-Notch của w0otdev và những ngư�
 
 Điều 6 của Apache-2.0 không cấp giấy phép nhãn hiệu chung, trừ việc sử dụng hợp lý và thông thường để mô tả nguồn gốc của tác phẩm. Đừng tuyên bố mình là người duy trì, là bản chính thức hoặc được người duy trì xác nhận. Hãy nói rõ khi một bản dựng đã được sửa đổi. Điều này không ngăn các tham chiếu mô tả hay việc sử dụng mà pháp luật cho phép.
 
-V-Notch Next không liên kết, không được tài trợ và không được xác nhận bởi Apple, Microsoft, Spotify, Google hay YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO hoặc bất kỳ công ty hay dự án nào khác được nhắc tới trong ứng dụng hoặc tài liệu của dự án. Tên, biểu tượng và nhãn hiệu của họ thuộc về chủ sở hữu và chỉ được dùng để nhận diện một dịch vụ, một công cụ hoặc một tính năng tương tác.
+V-Notch Next không liên kết, không được tài trợ và không được xác nhận bởi Apple, Microsoft, Spotify, Google hay YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO, OBS Project hoặc bất kỳ công ty hay dự án nào khác được nhắc tới trong ứng dụng hoặc tài liệu của dự án. Tên, biểu tượng và nhãn hiệu của họ thuộc về chủ sở hữu và chỉ được dùng để nhận diện một dịch vụ, một công cụ hoặc một tính năng tương tác.
 
 Dự án không tuyên bố sở hữu phần mềm, nhãn hiệu, ảnh bìa album, lời bài hát, video, phụ đề, biểu tượng, phông chữ hay trọng số mô hình thuộc về người khác. Các thành phần của bên thứ ba giữ giấy phép riêng của chúng; xem [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). Bộ công cụ giao diện Slint được dùng theo Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0, và README của dự án có huy hiệu "Made with Slint" mà giấy phép này yêu cầu.
 
@@ -120,4 +120,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 23 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 26 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.

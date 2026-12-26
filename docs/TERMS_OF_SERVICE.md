@@ -1,6 +1,6 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 24, 2026
+**Effective date:** December 26, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
 **Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
@@ -19,7 +19,7 @@ V-Notch Next is derived from V-Notch by w0otdev and contributors (https://github
 
 Apache-2.0 §6 gives no general trademark license, except for reasonable and customary use to describe the origin of the work. Do not claim to be the maintainer, to be an official build or to be endorsed by the maintainer. Say clearly when a build is modified. This does not stop descriptive references or any use the law permits.
 
-V-Notch Next is not affiliated with, sponsored by or endorsed by Apple, Microsoft, Spotify, Google or YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO or any other company or project named in the app or in the project documents. Their names, logos and brand marks belong to their owners and are used only to identify a service, a tool or an interoperability feature.
+V-Notch Next is not affiliated with, sponsored by or endorsed by Apple, Microsoft, Spotify, Google or YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO, the OBS Project or any other company or project named in the app or in the project documents. Their names, logos and brand marks belong to their owners and are used only to identify a service, a tool or an interoperability feature.
 
 The project does not claim ownership of software, trademarks, album art, lyrics, videos, subtitles, icons, fonts or model weights that belong to others. Third-party components keep their own licenses; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). The Slint user-interface toolkit is used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0, and the project README carries the "Made with Slint" badge that this license asks for.
 
@@ -120,4 +120,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 23, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 26, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
