@@ -54,6 +54,6 @@ configurações em pasta temporária, clica uma vez na pílula de teste e reabre
 
 ## Pendências para o merge, se passar
 
-- `rust/tools/crate_licenses.py` pede o texto de licença de `gpui-kit-1.1.0`, `mac-0.1.1`, `profiling-1.0.18`,
-  `seahash-4.1.0` e `taffy-0.16.1` em `rust/tools/license-overrides/`.
 - Apagar `src/gpui_ui/probe.rs` e as flags `--gpui-probe*`.
+- Licenças prontas neste branch. Dois casos sem arquivo no commit publicado: `seahash-4.1.0` usa o `LICENSE` de um commit
+  posterior; `mac-0.1.1` não traz texto, e o README dele declara MIT/Apache-2.0 (usado como Apache-2.0).
