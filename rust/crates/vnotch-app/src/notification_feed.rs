@@ -57,7 +57,7 @@ struct HeldToast {
 /// Starts the toast listener once; it polls while `enabled`.
 #[cfg(windows)]
 pub fn start(enabled: bool) {
-    MONITOR.get_or_init(|| NotificationMonitor::start(enabled));
+    MONITOR.get_or_init(|| NotificationMonitor::start(enabled, crate::notch::wake));
 }
 
 /// Turns the browser-notification favicon lookup on or off.
@@ -193,12 +193,14 @@ fn start_fetch(origin: &str) {
                 if let Ok(mut map) = cache().lock() {
                     map.remove(&origin);
                 }
+                crate::notch::wake();
                 return;
             }
         };
         if let Ok(mut map) = cache().lock() {
             map.insert(origin, result);
         }
+        crate::notch::wake();
     });
 }
 
