@@ -13,9 +13,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::log;
 
-/// How long [`start`] waits for the thread to report whether the platform came up.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long [`stop`] waits for the application to close its windows.
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 type Job = Box<dyn FnOnce(&mut App) + Send>;
@@ -23,17 +21,11 @@ type Started = mpsc::Sender<Result<(), String>>;
 
 struct Runtime {
     jobs: UnboundedSender<Job>,
-    /// Disconnects when the application thread ends.
     ended: Mutex<mpsc::Receiver<()>>,
 }
 
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
-/// Starts the GPUI thread and waits until its platform is up.
-///
-/// # Errors
-///
-/// Returns why the platform could not be created, or a timeout message.
 pub(crate) fn start() -> Result<(), String> {
     let _ = ::log::set_logger(&Forward).map(|()| ::log::set_max_level(::log::LevelFilter::Warn));
     let (jobs, queue) = unbounded_channel::<Job>();
@@ -51,8 +43,8 @@ pub(crate) fn start() -> Result<(), String> {
     RUNTIME.set(runtime).map_err(|_| "gpui runtime already started".to_owned())
 }
 
-/// Body of the thread. GPUI panics when the platform or its D3D11 device cannot be created, so the panic is caught and
-/// reported as the start error.
+/// GPUI panics when the platform or its D3D11 device cannot be created, so the panic is caught and reported as the
+/// start error.
 fn run(mut queue: UnboundedReceiver<Job>, started: &Started) {
     let up = started.clone();
     let result = catch_unwind(AssertUnwindSafe(move || {
@@ -82,7 +74,7 @@ fn panic_text(panic: &(dyn Any + Send)) -> String {
         .unwrap_or_else(|| "unknown panic".to_owned())
 }
 
-/// Quits the application, which closes its windows, and waits for its thread. Call from outside the GPUI thread.
+/// Quits the application, which closes its windows. Call from outside the GPUI thread, whose end it waits for.
 pub(crate) fn stop() {
     let Some(runtime) = RUNTIME.get() else {
         return;
@@ -94,29 +86,22 @@ pub(crate) fn stop() {
     }
 }
 
-/// Runs `f` on the GPUI thread.
 pub(crate) fn post(f: impl FnOnce(&mut App) + Send + 'static) {
     if let Err(e) = try_post(f) {
         log::error("GPUI", &format!("gpui post: {e}"));
     }
 }
 
-/// Runs `f` on the GPUI thread; the error says why it cannot run there, and `f` is then dropped.
-///
-/// # Errors
-///
-/// Returns a message when the application is not running.
 pub(crate) fn try_post(f: impl FnOnce(&mut App) + Send + 'static) -> Result<(), String> {
     let runtime = RUNTIME.get().ok_or("gpui runtime is not running")?;
     runtime.jobs.send(Box::new(f)).map_err(|e| e.to_string())
 }
 
-/// Sends GPUI's own warnings and errors to the app's log.
 struct Forward;
 
 impl ::log::Log for Forward {
     fn enabled(&self, metadata: &::log::Metadata<'_>) -> bool {
-        metadata.level() <= ::log::Level::Warn
+        metadata.level() <= ::log::Level::Warn && metadata.target().starts_with("gpui")
     }
 
     fn log(&self, record: &::log::Record<'_>) {
