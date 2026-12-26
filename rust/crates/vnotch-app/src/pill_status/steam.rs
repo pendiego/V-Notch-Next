@@ -9,6 +9,14 @@ use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::ptr;
 
+#[cfg(windows)]
+use std::cell::LazyCell;
+#[cfg(windows)]
+use std::collections::{HashMap, HashSet};
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
+#[cfg(windows)]
+use std::sync::{LazyLock, Mutex};
 use vnotch_core::pill_status::Chip;
 #[cfg(windows)]
 use vnotch_core::pill_status::Transfer;
@@ -61,10 +69,10 @@ pub fn poll() -> Option<Chip> {
     if libraries.is_empty() {
         return None;
     }
-    let writes = steam_writes();
+    let writes = LazyCell::new(steam_writes);
     let chip = libraries
         .iter()
-        .find_map(|library| downloading_in(library, writes));
+        .find_map(|library| downloading_in(library, &writes));
     if chip.is_none() {
         reset();
     }
@@ -97,60 +105,104 @@ struct Track {
 #[cfg(windows)]
 static TRACK: std::sync::Mutex<Option<Track>> = std::sync::Mutex::new(None);
 
+/// A manifest as last read: file size, last write time and what it said.
 #[cfg(windows)]
-fn downloading_in(library: &Path, steam_writes_total: Option<u64>) -> Option<Chip> {
-    let entries = fs::read_dir(library.join("steamapps")).ok()?;
-    entries
-        .flatten()
-        .filter(|entry| is_manifest(&entry.file_name().to_string_lossy()))
-        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
-        .filter_map(|text| steam::manifest(&text))
-        .find_map(|app| {
-            steam::is_downloading(&app).then_some(())?;
-            let now = std::time::Instant::now();
-            let mut guard = TRACK.lock().ok()?;
-            if guard.as_ref().is_none_or(|t| t.app_id != app.app_id) {
-                *guard = Some(Track {
-                    app_id: app.app_id,
-                    writes_at_start: None,
-                    last_done: 0,
-                    last_seen: now,
-                });
-            }
-            let track = guard.as_mut()?;
-            if track.writes_at_start.is_none() {
-                track.writes_at_start =
-                    steam_writes_total.map(|w| w.saturating_sub(app.bytes_staged));
-            }
-            let written = steam_writes_total
-                .zip(track.writes_at_start)
-                .map_or(0, |(w, start)| w.saturating_sub(start));
-            let done = steam::downloaded_bytes(&app, written);
-            let bytes_per_sec = (done > track.last_done && track.last_done > 0)
-                .then(|| {
-                    let secs = now.duration_since(track.last_seen).as_secs_f64().max(0.001);
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        clippy::cast_precision_loss
-                    )]
-                    let rate = ((done - track.last_done) as f64 / secs) as u64;
-                    rate
-                })
-                .filter(|&rate| rate > 0);
-            if done != track.last_done {
-                track.last_done = done;
-                track.last_seen = now;
-            }
-            Some(Chip::Download(Transfer {
-                name: app.name.clone(),
-                source: vnotch_core::pill_status::TransferSource::Steam,
-                done_bytes: done,
-                total_bytes: (done > 0 && app.bytes_to_download > 0)
-                    .then_some(app.bytes_to_download),
-                bytes_per_sec,
-            }))
-        })
+type Seen = (u64, u64, Option<steam::AppManifest>);
+
+/// Manifests by path, so an unchanged one is not read again on every look.
+#[cfg(windows)]
+static MANIFESTS: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Mutex::default);
+
+/// The first downloading app of `library`, in directory order. Unchanged manifests come from [`MANIFESTS`].
+#[cfg(windows)]
+fn first_downloading(library: &Path) -> Option<steam::AppManifest> {
+    let dir = library.join("steamapps");
+    let entries = fs::read_dir(&dir).ok()?;
+    let mut manifests = MANIFESTS.lock().ok()?;
+    let mut listed = HashSet::new();
+    let mut found = None;
+    for entry in entries.flatten() {
+        if !is_manifest(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        // Size and date come with the directory listing: no file is opened for them.
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let (size, written) = (meta.file_size(), meta.last_write_time());
+        let path = entry.path();
+        if manifests
+            .get(&path)
+            .is_none_or(|seen| (seen.0, seen.1) != (size, written))
+        {
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            manifests.insert(path.clone(), (size, written, steam::manifest(&text)));
+        }
+        if found.is_none() {
+            found = manifests
+                .get(&path)
+                .and_then(|seen| seen.2.as_ref())
+                .filter(|app| steam::is_downloading(app))
+                .cloned();
+        }
+        listed.insert(path);
+    }
+    manifests.retain(|path, _| path.parent() != Some(dir.as_path()) || listed.contains(path));
+    found
+}
+
+#[cfg(windows)]
+fn downloading_in<F: FnOnce() -> Option<u64>>(
+    library: &Path,
+    steam_writes: &LazyCell<Option<u64>, F>,
+) -> Option<Chip> {
+    first_downloading(library).and_then(|app| {
+        // Counting steam.exe's writes takes a snapshot of every process: only while something downloads.
+        let steam_writes_total = **steam_writes;
+        let now = std::time::Instant::now();
+        let mut guard = TRACK.lock().ok()?;
+        if guard.as_ref().is_none_or(|t| t.app_id != app.app_id) {
+            *guard = Some(Track {
+                app_id: app.app_id,
+                writes_at_start: None,
+                last_done: 0,
+                last_seen: now,
+            });
+        }
+        let track = guard.as_mut()?;
+        if track.writes_at_start.is_none() {
+            track.writes_at_start = steam_writes_total.map(|w| w.saturating_sub(app.bytes_staged));
+        }
+        let written = steam_writes_total
+            .zip(track.writes_at_start)
+            .map_or(0, |(w, start)| w.saturating_sub(start));
+        let done = steam::downloaded_bytes(&app, written);
+        let bytes_per_sec = (done > track.last_done && track.last_done > 0)
+            .then(|| {
+                let secs = now.duration_since(track.last_seen).as_secs_f64().max(0.001);
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss
+                )]
+                let rate = ((done - track.last_done) as f64 / secs) as u64;
+                rate
+            })
+            .filter(|&rate| rate > 0);
+        if done != track.last_done {
+            track.last_done = done;
+            track.last_seen = now;
+        }
+        Some(Chip::Download(Transfer {
+            name: app.name.clone(),
+            source: vnotch_core::pill_status::TransferSource::Steam,
+            done_bytes: done,
+            total_bytes: (done > 0 && app.bytes_to_download > 0).then_some(app.bytes_to_download),
+            bytes_per_sec,
+        }))
+    })
 }
 
 #[cfg(windows)]
@@ -270,10 +322,14 @@ mod tests {
         dir
     }
 
+    fn look(library: &Path, writes: Option<u64>) -> Option<Chip> {
+        downloading_in(library, &LazyCell::new(move || writes))
+    }
+
     #[test]
     fn zero_manifest_progress_is_indeterminate_not_fabricated() {
         let dir = library_with("zero", 0);
-        let Some(Chip::Download(t)) = downloading_in(&dir, None) else {
+        let Some(Chip::Download(t)) = look(&dir, None) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.name.as_str(), t.total_bytes), ("Path of Exile 2", None));
@@ -289,7 +345,7 @@ mod tests {
             acf.replace("\"BytesToDownload\" \"1000\"", "\"BytesToDownload\" \"0\""),
         )
         .unwrap();
-        let Some(Chip::Download(t)) = downloading_in(&dir, None) else {
+        let Some(Chip::Download(t)) = look(&dir, None) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.done_bytes, t.total_bytes), (0, None));
@@ -299,7 +355,7 @@ mod tests {
     #[test]
     fn manifest_progress_gives_a_total() {
         let dir = library_with("some", 250);
-        let Some(Chip::Download(t)) = downloading_in(&dir, None) else {
+        let Some(Chip::Download(t)) = look(&dir, None) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.done_bytes, t.total_bytes), (250, Some(1000)));
@@ -309,11 +365,34 @@ mod tests {
     #[test]
     fn steam_writes_since_the_first_look_count_as_progress() {
         let dir = library_with("writes", 0);
-        downloading_in(&dir, Some(10_000));
-        let Some(Chip::Download(t)) = downloading_in(&dir, Some(10_400)) else {
+        look(&dir, Some(10_000));
+        let Some(Chip::Download(t)) = look(&dir, Some(10_400)) else {
             panic!("expected a download chip");
         };
         assert_eq!((t.done_bytes, t.total_bytes), (400, Some(1000)));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_manifest_is_read_again_only_when_its_size_or_date_changes() {
+        let dir = library_with("cache", 250);
+        let path = dir.join("steamapps/appmanifest_2694490.acf");
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
+        let touch = |time| {
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        let done = || first_downloading(&dir).map(|app| app.bytes_downloaded);
+        assert_eq!(done(), Some(250));
+        let acf = fs::read_to_string(&path).unwrap();
+        fs::write(&path, acf.replace("\"250\"", "\"750\"")).unwrap();
+        touch(written);
+        assert_eq!(done(), Some(250));
+        touch(written + std::time::Duration::from_secs(5));
+        assert_eq!(done(), Some(750));
+        fs::remove_file(&path).unwrap();
+        assert_eq!(done(), None);
+        assert!(!MANIFESTS.lock().unwrap().contains_key(&path));
         fs::remove_dir_all(dir).ok();
     }
 }
