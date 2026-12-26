@@ -372,7 +372,9 @@ pub fn configure(cfg: &NotchSettings) {
         return;
     }
     HUB.configure(cfg);
-    ensure_started();
+    if HUB.enabled() {
+        ensure_started();
+    }
 }
 
 /// Tells the hub whether the OBS page is open, so it polls and reads faster while it is.

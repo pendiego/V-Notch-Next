@@ -564,7 +564,8 @@ fn run(
     viewed_month: &Mutex<Option<(i32, i8)>>,
     on_publish: &Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 ) {
-    let client = Client::builder().timeout(HTTP_TIMEOUT).build().ok();
+    // Made on the first pass over real sources: with no calendar there is no TLS setup and no client thread.
+    let client = std::cell::LazyCell::new(|| Client::builder().timeout(HTTP_TIMEOUT).build().ok());
     let mut last_key: Option<String> = None;
     let mut last_month: Option<(i32, i8)> = None;
     let mut next_at = Instant::now();
