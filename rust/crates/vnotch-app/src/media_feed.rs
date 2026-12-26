@@ -5,6 +5,8 @@
 
 #[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::thread;
@@ -50,6 +52,7 @@ use crate::media_favicon;
 use crate::media_lyrics::LyricsCoordinator;
 use crate::media_lyrics::{LyricsConfig, LyricsState};
 use crate::media_online_art;
+use crate::settings_ui::live;
 #[cfg(windows)]
 use crate::ticks::TICKS_PER_SECOND;
 
@@ -292,6 +295,24 @@ impl Drop for Doorbell {
             unsafe { CloseHandle(self.0 as HANDLE) };
         }
     }
+}
+
+/// The feed the folded pill and the Media page share, so one engine reads the session and decodes each cover once.
+/// Both live on the Slint thread; the feed stops when its last owner goes.
+pub(crate) fn shared() -> Rc<MediaFeed> {
+    thread_local! {
+        static FEED: RefCell<Weak<MediaFeed>> = const { RefCell::new(Weak::new()) };
+    }
+    FEED.with_borrow_mut(|slot| {
+        slot.upgrade().unwrap_or_else(|| {
+            let feed = Rc::new(MediaFeed::start(MediaConfig::gated(
+                &live::current(),
+                &live::baseline(),
+            )));
+            *slot = Rc::downgrade(&feed);
+            feed
+        })
+    })
 }
 
 /// The shown media session, refreshed by the engine's events on a worker thread.

@@ -328,10 +328,7 @@ impl PillModel {
             status: PillStatus::start(cfg),
             bluetooth: RefCell::new(BluetoothPill::new()),
             visualizer: RefCell::new(visualizer_for(cfg)),
-            media: MediaPage::new(
-                MediaConfig::gated(cfg, &crate::settings_ui::live::baseline()),
-                cfg.enable_blur_effects,
-            ),
+            media: MediaPage::new(cfg.enable_blur_effects),
             ai: super::pages::ai_usage::shared_feed(),
             exit: RefCell::new(ExitDebounce::default()),
             compact_shown: Cell::new(false),

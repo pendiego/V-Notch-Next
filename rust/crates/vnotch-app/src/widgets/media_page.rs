@@ -5,6 +5,7 @@
 
 use crate::widgets::canvas::shim::Result;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -54,7 +55,7 @@ struct Seen {
 
 /// Drawing and input of the Media page, and the connection to the media worker.
 pub struct MediaPage {
-    feed: MediaFeed,
+    feed: Rc<MediaFeed>,
     background: RefCell<MediaBackground>,
     progress: ProgressView,
     transport: Transport,
@@ -70,11 +71,11 @@ pub struct MediaPage {
 }
 
 impl MediaPage {
-    /// Starts the media worker with the media settings `config`; `blur_effects` is `EnableBlurEffects`.
+    /// Takes the shared media feed; `blur_effects` is `EnableBlurEffects`.
     #[must_use]
-    pub fn new(config: MediaConfig, blur_effects: bool) -> Self {
+    pub fn new(blur_effects: bool) -> Self {
         Self {
-            feed: MediaFeed::start(config),
+            feed: crate::media_feed::shared(),
             background: RefCell::new(MediaBackground::default()),
             progress: ProgressView::new(blur_effects),
             transport: Transport::new(),
