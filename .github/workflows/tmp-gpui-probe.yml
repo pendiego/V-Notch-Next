@@ -34,9 +34,13 @@ jobs:
         with:
           name: exe
           path: exe
-      - run: powershell -NoProfile -ExecutionPolicy Bypass -File gate.ps1 -Exe "$PWD\exe\vnotch.exe" -Out "$PWD\out" -Rounds 1 -RestS 20 -MeasureS 40
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File gate.ps1 -Exe "$PWD\exe\vnotch.exe" -Out "$PWD\out\free" -Phases env,window
+      - run: |
+          $c = Start-Process powershell -PassThru -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File cover.ps1 -Out $PWD\out\cover-clicks.txt"
+          powershell -NoProfile -ExecutionPolicy Bypass -File gate.ps1 -Exe "$PWD\exe\vnotch.exe" -Out "$PWD\out\covered" -Phases window
+          $c.Kill()
       - if: always()
-        run: Get-Content out/result.txt
+        run: Get-Content out/free/result.txt, out/covered/result.txt, out/cover-clicks.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with:

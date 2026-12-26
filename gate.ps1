@@ -87,6 +87,25 @@ function Probe-Window($app) {
 function At([int]$x, [int]$y) { $p = New-Object W+P; $p.X = $x; $p.Y = $y; [W]::GetAncestor([W]::WindowFromPoint($p), 2) }
 function ClassOf([IntPtr]$h) { $s = New-Object Text.StringBuilder 200; [W]::GetClassName($h, $s, 200) | Out-Null; $s.ToString() }
 
+# Clicks only when the press is certain to land on the probe; otherwise returns why it did not click.
+function Click-Probe([IntPtr]$h, [int]$x, [int]$y) {
+    if ($h -eq [IntPtr]::Zero) { return 'no probe window' }
+    if (Get-Process LogonUI -ErrorAction SilentlyContinue) { return 'session locked' }
+    if ([W]::GetForegroundWindow() -eq [IntPtr]::Zero) { return 'no foreground window' }
+    $old = New-Object W+P
+    if (-not [W]::GetCursorPos([ref]$old)) { return 'cursor unreadable' }
+    if (-not [W]::SetCursorPos($x, $y)) { return 'cursor not moved' }
+    try {
+        Start-Sleep -Milliseconds 200
+        $now = New-Object W+P
+        if (-not [W]::GetCursorPos([ref]$now)) { return 'cursor unreadable' }
+        if ($now.X -ne $x -or $now.Y -ne $y) { return "cursor at $($now.X),$($now.Y)" }
+        if ([W]::WindowFromPoint($now) -ne $h) { return "point belongs to $(ClassOf (At $x $y))" }
+        [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep 2
+    } finally { [W]::SetCursorPos($old.X, $old.Y) | Out-Null }
+}
+
 try {
     if ($Phases -match 'env') {
         Get-CimInstance Win32_VideoController | ForEach-Object { Say "gpu $($_.Name) driver $($_.DriverVersion) $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)@$($_.CurrentRefreshRate)" }
@@ -120,16 +139,15 @@ try {
             foreach ($dx in @(-140, 140)) { $o = At ($cx + [int]($dx * $k)) $cy; Say "beside the pill ($dx dip) hits probe=$($o -eq $w.H) class=$(ClassOf $o)" }
             $o = At $cx ($cy + [int](60 * $k)); Say "below the pill hits probe=$($o -eq $w.H) class=$(ClassOf $o)"
             (Shot $w.X $w.Y $w.W $w.Ht 'closed').Dispose()
-            $old = New-Object W+P; [W]::GetCursorPos([ref]$old) | Out-Null
             $before = [W]::GetForegroundWindow()
-            [W]::SetCursorPos($cx, $cy) | Out-Null; Start-Sleep -Milliseconds 200
-            [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-            Start-Sleep 2
-            $after = [W]::GetForegroundWindow()
-            [W]::SetCursorPos($old.X, $old.Y) | Out-Null
-            Say "foreground before=$before after=$after same=$($before -eq $after) class=$(ClassOf $before)"
-            $low = At $cx ($cy + [int](200 * $k)); Say "after the click the open page hits probe=$($low -eq $w.H)"
-            (Shot $w.X $w.Y $w.W $w.Ht 'open').Dispose()
+            $why = Click-Probe $w.H $cx $cy
+            if ($why) { Say "CLICK SKIPPED ($why): foreground test not done" }
+            else {
+                $after = [W]::GetForegroundWindow()
+                Say "foreground before=$before after=$after same=$($before -eq $after) class=$(ClassOf $before)"
+                $low = At $cx ($cy + [int](200 * $k)); Say "after the click the open page hits probe=$($low -eq $w.H)"
+                (Shot $w.X $w.Y $w.W $w.Ht 'open').Dispose()
+            }
         }
         Stop-App $app
     }
