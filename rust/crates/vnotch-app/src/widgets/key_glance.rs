@@ -35,9 +35,17 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, notice: &Notice) -> Result<()> 
     let s = cx.scale();
     let mid = mid_y(area);
     let (lit, label) = label(notice);
-    let dot = if lit { theme::accent() } else { theme::ink_faint() };
+    let dot = if lit {
+        theme::accent()
+    } else {
+        theme::ink_faint()
+    };
     let left = left_edge(area, s);
     cx.circle((left + DOT_DIP * s, mid), DOT_DIP * s, dot)?;
     let block = text(&label, font_dip(SECONDARY_DIP), theme::ink(), cx);
-    cx.text_anchored(&block, (left + (DOT_DIP * 2.0 + GAP_DIP) * s, mid), Anchor::Left)
+    cx.text_anchored(
+        &block,
+        (left + (DOT_DIP * 2.0 + GAP_DIP) * s, mid),
+        Anchor::Left,
+    )
 }

@@ -4,7 +4,9 @@ use std::cell::Cell;
 
 use super::canvas::shim::{RectF, Result};
 use super::canvas::{Canvas, text};
-use super::pill_layout::{GAP_DIP, INSET_DIP, SECONDARY_DIP, font_dip, left_edge, mid_y, right_edge, stable};
+use super::pill_layout::{
+    GAP_DIP, INSET_DIP, SECONDARY_DIP, font_dip, left_edge, mid_y, right_edge, stable,
+};
 use crate::calendar_feed::Upcoming;
 use crate::draw::{Anchor, FitText, TextOptions, Weight};
 use crate::{i18n, icon_data, local_time, theme};
@@ -66,7 +68,11 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, event: &Upcoming) -> Result<()>
     let size = font_dip(SECONDARY_DIP);
     let x = left_edge(area, s);
     let icon = ICON_DIP * s;
-    cx.icon(icon_data::NAV_CALENDAR, (x, mid - icon / 2.0, icon, icon), theme::ink())?;
+    cx.icon(
+        icon_data::NAV_CALENDAR,
+        (x, mid - icon / 2.0, icon, icon),
+        theme::ink(),
+    )?;
 
     let mut right = right_edge(area, s);
     let mut join_left = f32::INFINITY;
@@ -99,7 +105,11 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, event: &Upcoming) -> Result<()>
             max_width: Some(room),
         },
     )?;
-    cx.text_anchored(&left, (title_x + title_width + GAP_DIP * s, mid), Anchor::Left)
+    cx.text_anchored(
+        &left,
+        (title_x + title_width + GAP_DIP * s, mid),
+        Anchor::Left,
+    )
 }
 
 /// Whether pill DIP `x` is on the Join button drawn last.

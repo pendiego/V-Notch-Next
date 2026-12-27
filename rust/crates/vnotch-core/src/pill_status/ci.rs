@@ -80,8 +80,12 @@ fn branch_run(repo: &Value) -> Option<CiRun> {
 #[must_use]
 pub fn parse(json: &str) -> Option<Vec<CiRun>> {
     let root: Value = serde_json::from_str(json).ok()?;
-    let pulls = root.pointer("/data/viewer/pullRequests/nodes")?.as_array()?;
-    let repos = root.pointer("/data/viewer/repositories/nodes")?.as_array()?;
+    let pulls = root
+        .pointer("/data/viewer/pullRequests/nodes")?
+        .as_array()?;
+    let repos = root
+        .pointer("/data/viewer/repositories/nodes")?
+        .as_array()?;
     Some(
         pulls
             .iter()

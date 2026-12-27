@@ -45,7 +45,8 @@ mod imp {
     use super::{FollowState, NotchSettings};
     use crate::log;
     use crate::speech::{
-        Control, Input, InstallState, PHASE, Phase, install_state, layout, lock, mic, options, transcribe,
+        Control, Input, InstallState, PHASE, Phase, install_state, layout, lock, mic, options,
+        transcribe,
     };
 
     /// Length of each of the back-to-back recordings.
@@ -75,7 +76,8 @@ mod imp {
                 return;
             }
         }
-        let ready = settings.speech_to_text_enabled && install_state(settings) == InstallState::Installed;
+        let ready =
+            settings.speech_to_text_enabled && install_state(settings) == InstallState::Installed;
         let Some(layout) = layout().filter(|_| ready) else {
             lock(&SHARED).state = FollowState::Unavailable("prompter.voiceOff");
             return;
@@ -176,7 +178,8 @@ mod imp {
             }
         }
         let mut phase = lock(&PHASE);
-        if matches!(&*phase, Phase::Following { control: current } if Arc::ptr_eq(current, control)) {
+        if matches!(&*phase, Phase::Following { control: current } if Arc::ptr_eq(current, control))
+        {
             *phase = Phase::Idle;
         }
     }

@@ -43,7 +43,12 @@ fn layout_tag(layout: usize) -> String {
     let mut name = [0_u16; 85];
     // SAFETY: the buffer holds `LOCALE_NAME_MAX_LENGTH` (85) units, the length passed with it.
     let len = unsafe {
-        LCIDToLocaleName((layout & 0xFFFF) as u32, name.as_mut_ptr(), name.len() as i32, 0)
+        LCIDToLocaleName(
+            (layout & 0xFFFF) as u32,
+            name.as_mut_ptr(),
+            name.len() as i32,
+            0,
+        )
     };
     let len = usize::try_from(len).unwrap_or(0).saturating_sub(1);
     String::from_utf16_lossy(&name[..len]).to_uppercase()
@@ -62,8 +67,12 @@ thread_local! {
 /// Caps Lock, and the thread and layout of the focused window (0 without one).
 #[cfg(windows)]
 fn read() -> (bool, u32, usize) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout, VK_CAPITAL};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, GetKeyboardLayout, VK_CAPITAL,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
 
     // SAFETY: none of these has preconditions; a null or stale window yields thread 0.
     unsafe {
@@ -119,10 +128,21 @@ mod tests {
     #[test]
     fn only_changes_the_user_made_are_announced() {
         let mut watch = Watch::default();
-        assert_eq!(watch.step(true, 1, 0x0409), None, "the first reading is silent");
+        assert_eq!(
+            watch.step(true, 1, 0x0409),
+            None,
+            "the first reading is silent"
+        );
         assert_eq!(watch.step(false, 1, 0x0409), Some(Notice::Caps(false)));
-        assert_eq!(watch.step(false, 1, 0x0416), Some(Notice::Layout(layout_tag(0x0416))));
-        assert_eq!(watch.step(false, 2, 0x0409), None, "another window's layout");
+        assert_eq!(
+            watch.step(false, 1, 0x0416),
+            Some(Notice::Layout(layout_tag(0x0416)))
+        );
+        assert_eq!(
+            watch.step(false, 2, 0x0409),
+            None,
+            "another window's layout"
+        );
         assert_eq!(watch.step(false, 2, 0), None, "no layout to name");
     }
 }

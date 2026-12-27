@@ -91,10 +91,15 @@ pub fn follow(script: &[String], at: usize, heard: &str) -> usize {
     // (hits, distance from `at`, next word)
     let mut best: Option<(usize, usize, usize)> = None;
     for end in at.saturating_sub(BEHIND)..=last {
+        // The reader is just past a word they said: a match hanging on a skipped word would run ahead of them.
+        if !said.contains(&script[end]) {
+            continue;
+        }
         let hits = aligned(&script[..=end], &said);
         let next = end + 1;
         let distance = next.abs_diff(at);
-        if hits >= MIN_HITS && best.is_none_or(|(h, d, _)| hits > h || (hits == h && distance < d)) {
+        if hits >= MIN_HITS && best.is_none_or(|(h, d, _)| hits > h || (hits == h && distance < d))
+        {
             best = Some((hits, distance, next));
         }
     }
@@ -146,7 +151,8 @@ mod tests {
         text.split_whitespace().map(normal).collect()
     }
 
-    const TEXT: &str = "the quick brown fox jumps over the lazy dog and then runs back home before dark";
+    const TEXT: &str =
+        "the quick brown fox jumps over the lazy dog and then runs back home before dark";
 
     #[test]
     fn follow_advances_on_an_exact_reading() {
@@ -173,9 +179,12 @@ mod tests {
     #[test]
     fn follow_takes_the_nearest_repeat_and_never_goes_back() {
         let s = script("one two three red one two three blue one two three green");
-        assert_eq!(follow(&s, 4, "one two three"), 7);
+        assert_eq!(follow(&s, 0, "one two three"), 3);
+        assert_eq!(follow(&s, 5, "one two three"), 7);
         assert_eq!(follow(&s, 9, "one two three"), 11);
         assert_eq!(follow(&s, 12, "one two three"), 12);
+        // The repeat closest to the reader is behind them: stay, do not jump to the next one.
+        assert_eq!(follow(&s, 4, "one two three"), 4);
     }
 
     #[allow(clippy::cast_precision_loss, reason = "test widths")]

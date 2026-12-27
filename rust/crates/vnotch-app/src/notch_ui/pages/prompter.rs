@@ -130,7 +130,9 @@ impl Model {
     fn wrap(&mut self) {
         let width = TEXT_WIDTH / f64::from(self.scale.max(0.1));
         let measure = &self.measure;
-        self.lines = prompter::wrap(&self.text, width, |word| measure.width(word, FONT_SIZE, false));
+        self.lines = prompter::wrap(&self.text, width, |word| {
+            measure.width(word, FONT_SIZE, false)
+        });
         self.revision = self.revision.wrapping_add(1);
     }
 
@@ -148,7 +150,10 @@ impl Model {
                 self.path = Some(path);
                 self.set_text(doc.text);
             }
-            None => log::error("PROMPTER", "saved script unreadable; it will not be overwritten"),
+            None => log::error(
+                "PROMPTER",
+                "saved script unreadable; it will not be overwritten",
+            ),
         }
     }
 
@@ -204,7 +209,11 @@ impl Model {
     /// Moves one line back (`up`) or forward.
     #[allow(clippy::cast_precision_loss, reason = "a script has few words")]
     fn step_line(&mut self, up: bool) {
-        let mut starts = self.lines.iter().filter(|l| l.words > 0).map(|l| l.first_word);
+        let mut starts = self
+            .lines
+            .iter()
+            .filter(|l| l.words > 0)
+            .map(|l| l.first_word);
         let word = if up {
             let current = starts
                 .clone()
@@ -233,10 +242,9 @@ impl Model {
             self.last = None;
             return Wake::Idle;
         }
-        let dt = self
-            .last
-            .replace(now)
-            .map_or(0.0, |last| now.duration_since(last).as_secs_f64().min(MAX_STEP));
+        let dt = self.last.replace(now).map_or(0.0, |last| {
+            now.duration_since(last).as_secs_f64().min(MAX_STEP)
+        });
         let parked = Wake::After(std::time::Duration::from_millis(100));
         let total = self.words.len() as f64;
         let wake = match voice {
@@ -450,7 +458,11 @@ impl NotchPage for PrompterPage {
         bridge.set_voice_on(cfg.prompter_follow_voice);
         bridge.set_status(status(&model, voice).into());
         bridge.set_speed(i18n::tr_with("prompter.wpm", &[&cfg.prompter_wpm.to_string()]).into());
-        let play = if model.playing { "prompter.pause" } else { "prompter.play" };
+        let play = if model.playing {
+            "prompter.pause"
+        } else {
+            "prompter.play"
+        };
         bridge.set_play_label(i18n::tr(play).into());
         if model.words.is_empty() {
             let hint = model.message.unwrap_or("prompter.emptyHint");
