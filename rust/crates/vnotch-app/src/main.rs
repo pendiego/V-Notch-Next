@@ -64,6 +64,7 @@ mod i18n;
 mod icon_data;
 mod icons;
 mod instance;
+mod key_notice;
 mod local_time;
 mod localsend;
 mod log;

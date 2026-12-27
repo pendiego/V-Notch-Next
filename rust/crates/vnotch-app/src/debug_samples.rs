@@ -190,6 +190,23 @@ pub fn pill_time(now: crate::draw::LocalTime) -> crate::draw::LocalTime {
 /// The files the shelf sample counts, as the reference sheet shows.
 pub const PILL_SHELF_COUNT: usize = 3;
 
+/// The event the event sample announces: a meeting with a link, five minutes away.
+#[must_use]
+pub fn pill_event() -> crate::calendar_feed::Upcoming {
+    crate::calendar_feed::Upcoming {
+        uid: "sample".to_owned(),
+        title: "Reunião de equipe".to_owned(),
+        starts: now_unix_sec() + 300,
+        join_url: Some("https://meet.google.com/abc-defg-hij".to_owned()),
+    }
+}
+
+/// The keyboard notice the key sample shows.
+#[must_use]
+pub(crate) fn pill_key() -> crate::key_notice::Notice {
+    crate::key_notice::Notice::Caps(true)
+}
+
 /// The download the download sample shows: an Ubuntu image 30% in, at 14 MB/s, as on the reference sheet.
 /// `VNOTCH_PILL_DOWNLOAD=steam|hydra` swaps it for a Steam or Hydra game download.
 #[must_use]

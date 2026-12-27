@@ -60,6 +60,19 @@ pub struct Event {
     pub source: usize,
 }
 
+/// The event the folded pill announces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upcoming {
+    /// `UID` of the event.
+    pub uid: String,
+    /// Title, or "Busy" with titles hidden.
+    pub title: String,
+    /// Start, in Unix seconds.
+    pub starts: i64,
+    /// Link of the call, if the event names one.
+    pub join_url: Option<String>,
+}
+
 /// What the feed can say about its events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedState {

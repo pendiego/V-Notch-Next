@@ -46,7 +46,7 @@ use crate::widgets::weather_glance::Weather;
 use crate::widgets::pill_width::PillContent;
 use crate::widgets::sensors::Sensors;
 use crate::widgets::{
-    agents_glance, idle_pill, meeting_glance, music_pill, pill_garland, pill_pet, privacy_dot,
+    agents_glance, event_glance, idle_pill, key_glance, meeting_glance, music_pill, pill_garland, pill_pet, privacy_dot,
     recording_glance, send_glance,
 };
 use crate::{icon_data, local_time, speech};
@@ -237,9 +237,11 @@ pub(crate) struct PillModel {
     clippy::fn_params_excessive_bools,
     reason = "three independent inputs keep the precedence readable next to its test"
 )]
-fn early_content(voice: bool, glance: bool) -> Option<PillContent> {
+fn early_content(voice: bool, key: bool, glance: bool) -> Option<PillContent> {
     if voice {
         Some(PillContent::Voice)
+    } else if key {
+        Some(PillContent::Key)
     } else if glance {
         Some(PillContent::Charging)
     } else {
@@ -250,9 +252,11 @@ fn early_content(voice: bool, glance: bool) -> Option<PillContent> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Takeover {
     Voice,
+    Key(crate::key_notice::Notice),
     Bluetooth,
     Sensors,
     Meeting,
+    Event(crate::calendar_feed::Upcoming),
     Agents(crate::agents::glance::Glance),
     Readout,
     Send(SendPill),
@@ -266,9 +270,11 @@ enum Takeover {
 )]
 fn takeover_choice(
     voice: bool,
+    key: Option<crate::key_notice::Notice>,
     bluetooth: bool,
     sensors_glance: bool,
     meeting: bool,
+    event: Option<crate::calendar_feed::Upcoming>,
     readout: bool,
     agents_glance: Option<crate::agents::glance::Glance>,
     send: Option<SendPill>,
@@ -276,6 +282,9 @@ fn takeover_choice(
 ) -> Option<Takeover> {
     if voice {
         return Some(Takeover::Voice);
+    }
+    if let Some(key) = key {
+        return Some(Takeover::Key(key));
     }
     if bluetooth {
         return Some(Takeover::Bluetooth);
@@ -285,6 +294,9 @@ fn takeover_choice(
     }
     if meeting {
         return Some(Takeover::Meeting);
+    }
+    if let Some(event) = event {
+        return Some(Takeover::Event(event));
     }
     if let Some(glance) = agents_glance {
         return Some(Takeover::Agents(glance));
@@ -468,6 +480,7 @@ impl PillModel {
         }
         if let Some(kind) = early_content(
             speech::is_showing(),
+            self.key().is_some(),
             self.bluetooth.borrow().is_visible() || self.sensors.glance_visible(),
         ) {
             return kind;
@@ -489,7 +502,28 @@ impl PillModel {
             && !crate::widgets::ai_stat_widget::pill_rings(&self.ai.model(), 0, false).is_empty()
     }
 
+    /// The keyboard notice on show, if any.
+    fn key(&self) -> Option<crate::key_notice::Notice> {
+        let _ = self;
+        match debug_samples::pill_sample() {
+            Some(PillContent::Key) => Some(debug_samples::pill_key()),
+            _ => None,
+        }
+    }
+
+    /// The calendar event about to start, if the pill announces one.
+    fn upcoming(&self) -> Option<crate::calendar_feed::Upcoming> {
+        let _ = self;
+        match debug_samples::pill_sample() {
+            Some(PillContent::Event) => Some(debug_samples::pill_event()),
+            _ => None,
+        }
+    }
+
     fn resting_content(&self) -> PillContent {
+        if self.upcoming().is_some() && !meeting_glance::active() {
+            return PillContent::Event;
+        }
         if timer_text().is_some() {
             return PillContent::Timer;
         }
@@ -590,9 +624,11 @@ impl PillModel {
             let beside = |width: f32| if width > 0.0 { width + dot } else { 0.0 };
             return match choice {
                 Takeover::Voice => recording_glance::width(cx),
+                Takeover::Key(notice) => key_glance::width(cx, &notice).map(beside),
                 Takeover::Bluetooth => self.bluetooth.borrow().width(cx),
                 Takeover::Sensors => self.sensors.glance_width(cx),
                 Takeover::Meeting => meeting_glance::width(cx).map(beside),
+                Takeover::Event(event) => event_glance::width(cx, &event).map(beside),
                 Takeover::Agents(glance) => agents_glance::width(cx, &glance).map(beside),
                 Takeover::Readout => {
                     let time = LocalTime::now();
@@ -763,7 +799,8 @@ impl PillModel {
         }
         // The liquid edge's own pace is the shell's (`Shell::liquid_period`).
         // Takeovers and a paused track leave on a timer and the pet watches the pointer: all keep the quick poll.
-        let mut wake = if self.current_takeover().is_some()
+        // The next event only changes by the minute, so it keeps the resting pace.
+        let mut wake = if !matches!(self.current_takeover(), None | Some(Takeover::Event(_)))
             || self.content() == PillContent::Pet
             || (self.compact_shown.get() && !self.media_playing())
         {
@@ -917,6 +954,9 @@ impl PillModel {
             Takeover::Voice => {
                 recording_glance::draw_voice_glance(cx, area, self.voice_still(scene.input))?;
             }
+            Takeover::Key(notice) => {
+                self.beside_privacy_dot(scene, area, |cx, card| key_glance::draw(cx, card, &notice))?;
+            }
             Takeover::Bluetooth => {
                 self.bluetooth.borrow().draw(cx, area, scene.now)?;
             }
@@ -924,6 +964,11 @@ impl PillModel {
             Takeover::Meeting => {
                 self.beside_privacy_dot(scene, area, |cx, card| {
                     meeting_glance::draw_meeting_glance(cx, card, self.voice_still(scene.input))
+                })?;
+            }
+            Takeover::Event(event) => {
+                self.beside_privacy_dot(scene, area, |cx, card| {
+                    event_glance::draw(cx, card, &event)
                 })?;
             }
             Takeover::Agents(glance) => {
@@ -946,9 +991,13 @@ impl PillModel {
         let content = self.content();
         takeover_choice(
             recording_glance::active(),
+            self.key(),
             self.bluetooth.borrow().is_visible(),
             self.sensors.glance_visible(),
             content == PillContent::Meeting,
+            (content == PillContent::Event)
+                .then(|| self.upcoming())
+                .flatten(),
             matches!(
                 content,
                 PillContent::Timer | PillContent::Sensors | PillContent::Ai
@@ -1252,7 +1301,8 @@ impl PillModel {
 
 /// Music replaces the resting content while a track shows, unless the AI rings are set to win.
 fn over_music(resting: PillContent, compact_shown: bool, ai_over_music: bool) -> PillContent {
-    if compact_shown && !(resting == PillContent::Ai && ai_over_music) {
+    let wins = resting == PillContent::Event || (resting == PillContent::Ai && ai_over_music);
+    if compact_shown && !wins {
         PillContent::Music
     } else {
         resting
@@ -1297,105 +1347,143 @@ mod tests {
         assert_eq!(
             takeover_choice(
                 true,
+                None,
                 true,
                 true,
                 false,
+                None,
                 true,
                 Some(glance),
                 Some(send.clone()),
-                Some(download.clone())
+                Some(download.clone()),
             ),
             Some(Takeover::Voice)
         );
         assert_eq!(
             takeover_choice(
                 false,
+                None,
                 true,
                 true,
                 false,
+                None,
                 true,
                 Some(glance),
                 Some(send.clone()),
-                Some(download.clone())
+                Some(download.clone()),
             ),
             Some(Takeover::Bluetooth)
         );
         assert_eq!(
             takeover_choice(
                 false,
+                None,
                 false,
                 true,
                 false,
+                None,
                 true,
                 Some(glance),
                 Some(send.clone()),
-                Some(download.clone())
+                Some(download.clone()),
             ),
             Some(Takeover::Sensors)
         );
         assert_eq!(
             takeover_choice(
                 false,
+                None,
                 false,
                 false,
                 false,
+                None,
                 true,
                 Some(glance),
                 Some(send.clone()),
-                Some(download.clone())
+                Some(download.clone()),
             ),
             Some(Takeover::Agents(glance))
         );
         assert_eq!(
             takeover_choice(
                 false,
+                None,
                 false,
                 false,
                 false,
+                None,
                 true,
                 None,
                 Some(send.clone()),
-                Some(download.clone())
+                Some(download.clone()),
             ),
             Some(Takeover::Readout)
         );
         assert_eq!(
             takeover_choice(
                 false,
-                false,
+                None,
                 false,
                 false,
                 false,
                 None,
+                false,
+                None,
                 Some(send.clone()),
-                Some(download.clone())
+                Some(download.clone()),
             ),
             Some(Takeover::Send(send))
         );
         assert_eq!(
             takeover_choice(
                 false,
-                false,
+                None,
                 false,
                 false,
                 false,
                 None,
+                false,
                 None,
-                Some(download.clone())
+                None,
+                Some(download.clone()),
             ),
             Some(Takeover::Download(download))
         );
         assert_eq!(
-            takeover_choice(false, false, false, false, false, None, None, None),
+            takeover_choice(
+                false,
+                None,
+                false,
+                false,
+                false,
+                None,
+                false,
+                None,
+                None,
+                None,
+            ),
             None
         );
     }
 
     #[test]
+    fn a_key_notice_beats_bluetooth_and_an_event_beats_music() {
+        let key = crate::key_notice::Notice::Caps(true);
+        let pick = |voice| {
+            let k = Some(key.clone());
+            takeover_choice(voice, k, true, false, false, None, false, None, None, None)
+        };
+        assert_eq!(pick(true), Some(Takeover::Voice));
+        assert_eq!(pick(false), Some(Takeover::Key(key.clone())));
+        assert_eq!(over_music(PillContent::Event, true, false), PillContent::Event);
+    }
+
+    #[test]
     fn voice_content_outranks_a_charging_or_bluetooth_glance() {
-        assert_eq!(early_content(true, true), Some(PillContent::Voice));
-        assert_eq!(early_content(false, true), Some(PillContent::Charging));
-        assert_eq!(early_content(false, false), None);
+        assert_eq!(early_content(true, true, true), Some(PillContent::Voice));
+        assert_eq!(early_content(false, true, true), Some(PillContent::Key));
+        assert_eq!(early_content(false, false, true), Some(PillContent::Charging));
+        assert_eq!(early_content(false, false, false), None);
     }
 
     #[test]
