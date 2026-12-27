@@ -34,7 +34,7 @@ use crate::visualizer_math::{ExitDebounce, THUMB_RADIUS, THUMB_SIZE, compact_pla
 use crate::widgets::bluetooth_pill::BluetoothPill;
 use crate::widgets::canvas::{Canvas, Faded};
 use crate::widgets::effects::{PillLine, pill_line_path};
-use crate::widgets::media_page::{MediaPage, draw_pin_badge};
+use crate::widgets::media_page::{LyricNow, MediaPage, draw_pin_badge};
 use crate::widgets::notch_chrome::{
     DEFAULT_PILL_SETTING_WIDTH, ISLAND_DEFAULT_SETTING_WIDTH, pill_width_for_setting,
     visualizer_for,
@@ -66,6 +66,8 @@ fn timer_text() -> Option<String> {
         .clone()
 }
 
+/// Width of the music pill's centre while it shows lyrics, fixed so the pill holds still from line to line.
+const LYRIC_WIDTH_DIP: f32 = 220.0;
 /// Narrowest resting pill: a lone clock still reads as a notch.
 const MIN_PILL_WIDTH: f64 = 120.0;
 /// How often the pill polls its feeds while it rests folded.
@@ -231,6 +233,8 @@ pub(crate) struct PillModel {
     bounce: Cell<bool>,
     /// DIPs the hover made the pill taller than at rest, so the artwork keeps its place.
     grow_h: Cell<f32>,
+    /// The synced lyric the music pill shows, refreshed by [`Self::tick`].
+    lyric: RefCell<Option<LyricNow>>,
 }
 
 #[allow(
@@ -363,6 +367,7 @@ impl PillModel {
             switch: RefCell::new(ThumbSwitch::default()),
             bounce: Cell::new(false),
             grow_h: Cell::new(0.0),
+            lyric: RefCell::new(None),
         }
     }
 
@@ -671,7 +676,11 @@ impl PillModel {
             let weather = self.weather();
             let (left, bars) = music_pill::reach();
             let dot = self.privacy_dot_dip();
-            let clock = music_pill::clock_row_width(cx, &weather)?;
+            let clock = if self.lyric.borrow().is_some() {
+                LYRIC_WIDTH_DIP
+            } else {
+                music_pill::clock_row_width(cx, &weather)?
+            };
             return Ok(hug_width(clock, left, bars + dot));
         }
         if content == PillContent::Pet {
@@ -731,6 +740,11 @@ impl PillModel {
             v.tick();
         }
         changed |= crate::agents::take_changed();
+        let lyric = (!flags.expanded && self.compact_shown.get())
+            .then(|| self.lyric_now())
+            .flatten();
+        let previous = self.lyric.replace(lyric);
+        changed |= previous.as_ref().map(|l| &l.line) != self.lyric.borrow().as_ref().map(|l| &l.line);
         let send = self.send();
         let previous = self.last_send.replace(send.clone());
         let variant = |p: &Option<SendPill>| {
@@ -769,6 +783,16 @@ impl PillModel {
             || self.bluetooth.borrow().wants_frames(now_ms)
             || self.exit.borrow().is_armed()
             || self.switch.borrow().active(now_ms)
+    }
+
+    fn lyric_now(&self) -> Option<LyricNow> {
+        if debug_samples::pill_sample().is_some() {
+            return debug_samples::pill_lyric();
+        }
+        crate::settings_ui::live::current()
+            .pill_lyrics
+            .then(|| self.media.lyric_now())
+            .flatten()
     }
 
     fn weather_on(&self) -> bool {
@@ -844,6 +868,11 @@ impl PillModel {
             || (speech::is_showing() && !speech::transcript_done() && !self.voice_still(input))
         {
             wake = wake.min(Wake::After(Duration::from_millis(33)));
+        }
+        if let Some(lyric) = self.lyric.borrow().as_ref()
+            && self.media_playing()
+        {
+            wake = wake.min(Wake::After(lyric.next_in.max(Duration::from_millis(50))));
         }
         PillFrame {
             rows: cx.rows(),
@@ -1097,6 +1126,23 @@ impl PillModel {
 
     fn draw_clock(&self, scene: &Scene<'_>, charge: Option<&idle_pill::Charge>) -> Result<()> {
         let (cx, area) = (scene.cx, scene.area);
+        if let Some(line) = self.lyric.borrow().as_ref().and_then(|l| l.line.as_deref())
+            && self.compact_shown.get()
+        {
+            let s = cx.scale();
+            let size = crate::widgets::pill_layout::font_dip(crate::widgets::pill_layout::SECONDARY_DIP);
+            let block = crate::widgets::canvas::text(line, size, theme::ink(), cx);
+            cx.text_with(
+                &block,
+                (f32::midpoint(area.left, area.right), crate::widgets::pill_layout::mid_y(area)),
+                TextOptions {
+                    anchor: Anchor::Center,
+                    italic: false,
+                    max_width: Some(LYRIC_WIDTH_DIP * s),
+                },
+            )?;
+            return Ok(());
+        }
         let text = pill_readout::clock_text(scene.time);
         let weather = self.weather();
         if let Some(charge) = charge {

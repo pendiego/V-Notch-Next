@@ -25,6 +25,7 @@ use crate::draw::Color;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::icons::PathPaint;
 use crate::media_art::Artwork;
+use crate::media_lyrics::{line_index_at, line_text};
 use crate::media_feed::{EngineSnapshot, MediaConfig, MediaFeed, MediaState};
 use crate::media_progress_model::{Frame, Media, Phase};
 use crate::media_text_model::Row;
@@ -68,6 +69,14 @@ pub struct MediaPage {
     show_art_bg: Cell<bool>,
     /// The page was hidden since the last frame, so the bar catches up and the rows restart their scroll.
     refresh: Cell<bool>,
+}
+
+/// The lyric the folded pill draws.
+pub(crate) struct LyricNow {
+    /// The line sung now; `None` in an instrumental gap.
+    pub line: Option<String>,
+    /// Time to the next line's start.
+    pub next_in: Duration,
 }
 
 impl MediaPage {
@@ -213,6 +222,21 @@ impl MediaPage {
         let mut bg = self.background.borrow_mut();
         bg.sync(Some(art.as_ref()));
         Some(bg.colors().accent)
+    }
+
+    /// The synced lyric line sung now; `None` without synced lyrics.
+    pub(crate) fn lyric_now(&self) -> Option<LyricNow> {
+        let lines = self.feed.with_state(|st| st.lyrics.lines.clone())?;
+        let position = self.feed.progress(crate::ticks::now_ticks())?.position_ticks;
+        let index = line_index_at(&lines, position);
+        let next = index.map_or(0, |i| i + 1);
+        Some(LyricNow {
+            line: index.and_then(|i| line_text(&lines, i)).map(str::to_owned),
+            next_in: lines.lines.get(next).map_or(Duration::from_secs(1), |line| {
+                let ticks = (line.start_ticks - position).max(0);
+                Duration::from_secs_f64(ticks as f64 / TICKS_PER_SECOND as f64)
+            }),
+        })
     }
 }
 

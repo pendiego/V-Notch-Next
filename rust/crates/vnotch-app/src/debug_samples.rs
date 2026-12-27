@@ -207,6 +207,17 @@ pub(crate) fn pill_key() -> crate::key_notice::Notice {
     crate::key_notice::Notice::Caps(true)
 }
 
+/// The lyric the music sample sings, with `VNOTCH_PILL_LYRICS=1`.
+#[must_use]
+pub(crate) fn pill_lyric() -> Option<crate::widgets::media_page::LyricNow> {
+    let wanted = pill_sample() == Some(crate::widgets::pill_width::PillContent::Music)
+        && std::env::var("VNOTCH_PILL_LYRICS").as_deref() == Ok("1");
+    wanted.then(|| crate::widgets::media_page::LyricNow {
+        line: Some("All the sudden, I'm hypnotized".to_owned()),
+        next_in: std::time::Duration::from_secs(1),
+    })
+}
+
 /// The download the download sample shows: an Ubuntu image 30% in, at 14 MB/s, as on the reference sheet.
 /// `VNOTCH_PILL_DOWNLOAD=steam|hydra` swaps it for a Steam or Hydra game download.
 #[must_use]
