@@ -71,6 +71,8 @@ const HOVER_POLL: Duration = Duration::from_millis(50);
 /// Stay-behind poll period: the pointer's top-edge reveal and the idle demotion (C# `HoverService` ticks).
 const BEHIND_POLL: Duration = Duration::from_millis(50);
 const OFFER_POLL: Duration = Duration::from_millis(500);
+/// Poll period of the focused window's monitor, while the notch follows it.
+const FOLLOW_POLL: Duration = Duration::from_millis(500);
 
 /// Whether the notch opens for a LocalSend ask now.
 enum OfferGate {
@@ -221,6 +223,9 @@ struct Host {
     offer_timer: Timer,
     behind: Cell<Behind>,
     behind_timer: Timer,
+    /// The display of the last focused window, which overrides the chosen one while the notch follows focus.
+    followed: Cell<Option<(RECT, u32)>>,
+    follow_timer: Timer,
     capture: Cell<ScreenCaptureActivityGate>,
     hover_timer: Timer,
     fullscreen_timer: Timer,
@@ -381,6 +386,8 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         offer_timer: Timer::default(),
         behind: Cell::default(),
         behind_timer: Timer::default(),
+        followed: Cell::new(None),
+        follow_timer: Timer::default(),
         capture: Cell::default(),
         hover_timer: Timer::default(),
         fullscreen_timer: Timer::default(),
@@ -522,6 +529,7 @@ impl Host {
         self.fullscreen_timer.stop();
         self.idle_timer.stop();
         self.offer_timer.stop();
+        self.follow_timer.stop();
         self.pacer.schedule(Wake::Idle);
         if !hwnd.is_null() {
             super::hotkeys::release(hwnd);
@@ -660,11 +668,15 @@ impl Host {
         self.region.set(Some(region));
     }
 
-    /// Places the window on the chosen display (the custom spot's, else the primary one), centred at the top or at the
-    /// saved spot, at the display's DPI.
+    /// Places the window on the followed display, else the chosen one (the custom spot's, else the primary one),
+    /// centred at the top or at the saved spot, at the display's DPI.
     fn place_window(&self) {
         let cfg = live::current();
-        let display = target_display(&cfg);
+        let display = self
+            .followed
+            .get()
+            .filter(|_| cfg.follow_focused_monitor)
+            .unwrap_or_else(|| target_display(&cfg));
         let scale = f64::from(display.1) / 96.0;
         let metrics = {
             let mut shell = self.shell.borrow_mut();
@@ -793,8 +805,65 @@ impl Host {
                 self.set_slide(true, true);
             }
         }
+        if cfg.follow_focused_monitor {
+            if !self.follow_timer.running() {
+                self.follow_timer
+                    .start(TimerMode::Repeated, FOLLOW_POLL, || {
+                        with_host(|h| h.follow_tick());
+                    });
+            }
+        } else {
+            self.follow_timer.stop();
+            self.followed.set(None);
+        }
         self.fullscreen_tick(true);
         self.idle_tick();
+    }
+
+    /// Moves the resting notch to the monitor of the focused window. This app's windows, the desktop and the taskbar
+    /// do not count.
+    fn follow_tick(&self) {
+        if !self.shown.get() || self.drag.get().is_some() {
+            return;
+        }
+        {
+            let shell = self.shell.borrow();
+            if !shell.is_resting() || shell.overlay_blocks() {
+                return;
+            }
+        }
+        // SAFETY: a plain query.
+        let focused = unsafe { GetForegroundWindow() };
+        if focused.is_null() {
+            return;
+        }
+        let mut pid = 0u32;
+        // SAFETY: plain queries; `pid` is a valid out-pointer.
+        let own = unsafe {
+            GetWindowThreadProcessId(focused, &raw mut pid);
+            pid == GetCurrentProcessId()
+        };
+        if own
+            || matches!(
+                autohide::class_name(focused).as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            )
+        {
+            return;
+        }
+        let Some(under) = drag::display_under(focused) else {
+            return;
+        };
+        let (now, _) = self
+            .followed
+            .replace(Some(under))
+            .unwrap_or_else(|| target_display(&live::current()));
+        let next = under.0;
+        if (now.left, now.top, now.right, now.bottom)
+            != (next.left, next.top, next.right, next.bottom)
+        {
+            self.place_window();
+        }
     }
 
     /// Lets the window take the keyboard while the active page wants it, and gives the no-activate style back after
@@ -994,6 +1063,8 @@ impl Host {
             return false;
         };
         if d.moved {
+            // The dropped spot's display wins until the focus is polled again.
+            self.followed.set(None);
             let place = self.place.get();
             let width = i32::try_from(self.view.window().size().width).unwrap_or(0);
             drag::store_spot(place.left, place.top, width);
@@ -2038,6 +2109,10 @@ unsafe extern "system" fn subclass_proc(
         WM_DPICHANGED | WM_DISPLAYCHANGE => {
             // SAFETY: forwarded to winit first, which rescales; the notch then re-places itself.
             let result = unsafe { DefSubclassProc(hwnd, msg, wp, lp) };
+            if msg == WM_DISPLAYCHANGE {
+                // The remembered display may be gone or moved.
+                later(|h| h.followed.set(None));
+            }
             later(Host::place_window);
             return result;
         }
