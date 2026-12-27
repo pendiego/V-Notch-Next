@@ -57,6 +57,7 @@ mod draw;
 mod easing;
 mod flow;
 mod fonts;
+mod gh;
 mod glass;
 mod glass_backdrop;
 mod greeting;
