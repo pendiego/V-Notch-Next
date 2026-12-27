@@ -707,6 +707,28 @@ pub struct NotchSettings {
     pub calendar_refresh_minutes: i32,
     /// The Calendar tab shows "Busy" instead of event titles and hides locations (for screen sharing).
     pub calendar_hide_titles: bool,
+    /// The next calendar event shows on the folded pill a few minutes before it starts.
+    pub pill_next_event: bool,
+    /// The current synced lyric line shows on the folded pill while music plays.
+    pub pill_lyrics: bool,
+    /// Pill chip: GitHub checks, read through the GitHub CLI (`gh`).
+    pub pill_status_ci: bool,
+    /// The folded pill announces Caps Lock and keyboard layout changes.
+    pub pill_key_notices: bool,
+    /// The notch moves to the monitor of the focused window.
+    pub follow_focused_monitor: bool,
+    /// A card asks for a break after `break_minutes` of use.
+    pub break_reminder: bool,
+    /// Minutes of use before the break card `[10, 120]`.
+    pub break_minutes: i32,
+    /// A card asks to drink water after `water_minutes` of use.
+    pub water_reminder: bool,
+    /// Minutes of use before the water card `[15, 240]`.
+    pub water_minutes: i32,
+    /// Teleprompter scroll speed in words per minute `[60, 260]`.
+    pub prompter_wpm: i32,
+    /// The teleprompter follows the reader's voice instead of the fixed speed.
+    pub prompter_follow_voice: bool,
     /// Voice typing (on-device speech-to-text) is on.
     pub speech_to_text_enabled: bool,
     /// Global shortcut that starts and stops dictation.
@@ -928,6 +950,17 @@ impl Default for NotchSettings {
             calendar_days: DEFAULT_CALENDAR_DAYS,
             calendar_refresh_minutes: DEFAULT_CALENDAR_REFRESH_MINUTES,
             calendar_hide_titles: false,
+            pill_next_event: true,
+            pill_lyrics: false,
+            pill_status_ci: false,
+            pill_key_notices: false,
+            follow_focused_monitor: false,
+            break_reminder: false,
+            break_minutes: 20,
+            water_reminder: false,
+            water_minutes: 60,
+            prompter_wpm: 130,
+            prompter_follow_voice: false,
             speech_to_text_enabled: false,
             speech_to_text_hotkey: crate::speech::DEFAULT_HOTKEY.to_owned(),
             speech_to_text_ptt_hotkey: String::new(),
@@ -976,6 +1009,9 @@ impl NotchSettings {
         self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
         self.calendar_days = self.calendar_days.clamp(1, 14);
         self.calendar_refresh_minutes = self.calendar_refresh_minutes.clamp(5, 240);
+        self.break_minutes = self.break_minutes.clamp(10, 120);
+        self.water_minutes = self.water_minutes.clamp(15, 240);
+        self.prompter_wpm = self.prompter_wpm.clamp(60, 260);
         self.calendar_sources.get_or_insert_with(String::new);
         self.adopt_new_nav_tabs();
         self.adopt_fullscreen_hide_default();
@@ -1229,6 +1265,17 @@ impl NotchSettings {
             && self.calendar_days == o.calendar_days
             && self.calendar_refresh_minutes == o.calendar_refresh_minutes
             && self.calendar_hide_titles == o.calendar_hide_titles
+            && self.pill_next_event == o.pill_next_event
+            && self.pill_lyrics == o.pill_lyrics
+            && self.pill_status_ci == o.pill_status_ci
+            && self.pill_key_notices == o.pill_key_notices
+            && self.follow_focused_monitor == o.follow_focused_monitor
+            && self.break_reminder == o.break_reminder
+            && self.break_minutes == o.break_minutes
+            && self.water_reminder == o.water_reminder
+            && self.water_minutes == o.water_minutes
+            && self.prompter_wpm == o.prompter_wpm
+            && self.prompter_follow_voice == o.prompter_follow_voice
             && self.speech_to_text_enabled == o.speech_to_text_enabled
             && self.speech_to_text_hotkey == o.speech_to_text_hotkey
             && self.speech_to_text_ptt_hotkey == o.speech_to_text_ptt_hotkey

@@ -103,6 +103,9 @@ fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSetti
         return fail_startup(&e);
     }
     start_updates(cfg, options.whats_new);
+    if cfg.speech_to_text_enabled {
+        warm_speech_later();
+    }
     crate::localsend::hub::keep_alive();
     if let Err(e) = settings_ui::register_host() {
         log::error("SETTINGS", &e);
@@ -112,6 +115,19 @@ fn run_slint_shell(options: &cli::ShellLaunch, args: &[String], cfg: &NotchSetti
     log::info("SYSTEM", "shutdown");
     log::shutdown();
     ExitCode::SUCCESS
+}
+
+/// Detects the speech engine once the start is over, so the first dictation does not wait for it.
+fn warm_speech_later() {
+    let spawned = std::thread::Builder::new()
+        .name("speech-warm".to_owned())
+        .spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            crate::speech::warm_backend();
+        });
+    if let Err(e) = spawned {
+        log::error("SPEECH", &format!("warm-up thread failed: {e}"));
+    }
 }
 
 /// Starts the update service, the automatic check when enabled, the coding-agent server when its settings are on, and the

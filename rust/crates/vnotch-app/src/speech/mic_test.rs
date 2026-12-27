@@ -84,7 +84,7 @@ fn test(run: &Arc<Run>, device_id: &str, ready: &mpsc::SyncSender<bool>) {
     };
     let _ = ready.send(true);
     let (began, mut painted) = (Instant::now(), Instant::now());
-    let _ = capture.record(&run.stop, |samples, from| {
+    let _ = capture.record(&run.stop, vnotch_core::speech::MAX_RECORDING_SECS, |samples, from| {
         let old = f32::from_bits(run.rms.load(Ordering::Relaxed));
         let smoothed = rms(&samples[from..]).max(old * DECAY);
         run.rms.store(smoothed.to_bits(), Ordering::Relaxed);

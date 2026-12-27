@@ -26,7 +26,8 @@ serde.workspace = true
 jiff.workspace = true
 image.workspace = true
 rqrr = { version = "0.11", default-features = false }
-slint = { version = "~1.19", default-features = false, features = ["compat-1-18", "std", "accessibility", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030", "raw-window-handle-06"] }
+slint = { version = "~1.19", default-features = false, features = ["compat-1-18", "std", "accessibility", "backend-winit", "renderer-software", "unstable-winit-030", "raw-window-handle-06"] }
+flate2.workspace = true
 qrcode = { version = "0.15", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
@@ -115,6 +116,7 @@ wayland-client = "0.31"
 
 [build-dependencies]
 slint-build = "~1.19"
+flate2.workspace = true
 
 [lints]
 workspace = true

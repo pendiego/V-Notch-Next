@@ -57,7 +57,7 @@ struct HeldToast {
 /// Starts the toast listener once; it polls while `enabled`.
 #[cfg(windows)]
 pub fn start(enabled: bool) {
-    MONITOR.get_or_init(|| NotificationMonitor::start(enabled));
+    MONITOR.get_or_init(|| NotificationMonitor::start(enabled, crate::notch::wake));
 }
 
 /// Turns the browser-notification favicon lookup on or off.
@@ -126,6 +126,8 @@ fn take_toasts(toasts: Vec<MonitoredToast>) -> Vec<AppNotice> {
                 origin,
                 started: Instant::now(),
             });
+            // The fetch wakes the notch when it ends; a slow one must still give up on time.
+            slint::Timer::single_shot(HOLD_LIMIT, crate::notch::wake);
         }
     }
     if let Ok(mut queue) = held.lock() {
@@ -193,12 +195,14 @@ fn start_fetch(origin: &str) {
                 if let Ok(mut map) = cache().lock() {
                     map.remove(&origin);
                 }
+                crate::notch::wake();
                 return;
             }
         };
         if let Ok(mut map) = cache().lock() {
             map.insert(origin, result);
         }
+        crate::notch::wake();
     });
 }
 

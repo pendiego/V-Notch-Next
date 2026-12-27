@@ -69,6 +69,7 @@ pub(crate) fn publish(event: FeedEvent) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .retain(|tx| tx.send(event).is_ok());
+    crate::notch::wake();
 }
 
 /// State the workers and the page share.

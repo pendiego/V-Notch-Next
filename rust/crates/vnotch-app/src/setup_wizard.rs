@@ -24,7 +24,7 @@ mod terms;
 mod wizard;
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc;
@@ -158,7 +158,7 @@ fn page_index(key: &str) -> std::result::Result<usize, String> {
 /// Docs installed next to the staged `V-Notch.exe`, embedded so a standalone setup exe (no files
 /// beside it) installs the same set as the portable zip and keeps an upgrade from pruning them. The
 /// legal texts keep the repository's `docs/` layout so their relative links resolve.
-const PAYLOAD_DOCS: [(&str, &[u8]); 14] = [
+const PAYLOAD_DOCS: [(&str, &[u8]); 13] = [
     ("LICENSE", include_bytes!("../../../../LICENSE")),
     ("NOTICE", include_bytes!("../../../../NOTICE")),
     ("README.md", include_bytes!("../../../../README.md")),
@@ -172,8 +172,17 @@ const PAYLOAD_DOCS: [(&str, &[u8]); 14] = [
     ("docs/wireless-protocol-sources.md", include_bytes!("../../../../docs/wireless-protocol-sources.md")),
     ("docs/licenses/Lucide-ISC.txt", include_bytes!("../../../../docs/licenses/Lucide-ISC.txt")),
     ("docs/licenses/PhosphorIcons-MIT.txt", include_bytes!("../../../../docs/licenses/PhosphorIcons-MIT.txt")),
-    ("docs/licenses/RUST_CRATES.txt", include_bytes!("../../../../docs/licenses/RUST_CRATES.txt")),
 ];
+
+/// The crate licence list, part of the same payload but embedded compressed (`build.rs`).
+const CRATE_LICENCES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/RUST_CRATES.txt.z"));
+const CRATE_LICENCES_PATH: &str = "docs/licenses/RUST_CRATES.txt";
+
+fn crate_licences() -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    flate2::read::ZlibDecoder::new(CRATE_LICENCES).read_to_end(&mut text)?;
+    Ok(text)
+}
 
 /// A staging directory the wizard removes when it is dropped, whichever way it exits.
 struct StagedPayload(Option<PathBuf>);
@@ -246,6 +255,8 @@ fn copy_payload(exe: &Path, dir: &Path) -> io::Result<()> {
         }
         fs::write(path, bytes)?;
     }
+    // Its folder exists: other licence files above share it.
+    fs::write(dir.join(CRATE_LICENCES_PATH), crate_licences()?)?;
     Ok(())
 }
 
@@ -311,6 +322,10 @@ mod tests {
         for (name, bytes) in PAYLOAD_DOCS {
             assert_eq!(fs::read(staged.join(name)).expect("read doc"), bytes);
         }
+        assert_eq!(
+            fs::read(staged.join(CRATE_LICENCES_PATH)).expect("read licences"),
+            include_bytes!("../../../../docs/licenses/RUST_CRATES.txt")
+        );
         assert_ne!(
             fs::read(staged.join("LICENSE")).expect("read license"),
             b"neighbour license"

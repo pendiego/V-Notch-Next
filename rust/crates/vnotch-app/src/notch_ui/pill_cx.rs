@@ -4,6 +4,8 @@
 
 #[cfg(windows)]
 use std::cell::OnceCell;
+#[cfg(windows)]
+use std::collections::HashMap;
 use std::cell::RefCell;
 
 use crate::widgets::canvas::shim::{Matrix3x2, RectF, Result};
@@ -314,7 +316,13 @@ fn row(item: &Item) -> PillItem {
 struct Meter {
     factory: IDWriteFactory,
     fonts: Fonts,
+    /// Widths already measured, by (size bits, weight) and text: a frame asks for the same strings again.
+    widths: RefCell<HashMap<(u32, u8), HashMap<String, f32>>>,
 }
+
+/// Texts [`Meter::widths`] holds before it starts over.
+#[cfg(windows)]
+const WIDTHS_CAP: usize = 512;
 
 #[cfg(windows)]
 thread_local! {
@@ -333,11 +341,24 @@ fn meter_width(block: &FitText<'_>) -> Result<f32> {
             let factory: IDWriteFactory =
                 unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
             let fonts = Fonts::load(&factory);
-            Some(Meter { factory, fonts })
+            Some(Meter {
+                factory,
+                fonts,
+                widths: RefCell::default(),
+            })
         });
         let Some(m) = meter else {
             return Ok(block.text.chars().count() as f32 * block.size * 0.55);
         };
+        let key = (block.size.to_bits(), block.weight as u8);
+        if let Some(&width) = m
+            .widths
+            .borrow()
+            .get(&key)
+            .and_then(|texts| texts.get(block.text))
+        {
+            return Ok(width);
+        }
         let units: Vec<u16> = block.text.encode_utf16().collect();
         let weight = match block.weight {
             Weight::Heavy => DWRITE_FONT_WEIGHT_HEAVY,
@@ -345,7 +366,7 @@ fn meter_width(block: &FitText<'_>) -> Result<f32> {
             Weight::Bold | Weight::PillText => DWRITE_FONT_WEIGHT_BOLD,
         };
         // SAFETY: plain COM calls on live objects with static, NUL-terminated font names.
-        unsafe {
+        let width = unsafe {
             let (family, collection) = if matches!(block.weight, Weight::PillText) {
                 (w!("Segoe UI"), None)
             } else {
@@ -379,8 +400,17 @@ fn meter_width(block: &FitText<'_>) -> Result<f32> {
             }
             let mut metrics = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&raw mut metrics)?;
-            Ok(metrics.widthIncludingTrailingWhitespace)
+            metrics.widthIncludingTrailingWhitespace
+        };
+        let mut widths = m.widths.borrow_mut();
+        if widths.values().map(HashMap::len).sum::<usize>() >= WIDTHS_CAP {
+            widths.clear();
         }
+        widths
+            .entry(key)
+            .or_default()
+            .insert(block.text.to_owned(), width);
+        Ok(width)
     })
 }
 

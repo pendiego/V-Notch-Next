@@ -10,6 +10,7 @@ pub mod ai_usage;
 pub mod audio;
 /// The user-visible product name.
 pub mod branding;
+pub mod breaks;
 pub mod calendar;
 pub mod civil;
 pub mod clipboard;
@@ -31,6 +32,7 @@ pub mod pill_status;
 pub mod platform;
 pub mod power;
 pub mod privacy;
+pub mod prompter;
 pub mod reminders;
 pub mod seam;
 pub mod security;

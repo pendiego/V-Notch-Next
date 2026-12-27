@@ -1,9 +1,9 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 24 de dezembro de 2026
+**Data de vigência:** 27 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
-**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.5.0 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
+**Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.5.1 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
 
 > **Importante:** o V-Notch Next é um projeto independente, gratuito e de código aberto. Não é um serviço pago nem hospedado. Este documento não altera a Apache-2.0 nem qualquer licença de terceiros, não retira direitos que a lei garante e que não podem ser renunciados, não concede direito algum sobre conteúdo de terceiros e não dá autorização de nenhum serviço online. Ele não promete proteção contra nenhuma reclamação jurídica.
 
@@ -19,7 +19,7 @@ O V-Notch Next é derivado do V-Notch, de w0otdev e colaboradores (https://githu
 
 A seção 6 da Apache-2.0 não concede licença geral de marca, exceto o uso razoável e habitual para descrever a origem da obra. Não afirme ser o mantenedor, ser uma versão oficial nem ter o apoio do mantenedor. Diga claramente quando uma versão for modificada. Isso não impede referências descritivas nem usos que a lei permita.
 
-O V-Notch Next não é afiliado, patrocinado nem endossado por Apple, Microsoft, Spotify, Google ou YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO nem por qualquer outra empresa ou projeto citado no aplicativo ou nos documentos do projeto. Seus nomes, logotipos e marcas pertencem aos respectivos titulares e são usados apenas para identificar um serviço, uma ferramenta ou um recurso de interoperabilidade.
+O V-Notch Next não é afiliado, patrocinado nem endossado por Apple, Microsoft, Spotify, Google ou YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO, OBS Project nem por qualquer outra empresa ou projeto citado no aplicativo ou nos documentos do projeto. Seus nomes, logotipos e marcas pertencem aos respectivos titulares e são usados apenas para identificar um serviço, uma ferramenta ou um recurso de interoperabilidade.
 
 O projeto não reivindica a propriedade de software, marcas, capas de álbuns, letras, vídeos, legendas, ícones, fontes ou pesos de modelos que pertençam a terceiros. Componentes de terceiros mantêm suas próprias licenças; veja [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). O toolkit de interface Slint é usado sob a Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0, e o README do projeto exibe o selo "Made with Slint" que essa licença exige.
 
@@ -39,6 +39,10 @@ Alterações de configurações entram em vigor e são salvas assim que você as
 
 Os banners de notificação podem mostrar o aplicativo de origem, o ícone ou as iniciais, o título e uma prévia da mensagem. Se você compartilhar a tela, outras pessoas poderão ver essas informações.
 
+Para perceber notificações novas sem ler a lista de notificações a cada segundo, o aplicativo lê apenas o tamanho e a data da última gravação do log de escrita antecipada (WAL) do banco de notificações do Windows (`wpndatabase.db-wal`), nunca o conteúdo. Os dois valores ficam somente na memória; isso não acrescenta endpoint externo nem permissão. Vale para o código-fonte posterior à versão 0.5.0.
+
+Com o notch recolhido, o aplicativo também pode ler seus feeds de calendário para anunciar o próximo compromisso, mover o notch para o monitor da janela em foco, mostrar mudanças de Caps Lock e de layout do teclado, contar o tempo de uso a partir da última entrada de teclado ou mouse para os lembretes de pausa e água, e consultar o GitHub sobre suas verificações pelo GitHub CLI no qual você fez login. O teleprompter guarda o roteiro que você cola em texto puro no seu dispositivo, pode usar o microfone para seguir sua voz (o áudio e o texto reconhecido não são salvos) e pede ao Windows para deixar sua janela fora de capturas de tela, o que não é garantido.
+
 ## 4. Serviços externos e conteúdo
 
 Alguns recursos conectam o seu dispositivo diretamente a serviços operados por terceiros. A Política de Privacidade lista os endereços exatos, os dados enviados e as configurações padrão. A disponibilidade, os direitos e as regras desses serviços podem mudar sem aviso, e o projeto não os controla. Os serviços usados pelo código-fonte atual são:
@@ -53,6 +57,7 @@ Alguns recursos conectam o seu dispositivo diretamente a serviços operados por 
 - Hugging Face, para baixar os modelos Whisper de voz que você escolher.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) ou GitHub, para baixar o motor local de digitação por voz quando você confirmar a instalação nas Configurações.
 - Feeds de calendário iCal nos endereços que você informar.
+- GitHub, pelo GitHub CLI (`gh`), quando Verificações do GitHub está ligado.
 
 **Letras e Canvas do Spotify.** As letras do Spotify vêm desativadas por padrão em novas instalações, e um arquivo de configurações de uma instalação antiga mantém o valor que já tinha. O Spotify Canvas também vem desativado por padrão e exige a confirmação de um aviso de adesão. Quando ativados e com o Spotify tocando, o aplicativo obtém um token de acesso anônimo do Spotify Web Player, sem conta do Spotify. Para isso, ele chama endpoints web de open.spotify.com, lê os scripts do web player e gera uma senha de uso único baseada em tempo a partir de um segredo embutido no aplicativo. Depois, pesquisa o catálogo em api-partner.spotify.com com esse token e uma identificação (user-agent) de navegador (e, para o Canvas, pode consultar o Musixmatch e endpoints do Spotify Canvas para obter o vídeo em loop). Esta não é uma API oficial ou documentada do Spotify, e o Spotify não a autorizou. Os termos publicados do Spotify limitam o acesso automatizado, a extração de dados e a contornação de medidas técnicas, e podem mudar a qualquer momento. A licença do software, o seu consentimento e este aviso não dão permissão do Spotify. Ative esses recursos somente se aceitar esse uso e o risco de o Spotify bloqueá-los, limitá-los ou agir contra o uso. Os demais provedores de letras também são consultados sem acordo com eles, com o título da música, o artista e, em alguns casos, o álbum e a duração.
 
@@ -120,4 +125,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 23 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 27 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.

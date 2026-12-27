@@ -48,6 +48,23 @@ pub(crate) fn frame_period(fps: f64) -> Duration {
     Duration::from_secs_f64(1.0 / fps.clamp(1.0, 1000.0))
 }
 
+/// The next tick of a folded notch with nothing moving: feeds ask for a frame when they publish, so this only has to
+/// keep the clock right. Without the pointer poll, only a frame notices the mouse, so it stays quick.
+#[must_use]
+pub(crate) fn rest_wake() -> Wake {
+    if crate::notch::hover::wanted(&crate::settings_ui::live::current()) {
+        let ms = u32::try_from(crate::draw::LocalTime::now().millisecond).unwrap_or(0);
+        Wake::After(until_next_second(ms))
+    } else {
+        Wake::After(Duration::from_millis(100))
+    }
+}
+
+/// Time left from `ms` into a second to just past the next one, so seconds, recording time and reminders stay exact.
+fn until_next_second(ms: u32) -> Duration {
+    Duration::from_millis(u64::from(1005_u32.saturating_sub(ms)))
+}
+
 /// A cheap handle a page keeps to ask the shell for a tick (after input or when its feed changed). Ticks requested
 /// before the next one runs collapse into one.
 #[derive(Clone)]
@@ -155,5 +172,11 @@ mod tests {
         assert_eq!(frame_period(125.0), CAP);
         assert_eq!(frame_period(0.0), Duration::from_secs(1));
         assert_eq!(frame_period(1e9), Duration::from_millis(1));
+    }
+
+    #[test]
+    fn the_resting_tick_lands_just_after_the_next_second() {
+        assert_eq!(until_next_second(0), Duration::from_millis(1005));
+        assert_eq!(until_next_second(999), Duration::from_millis(6));
     }
 }

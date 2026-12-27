@@ -26,8 +26,8 @@ use crate::icons::Viewbox;
 use crate::local_time::now_unix_sec;
 use crate::theme;
 
-/// Sampling period of the computer load, in ms.
-const SAMPLE_MS: f64 = 1000.0;
+/// Sampling period of the computer load, in ms: under a second, so a tick a moment early still samples.
+const SAMPLE_MS: f64 = 900.0;
 /// Side of the timer's ring in DIPs, and its outline on a 24 unit canvas (outer radius 12, stroke 4.6 as the reference's
 /// thick ring, so the hole is 16 px at 175 %).
 const RING_DIP: f32 = 14.9;

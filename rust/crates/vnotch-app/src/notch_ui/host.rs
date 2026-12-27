@@ -71,6 +71,8 @@ const HOVER_POLL: Duration = Duration::from_millis(50);
 /// Stay-behind poll period: the pointer's top-edge reveal and the idle demotion (C# `HoverService` ticks).
 const BEHIND_POLL: Duration = Duration::from_millis(50);
 const OFFER_POLL: Duration = Duration::from_millis(500);
+const FOLLOW_POLL: Duration = Duration::from_millis(500);
+const KEY_POLL: Duration = Duration::from_millis(250);
 
 /// Whether the notch opens for a LocalSend ask now.
 enum OfferGate {
@@ -198,9 +200,12 @@ struct Host {
     /// On screen: visible and not hidden by fullscreen or idle.
     shown: Cell<bool>,
     keyboard: Cell<bool>,
+    prompter_shown: Cell<bool>,
     press: Cell<Option<Press>>,
     drag: Cell<Option<WindowDrag>>,
     hover: Cell<HoverDue>,
+    /// The pointer was in the hover zone at the last poll.
+    near: Cell<bool>,
     fullscreen: RefCell<FullscreenAutoHideState>,
     idle: Cell<IdleAutoHideState>,
     /// The window waits for its slide-out to end before it is hidden.
@@ -217,8 +222,11 @@ struct Host {
     offer_timer: Timer,
     behind: Cell<Behind>,
     behind_timer: Timer,
+    followed: Cell<Option<(RECT, u32)>>,
+    follow_timer: Timer,
     capture: Cell<ScreenCaptureActivityGate>,
     hover_timer: Timer,
+    key_timer: Timer,
     fullscreen_timer: Timer,
     idle_timer: Timer,
     stats: Option<RefCell<Stats>>,
@@ -360,9 +368,11 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         visible: Cell::new(true),
         shown: Cell::new(true),
         keyboard: Cell::new(false),
+        prompter_shown: Cell::new(false),
         press: Cell::new(None),
         drag: Cell::new(None),
         hover: Cell::new(HoverDue::default()),
+        near: Cell::new(false),
         fullscreen: RefCell::default(),
         idle: Cell::default(),
         hiding: Cell::new(false),
@@ -375,8 +385,11 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         offer_timer: Timer::default(),
         behind: Cell::default(),
         behind_timer: Timer::default(),
+        followed: Cell::new(None),
+        follow_timer: Timer::default(),
         capture: Cell::default(),
         hover_timer: Timer::default(),
+        key_timer: Timer::default(),
         fullscreen_timer: Timer::default(),
         idle_timer: Timer::default(),
         stats: (measure != Measure::Off).then(|| {
@@ -513,9 +526,11 @@ impl Host {
             self.tray.remove(hwnd);
         }
         self.hover_timer.stop();
+        self.key_timer.stop();
         self.fullscreen_timer.stop();
         self.idle_timer.stop();
         self.offer_timer.stop();
+        self.follow_timer.stop();
         self.pacer.schedule(Wake::Idle);
         if !hwnd.is_null() {
             super::hotkeys::release(hwnd);
@@ -556,6 +571,10 @@ impl Host {
             let out = shell.frame(&cx, input, &cfg);
             (out, shell.flares())
         };
+        let prompter = pages::prompter::shown();
+        if self.prompter_shown.replace(prompter) != prompter {
+            self.sync_capture(&cfg);
+        }
         self.rect.set(out.rect);
         self.after_slide();
         self.sync_glass(&cfg, &out.rect, scale);
@@ -650,11 +669,15 @@ impl Host {
         self.region.set(Some(region));
     }
 
-    /// Places the window on the chosen display (the custom spot's, else the primary one), centred at the top or at the
-    /// saved spot, at the display's DPI.
+    /// Places the window on the followed display, else the chosen one (the custom spot's, else the primary one),
+    /// centred at the top or at the saved spot, at the display's DPI.
     fn place_window(&self) {
         let cfg = live::current();
-        let display = target_display(&cfg);
+        let display = self
+            .followed
+            .get()
+            .filter(|_| cfg.follow_focused_monitor)
+            .unwrap_or_else(|| target_display(&cfg));
         let scale = f64::from(display.1) / 96.0;
         let metrics = {
             let mut shell = self.shell.borrow_mut();
@@ -688,9 +711,9 @@ impl Host {
         self.pacer.request();
     }
 
-    /// Excludes the notch from captures while Invisible mode is on (`notch::sync_capture`).
+    /// Excludes the notch from captures while the teleprompter page shows or Invisible mode is on (`notch::sync_capture`).
     fn sync_capture(&self, cfg: &NotchSettings) {
-        let excluded = cfg.invisible_mode;
+        let excluded = cfg.invisible_mode || pages::prompter::shown();
         let affinity = if excluded {
             WDA_EXCLUDEFROMCAPTURE
         } else {
@@ -703,7 +726,7 @@ impl Host {
                 "SetWindowDisplayAffinity failed; the notch may show in captures",
             );
         }
-        crate::app_window::set_invisible(excluded);
+        crate::app_window::set_invisible(cfg.invisible_mode);
     }
 
     /// Adds the tray icon unless Invisible mode is on, and removes it while it is.
@@ -744,6 +767,20 @@ impl Host {
         } else {
             self.hover_timer.stop();
         }
+        if cfg.pill_key_notices {
+            if !self.key_timer.running() {
+                self.key_timer.start(TimerMode::Repeated, KEY_POLL, || {
+                    with_host(|h| {
+                        if crate::key_notice::poll() {
+                            h.pacer.request();
+                        }
+                    });
+                });
+            }
+        } else if self.key_timer.running() {
+            self.key_timer.stop();
+            crate::key_notice::reset();
+        }
         if autohide::fullscreen_wanted(cfg) {
             if !self.fullscreen_timer.running() {
                 self.fullscreen_timer
@@ -782,8 +819,63 @@ impl Host {
                 self.set_slide(true, true);
             }
         }
+        if cfg.follow_focused_monitor {
+            if !self.follow_timer.running() {
+                self.follow_timer
+                    .start(TimerMode::Repeated, FOLLOW_POLL, || {
+                        with_host(|h| h.follow_tick());
+                    });
+            }
+        } else {
+            self.follow_timer.stop();
+            self.followed.set(None);
+        }
         self.fullscreen_tick(true);
         self.idle_tick();
+    }
+
+    fn follow_tick(&self) {
+        if !self.shown.get() || self.drag.get().is_some() {
+            return;
+        }
+        {
+            let shell = self.shell.borrow();
+            if !shell.is_resting() || shell.overlay_blocks() {
+                return;
+            }
+        }
+        // SAFETY: a plain query.
+        let focused = unsafe { GetForegroundWindow() };
+        if focused.is_null() {
+            return;
+        }
+        let mut pid = 0u32;
+        // SAFETY: plain queries; `pid` is a valid out-pointer.
+        let own = unsafe {
+            GetWindowThreadProcessId(focused, &raw mut pid);
+            pid == GetCurrentProcessId()
+        };
+        if own
+            || matches!(
+                autohide::class_name(focused).as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            )
+        {
+            return;
+        }
+        let Some(under) = drag::display_under(focused) else {
+            return;
+        };
+        let (now, _) = self
+            .followed
+            .replace(Some(under))
+            .unwrap_or_else(|| target_display(&live::current()));
+        let next = under.0;
+        if (now.left, now.top, now.right, now.bottom)
+            != (next.left, next.top, next.right, next.bottom)
+        {
+            self.place_window();
+        }
     }
 
     /// Lets the window take the keyboard while the active page wants it, and gives the no-activate style back after
@@ -983,6 +1075,7 @@ impl Host {
             return false;
         };
         if d.moved {
+            self.followed.set(None);
             let place = self.place.get();
             let width = i32::try_from(self.view.window().size().width).unwrap_or(0);
             drag::store_spot(place.left, place.top, width);
@@ -1036,17 +1129,19 @@ impl Host {
             let local = ((w.0 - rect.x) as f32, (w.1 - rect.y) as f32);
             let size = (rect.w as f32, rect.h as f32);
             let gestures = live::current().enable_gesture_controls;
-            let (stopped, muted_toggled, keeps) = {
+            let (stopped, muted_toggled, joined, keeps) = {
                 let shell = self.shell.borrow();
                 let stopped = Shell::click_recording(local, size);
                 let muted_toggled = shell.click_meeting(local, size);
+                let joined = shell.click_event(local);
                 (
                     stopped,
                     muted_toggled,
+                    joined,
                     shell.artwork_keeps_folded(local, size, gestures),
                 )
             };
-            if stopped || muted_toggled {
+            if stopped || muted_toggled || joined {
                 self.pacer.request();
             } else if !keeps {
                 self.set_expanded(true);
@@ -1075,7 +1170,7 @@ impl Host {
         } else if pin_hit {
             pin::toggle();
             self.pacer.request();
-        } else if !pin::pinned() {
+        } else if !pin::held_open() {
             self.set_expanded(false);
         }
     }
@@ -1108,7 +1203,7 @@ impl Host {
         let rect = self.rect.get();
         let place = self.place.get();
         let scale = f64::from(self.view.window().scale_factor());
-        let (out, now, expanded, animating, view) = {
+        let (out, near, now, expanded, animating, view) = {
             let mut shell = self.shell.borrow_mut();
             let top = shell.metrics().top_offset_dip();
             let rt = shell.runtime_mut();
@@ -1120,11 +1215,17 @@ impl Host {
             );
             rt.hover.update_bounds(bounds);
             let now = rt.now_ms();
-            let out = rt
-                .hover
-                .step(f64::from(cursor.x), f64::from(cursor.y), now as i64);
-            (out, now, rt.is_expanded(), rt.animating(), shell.view())
+            let (x, y) = (f64::from(cursor.x), f64::from(cursor.y));
+            let out = rt.hover.step(x, y, now as i64);
+            let near = rt.hover.is_in_hover_zone(x, y);
+            (out, near, now, rt.is_expanded(), rt.animating(), shell.view())
         };
+        // The folded pill rests at one tick a second; the pointer over it still grows it, and lets it shrink, at this
+        // poll's pace.
+        let was_near = self.near.replace(near);
+        if !expanded && (near || was_near || out.leave_edge) {
+            self.pacer.request();
+        }
         let mut due = self.hover.get();
         if !cfg.enable_hover_expand {
             // Hover expansion switched off while one was pending: it must not fire after the switch.
@@ -1141,7 +1242,7 @@ impl Host {
         let collapsible = expanded && view != NotchView::Secondary;
         if out.leave_edge {
             due.expand_at = None;
-            if !cfg.disable_mouse_leave_auto_close && !pin::pinned() && collapsible {
+            if !cfg.disable_mouse_leave_auto_close && !pin::held_open() && collapsible {
                 due.collapse_at = Some(now + f64::from(cfg.hover_collapse_delay));
             }
         }
@@ -1157,7 +1258,7 @@ impl Host {
         }
         if !animating && due.collapse_at.is_some_and(|at| now >= at) {
             due.collapse_at = None;
-            if collapsible && !pin::pinned() {
+            if collapsible && !pin::held_open() {
                 self.set_expanded(false);
             }
         }
@@ -1414,7 +1515,8 @@ impl Host {
             FullscreenType::None
         };
         let frozen = self.capture_protected(now);
-        let suppressed = self.shell.borrow().view() == NotchView::Secondary;
+        let suppressed =
+            self.shell.borrow().view() == NotchView::Secondary || pages::prompter::rolling();
         let out = self.fullscreen.borrow_mut().evaluate(FullscreenEvalParams {
             fullscreen_type: kind,
             policy,
@@ -1616,7 +1718,7 @@ impl Host {
             let shell = self.shell.borrow();
             shell.is_expanded() && shell.view() == NotchView::Secondary
         };
-        if still_tray && !self.pointer_in_reveal_zone() && !pin::pinned() {
+        if still_tray && !self.pointer_in_reveal_zone() && !pin::held_open() {
             self.set_expanded(false);
         }
     }
@@ -2018,6 +2120,9 @@ unsafe extern "system" fn subclass_proc(
         WM_DPICHANGED | WM_DISPLAYCHANGE => {
             // SAFETY: forwarded to winit first, which rescales; the notch then re-places itself.
             let result = unsafe { DefSubclassProc(hwnd, msg, wp, lp) };
+            if msg == WM_DISPLAYCHANGE {
+                later(|h| h.followed.set(None));
+            }
             later(Host::place_window);
             return result;
         }

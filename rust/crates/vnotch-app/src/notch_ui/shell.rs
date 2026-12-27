@@ -561,6 +561,21 @@ impl Shell {
         self.pill.meeting_shown() && crate::widgets::meeting_glance::click_mute(x, y, size)
     }
 
+    pub(crate) fn click_event(&self, (x, _): (f32, f32)) -> bool {
+        let Some(event) = self.pill.event_shown() else {
+            return false;
+        };
+        let Some(url) = event.join_url.as_deref() else {
+            return false;
+        };
+        if !crate::widgets::event_glance::join_hit(x) {
+            return false;
+        }
+        crate::settings_ui::open_url(url);
+        crate::calendar_feed::dismiss_upcoming(&event);
+        true
+    }
+
     /// Whether a press on the compact artwork keeps the notch folded: gesture controls on and media playing.
     pub(crate) fn artwork_keeps_folded(
         &self,
@@ -716,8 +731,8 @@ impl Shell {
             self.set_reduce_motion(saver);
         }
         // The folded pill's content sets its width.
-        self.rt
-            .set_pill_width(self.pill.target_width(cfg), &self.metrics);
+        let width = self.pill.target_width(cfg);
+        self.rt.set_pill_width(width, &self.metrics);
         // A page whose box follows its content (the audio rows, the AI quota rows) re-tweens the panel when it changed.
         let size = self.page_size();
         let target = self.rt.page_target();
@@ -969,6 +984,13 @@ impl Shell {
         if pages::timer::take_open() {
             self.set_expanded(true, cfg);
             self.set_view(NotchView::Timer);
+            wake = Wake::Frame;
+        }
+        // A card, HUD, glance or layout can end during this frame, after the rows and width were decided: draw once
+        // more, or the folded pill stays blank or at the old width until the next resting tick.
+        if (self.overlays.covers() || self.overlays.covers_pill()) != hidden
+            || (!self.rt.is_expanded() && (self.pill.target_width(cfg) - width).abs() >= 0.5)
+        {
             wake = Wake::Frame;
         }
         FrameOut { rect, bounds, wake }

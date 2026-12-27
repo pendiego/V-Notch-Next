@@ -5,6 +5,8 @@
 
 #[cfg(windows)]
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::thread;
@@ -50,6 +52,7 @@ use crate::media_favicon;
 use crate::media_lyrics::LyricsCoordinator;
 use crate::media_lyrics::{LyricsConfig, LyricsState};
 use crate::media_online_art;
+use crate::settings_ui::live;
 #[cfg(windows)]
 use crate::ticks::TICKS_PER_SECOND;
 
@@ -294,6 +297,24 @@ impl Drop for Doorbell {
     }
 }
 
+/// The feed the folded pill and the Media page share, so one engine reads the session and decodes each cover once.
+/// Both live on the Slint thread; the feed stops when its last owner goes.
+pub(crate) fn shared() -> Rc<MediaFeed> {
+    thread_local! {
+        static FEED: RefCell<Weak<MediaFeed>> = const { RefCell::new(Weak::new()) };
+    }
+    FEED.with_borrow_mut(|slot| {
+        slot.upgrade().unwrap_or_else(|| {
+            let feed = Rc::new(MediaFeed::start(MediaConfig::gated(
+                &live::current(),
+                &live::baseline(),
+            )));
+            *slot = Rc::downgrade(&feed);
+            feed
+        })
+    })
+}
+
 /// The shown media session, refreshed by the engine's events on a worker thread.
 #[cfg(windows)]
 pub struct MediaFeed {
@@ -530,23 +551,33 @@ impl Worker {
         };
         let started = Instant::now();
         let mut events = Vec::with_capacity(DRAIN_LIMIT);
+        let mut polled = false;
         loop {
             // Events and commands wake this wait; until the first-poll grace ends, a timeout marks the poll as done.
             bell.wait_with(&queue, FIRST_POLL_GRACE.checked_sub(started.elapsed()));
             events.clear();
             queue.drain_into(&mut events, DRAIN_LIMIT);
+            let mut published = !events.is_empty();
             for event in events.drain(..) {
                 self.handle(event);
             }
-            if started.elapsed() >= FIRST_POLL_GRACE {
+            if !polled && started.elapsed() >= FIRST_POLL_GRACE {
+                polled = true;
+                published = true;
                 update(&self.shared, |st| st.polled = true);
             }
             loop {
                 match inbox.try_recv() {
-                    Ok(command) => self.execute(&engine.host, command),
+                    Ok(command) => {
+                        self.execute(&engine.host, command);
+                        published = true;
+                    }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
                 }
+            }
+            if published {
+                crate::notch::wake();
             }
         }
     }
@@ -836,6 +867,7 @@ fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
             log::error("MEDIA", &e);
             while inbox.recv().is_ok() {
                 update(shared, |st| st.artwork_pending = false);
+                crate::notch::wake();
             }
             return;
         }
@@ -859,6 +891,7 @@ fn run_art(shared: &Shared, inbox: &Receiver<ArtRequest>) {
                 st.artwork_pending = false;
             }
         });
+        crate::notch::wake();
     }
 }
 

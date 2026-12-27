@@ -22,6 +22,7 @@ mod wireless_feed;
 #[cfg(windows)]
 mod wireless;
 mod bluetooth_feed;
+mod breaks;
 mod calendar;
 mod calendar_feed;
 mod capture;
@@ -57,6 +58,7 @@ mod draw;
 mod easing;
 mod flow;
 mod fonts;
+mod gh;
 mod glass;
 mod glass_backdrop;
 mod greeting;
@@ -64,6 +66,7 @@ mod i18n;
 mod icon_data;
 mod icons;
 mod instance;
+mod key_notice;
 mod local_time;
 mod localsend;
 mod log;
@@ -157,6 +160,9 @@ fn main() -> std::process::ExitCode {
     }
     if args.get(1).map(String::as_str) == Some(speech::whisper_worker::WORKER_FLAG) {
         return speech::whisper_worker::run(&args[2..]);
+    }
+    if args.get(1).map(String::as_str) == Some(speech::PROBE_FLAG) {
+        return speech::run_probe();
     }
     shell_windows::main()
 }

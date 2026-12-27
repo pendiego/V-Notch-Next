@@ -190,6 +190,31 @@ pub fn pill_time(now: crate::draw::LocalTime) -> crate::draw::LocalTime {
 /// The files the shelf sample counts, as the reference sheet shows.
 pub const PILL_SHELF_COUNT: usize = 3;
 
+#[must_use]
+pub fn pill_event() -> crate::calendar_feed::Upcoming {
+    crate::calendar_feed::Upcoming {
+        uid: "sample".to_owned(),
+        title: "Reunião de equipe".to_owned(),
+        starts: now_unix_sec() + 300,
+        join_url: Some("https://meet.google.com/abc-defg-hij".to_owned()),
+    }
+}
+
+#[must_use]
+pub(crate) fn pill_key() -> crate::key_notice::Notice {
+    crate::key_notice::Notice::Caps(true)
+}
+
+#[must_use]
+pub(crate) fn pill_lyric() -> Option<crate::widgets::media_page::LyricNow> {
+    let wanted = pill_sample() == Some(crate::widgets::pill_width::PillContent::Music)
+        && std::env::var("VNOTCH_PILL_LYRICS").as_deref() == Ok("1");
+    wanted.then(|| crate::widgets::media_page::LyricNow {
+        line: Some("All the sudden, I'm hypnotized".to_owned()),
+        next_in: std::time::Duration::from_secs(1),
+    })
+}
+
 /// The download the download sample shows: an Ubuntu image 30% in, at 14 MB/s, as on the reference sheet.
 /// `VNOTCH_PILL_DOWNLOAD=steam|hydra` swaps it for a Steam or Hydra game download.
 #[must_use]

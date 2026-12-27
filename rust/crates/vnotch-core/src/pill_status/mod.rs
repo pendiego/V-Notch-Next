@@ -1,9 +1,10 @@
-//! Status chips for the folded pill: Steam downloads, browser downloads, OBS recording and streaming, and a Windows
-//! VPN connection, and the shelf of files dropped onto the pill.
+//! Status chips for the folded pill: Steam downloads, browser downloads, OBS recording and streaming, a Windows
+//! VPN connection, GitHub checks in progress, and the shelf of files dropped onto the pill.
 //!
 //! Each source is read by the app; this module holds the parsing that does not touch the OS and the value a chip
 //! shows. Every chip is switched on separately in the settings and is off by default.
 
+pub mod ci;
 pub mod downloads;
 pub mod hydra;
 pub mod obs;
@@ -66,6 +67,11 @@ pub enum Chip {
     Vpn {
         /// The connection's name.
         name: String,
+    },
+    /// GitHub checks are running.
+    Ci {
+        /// How many runs are in progress.
+        running: u32,
     },
 }
 

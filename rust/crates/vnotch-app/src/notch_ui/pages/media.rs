@@ -14,7 +14,7 @@ mod canvas_video;
 mod face;
 mod karaoke;
 mod lyrics;
-mod measure;
+pub(in crate::notch_ui::pages) mod measure;
 mod sample;
 mod slots;
 
@@ -140,7 +140,7 @@ struct BackdropKey {
 struct State {
     ui: Option<SlintWeak<NotchWindow>>,
     me: Weak<RefCell<Self>>,
-    feed: MediaFeed,
+    feed: Rc<MediaFeed>,
     background: crate::widgets::media_background::MediaBackground,
     progress: ProgressView,
     transport: Transport,
@@ -208,7 +208,7 @@ impl State {
         let state = Rc::new(RefCell::new(Self {
             ui: None,
             me: Weak::new(),
-            feed: MediaFeed::start(MediaConfig::gated(&cfg, &live::baseline())),
+            feed: crate::media_feed::shared(),
             background: crate::widgets::media_background::MediaBackground::default(),
             progress: ProgressView::new(cfg.enable_blur_effects),
             transport: Transport::new(),

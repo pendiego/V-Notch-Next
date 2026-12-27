@@ -33,8 +33,8 @@ mod platform_stub {
     }
 }
 
-/// Sampling period in ms (C# `SystemMonitorModule.TickInterval`).
-const SAMPLE_MS: f64 = 1000.0;
+/// Sampling period in ms: under C#'s 1 s `SystemMonitorModule.TickInterval`, so a tick a moment early still samples.
+const SAMPLE_MS: f64 = 900.0;
 /// Bar change in ms: the C# `SetUsageBar` 550 ms cubic ease-out.
 const BAR_MS: f64 = 550.0;
 /// Smallest bar change, in percent, that animates.

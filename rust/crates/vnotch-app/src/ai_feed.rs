@@ -27,6 +27,8 @@ use vnotch_rust::sys::m05::{
 #[cfg(windows)]
 use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 
+#[cfg(windows)]
+use crate::gh::{self, GhError};
 use crate::i18n;
 #[cfg(windows)]
 use crate::local_time::now_unix_sec;
@@ -462,6 +464,7 @@ impl Core {
         if let Ok(mut slot) = self.model.lock() {
             *slot = Arc::new(model);
         }
+        crate::notch::wake();
     }
 
     /// The model as of the last update.
@@ -515,6 +518,9 @@ impl Core {
             }
             state.last = Some(combined);
             changed = true;
+        }
+        if changed {
+            crate::notch::wake();
         }
         changed
     }
@@ -590,7 +596,7 @@ fn agy_executable() -> std::path::PathBuf {
 
 /// Waits for `child` up to `limit`; kills it and returns `None` when it runs longer.
 #[cfg(windows)]
-fn finished_in_time(
+pub(crate) fn finished_in_time(
     child: &mut std::process::Child,
     limit: Duration,
 ) -> Option<std::process::ExitStatus> {
@@ -708,64 +714,20 @@ fn spawn_copilot_worker(core: Arc<Core>) {
     });
 }
 
-/// The standard per-machine GitHub CLI install, else `gh` from `PATH`.
-#[cfg(windows)]
-fn gh_executable() -> std::path::PathBuf {
-    std::env::var_os("ProgramFiles")
-        .map(|dir| std::path::Path::new(&dir).join(r"GitHub CLI\gh.exe"))
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| "gh".into())
-}
-
 /// Runs `gh api /copilot_internal/user`; `None` keeps the last good report on timeout or spawn errors other than a
 /// missing `gh`.
 #[cfg(windows)]
 fn run_copilot_usage() -> Option<AiAccountUsage> {
-    use std::io::Read;
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    let spawned = Command::new(gh_executable())
-        .args(["api", "/copilot_internal/user"])
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("NO_COLOR", "1")
-        .current_dir(std::env::temp_dir())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(e) => {
-            log::error("AI", &format!("copilot usage not started: {e}"));
-            return (e.kind() == std::io::ErrorKind::NotFound).then(|| {
-                AiAccountUsage::with_state(COPILOT_PROVIDER, AiUsageState::NotInstalled)
-            });
+    let state = match gh::run(&["api", "/copilot_internal/user"], COPILOT_RUN_LIMIT) {
+        Ok(report) => return Some(parse_copilot_user(&report, now_unix_sec())),
+        Err(GhError::Missing) => AiUsageState::NotInstalled,
+        Err(GhError::Exit) => AiUsageState::SignedOut,
+        Err(err @ (GhError::Spawn | GhError::TimedOut)) => {
+            log::error("AI", &format!("copilot usage not read: {err:?}"));
+            return None;
         }
     };
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let stdout = child.stdout.take();
-    thread::spawn(move || {
-        let mut report = String::new();
-        if let Some(out) = stdout {
-            let _ = out.take(256 * 1024).read_to_string(&mut report);
-        }
-        let _ = sender.send(report);
-    });
-    let Some(status) = finished_in_time(&mut child, COPILOT_RUN_LIMIT) else {
-        log::error("AI", "copilot usage timed out");
-        return None;
-    };
-    let report = receiver.recv_timeout(AGY_DRAIN_GRACE).unwrap_or_default();
-    if status.success() {
-        Some(parse_copilot_user(&report, now_unix_sec()))
-    } else {
-        Some(AiAccountUsage::with_state(
-            COPILOT_PROVIDER,
-            AiUsageState::SignedOut,
-        ))
-    }
+    Some(AiAccountUsage::with_state(COPILOT_PROVIDER, state))
 }
 
 /// Logs which providers the monitor polls.

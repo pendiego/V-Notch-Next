@@ -55,6 +55,7 @@ pub fn post(toast: Toast) {
             logo: None,
             action: toast.action,
         });
+    crate::notch::wake();
 }
 
 /// The queued cards, oldest first; they are removed from the queue.

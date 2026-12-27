@@ -1,9 +1,10 @@
 //! Status for the folded pill: Steam, Hydra and browser downloads (shown as the download card), the shelf of
-//! dropped files (a count beside the clock), OBS recording and streaming, and a Windows VPN connection. Each source
+//! dropped files (a count beside the clock), OBS recording and streaming, a Windows VPN connection, and GitHub checks. Each source
 //! is switched on separately in the settings (all off by default; the shelf is on when files are on it) and is polled
 //! on a worker thread only while it is on. The UI thread reads the newest chips without waiting on any of them.
 
 mod card;
+mod ci;
 mod downloads;
 mod glance;
 mod hydra;
@@ -87,6 +88,7 @@ impl PillStatus {
     #[must_use]
     pub fn start(cfg: &NotchSettings) -> Self {
         crate::obs::configure(cfg);
+        configure_ci(cfg);
         let status = Self {
             wanted: Arc::new(Mutex::new(Wanted::from_settings(cfg))),
             shared: Arc::new(Mutex::new(Snapshot::default())),
@@ -119,6 +121,7 @@ impl PillStatus {
     /// Applies the settings. Turning a source off drops its chip at once.
     pub fn sync(&self, cfg: &NotchSettings) {
         crate::obs::configure(cfg);
+        configure_ci(cfg);
         let next = Wanted::from_settings(cfg);
         if *self.applied.borrow() == next {
             return;
@@ -149,10 +152,11 @@ impl PillStatus {
 
     /// Whether the chips changed since the last call; the shell repaints when it did.
     pub fn take_changed(&self) -> bool {
-        self.changed.swap(false, Ordering::Relaxed) | crate::obs::take_changed()
+        self.changed.swap(false, Ordering::Relaxed) | crate::obs::take_changed() | ci::take_changed()
     }
 
-    /// The chips to show, most important first: recording, streaming, Steam, Hydra, browser downloads, VPN.
+    /// The chips to show, most important first: recording, streaming, Steam, Hydra, browser downloads, VPN,
+    /// GitHub checks.
     #[must_use]
     pub fn chips(&self) -> Vec<Chip> {
         let Ok(shared) = self.shared.lock() else {
@@ -174,6 +178,10 @@ impl PillStatus {
         chips.extend(shared.hydra.iter().cloned());
         chips.extend(shared.downloads.iter().cloned());
         chips.extend(shared.vpn.iter().cloned());
+        let running = ci::running();
+        if running > 0 {
+            chips.push(Chip::Ci { running });
+        }
         chips
     }
 
@@ -230,11 +238,18 @@ impl PillStatus {
     }
 }
 
+fn configure_ci(cfg: &NotchSettings) {
+    // Nothing is sent to GitHub until the switch is applied in the settings window.
+    let saved_on = || crate::settings_ui::live::baseline().pill_status_ci;
+    ci::configure(cfg.pill_status_ci && saved_on() && !cfg.enable_local_only_mode);
+}
+
 /// Stores `chip` into `slot`, flagging the change only when it differs.
 fn store(slot: &mut Option<Chip>, chip: Option<Chip>, changed: &AtomicBool) {
     if *slot != chip {
         *slot = chip;
         changed.store(true, Ordering::Relaxed);
+        crate::notch::wake();
     }
 }
 

@@ -111,6 +111,7 @@ fn publish(shared: &Shared, state: PrivacyIndicatorState) {
     if let Ok(mut slot) = shared.latest.lock() {
         *slot = Some(state);
     }
+    crate::notch::wake();
 }
 
 #[cfg(windows)]

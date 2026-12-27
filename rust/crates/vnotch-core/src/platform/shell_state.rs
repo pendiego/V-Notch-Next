@@ -50,6 +50,8 @@ pub enum NotchView {
     Agents = 12,
     /// OBS view: recording, streaming and scenes.
     Obs = 13,
+    /// Teleprompter view: a script scrolled at a set speed or following the voice.
+    Prompter = 14,
 }
 
 impl NotchView {
@@ -70,6 +72,7 @@ impl NotchView {
             11 => Some(Self::Calendar),
             12 => Some(Self::Agents),
             13 => Some(Self::Obs),
+            14 => Some(Self::Prompter),
             _ => None,
         }
     }

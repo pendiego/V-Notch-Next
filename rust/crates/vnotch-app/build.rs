@@ -7,7 +7,8 @@
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 include!("../vnotch-core/src/branding.rs");
 
 const RT_ICON: u16 = 3;
@@ -75,10 +76,18 @@ fn main() {
         println!("cargo:warning=slint compile failed: {e}");
         std::process::exit(1);
     }
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    // The crate licence list is megabytes of repeated text: the setup payload embeds it compressed.
+    let licences = manifest_dir.join("../../../docs/licenses/RUST_CRATES.txt");
+    println!("cargo:rerun-if-changed={}", licences.display());
+    let packed = PathBuf::from(env::var("OUT_DIR").unwrap_or_default()).join("RUST_CRATES.txt.z");
+    if let Err(e) = deflate(&licences, &packed) {
+        println!("cargo:warning=could not compress {}: {e}", licences.display());
+        std::process::exit(1);
+    }
     if !windows_msvc {
         return;
     }
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let icon_path = manifest_dir.join("../../../Services/icons/logo.ico");
     println!("cargo:rerun-if-changed={}", icon_path.display());
     let icon = fs::read(&icon_path).unwrap_or_default();
@@ -89,6 +98,15 @@ fn main() {
     } else {
         println!("cargo:warning=could not write {}", out.display());
     }
+}
+
+/// Writes `from` to `to` zlib-compressed.
+fn deflate(from: &Path, to: &Path) -> std::io::Result<()> {
+    let out = fs::File::create(to)?;
+    let mut encoder = flate2::write::ZlibEncoder::new(out, flate2::Compression::best());
+    encoder.write_all(&fs::read(from)?)?;
+    encoder.finish()?;
+    Ok(())
 }
 
 fn env_value(name: &str) -> Option<String> {

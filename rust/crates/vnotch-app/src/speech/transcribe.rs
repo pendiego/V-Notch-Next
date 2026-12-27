@@ -52,6 +52,13 @@ pub(super) enum Pending {
     Failed,
 }
 
+/// Whether the engine gives text while the recording still runs.
+pub(super) enum LivePartials {
+    Loading,
+    Available,
+    Unavailable,
+}
+
 pub(super) struct Worker {
     pub(super) child: Child,
     /// Encoded requests for the writer thread that owns the worker's stdin, so no caller blocks on the pipe.
@@ -150,7 +157,7 @@ pub(super) fn spawn_gpu_warm_up(
     Ok(worker)
 }
 
-fn worker_exe() -> Result<std::path::PathBuf, &'static str> {
+pub(super) fn worker_exe() -> Result<std::path::PathBuf, &'static str> {
     if let Some(exe) = std::env::var_os("VNOTCH_SPEECH_WORKER_EXE") {
         return Ok(exe.into());
     }
@@ -359,7 +366,11 @@ impl Worker {
         if self.device.is_none() {
             match self.messages.try_recv() {
                 Ok(Message::Ready(line)) => self.device = Some(line),
-                _ => return None,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                _ => {
+                    self.partials_failed = true;
+                    return None;
+                }
             }
         }
         if !self.partials_wanted() {
@@ -403,6 +414,21 @@ impl Pending {
         match self {
             Self::Worker { worker, .. } => worker.partial(samples, rate),
             Self::Failed => None,
+        }
+    }
+
+    pub(super) fn live_partials(&self) -> LivePartials {
+        match self {
+            Self::Worker { worker, .. } if !worker.partials_failed => {
+                if worker.device.is_none() {
+                    LivePartials::Loading
+                } else if worker.partials_wanted() {
+                    LivePartials::Available
+                } else {
+                    LivePartials::Unavailable
+                }
+            }
+            _ => LivePartials::Unavailable,
         }
     }
 }

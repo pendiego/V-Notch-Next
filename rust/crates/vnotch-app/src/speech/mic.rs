@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use vnotch_core::speech::MAX_RECORDING_SECS;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
     IAudioClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole,
@@ -83,16 +82,17 @@ impl Capture {
         self.rate
     }
 
-    /// Records until `stop` is set or the maximum length is reached; returns the mono samples and their rate.
+    /// Records until `stop` is set or `max_secs` were recorded; returns the mono samples and their rate.
     /// `each(samples, from)` runs every 10 ms with all samples so far and the index where the new ones start.
     pub(super) fn record(
         self,
         stop: &AtomicBool,
+        max_secs: u32,
         mut each: impl FnMut(&[f32], usize),
     ) -> Result<(Vec<f32>, u32), String> {
         let max = usize::try_from(self.rate)
             .unwrap_or(0)
-            .saturating_mul(MAX_RECORDING_SECS as usize);
+            .saturating_mul(max_secs as usize);
         let mut samples = Vec::new();
         while !stop.load(Ordering::Acquire) && samples.len() < max {
             let from = samples.len();

@@ -22,10 +22,11 @@ use vnotch_core::settings::model::NotchSettings;
 #[cfg(windows)]
 use vnotch_rust::sys::m04::desktop_probe::monitor_get_device_id_utf8;
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
 #[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFOEXW,
+    MonitorFromWindow,
 };
 #[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -156,6 +157,17 @@ pub(crate) fn cursor() -> Option<POINT> {
 pub(crate) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
     let all = displays();
     chosen_display(&all, cfg.monitor_index, &cfg.monitor_device_id).map(|d| (d.rect, d.dpi))
+}
+
+#[cfg(windows)]
+pub(crate) fn display_under(hwnd: HWND) -> Option<(RECT, u32)> {
+    // SAFETY: a plain query; a stale handle yields a null monitor.
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) };
+    if monitor.is_null() {
+        return None;
+    }
+    let display = display_from(monitor, &monitor_info(monitor)?, 0);
+    Some((display.rect, display.dpi))
 }
 
 /// The display a saved choice names: by id when one is saved, else by index. Index 0 without an id is the default

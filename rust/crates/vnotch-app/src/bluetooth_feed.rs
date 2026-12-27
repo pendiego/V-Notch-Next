@@ -198,6 +198,8 @@ fn publish_if_changed(
         &format!("devices={} with_battery={with_battery}", list.len()),
     );
     *current = list;
+    drop(current);
+    crate::notch::wake();
 }
 
 /// A Bluetooth device as the watcher reports it (C# `BluetoothDeviceInfo`).
@@ -548,6 +550,7 @@ impl WatchInner {
             self.pending.pop_front();
         }
         self.pending.push_back(change);
+        crate::notch::wake();
     }
 }
 

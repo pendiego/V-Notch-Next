@@ -4,6 +4,7 @@
 
 #[cfg(windows)]
 mod backend;
+mod follow;
 #[cfg(windows)]
 mod hardware;
 #[cfg(windows)]
@@ -27,6 +28,8 @@ mod transcribe;
 mod typing;
 #[cfg(windows)]
 pub(crate) mod whisper_worker;
+#[cfg(windows)]
+pub(crate) use hardware::{PROBE_FLAG, run_probe};
 
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,6 +50,7 @@ use crate::banner::AppNotice;
 #[cfg(windows)]
 use crate::{i18n, log};
 
+pub use follow::{FollowState, follow_heard, follow_start, follow_state, follow_stop};
 pub use live::{Live, LivePhase, is_showing, live};
 pub use vnotch_core::speech::InstallState;
 
@@ -94,6 +98,9 @@ enum Phase {
         gesture: String,
     },
     Transcribing,
+    Following {
+        control: Arc<Control>,
+    },
 }
 
 #[cfg(windows)]
@@ -123,6 +130,7 @@ fn notify(title: &str, body: &str) {
         logo: None,
         action: None,
     });
+    crate::notch::wake();
 }
 
 #[cfg(windows)]
@@ -172,6 +180,12 @@ pub fn custom_engine_state() -> InstallState {
 #[cfg(windows)]
 pub fn custom_engine_bytes() -> u64 {
     backend::ggml().engine().asset.size_bytes
+}
+
+/// Runs the one-time engine detection ahead of the first dictation, which would otherwise lose the start of the speech.
+#[cfg(windows)]
+pub fn warm_backend() {
+    backend::detect();
 }
 
 /// Where the selected model's files stand. Cheap: the disk check is cached for about a second.
@@ -311,7 +325,7 @@ pub fn is_listening() -> bool {
 pub fn toggle(settings: &NotchSettings) {
     let mut phase = lock(&PHASE);
     match &*phase {
-        Phase::Transcribing => {}
+        Phase::Transcribing | Phase::Following { .. } => {}
         Phase::Listening { control, .. } => control.stop.store(true, Ordering::Release),
         Phase::Idle => {
             if let Some(control) = listen(settings) {
@@ -382,6 +396,7 @@ pub fn cancel() {
 pub fn apply_settings(settings: &NotchSettings) {
     if !settings.speech_to_text_enabled {
         cancel();
+        follow_stop();
     }
 }
 
@@ -480,7 +495,7 @@ fn session(
     let mut meter = live::Meter::new();
     live::begin();
     let _ = ready.send(Ok(()));
-    let recorded = capture.record(&control.stop, |samples, from| {
+    let recorded = capture.record(&control.stop, vnotch_core::speech::MAX_RECORDING_SECS, |samples, from| {
         let levels = meter.feed(&samples[from..]);
         live::update(levels, pending.partial(samples, rate));
     });

@@ -16,7 +16,7 @@ use crate::widgets::pill_layout::{
 
 /// Side of the icon glyph, in DIPs.
 const ICON_DIP: f32 = 14.0;
-/// Radius of the dot that marks a recording or a stream, in DIPs.
+/// Radius of the dot that marks a recording, a stream or running checks, in DIPs.
 const DOT_DIP: f32 = 3.5;
 fn recording() -> Color {
     theme::danger()
@@ -36,6 +36,8 @@ pub fn label(chip: &Chip) -> String {
         Chip::Streaming => i18n::tr("pillStatus.live"),
         Chip::Download(_) => String::new(),
         Chip::Vpn { .. } => i18n::tr("pillStatus.vpn"),
+        Chip::Ci { running: 1 } => i18n::tr("pillStatus.ci"),
+        Chip::Ci { running } => i18n::tr_with("pillStatus.ciMany", &[&running.to_string()]),
     }
 }
 
@@ -74,6 +76,7 @@ pub fn draw(cx: &dyn Canvas, area: RectF, chip: &Chip) -> Result<()> {
         Chip::Streaming => cx.circle((glyph_x, mid), DOT_DIP * s, LIVE)?,
         Chip::Download(_) => return Ok(()),
         Chip::Vpn { .. } => icon(cx, LOCK, glyph_x, mid)?,
+        Chip::Ci { .. } => cx.circle((glyph_x, mid), DOT_DIP * s, theme::accent())?,
     }
     let text = label(chip);
     let size = font_dip(SECONDARY_DIP) * s;

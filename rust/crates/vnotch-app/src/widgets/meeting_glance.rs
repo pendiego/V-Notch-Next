@@ -81,8 +81,10 @@ pub fn muted() -> bool {
 fn refresh_mute() {
     use vnotch_rust::sys::m07::mixer::capture_mute_get;
     std::thread::spawn(|| {
-        if let Ok(muted) = capture_mute_get() {
-            MUTED.store(muted, Ordering::Release);
+        if let Ok(muted) = capture_mute_get()
+            && MUTED.swap(muted, Ordering::AcqRel) != muted
+        {
+            crate::notch::wake();
         }
     });
 }
@@ -98,6 +100,7 @@ fn toggle_mute() {
         let next = !current;
         if capture_mute_set(next).is_ok() {
             MUTED.store(next, Ordering::Release);
+            crate::notch::wake();
             crate::log::info("PILL", &format!("meeting mute -> {next}"));
         }
     });

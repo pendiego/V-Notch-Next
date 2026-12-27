@@ -19,3 +19,8 @@ pub fn toggle() -> bool {
     PINNED.store(next, Ordering::Release);
     next
 }
+
+#[must_use]
+pub fn held_open() -> bool {
+    pinned() || crate::notch_ui::pages::prompter::rolling()
+}

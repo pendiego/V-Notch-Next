@@ -33,11 +33,13 @@ pub enum PillContent {
     Send,
     /// A call: elapsed time and a microphone mute button.
     Meeting,
+    Event,
+    Key,
 }
 
 impl PillContent {
     /// Every kind, in sheet order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Idle,
         Self::Charging,
         Self::Music,
@@ -52,6 +54,8 @@ impl PillContent {
         Self::Ai,
         Self::Send,
         Self::Meeting,
+        Self::Event,
+        Self::Key,
     ];
 
     /// The key of the snapshot tool's `--pill` flag.
@@ -72,6 +76,8 @@ impl PillContent {
             Self::Ai => "ai",
             Self::Send => "send",
             Self::Meeting => "meeting",
+            Self::Event => "event",
+            Self::Key => "key",
         }
     }
 
@@ -105,11 +111,11 @@ impl PillContent {
             Self::Timer => 282.0,
             Self::Privacy => 223.0,
             Self::Voice => 269.0,
-            Self::Download | Self::Send => 364.0,
+            Self::Download | Self::Send | Self::Event => 364.0,
             Self::Pet => 217.0,
             Self::Garland => 171.4,
             Self::Ai => 340.0,
-            Self::Meeting => 200.0,
+            Self::Meeting | Self::Key => 200.0,
         }
     }
 }

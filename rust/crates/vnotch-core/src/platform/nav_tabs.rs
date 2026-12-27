@@ -16,8 +16,9 @@ pub const SUPPORTED_NAV_TAB_KEYS: [&str; 5] = [
 ];
 
 /// Every navigation tab key the notch shows: the C# set plus the Rust-only Controls, Notes, Battery, LocalSend,
-/// Calendar, Agents and Obs tabs, last. Calendar, Agents and Obs are opt-in: they are in no default tab list.
-pub const NAV_TAB_KEYS: [&str; 12] = [
+/// Calendar, Agents, Obs and Prompter tabs, last. Calendar, Agents, Obs and Prompter are opt-in: they are in no default
+/// tab list.
+pub const NAV_TAB_KEYS: [&str; 13] = [
     "Media",
     "Secondary",
     "Timer",
@@ -30,6 +31,7 @@ pub const NAV_TAB_KEYS: [&str; 12] = [
     "Calendar",
     "Agents",
     "Obs",
+    "Prompter",
 ];
 
 const HYSTERESIS_BAND_FACTOR: f64 = 0.55;

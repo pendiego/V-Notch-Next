@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
@@ -98,7 +98,8 @@ pub struct ClipboardStoreHost {
     writer: Mutex<WriterRuntime>,
     search_gen: AtomicU64,
     events: EventQueue<VnClipboardEventPod>,
-    http: Option<M08HttpFetcher>,
+    /// Made on the first network drop: it brings its own runtime threads.
+    http: OnceLock<Option<M08HttpFetcher>>,
     cancel_tx: watch::Sender<bool>,
     allow_network_artwork: AtomicBool,
     export_lease_dir: PathBuf,
@@ -133,7 +134,7 @@ impl ClipboardStoreHost {
             writer: Mutex::new(writer_rt),
             search_gen: AtomicU64::new(0),
             events: EventQueue::new(EVENT_QUEUE_CAP, target_hwnd, WM_VNOTCH_WAKE),
-            http: M08HttpFetcher::new().ok(),
+            http: OnceLock::new(),
             cancel_tx,
             allow_network_artwork: AtomicBool::new(allow_network_artwork),
             export_lease_dir,
@@ -661,6 +662,7 @@ impl ClipboardStoreHost {
         let mut cancel_rx = self.cancel_tx.subscribe();
         let fetcher = self
             .http
+            .get_or_init(|| M08HttpFetcher::new().ok())
             .as_ref()
             .ok_or_else(|| VnCoreError::Failure("HTTP fetcher unavailable".to_owned()))?;
         let raw = fetcher.fetch_bounded(url, max_bytes, &mut cancel_rx)?;

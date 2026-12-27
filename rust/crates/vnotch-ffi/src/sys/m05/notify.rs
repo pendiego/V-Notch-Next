@@ -6,10 +6,13 @@
 //! with their logo bytes for the app to draw.
 
 use std::collections::VecDeque;
+use std::fs::File;
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use vnotch_core::notify::{Accepted, RawToast, ToastFilter};
 use windows::Foundation::{DateTime, Size};
@@ -37,6 +40,11 @@ use windows_sys::core::BOOL;
 
 /// How often the listener is polled (`PeriodicTimer(1100 ms)`).
 const POLL_INTERVAL: Duration = Duration::from_millis(1_100);
+/// The longest the toast list goes unread while the notification database looks unchanged. Under the filter's
+/// `STALE_MS`, so no toast is lost even if a change went unnoticed.
+const FULL_EVERY: Duration = Duration::from_secs(20);
+/// Reads that follow a database change: the file can be written before the list shows the toast.
+const ROUNDS: u8 = 2;
 /// Accepted toasts kept while nobody drains them.
 const PENDING_CAP: usize = 32;
 /// Logo size requested from the shell, in pixels.
@@ -72,13 +80,14 @@ pub struct NotificationMonitor {
 }
 
 impl NotificationMonitor {
-    /// Starts the listener thread. It polls only while `enabled`.
+    /// Starts the listener thread. It polls only while `enabled`, and calls `on_pending` after queueing a toast or
+    /// setting a status.
     #[must_use]
-    pub fn start(enabled: bool) -> Self {
+    pub fn start(enabled: bool, on_pending: fn()) -> Self {
         let shared = Arc::new(Shared::default());
         shared.enabled.store(enabled, Ordering::Release);
         let worker = Arc::clone(&shared);
-        thread::spawn(move || run(&worker));
+        thread::spawn(move || run(&worker, on_pending));
         Self { shared }
     }
 
@@ -108,25 +117,76 @@ fn set_status(shared: &Shared, message: String) {
     *lock(&shared.status) = Some(message);
 }
 
-fn run(shared: &Shared) {
+fn run(shared: &Shared, on_pending: fn()) {
     let _com = ComGuard::enter();
-    if let Err(error) = listen(shared) {
+    if let Err(error) = listen(shared, on_pending) {
         set_status(shared, format!("listener failed: {error}"));
+        on_pending();
     }
 }
 
-fn listen(shared: &Shared) -> windows::core::Result<()> {
+/// Size and last write time of the notification database's write-ahead log.
+type Stamp = (u64, u64);
+
+fn wal_path() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join(r"Microsoft\Windows\Notifications\wpndatabase.db-wal"))
+}
+
+/// Read through an open handle: the directory listing's size and date stay stale while the database is open.
+fn store_stamp(path: &Path) -> Option<Stamp> {
+    let meta = File::open(path).ok()?.metadata().ok()?;
+    Some((meta.file_size(), meta.last_write_time()))
+}
+
+/// Whether a poll has to read the toast list.
+#[derive(Debug, Default)]
+struct Recheck {
+    seen: Option<Stamp>,
+    rounds: u8,
+    last: Option<Instant>,
+}
+
+impl Recheck {
+    fn due(&mut self, stamp: Option<Stamp>, now: Instant) -> bool {
+        if stamp.is_none() || stamp != self.seen {
+            self.seen = stamp;
+            self.rounds = ROUNDS;
+        }
+        let due = self.rounds > 0
+            || self
+                .last
+                .is_none_or(|last| now.duration_since(last) >= FULL_EVERY);
+        if due {
+            self.rounds = self.rounds.saturating_sub(1);
+            self.last = Some(now);
+        }
+        due
+    }
+}
+
+fn listen(shared: &Shared, on_pending: fn()) -> windows::core::Result<()> {
     let listener = UserNotificationListener::Current()?;
     let access = listener.RequestAccessAsync()?.join()?;
     if access != UserNotificationListenerAccessStatus::Allowed {
         set_status(shared, format!("access status {}", access.0));
+        on_pending();
         return Ok(());
     }
     seed_existing(&listener, shared);
+    let wal = wal_path();
+    let mut recheck = Recheck::default();
     loop {
         if shared.enabled.load(Ordering::Acquire) {
-            // A transient WinRT error skips this tick; the next poll retries.
-            let _ = poll(&listener, shared);
+            let stamp = wal.as_deref().and_then(store_stamp);
+            if recheck.due(stamp, Instant::now()) {
+                // A transient WinRT error must not wait for `FULL_EVERY`: read again on the next tick.
+                if poll(&listener, shared, on_pending).is_err() {
+                    recheck = Recheck::default();
+                }
+            }
+        } else {
+            recheck = Recheck::default();
         }
         thread::sleep(POLL_INTERVAL);
     }
@@ -154,7 +214,11 @@ fn seed_existing(listener: &UserNotificationListener, shared: &Shared) {
 }
 
 /// One poll: every toast in the centre runs through the filter; accepted ones queue for the app.
-fn poll(listener: &UserNotificationListener, shared: &Shared) -> windows::core::Result<()> {
+fn poll(
+    listener: &UserNotificationListener,
+    shared: &Shared,
+    on_pending: fn(),
+) -> windows::core::Result<()> {
     let list = listener
         .GetNotificationsAsync(NotificationKinds::Toast)?
         .join()?;
@@ -179,6 +243,7 @@ fn poll(listener: &UserNotificationListener, shared: &Shared) -> windows::core::
                     logo,
                 },
             );
+            on_pending();
         }
     }
     Ok(())
@@ -396,6 +461,38 @@ impl Drop for ComGuard {
         if self.0 {
             // SAFETY: balances the successful `CoInitializeEx` in `enter` on this same thread.
             unsafe { CoUninitialize() };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unchanged_database_is_read_twice_then_every_full_every() {
+        let mut recheck = Recheck::default();
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let a = Some((1, 1));
+        assert!(recheck.due(a, at(0)));
+        assert!(recheck.due(a, at(1)));
+        assert!(!recheck.due(a, at(2)));
+        assert!(!recheck.due(a, at(20)));
+        assert!(recheck.due(a, at(21)));
+        assert!(!recheck.due(a, at(22)));
+        let b = Some((2, 1));
+        assert!(recheck.due(b, at(23)));
+        assert!(recheck.due(b, at(24)));
+        assert!(!recheck.due(b, at(25)));
+    }
+
+    #[test]
+    fn an_unreadable_database_is_read_every_time() {
+        let mut recheck = Recheck::default();
+        let start = Instant::now();
+        for s in 0..5 {
+            assert!(recheck.due(None, start + Duration::from_secs(s)));
         }
     }
 }

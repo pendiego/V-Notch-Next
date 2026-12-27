@@ -25,7 +25,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use vnotch_core::settings::model::NotchSettings;
 
-use super::bridge::{FrameRequest, Wake};
+use super::bridge::{FrameRequest, Wake, rest_wake};
 use super::geometry::NotchRect;
 use crate::banner::{AppNotice, Banners, Frame, Gate, NoticeOptions, Step};
 use crate::debug_hud::DebugHud;
@@ -417,7 +417,7 @@ impl Overlays {
 
     /// The notices the banner takes this tick: system notifications, then capture results, then at most one due reminder.
     /// A reminder fires only when the queue is empty, no card is showing, the notch rests and no agent card is up;
-    /// otherwise it stays due for a later tick.
+    /// otherwise it stays due for a later tick. A break or water reminder waits the same way, and for a call to end.
     fn take_notices(
         &mut self,
         gate: Gate,
@@ -443,6 +443,14 @@ impl Overlays {
         {
             reminders::chime();
             notices.push(reminders::notice(text));
+        }
+        crate::breaks::tick(cfg);
+        if free
+            && notices.is_empty()
+            && !crate::widgets::meeting_glance::active()
+            && let Some(notice) = crate::breaks::take(cfg)
+        {
+            notices.push(notice);
         }
         notices
     }
@@ -622,8 +630,8 @@ impl Overlays {
     }
 
     /// When the overlays want their next tick: every frame while something moves or a card is up; the panel's period while
-    /// the debug panel is up; otherwise the poll for feeds. The greeting's still hold (handwriting done, not yet faded)
-    /// wakes at its end instead of every frame.
+    /// the debug panel is up; otherwise the poll while open and [`rest_wake`] while folded. The greeting's still hold
+    /// (handwriting done, not yet faded) wakes at its end instead of every frame.
     fn wake(&self, now: f64, animating: bool) -> Wake {
         let hold = self.greeting.as_ref().and_then(|g| g.hold_for(now));
         let busy = animating
@@ -635,8 +643,13 @@ impl Overlays {
         if busy {
             return Wake::Frame;
         }
-        hold.map_or(Wake::After(POLL), |ms| {
-            Wake::After(POLL.min(Duration::from_secs_f64(ms / 1000.0)))
+        let poll = if self.expanded {
+            Wake::After(POLL)
+        } else {
+            rest_wake()
+        };
+        hold.map_or(poll, |ms| {
+            poll.min(Wake::After(Duration::from_secs_f64(ms / 1000.0)))
         })
     }
 

@@ -5,6 +5,7 @@
 
 use crate::widgets::canvas::shim::Result;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,6 +25,7 @@ use crate::draw::Color;
 use crate::easing::{Ease, Motion, now_ms};
 use crate::icons::PathPaint;
 use crate::media_art::Artwork;
+use crate::media_lyrics::{line_index_at, line_text};
 use crate::media_feed::{EngineSnapshot, MediaConfig, MediaFeed, MediaState};
 use crate::media_progress_model::{Frame, Media, Phase};
 use crate::media_text_model::Row;
@@ -54,7 +56,7 @@ struct Seen {
 
 /// Drawing and input of the Media page, and the connection to the media worker.
 pub struct MediaPage {
-    feed: MediaFeed,
+    feed: Rc<MediaFeed>,
     background: RefCell<MediaBackground>,
     progress: ProgressView,
     transport: Transport,
@@ -69,12 +71,17 @@ pub struct MediaPage {
     refresh: Cell<bool>,
 }
 
+pub(crate) struct LyricNow {
+    pub line: Option<String>,
+    pub next_in: Duration,
+}
+
 impl MediaPage {
-    /// Starts the media worker with the media settings `config`; `blur_effects` is `EnableBlurEffects`.
+    /// Takes the shared media feed; `blur_effects` is `EnableBlurEffects`.
     #[must_use]
-    pub fn new(config: MediaConfig, blur_effects: bool) -> Self {
+    pub fn new(blur_effects: bool) -> Self {
         Self {
-            feed: MediaFeed::start(config),
+            feed: crate::media_feed::shared(),
             background: RefCell::new(MediaBackground::default()),
             progress: ProgressView::new(blur_effects),
             transport: Transport::new(),
@@ -212,6 +219,20 @@ impl MediaPage {
         let mut bg = self.background.borrow_mut();
         bg.sync(Some(art.as_ref()));
         Some(bg.colors().accent)
+    }
+
+    pub(crate) fn lyric_now(&self) -> Option<LyricNow> {
+        let lines = self.feed.with_state(|st| st.lyrics.lines.clone())?;
+        let position = self.feed.progress(crate::ticks::now_ticks())?.position_ticks;
+        let index = line_index_at(&lines, position);
+        let next = index.map_or(0, |i| i + 1);
+        Some(LyricNow {
+            line: index.and_then(|i| line_text(&lines, i)).map(str::to_owned),
+            next_in: lines.lines.get(next).map_or(Duration::from_secs(1), |line| {
+                let ticks = (line.start_ticks - position).max(0);
+                Duration::from_secs_f64(ticks as f64 / TICKS_PER_SECOND as f64)
+            }),
+        })
     }
 }
 

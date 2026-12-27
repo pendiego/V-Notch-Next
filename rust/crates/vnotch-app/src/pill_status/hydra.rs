@@ -26,11 +26,15 @@ pub struct Watch {
 impl Watch {
     /// The active Hydra download, or `None` when Hydra is not running, has none or its database is missing.
     pub fn poll(&mut self, now: Instant) -> Option<Transfer> {
+        // A folder check is far cheaper than listing every process.
+        let Some(dir) = database_dir().filter(|dir| dir.is_dir()) else {
+            self.previous = None;
+            return None;
+        };
         if !crate::process::running(HYDRA_EXE) {
             self.previous = None;
             return None;
         }
-        let dir = database_dir()?;
         let Some(download) = hydra::active_download(&dir) else {
             self.previous = None;
             return None;

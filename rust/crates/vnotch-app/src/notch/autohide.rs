@@ -85,7 +85,7 @@ fn capture_window(hwnd: HWND) -> bool {
 
 /// The Win32 class name of `hwnd`, empty when it has none.
 #[cfg(windows)]
-fn class_name(hwnd: HWND) -> String {
+pub(crate) fn class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; CLASS_CAP];
     let cap = i32::try_from(CLASS_CAP).unwrap_or(0);
     // SAFETY: `buf` holds `CLASS_CAP` UTF-16 units and the count passed is that capacity.

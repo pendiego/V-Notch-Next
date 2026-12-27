@@ -1,9 +1,9 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 24, 2026
+**Effective date:** December 27, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
-**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
+**Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.1 and later changes). The open-source licenses named below always prevail over this document.
 
 > **Important:** V-Notch Next is an independent, free and open-source project. It is not a paid or hosted service. This document does not change Apache-2.0 or any third-party license, does not remove rights that the law gives you and cannot be waived, does not give you any right to third-party content, and does not give you permission from any online service. It does not promise protection against any legal claim.
 
@@ -19,7 +19,7 @@ V-Notch Next is derived from V-Notch by w0otdev and contributors (https://github
 
 Apache-2.0 §6 gives no general trademark license, except for reasonable and customary use to describe the origin of the work. Do not claim to be the maintainer, to be an official build or to be endorsed by the maintainer. Say clearly when a build is modified. This does not stop descriptive references or any use the law permits.
 
-V-Notch Next is not affiliated with, sponsored by or endorsed by Apple, Microsoft, Spotify, Google or YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO or any other company or project named in the app or in the project documents. Their names, logos and brand marks belong to their owners and are used only to identify a service, a tool or an interoperability feature.
+V-Notch Next is not affiliated with, sponsored by or endorsed by Apple, Microsoft, Spotify, Google or YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO, the OBS Project or any other company or project named in the app or in the project documents. Their names, logos and brand marks belong to their owners and are used only to identify a service, a tool or an interoperability feature.
 
 The project does not claim ownership of software, trademarks, album art, lyrics, videos, subtitles, icons, fonts or model weights that belong to others. Third-party components keep their own licenses; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). The Slint user-interface toolkit is used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0, and the project README carries the "Made with Slint" badge that this license asks for.
 
@@ -39,6 +39,10 @@ Settings changes take effect and are saved as soon as you make them, without a s
 
 Notification banners can show the sending app, its icon or initials, the title and a preview of the message. If you share your screen, others may see this information.
 
+To notice new notifications without reading the notification list every second, the app reads only the size and last write time of the Windows notification database's write-ahead log (`wpndatabase.db-wal`), never its contents. Both values are kept in memory only; this adds no new external endpoint and no new permission. It applies to the source tree after version 0.5.0.
+
+With the notch folded, the app can also read your calendar feeds to announce the next event, move the notch to the monitor of the focused window, show Caps Lock and keyboard layout changes, count time of use from the last keyboard or mouse input for break and water reminders, and ask GitHub about your checks through the GitHub CLI you signed in to. The teleprompter keeps the script you paste in plain text on your device, can use the microphone to follow your voice (audio and recognized text are not saved), and asks Windows to leave its window out of screen captures, which is not guaranteed.
+
 ## 4. External services and content
 
 Some features connect directly from your device to services that other parties operate. The Privacy Policy lists the exact addresses, the data sent and the default settings. Their availability, rights and rules can change without notice, and the project has no control over them. The services used by the current source tree are:
@@ -53,6 +57,7 @@ Some features connect directly from your device to services that other parties o
 - Hugging Face, to download the Whisper speech models that you choose.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) or GitHub, to download the local voice-typing engine when you confirm installation in Settings.
 - iCal calendar feeds at the addresses that you enter.
+- GitHub, through the GitHub CLI (`gh`), when GitHub checks is on.
 
 **Spotify lyrics and Canvas.** Spotify lyrics are off by default for new installs, and a settings file from an older install keeps the value it already has. Spotify Canvas is off by default and requires confirming an opt-in notice. When enabled and Spotify is playing, the app gets an anonymous Spotify Web Player access token without a Spotify account. It does this by calling the web endpoints of open.spotify.com, by reading the web player scripts, and by generating a time-based one-time password from a secret that is embedded in the app. It then searches the catalogue at api-partner.spotify.com with that token and a browser user-agent string (and, for Canvas, may query Musixmatch and Spotify Canvas endpoints to retrieve the looping video). This is not an official or documented Spotify API, and Spotify has not authorized it. Spotify's published terms limit automated access, scraping and the circumvention of technical measures, and they can change at any time. The software license, your consent and this notice do not give you permission from Spotify. Turn these features on only if you accept that use and the risk that Spotify blocks or limits it, or acts against the use. The other lyrics providers are also queried without any agreement with them, with the song title, the artist and, for some, the album and duration.
 
@@ -120,4 +125,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 23, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 27, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
