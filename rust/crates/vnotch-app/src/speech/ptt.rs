@@ -67,6 +67,9 @@ pub fn hotkey_gesture(settings: &NotchSettings) -> String {
 pub fn press(settings: &NotchSettings) {
     let begun = Instant::now();
     let mut phase = lock(&PHASE);
+    if matches!(*phase, Phase::Following { .. }) {
+        return;
+    }
     match on_press(matches!(*phase, Phase::Listening { .. }), matches!(*phase, Phase::Transcribing)) {
         Press::Ignore => {}
         Press::Stop => {

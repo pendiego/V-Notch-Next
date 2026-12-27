@@ -14,7 +14,7 @@ mod canvas_video;
 mod face;
 mod karaoke;
 mod lyrics;
-mod measure;
+pub(in crate::notch_ui::pages) mod measure;
 mod sample;
 mod slots;
 

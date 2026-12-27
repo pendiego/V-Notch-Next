@@ -403,7 +403,7 @@ mod host {
             } else if pin_hit {
                 pin::toggle();
                 self.pacer.request();
-            } else if !pin::pinned() {
+            } else if !pin::held_open() {
                 self.set_expanded(false);
             }
         }
@@ -465,7 +465,7 @@ mod host {
             let collapsible = expanded && !animating && view != NotchView::Secondary;
             if out.leave_edge {
                 due.expand_at = None;
-                if !cfg.disable_mouse_leave_auto_close && !pin::pinned() && collapsible {
+                if !cfg.disable_mouse_leave_auto_close && !pin::held_open() && collapsible {
                     due.collapse_at = Some(now + f64::from(cfg.hover_collapse_delay));
                 }
             }
@@ -479,7 +479,7 @@ mod host {
             }
             if due.collapse_at.is_some_and(|at| now >= at) {
                 due.collapse_at = None;
-                if collapsible && !pin::pinned() {
+                if collapsible && !pin::held_open() {
                     self.set_expanded(false);
                 }
             }

@@ -260,7 +260,7 @@ fn microphone_records() {
             thread::sleep(Duration::from_millis(500));
             stop.store(true, Ordering::Release);
         });
-        capture.record(&stop, |_, _| {})
+        capture.record(&stop, vnotch_core::speech::MAX_RECORDING_SECS, |_, _| {})
     })
     .unwrap_or_default();
     assert!(rate > 0);

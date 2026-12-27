@@ -359,7 +359,11 @@ impl Worker {
         if self.device.is_none() {
             match self.messages.try_recv() {
                 Ok(Message::Ready(line)) => self.device = Some(line),
-                _ => return None,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                _ => {
+                    self.partials_failed = true;
+                    return None;
+                }
             }
         }
         if !self.partials_wanted() {
@@ -403,6 +407,16 @@ impl Pending {
         match self {
             Self::Worker { worker, .. } => worker.partial(samples, rate),
             Self::Failed => None,
+        }
+    }
+
+    /// Whether this engine gives live partial transcripts; `None` while it still loads.
+    pub(super) fn live_partials(&self) -> Option<bool> {
+        match self {
+            Self::Worker { worker, .. } if !worker.partials_failed => {
+                worker.device.is_some().then(|| worker.partials_wanted())
+            }
+            _ => Some(false),
         }
     }
 }

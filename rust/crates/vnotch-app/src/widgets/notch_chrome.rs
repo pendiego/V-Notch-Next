@@ -67,6 +67,7 @@ pub fn view_for_key(key: &str) -> Option<NotchView> {
         "calendar" => Some(NotchView::Calendar),
         "agents" => Some(NotchView::Agents),
         "obs" => Some(NotchView::Obs),
+        "prompter" => Some(NotchView::Prompter),
         _ => None,
     }
 }
@@ -85,6 +86,7 @@ const fn key_for(view: NotchView) -> &'static str {
         NotchView::Calendar => "Calendar",
         NotchView::Agents => "Agents",
         NotchView::Obs => "Obs",
+        NotchView::Prompter => "Prompter",
         NotchView::Media | NotchView::Compact => "Media",
     }
 }
@@ -116,6 +118,7 @@ fn base_icon(view: NotchView) -> &'static str {
         NotchView::Calendar => icon_data::NAV_CALENDAR,
         NotchView::Agents => icon_data::NAV_AGENTS,
         NotchView::Obs => icon_data::NAV_OBS,
+        NotchView::Prompter => icon_data::NAV_PROMPTER,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME,
     }
 }
@@ -132,6 +135,7 @@ fn active_icon(view: NotchView) -> &'static str {
         NotchView::Calendar => icon_data::NAV_CALENDAR_ON,
         NotchView::Agents => icon_data::NAV_AGENTS_ON,
         NotchView::Obs => icon_data::NAV_OBS,
+        NotchView::Prompter => icon_data::NAV_PROMPTER,
         NotchView::Media | NotchView::Compact => icon_data::NAV_HOME_ON,
         NotchView::LocalSend => icon_data::NAV_LOCALSEND,
     }
@@ -168,7 +172,7 @@ pub fn page_size(view: NotchView, _island: bool) -> (f64, f64) {
         NotchView::Controls => (WIDE, 344.0),
         NotchView::Battery => battery_page::PAGE_SIZE,
         NotchView::LocalSend => (NARROW, 204.0),
-        NotchView::Calendar => (WIDE, 222.0),
+        NotchView::Calendar | NotchView::Prompter => (WIDE, 222.0),
         NotchView::Agents => (WIDE, 152.0),
         NotchView::Obs => (WIDE, 148.0),
         NotchView::AudioMixer => (WIDE, 208.0),

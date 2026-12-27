@@ -198,6 +198,8 @@ struct Host {
     /// On screen: visible and not hidden by fullscreen or idle.
     shown: Cell<bool>,
     keyboard: Cell<bool>,
+    /// The teleprompter page was showing at the last tick.
+    prompter_shown: Cell<bool>,
     press: Cell<Option<Press>>,
     drag: Cell<Option<WindowDrag>>,
     hover: Cell<HoverDue>,
@@ -362,6 +364,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         visible: Cell::new(true),
         shown: Cell::new(true),
         keyboard: Cell::new(false),
+        prompter_shown: Cell::new(false),
         press: Cell::new(None),
         drag: Cell::new(None),
         hover: Cell::new(HoverDue::default()),
@@ -559,6 +562,10 @@ impl Host {
             let out = shell.frame(&cx, input, &cfg);
             (out, shell.flares())
         };
+        let prompter = pages::prompter::shown();
+        if self.prompter_shown.replace(prompter) != prompter {
+            self.sync_capture(&cfg);
+        }
         self.rect.set(out.rect);
         self.after_slide();
         self.sync_glass(&cfg, &out.rect, scale);
@@ -691,9 +698,10 @@ impl Host {
         self.pacer.request();
     }
 
-    /// Excludes the notch from captures while Invisible mode is on (`notch::sync_capture`).
+    /// Excludes the notch from captures while the teleprompter page shows or Invisible mode is on (`notch::sync_capture`).
     fn sync_capture(&self, cfg: &NotchSettings) {
-        let excluded = cfg.invisible_mode;
+        // The teleprompter's script stays out of captures; the app's other windows follow Invisible mode only.
+        let excluded = cfg.invisible_mode || pages::prompter::shown();
         let affinity = if excluded {
             WDA_EXCLUDEFROMCAPTURE
         } else {
@@ -706,7 +714,7 @@ impl Host {
                 "SetWindowDisplayAffinity failed; the notch may show in captures",
             );
         }
-        crate::app_window::set_invisible(excluded);
+        crate::app_window::set_invisible(cfg.invisible_mode);
     }
 
     /// Adds the tray icon unless Invisible mode is on, and removes it while it is.
@@ -1080,7 +1088,7 @@ impl Host {
         } else if pin_hit {
             pin::toggle();
             self.pacer.request();
-        } else if !pin::pinned() {
+        } else if !pin::held_open() {
             self.set_expanded(false);
         }
     }
@@ -1152,7 +1160,7 @@ impl Host {
         let collapsible = expanded && view != NotchView::Secondary;
         if out.leave_edge {
             due.expand_at = None;
-            if !cfg.disable_mouse_leave_auto_close && !pin::pinned() && collapsible {
+            if !cfg.disable_mouse_leave_auto_close && !pin::held_open() && collapsible {
                 due.collapse_at = Some(now + f64::from(cfg.hover_collapse_delay));
             }
         }
@@ -1168,7 +1176,7 @@ impl Host {
         }
         if !animating && due.collapse_at.is_some_and(|at| now >= at) {
             due.collapse_at = None;
-            if collapsible && !pin::pinned() {
+            if collapsible && !pin::held_open() {
                 self.set_expanded(false);
             }
         }
@@ -1425,7 +1433,8 @@ impl Host {
             FullscreenType::None
         };
         let frozen = self.capture_protected(now);
-        let suppressed = self.shell.borrow().view() == NotchView::Secondary;
+        let suppressed =
+            self.shell.borrow().view() == NotchView::Secondary || pages::prompter::rolling();
         let out = self.fullscreen.borrow_mut().evaluate(FullscreenEvalParams {
             fullscreen_type: kind,
             policy,
@@ -1627,7 +1636,7 @@ impl Host {
             let shell = self.shell.borrow();
             shell.is_expanded() && shell.view() == NotchView::Secondary
         };
-        if still_tray && !self.pointer_in_reveal_zone() && !pin::pinned() {
+        if still_tray && !self.pointer_in_reveal_zone() && !pin::held_open() {
             self.set_expanded(false);
         }
     }

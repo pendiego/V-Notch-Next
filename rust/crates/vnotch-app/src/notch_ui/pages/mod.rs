@@ -24,6 +24,7 @@ pub(crate) mod localsend_incoming;
 pub(crate) mod media;
 mod notes;
 pub(crate) mod obs;
+pub(crate) mod prompter;
 pub(crate) mod svg;
 pub(crate) mod timer;
 
@@ -165,6 +166,7 @@ pub(crate) fn all() -> Vec<Box<dyn NotchPage>> {
         Box::new(clipboard::Clipboard::default()),
         Box::new(agent_sessions::AgentSessions::default()),
         Box::new(obs::ObsPage::default()),
+        Box::new(prompter::PrompterPage::default()),
     ]
 }
 

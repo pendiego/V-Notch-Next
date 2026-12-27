@@ -128,6 +128,7 @@ pub const fn tab_key(view: NotchView) -> &'static str {
         NotchView::Calendar => "nav.calendar",
         NotchView::Agents => "nav.agents",
         NotchView::Obs => "nav.obs",
+        NotchView::Prompter => "nav.prompter",
     }
 }
 

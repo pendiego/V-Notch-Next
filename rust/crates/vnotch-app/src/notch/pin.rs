@@ -19,3 +19,9 @@ pub fn toggle() -> bool {
     PINNED.store(next, Ordering::Release);
     next
 }
+
+/// Whether the notch must stay open: pinned, or the teleprompter is scrolling.
+#[must_use]
+pub fn held_open() -> bool {
+    pinned() || crate::notch_ui::pages::prompter::rolling()
+}

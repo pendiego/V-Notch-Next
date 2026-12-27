@@ -31,6 +31,7 @@ pub mod pill_status;
 pub mod platform;
 pub mod power;
 pub mod privacy;
+pub mod prompter;
 pub mod reminders;
 pub mod seam;
 pub mod security;

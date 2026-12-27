@@ -4,6 +4,7 @@
 
 #[cfg(windows)]
 mod backend;
+mod follow;
 #[cfg(windows)]
 mod hardware;
 #[cfg(windows)]
@@ -49,6 +50,7 @@ use crate::banner::AppNotice;
 #[cfg(windows)]
 use crate::{i18n, log};
 
+pub use follow::{FollowState, follow_heard, follow_start, follow_state, follow_stop};
 pub use live::{Live, LivePhase, is_showing, live};
 pub use vnotch_core::speech::InstallState;
 
@@ -96,6 +98,10 @@ enum Phase {
         gesture: String,
     },
     Transcribing,
+    /// The teleprompter is listening; dictation waits until it ends.
+    Following {
+        control: Arc<Control>,
+    },
 }
 
 #[cfg(windows)]
@@ -320,7 +326,7 @@ pub fn is_listening() -> bool {
 pub fn toggle(settings: &NotchSettings) {
     let mut phase = lock(&PHASE);
     match &*phase {
-        Phase::Transcribing => {}
+        Phase::Transcribing | Phase::Following { .. } => {}
         Phase::Listening { control, .. } => control.stop.store(true, Ordering::Release),
         Phase::Idle => {
             if let Some(control) = listen(settings) {
@@ -391,6 +397,7 @@ pub fn cancel() {
 pub fn apply_settings(settings: &NotchSettings) {
     if !settings.speech_to_text_enabled {
         cancel();
+        follow_stop();
     }
 }
 
@@ -489,7 +496,7 @@ fn session(
     let mut meter = live::Meter::new();
     live::begin();
     let _ = ready.send(Ok(()));
-    let recorded = capture.record(&control.stop, |samples, from| {
+    let recorded = capture.record(&control.stop, vnotch_core::speech::MAX_RECORDING_SECS, |samples, from| {
         let levels = meter.feed(&samples[from..]);
         live::update(levels, pending.partial(samples, rate));
     });

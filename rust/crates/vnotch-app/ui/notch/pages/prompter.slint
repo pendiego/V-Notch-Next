@@ -1,0 +1,163 @@
+import { Midnight } from "../../theme/midnight.slint";
+import { MKey, MEmpty } from "../../theme/components.slint";
+// The Teleprompter page (`src/notch_ui/pages/prompter.rs`): four lines of the script, the current one second, and the
+// keys under them; without a script, an `MEmpty` offering to paste one. Rust decides every text; this file draws.
+
+export global PrompterBridge {
+    in property <bool> loaded;
+    // The line above the current one, the current one and the four after it.
+    in property <[string]> lines;
+    // How far the current line has scrolled up, 0..1 of a line.
+    in property <float> shift;
+    in property <bool> playing;
+    in property <bool> voice-on;
+    in property <string> play-label;
+    in property <string> restart-label;
+    in property <string> voice-label;
+    in property <string> slower-label;
+    in property <string> faster-label;
+    in property <string> paste-other-label;
+    in property <string> speed;
+    in property <string> status;
+    in property <string> empty-icon;
+    in property <string> empty-title;
+    in property <string> empty-hint;
+    in property <string> empty-action;
+    callback paste();
+    callback play();
+    callback restart();
+    callback voice();
+    callback step(int);
+    callback wheel(float);
+}
+
+component PromptKey inherits MKey {
+    in property <string> glyph: root.label;
+    measure := Text {
+        visible: false;
+        text: root.glyph;
+        font-size: Midnight.ui;
+        font-weight: Midnight.bold;
+    }
+    preferred-width: max(Midnight.h-ctl, measure.preferred-width + 2 * Midnight.sp-12);
+    horizontal-stretch: 0;
+    height: Midnight.h-ctl;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.glyph;
+        color: root.ink;
+        font-size: Midnight.ui;
+        font-weight: Midnight.bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component PrompterPage {
+    property <length> line-h: 30px;
+
+    if PrompterBridge.loaded: Flickable {
+        width: root.width;
+        height: root.height;
+        interactive: false;
+        content-width: root.width;
+        content-height: root.height * 3;
+        content-y: -root.height;
+        changed content-y => {
+            if self.content-y != -root.height {
+                PrompterBridge.wheel(self.content-y > -root.height ? 1 : -1);
+                self.content-y = -root.height;
+            }
+        }
+    }
+
+    if PrompterBridge.loaded: Rectangle {
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: root.width - 2 * Midnight.pad;
+        height: 4 * root.line-h;
+        clip: true;
+        for line[i] in PrompterBridge.lines: Text {
+            x: 0px;
+            y: (i - PrompterBridge.shift) * root.line-h;
+            width: parent.width;
+            height: root.line-h;
+            text: line;
+            font-size: Midnight.title;
+            color: i == 1 ? Midnight.ink : Midnight.ink2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if PrompterBridge.loaded: Text {
+        x: Midnight.pad;
+        y: Midnight.top + 4 * root.line-h;
+        width: root.width - 2 * Midnight.pad;
+        height: 16px;
+        text: PrompterBridge.status;
+        font-size: Midnight.notch-meta;
+        color: Midnight.ink2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if PrompterBridge.loaded: HorizontalLayout {
+        x: Midnight.pad;
+        y: root.height - Midnight.h-ctl - Midnight.sp-8;
+        width: root.width - 2 * Midnight.pad;
+        height: Midnight.h-ctl;
+        spacing: Midnight.sp-8;
+        alignment: center;
+        PromptKey {
+            label: PrompterBridge.play-label;
+            level: PrompterBridge.playing ? 1 : 2;
+            clicked => { PrompterBridge.play(); }
+        }
+        PromptKey {
+            label: PrompterBridge.restart-label;
+            clicked => { PrompterBridge.restart(); }
+        }
+        PromptKey {
+            label: PrompterBridge.voice-label;
+            level: PrompterBridge.voice-on ? 1 : 0;
+            clicked => { PrompterBridge.voice(); }
+        }
+        PromptKey {
+            label: PrompterBridge.slower-label;
+            glyph: "−";
+            clicked => { PrompterBridge.step(-1); }
+        }
+        Text {
+            text: PrompterBridge.speed;
+            font-size: Midnight.notch-meta;
+            color: Midnight.ink2;
+            vertical-alignment: center;
+        }
+        PromptKey {
+            label: PrompterBridge.faster-label;
+            glyph: "+";
+            clicked => { PrompterBridge.step(1); }
+        }
+        PromptKey {
+            label: PrompterBridge.paste-other-label;
+            clicked => { PrompterBridge.paste(); }
+        }
+    }
+
+    if !PrompterBridge.loaded: MEmpty {
+        x: Midnight.pad;
+        y: Midnight.top;
+        width: root.width - 2 * Midnight.pad;
+        height: root.height - Midnight.top - Midnight.pad;
+        icon: PrompterBridge.empty-icon;
+        title: PrompterBridge.empty-title;
+        hint: PrompterBridge.empty-hint;
+        action: PrompterBridge.empty-action;
+        acted => {
+            PrompterBridge.paste();
+        }
+    }
+}
