@@ -1,6 +1,3 @@
-//! Feeds the break and water reminders (`vnotch_core::breaks`) with the time since the last input, and builds their
-//! cards.
-
 use std::cell::RefCell;
 
 use vnotch_core::breaks::{Breaks, Due, Plan};
@@ -20,9 +17,14 @@ fn plan(cfg: &NotchSettings) -> Plan {
     }
 }
 
-/// The clock and the time since the last keyboard or mouse input, in milliseconds.
+struct Activity {
+    now_ms: i64,
+    /// Time since the last keyboard or mouse input.
+    idle_ms: i64,
+}
+
 #[cfg(windows)]
-fn clock_and_idle() -> Option<(i64, i64)> {
+fn activity() -> Option<Activity> {
     use windows_sys::Win32::System::SystemInformation::{GetTickCount, GetTickCount64};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
@@ -35,29 +37,30 @@ fn clock_and_idle() -> Option<(i64, i64)> {
         (GetLastInputInfo(&raw mut last) != 0).then(|| {
             // Both are 32-bit tick counts, which wrap.
             let idle = GetTickCount().wrapping_sub(last.dwTime);
-            (GetTickCount64() as i64, i64::from(idle))
+            Activity {
+                now_ms: GetTickCount64() as i64,
+                idle_ms: i64::from(idle),
+            }
         })
     }
 }
 
 #[cfg(not(windows))]
-fn clock_and_idle() -> Option<(i64, i64)> {
+fn activity() -> Option<Activity> {
     None
 }
 
-/// Counts the time of use; call on every notch tick.
 pub(crate) fn tick(cfg: &NotchSettings) {
     let plan = plan(cfg);
     if plan.rest_min.is_none() && plan.water_min.is_none() {
         BREAKS.take();
         return;
     }
-    if let Some((now, idle)) = clock_and_idle() {
-        BREAKS.with_borrow_mut(|breaks| breaks.tick(now, idle, plan));
+    if let Some(Activity { now_ms, idle_ms }) = activity() {
+        BREAKS.with_borrow_mut(|breaks| breaks.tick(now_ms, idle_ms, plan));
     }
 }
 
-/// The card of the reminder that is due, if any.
 pub(crate) fn take(cfg: &NotchSettings) -> Option<AppNotice> {
     let due = BREAKS.with_borrow_mut(|breaks| breaks.take(plan(cfg)))?;
     let (title, body) = match due {

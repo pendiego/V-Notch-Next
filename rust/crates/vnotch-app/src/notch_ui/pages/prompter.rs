@@ -1,10 +1,3 @@
-//! The Teleprompter page on Slint: four lines of the pasted script scrolled at a set speed, or following the voice,
-//! with the keys under them. While it shows, the notch is left out of screen captures; while it scrolls, the notch
-//! stays open.
-//!
-//! For the offscreen snapshot tool, `VNOTCH_PROMPTER_SAMPLE=empty|script` shows fixed data without touching the saved
-//! script or the microphone (the app never sets it).
-
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -27,19 +20,16 @@ use crate::slint_ui::generated::{Midnight, PrompterBridge};
 use crate::speech::{self, FollowState};
 use crate::{i18n, icon_data, local_time, log};
 
-/// Width the script wraps to, in DIPs: the page less its margins and a little for rounding.
+// The Slint line box: the page width less `Midnight.pad` on both sides, and `Midnight.title` at text scale 1.
 const TEXT_WIDTH: f64 = 576.0;
-/// `Midnight.title` at text scale 1.
 const FONT_SIZE: f32 = 15.0;
-/// Time constant of the scroll catching up with the voice, in seconds.
-const VOICE_EASE: f64 = 0.35;
-/// Words per minute added or taken by one press.
+const VOICE_EASE_SECS: f64 = 0.35;
 const WPM_STEP: i32 = 10;
 const WPM_RANGE: (i32, i32) = (60, 260);
-/// Lines pushed to the page: one scrolled past, the four in view and the one coming.
 const ROWS: usize = 6;
-/// The longest step one tick scrolls, in seconds, so a stalled UI does not skip text.
-const MAX_STEP: f64 = 0.25;
+/// The row of the current line; the one above it shows the previous line.
+const CURRENT_ROW: usize = 1;
+const MAX_STEP_SECS: f64 = 0.25;
 
 const SAMPLE: &str = "Good morning everyone, and thank you for joining.\n\nToday I will walk you through what \
 changed since the last release, why it matters for your daily work, and what comes next. Please keep your \
@@ -48,12 +38,10 @@ questions for the end, we saved ten minutes for them.\n\nLet us start with the f
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static ROLLING: AtomicBool = AtomicBool::new(false);
 
-/// Whether the page is showing, so the notch must stay out of screen captures.
 pub(crate) fn shown() -> bool {
     SHOWN.load(Ordering::Acquire)
 }
 
-/// Whether the script is scrolling, so the notch must stay open.
 pub(crate) fn rolling() -> bool {
     ROLLING.load(Ordering::Acquire)
 }
@@ -63,32 +51,30 @@ struct Doc {
     text: String,
 }
 
+/// Where the script is saved.
+enum Store {
+    Unopened,
+    File(PathBuf),
+    /// No path, a sample, or a saved script that could not be read: nothing is written over it.
+    DoNotWrite,
+}
+
 struct Model {
     text: String,
     lines: Vec<Line>,
-    /// The script's words, normalized for matching the voice.
     words: Vec<String>,
-    /// Bumped whenever `lines` change.
     revision: u32,
-    /// Reading position, in words.
-    pos: f64,
-    /// The word the voice reached.
+    pos_words: f64,
     cursor: usize,
-    /// Number of the newest partial transcript already matched.
-    heard: u64,
+    heard_generation: u64,
     playing: bool,
     last: Option<Instant>,
-    /// `Midnight.text-scale` the lines were wrapped for.
     scale: f32,
-    /// Locale key of what the last paste has to say.
-    message: Option<&'static str>,
-    /// Where the script is saved; `None` when it must not be written.
-    path: Option<PathBuf>,
-    opened: bool,
+    message_key: Option<&'static str>,
+    store: Store,
     measure: Measure,
 }
 
-/// `text` cut to [`MAX_CHARS`] characters, and whether anything was cut.
 fn capped(mut text: String) -> (String, bool) {
     let end = text.char_indices().nth(MAX_CHARS).map(|(at, _)| at);
     if let Some(end) = end {
@@ -104,22 +90,21 @@ impl Model {
             lines: Vec::new(),
             words: Vec::new(),
             revision: 0,
-            pos: 0.0,
+            pos_words: 0.0,
             cursor: 0,
-            heard: 0,
+            heard_generation: 0,
             playing: false,
             last: None,
             scale: 1.0,
-            message: None,
-            path: None,
-            opened: false,
+            message_key: None,
+            store: Store::Unopened,
             measure: Measure::new(),
         }
     }
 
     fn set_text(&mut self, text: String) {
         let (text, cut) = capped(text);
-        self.message = cut.then_some("prompter.cut");
+        self.message_key = cut.then_some("prompter.cut");
         self.words = text.split_whitespace().map(prompter::normal).collect();
         self.text = text;
         self.wrap();
@@ -136,18 +121,18 @@ impl Model {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    /// Reads the saved script, once.
     fn open(&mut self) {
-        if std::mem::replace(&mut self.opened, true) {
+        if !matches!(self.store, Store::Unopened) {
             return;
         }
+        self.store = Store::DoNotWrite;
         let Some(path) = crate::settings::local_dir().map(|dir| dir.join("prompter.json")) else {
             return;
         };
         let loaded = json_store::load::<Doc>(&path, local_time::now_unix_sec());
         match loaded.into_value() {
             Some(doc) => {
-                self.path = Some(path);
+                self.store = Store::File(path);
                 self.set_text(doc.text);
             }
             None => log::error(
@@ -159,11 +144,11 @@ impl Model {
 
     fn paste(&mut self) {
         let Some(text) = crate::clipboard::get_text().filter(|t| !t.trim().is_empty()) else {
-            self.message = Some("prompter.noText");
+            self.message_key = Some("prompter.noText");
             return;
         };
         self.set_text(text);
-        if let Some(path) = &self.path {
+        if let Store::File(path) = &self.store {
             let doc = Doc {
                 text: self.text.clone(),
             };
@@ -173,22 +158,16 @@ impl Model {
         }
     }
 
-    /// Moves to word `word`; what was heard before no longer counts.
     #[allow(clippy::cast_precision_loss, reason = "a script has few words")]
     fn seek(&mut self, word: usize) {
-        self.pos = word as f64;
+        self.pos_words = word as f64;
         self.cursor = word;
-        self.heard = speech::follow_heard().0;
+        self.heard_generation = speech::follow_heard().0;
     }
 
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        clippy::cast_precision_loss,
-        reason = "a word position is small and never negative"
-    )]
+    #[allow(clippy::cast_precision_loss, reason = "a script has few words")]
     fn toggle_play(&mut self) {
-        if !self.playing && self.pos >= self.words.len() as f64 {
+        if !self.playing && self.pos_words >= self.words.len() as f64 {
             self.seek(0);
         }
         self.playing = !self.playing && !self.words.is_empty();
@@ -202,11 +181,10 @@ impl Model {
         reason = "a word position is small and never negative"
     )]
     fn seek_here(&mut self) {
-        self.cursor = self.pos as usize;
-        self.heard = speech::follow_heard().0;
+        self.cursor = self.pos_words as usize;
+        self.heard_generation = speech::follow_heard().0;
     }
 
-    /// Moves one line back (`up`) or forward.
     #[allow(clippy::cast_precision_loss, reason = "a script has few words")]
     fn step_line(&mut self, up: bool) {
         let mut starts = self
@@ -217,12 +195,12 @@ impl Model {
         let word = if up {
             let current = starts
                 .clone()
-                .take_while(|&s| s as f64 <= self.pos)
+                .take_while(|&s| s as f64 <= self.pos_words)
                 .last()
                 .unwrap_or(0);
             starts.take_while(|&s| s < current).last().unwrap_or(0)
         } else {
-            match starts.find(|&s| s as f64 > self.pos) {
+            match starts.find(|&s| s as f64 > self.pos_words) {
                 Some(word) => word,
                 None => return,
             }
@@ -230,7 +208,6 @@ impl Model {
         self.seek(word);
     }
 
-    /// Scrolls for the time since the last tick: toward the voice while it is followed, else at `wpm`.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -243,35 +220,35 @@ impl Model {
             return Wake::Idle;
         }
         let dt = self.last.replace(now).map_or(0.0, |last| {
-            now.duration_since(last).as_secs_f64().min(MAX_STEP)
+            now.duration_since(last).as_secs_f64().min(MAX_STEP_SECS)
         });
         let parked = Wake::After(std::time::Duration::from_millis(100));
         let total = self.words.len() as f64;
         let wake = match voice {
             FollowState::Starting => parked,
             FollowState::Listening => {
-                let (number, heard) = speech::follow_heard();
-                if number != self.heard {
-                    self.heard = number;
+                let (generation, heard) = speech::follow_heard();
+                if generation != self.heard_generation {
+                    self.heard_generation = generation;
                     self.cursor = prompter::follow(&self.words, self.cursor, &heard);
                 }
-                let left = self.cursor as f64 - self.pos;
+                let left = self.cursor as f64 - self.pos_words;
                 if left.abs() < 0.05 {
-                    self.pos = self.cursor as f64;
+                    self.pos_words = self.cursor as f64;
                     parked
                 } else {
-                    self.pos += left * (1.0 - (-dt / VOICE_EASE).exp());
+                    self.pos_words += left * (1.0 - (-dt / VOICE_EASE_SECS).exp());
                     Wake::Frame
                 }
             }
             FollowState::Off | FollowState::Unavailable(_) => {
-                self.pos += dt * f64::from(wpm) / 60.0;
-                self.cursor = self.pos as usize;
+                self.pos_words += dt * f64::from(wpm) / 60.0;
+                self.cursor = self.pos_words as usize;
                 Wake::Frame
             }
         };
-        if self.pos >= total {
-            self.pos = total;
+        if self.pos_words >= total {
+            self.pos_words = total;
             self.playing = false;
             return Wake::Frame;
         }
@@ -284,7 +261,7 @@ fn status(model: &Model, voice: FollowState) -> String {
         FollowState::Starting => i18n::tr("prompter.starting"),
         FollowState::Listening => i18n::tr("prompter.listening"),
         FollowState::Unavailable(key) => i18n::tr(key),
-        FollowState::Off => match model.message {
+        FollowState::Off => match model.message_key {
             Some("prompter.cut") => i18n::tr_with("prompter.cut", &[&MAX_CHARS.to_string()]),
             Some(key) => i18n::tr(key),
             None => String::new(),
@@ -295,7 +272,6 @@ fn status(model: &Model, voice: FollowState) -> String {
 pub(crate) struct PrompterPage {
     model: Rc<RefCell<Model>>,
     sample: bool,
-    /// The revision and first row last pushed, with the key labels; `None` pushes both again.
     rows: Option<(u32, usize)>,
 }
 
@@ -305,7 +281,7 @@ impl Default for PrompterPage {
         let value = std::env::var("VNOTCH_PROMPTER_SAMPLE").ok();
         let sample = matches!(value.as_deref(), Some("empty" | "script"));
         if sample {
-            model.opened = true;
+            model.store = Store::DoNotWrite;
             if value.as_deref() == Some("script") {
                 model.set_text(SAMPLE.to_owned());
                 model.seek(12);
@@ -344,7 +320,6 @@ impl NotchPage for PrompterPage {
             return;
         }
         let bridge = cx.ui.global::<PrompterBridge<'_>>();
-        // Each callback changes the model or a setting, then asks for the tick that shows it.
         let act = |change: fn(&mut Model)| {
             let model = Rc::clone(&self.model);
             let frames = cx.frames.clone();
@@ -394,7 +369,6 @@ impl NotchPage for PrompterPage {
     }
 
     fn apply_settings(&mut self, _cfg: &NotchSettings) {
-        // The language may have changed.
         self.rows = None;
     }
 
@@ -429,16 +403,15 @@ impl NotchPage for PrompterPage {
         ROLLING.store(model.playing, Ordering::Release);
 
         let bridge = cx.ui.global::<PrompterBridge<'_>>();
-        let offset = prompter::offset(&model.lines, model.pos);
+        let offset = prompter::offset(&model.lines, model.pos_words);
         let first = offset as usize;
         let key = (model.revision, first);
         if self.rows != Some(key) {
             self.rows = Some(key);
-            // Row 0 is the line above the current one.
             let rows: Vec<SharedString> = (0..ROWS)
                 .map(|row| {
                     (first + row)
-                        .checked_sub(1)
+                        .checked_sub(CURRENT_ROW)
                         .and_then(|i| model.lines.get(i))
                         .map_or_else(SharedString::default, |l| l.text.as_str().into())
                 })
@@ -452,7 +425,7 @@ impl NotchPage for PrompterPage {
             bridge.set_faster_label(i18n::tr("prompter.faster").into());
             bridge.set_paste_other_label(i18n::tr("prompter.pasteOther").into());
         }
-        bridge.set_shift((offset - first as f64) as f32);
+        bridge.set_line_fraction((offset - first as f64) as f32);
         bridge.set_loaded(!model.words.is_empty());
         bridge.set_playing(model.playing);
         bridge.set_voice_on(cfg.prompter_follow_voice);
@@ -465,7 +438,7 @@ impl NotchPage for PrompterPage {
         };
         bridge.set_play_label(i18n::tr(play).into());
         if model.words.is_empty() {
-            let hint = model.message.unwrap_or("prompter.emptyHint");
+            let hint = model.message_key.unwrap_or("prompter.emptyHint");
             bridge.set_empty_icon(commands(icon_data::NAV_PROMPTER).into());
             bridge.set_empty_title(i18n::tr("prompter.empty").into());
             bridge.set_empty_hint(i18n::tr(hint).into());

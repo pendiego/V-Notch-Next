@@ -98,7 +98,6 @@ enum Phase {
         gesture: String,
     },
     Transcribing,
-    /// The teleprompter is listening; dictation waits until it ends.
     Following {
         control: Arc<Control>,
     },

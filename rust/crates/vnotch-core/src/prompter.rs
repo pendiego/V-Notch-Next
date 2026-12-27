@@ -5,19 +5,26 @@ use std::collections::HashMap;
 
 /// Longest script kept, in characters.
 pub const MAX_CHARS: usize = 20_000;
-/// How many of the newest heard words are matched, and the fewest that must agree.
-const HEARD: usize = 6;
-const MIN_HITS: usize = 3;
-/// How far behind and ahead of the reader a match may end, in words.
-const BEHIND: usize = 2;
-const AHEAD: usize = 60;
+const HEARD_WORDS: usize = 6;
+const MIN_HIT_WORDS: usize = 3;
+const BEHIND_WORDS: usize = 2;
+const AHEAD_WORDS: usize = 60;
+
+/// A place in the script the heard words align with.
+struct Match {
+    hits: usize,
+    distance: usize,
+    next: usize,
+}
 
 /// One wrapped line; a blank line of the script has no words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
+    /// The words that fit the line, joined by one space.
     pub text: String,
     /// Index of the line's first word among all words of the script.
     pub first_word: usize,
+    /// Number of words on the line.
     pub words: usize,
 }
 
@@ -81,34 +88,38 @@ pub fn follow(script: &[String], at: usize, heard: &str) -> usize {
         .rev()
         .map(normal)
         .filter(|w| !w.is_empty())
-        .take(HEARD)
+        .take(HEARD_WORDS)
         .collect();
     said.reverse();
-    if said.len() < MIN_HITS || script.is_empty() {
+    if said.len() < MIN_HIT_WORDS || script.is_empty() {
         return at;
     }
-    let last = at.saturating_add(AHEAD).min(script.len() - 1);
-    // (hits, distance from `at`, next word)
-    let mut best: Option<(usize, usize, usize)> = None;
-    for end in at.saturating_sub(BEHIND)..=last {
-        // The reader is just past a word they said: a match hanging on a skipped word would run ahead of them.
+    let last = at.saturating_add(AHEAD_WORDS).min(script.len() - 1);
+    let mut best: Option<Match> = None;
+    for end in at.saturating_sub(BEHIND_WORDS)..=last {
         if !said.contains(&script[end]) {
             continue;
         }
-        let hits = aligned(&script[..=end], &said);
+        let hits = count_hits_with_skips(&script[..=end], &said);
         let next = end + 1;
         let distance = next.abs_diff(at);
-        if hits >= MIN_HITS && best.is_none_or(|(h, d, _)| hits > h || (hits == h && distance < d))
+        if hits >= MIN_HIT_WORDS
+            && best
+                .as_ref()
+                .is_none_or(|b| hits > b.hits || (hits == b.hits && distance < b.distance))
         {
-            best = Some((hits, distance, next));
+            best = Some(Match {
+                hits,
+                distance,
+                next,
+            });
         }
     }
-    best.map_or(at, |(_, _, next)| at.max(next))
+    best.map_or(at, |b| at.max(b.next))
 }
 
-/// Words that agree when `said` is laid over the end of `script` back to front, allowing one word of either to be
-/// skipped at each mismatch.
-fn aligned(script: &[String], said: &[String]) -> usize {
+/// Words of `said` found walking back from the end of `script`, skipping one extra word on either side.
+fn count_hits_with_skips(script: &[String], said: &[String]) -> usize {
     let (mut i, mut j, mut hits) = (said.len(), script.len(), 0);
     while i > 0 && j > 0 {
         if said[i - 1] == script[j - 1] {
@@ -183,7 +194,6 @@ mod tests {
         assert_eq!(follow(&s, 5, "one two three"), 7);
         assert_eq!(follow(&s, 9, "one two three"), 11);
         assert_eq!(follow(&s, 12, "one two three"), 12);
-        // The repeat closest to the reader is behind them: stay, do not jump to the next one.
         assert_eq!(follow(&s, 4, "one two three"), 4);
     }
 

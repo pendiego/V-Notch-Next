@@ -33,9 +33,7 @@ pub enum PillContent {
     Send,
     /// A call: elapsed time and a microphone mute button.
     Meeting,
-    /// The next calendar event, with its Join button.
     Event,
-    /// A Caps Lock or keyboard layout change.
     Key,
 }
 

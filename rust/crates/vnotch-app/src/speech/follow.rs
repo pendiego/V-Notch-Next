@@ -1,15 +1,10 @@
-//! The teleprompter's ear: records and keeps the newest partial transcript, so the script can follow the voice. Nothing
-//! is typed, copied, saved or logged.
-
 use vnotch_core::settings::model::NotchSettings;
 
-/// Where listening for the teleprompter stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FollowState {
     Off,
     Starting,
     Listening,
-    /// The i18n key of why the voice cannot be followed.
     Unavailable(&'static str),
 }
 
@@ -44,17 +39,16 @@ mod imp {
 
     use super::{FollowState, NotchSettings};
     use crate::log;
+    use crate::speech::transcribe::LivePartials;
     use crate::speech::{
         Control, Input, InstallState, PHASE, Phase, install_state, layout, lock, mic, options,
         transcribe,
     };
 
-    /// Length of each of the back-to-back recordings.
     const RECORD_SECS: u32 = 60;
 
     struct Shared {
         state: FollowState,
-        /// Bumped with every partial transcript.
         generation: u64,
         heard: String,
     }
@@ -65,7 +59,6 @@ mod imp {
         heard: String::new(),
     });
 
-    /// Starts listening, unless it already is.
     pub fn follow_start(settings: &NotchSettings) {
         let mut phase = lock(&PHASE);
         match &*phase {
@@ -102,7 +95,6 @@ mod imp {
         }
     }
 
-    /// Stops listening and forgets the reason it was unavailable.
     pub fn follow_stop() {
         let mut phase = lock(&PHASE);
         if let Phase::Following { control } = &*phase {
@@ -119,15 +111,13 @@ mod imp {
         lock(&SHARED).state
     }
 
-    /// The newest partial transcript and its number.
     #[must_use]
     pub fn follow_heard() -> (u64, String) {
         let shared = lock(&SHARED);
         (shared.generation, shared.heard.clone())
     }
 
-    /// Applies `change` unless this session was stopped, then redraws.
-    fn publish(control: &Control, change: impl FnOnce(&mut Shared)) {
+    fn publish_if_active(control: &Control, change: impl FnOnce(&mut Shared)) {
         {
             let mut shared = lock(&SHARED);
             if control.stop.load(Ordering::Acquire) {
@@ -139,7 +129,7 @@ mod imp {
     }
 
     fn unavailable(control: &Control, reason: &'static str) {
-        publish(control, |s| s.state = FollowState::Unavailable(reason));
+        publish_if_active(control, |s| s.state = FollowState::Unavailable(reason));
         control.stop.store(true, Ordering::Release);
     }
 
@@ -158,18 +148,18 @@ mod imp {
             let rate = capture.rate();
             let recorded = capture.record(&control.stop, RECORD_SECS, |samples, _| {
                 if let Some(text) = pending.partial(samples, rate) {
-                    publish(control, |s| {
+                    publish_if_active(control, |s| {
                         s.generation += 1;
                         s.heard = text;
                     });
                 }
                 match pending.live_partials() {
-                    Some(false) => unavailable(control, "prompter.voiceSlow"),
-                    Some(true) if !listening => {
+                    LivePartials::Unavailable => unavailable(control, "prompter.voiceSlow"),
+                    LivePartials::Available if !listening => {
                         listening = true;
-                        publish(control, |s| s.state = FollowState::Listening);
+                        publish_if_active(control, |s| s.state = FollowState::Listening);
                     }
-                    _ => {}
+                    LivePartials::Available | LivePartials::Loading => {}
                 }
             });
             if let Err(e) = recorded {

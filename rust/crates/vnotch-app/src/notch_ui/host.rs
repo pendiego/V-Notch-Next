@@ -71,9 +71,7 @@ const HOVER_POLL: Duration = Duration::from_millis(50);
 /// Stay-behind poll period: the pointer's top-edge reveal and the idle demotion (C# `HoverService` ticks).
 const BEHIND_POLL: Duration = Duration::from_millis(50);
 const OFFER_POLL: Duration = Duration::from_millis(500);
-/// Poll period of the focused window's monitor, while the notch follows it.
 const FOLLOW_POLL: Duration = Duration::from_millis(500);
-/// Poll period of Caps Lock and the keyboard layout.
 const KEY_POLL: Duration = Duration::from_millis(250);
 
 /// Whether the notch opens for a LocalSend ask now.
@@ -202,7 +200,6 @@ struct Host {
     /// On screen: visible and not hidden by fullscreen or idle.
     shown: Cell<bool>,
     keyboard: Cell<bool>,
-    /// The teleprompter page was showing at the last tick.
     prompter_shown: Cell<bool>,
     press: Cell<Option<Press>>,
     drag: Cell<Option<WindowDrag>>,
@@ -225,12 +222,10 @@ struct Host {
     offer_timer: Timer,
     behind: Cell<Behind>,
     behind_timer: Timer,
-    /// The display of the last focused window, which overrides the chosen one while the notch follows focus.
     followed: Cell<Option<(RECT, u32)>>,
     follow_timer: Timer,
     capture: Cell<ScreenCaptureActivityGate>,
     hover_timer: Timer,
-    /// Polls Caps Lock and the keyboard layout for the pill's notices.
     key_timer: Timer,
     fullscreen_timer: Timer,
     idle_timer: Timer,
@@ -718,7 +713,6 @@ impl Host {
 
     /// Excludes the notch from captures while the teleprompter page shows or Invisible mode is on (`notch::sync_capture`).
     fn sync_capture(&self, cfg: &NotchSettings) {
-        // The teleprompter's script stays out of captures; the app's other windows follow Invisible mode only.
         let excluded = cfg.invisible_mode || pages::prompter::shown();
         let affinity = if excluded {
             WDA_EXCLUDEFROMCAPTURE
@@ -840,8 +834,6 @@ impl Host {
         self.idle_tick();
     }
 
-    /// Moves the resting notch to the monitor of the focused window. This app's windows, the desktop and the taskbar
-    /// do not count.
     fn follow_tick(&self) {
         if !self.shown.get() || self.drag.get().is_some() {
             return;
@@ -1083,7 +1075,6 @@ impl Host {
             return false;
         };
         if d.moved {
-            // The dropped spot's display wins until the focus is polled again.
             self.followed.set(None);
             let place = self.place.get();
             let width = i32::try_from(self.view.window().size().width).unwrap_or(0);
@@ -2130,7 +2121,6 @@ unsafe extern "system" fn subclass_proc(
             // SAFETY: forwarded to winit first, which rescales; the notch then re-places itself.
             let result = unsafe { DefSubclassProc(hwnd, msg, wp, lp) };
             if msg == WM_DISPLAYCHANGE {
-                // The remembered display may be gone or moved.
                 later(|h| h.followed.set(None));
             }
             later(Host::place_window);

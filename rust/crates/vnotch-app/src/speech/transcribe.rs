@@ -52,6 +52,13 @@ pub(super) enum Pending {
     Failed,
 }
 
+/// Whether the engine gives text while the recording still runs.
+pub(super) enum LivePartials {
+    Loading,
+    Available,
+    Unavailable,
+}
+
 pub(super) struct Worker {
     pub(super) child: Child,
     /// Encoded requests for the writer thread that owns the worker's stdin, so no caller blocks on the pipe.
@@ -410,13 +417,18 @@ impl Pending {
         }
     }
 
-    /// Whether this engine gives live partial transcripts; `None` while it still loads.
-    pub(super) fn live_partials(&self) -> Option<bool> {
+    pub(super) fn live_partials(&self) -> LivePartials {
         match self {
             Self::Worker { worker, .. } if !worker.partials_failed => {
-                worker.device.is_some().then(|| worker.partials_wanted())
+                if worker.device.is_none() {
+                    LivePartials::Loading
+                } else if worker.partials_wanted() {
+                    LivePartials::Available
+                } else {
+                    LivePartials::Unavailable
+                }
             }
-            _ => Some(false),
+            _ => LivePartials::Unavailable,
         }
     }
 }

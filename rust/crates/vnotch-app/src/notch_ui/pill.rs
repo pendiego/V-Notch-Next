@@ -41,7 +41,7 @@ use crate::widgets::notch_chrome::{
 };
 use crate::widgets::pill_look::PillLook;
 use crate::widgets::pill_readout::{self, PillReadout};
-use crate::widgets::pill_layout::{INSET_DIP, hug_width};
+use crate::widgets::pill_layout::{INSET_DIP, SECONDARY_DIP, font_dip, hug_width, mid_y};
 use crate::widgets::weather_glance::Weather;
 use crate::widgets::pill_width::PillContent;
 use crate::widgets::sensors::Sensors;
@@ -66,8 +66,8 @@ fn timer_text() -> Option<String> {
         .clone()
 }
 
-/// Width of the music pill's centre while it shows lyrics, fixed so the pill holds still from line to line.
 const LYRIC_WIDTH_DIP: f32 = 220.0;
+
 /// Narrowest resting pill: a lone clock still reads as a notch.
 const MIN_PILL_WIDTH: f64 = 120.0;
 /// How often the pill polls its feeds while it rests folded.
@@ -233,7 +233,6 @@ pub(crate) struct PillModel {
     bounce: Cell<bool>,
     /// DIPs the hover made the pill taller than at rest, so the artwork keeps its place.
     grow_h: Cell<f32>,
-    /// The synced lyric the music pill shows, refreshed by [`Self::tick`].
     lyric: RefCell<Option<LyricNow>>,
 }
 
@@ -265,6 +264,13 @@ enum Takeover {
     Readout,
     Send(SendPill),
     Download(vnotch_core::pill_status::Transfer),
+}
+
+impl Takeover {
+    /// Whether it animates or leaves on its own timer; an event's countdown only changes by the minute.
+    const fn needs_quick_poll(&self) -> bool {
+        !matches!(self, Self::Event(_))
+    }
 }
 
 #[allow(
@@ -314,14 +320,36 @@ fn takeover_choice(
     download.map(Takeover::Download)
 }
 
-/// Keeps the calendar feed fresh for the pill. Only an applied source counts: a link being typed is not fetched.
 fn want_events(cfg: &NotchSettings) {
-    let has_source = || {
+    // A calendar link not yet applied in the settings window is not fetched.
+    let has_saved_source = || {
         crate::settings_ui::live::baseline()
             .calendar_sources
             .is_some_and(|s| !s.trim().is_empty())
     };
-    crate::calendar_feed::set_pill_wanted(cfg.pill_next_event && has_source());
+    crate::calendar_feed::set_pill_wanted(cfg.pill_next_event && has_saved_source());
+}
+
+fn key_notice() -> Option<crate::key_notice::Notice> {
+    match debug_samples::pill_sample() {
+        Some(PillContent::Key) => Some(debug_samples::pill_key()),
+        Some(_) => None,
+        None => crate::key_notice::current(),
+    }
+}
+
+fn upcoming_event() -> Option<crate::calendar_feed::Upcoming> {
+    match debug_samples::pill_sample() {
+        Some(PillContent::Event) => Some(debug_samples::pill_event()),
+        Some(_) => None,
+        None => {
+            let cfg = crate::settings_ui::live::current();
+            if !cfg.pill_next_event {
+                return None;
+            }
+            crate::calendar_feed::upcoming(local_time::now_unix_sec(), cfg.calendar_hide_titles)
+        }
+    }
 }
 
 fn card_area_for_privacy_dot(area: RectF, dot_dip: f32, scale: f32, compact: bool) -> RectF {
@@ -497,7 +525,7 @@ impl PillModel {
         }
         if let Some(kind) = early_content(
             speech::is_showing(),
-            self.key().is_some(),
+            key_notice().is_some(),
             self.bluetooth.borrow().is_visible() || self.sensors.glance_visible(),
         ) {
             return kind;
@@ -519,33 +547,6 @@ impl PillModel {
             && !crate::widgets::ai_stat_widget::pill_rings(&self.ai.model(), 0, false).is_empty()
     }
 
-    /// The keyboard notice on show, if any.
-    fn key(&self) -> Option<crate::key_notice::Notice> {
-        let _ = self;
-        match debug_samples::pill_sample() {
-            Some(PillContent::Key) => Some(debug_samples::pill_key()),
-            Some(_) => None,
-            None => crate::key_notice::current(),
-        }
-    }
-
-    /// The calendar event about to start, if the pill announces one.
-    fn upcoming(&self) -> Option<crate::calendar_feed::Upcoming> {
-        let _ = self;
-        match debug_samples::pill_sample() {
-            Some(PillContent::Event) => Some(debug_samples::pill_event()),
-            Some(_) => None,
-            None => {
-                let cfg = crate::settings_ui::live::current();
-                if !cfg.pill_next_event {
-                    return None;
-                }
-                crate::calendar_feed::upcoming(local_time::now_unix_sec(), cfg.calendar_hide_titles)
-            }
-        }
-    }
-
-    /// The event the folded pill draws now, not a view over it.
     pub(crate) fn event_shown(&self) -> Option<crate::calendar_feed::Upcoming> {
         match self.current_takeover() {
             Some(Takeover::Event(event)) => Some(event),
@@ -554,7 +555,7 @@ impl PillModel {
     }
 
     fn resting_content(&self) -> PillContent {
-        if self.upcoming().is_some() && !meeting_glance::active() {
+        if upcoming_event().is_some() && !meeting_glance::active() {
             return PillContent::Event;
         }
         if timer_text().is_some() {
@@ -745,7 +746,8 @@ impl PillModel {
             .then(|| self.lyric_now())
             .flatten();
         let previous = self.lyric.replace(lyric);
-        changed |= previous.as_ref().map(|l| &l.line) != self.lyric.borrow().as_ref().map(|l| &l.line);
+        changed |=
+            previous.as_ref().map(|l| &l.line) != self.lyric.borrow().as_ref().map(|l| &l.line);
         let send = self.send();
         let previous = self.last_send.replace(send.clone());
         let variant = |p: &Option<SendPill>| {
@@ -851,8 +853,10 @@ impl PillModel {
         }
         // The liquid edge's own pace is the shell's (`Shell::liquid_period`).
         // Takeovers and a paused track leave on a timer and the pet watches the pointer: all keep the quick poll.
-        // The next event only changes by the minute, so it keeps the resting pace.
-        let mut wake = if !matches!(self.current_takeover(), None | Some(Takeover::Event(_)))
+        let mut wake = if self
+            .current_takeover()
+            .as_ref()
+            .is_some_and(Takeover::needs_quick_poll)
             || self.content() == PillContent::Pet
             || (self.compact_shown.get() && !self.media_playing())
         {
@@ -1048,12 +1052,12 @@ impl PillModel {
         let content = self.content();
         takeover_choice(
             recording_glance::active(),
-            self.key(),
+            key_notice(),
             self.bluetooth.borrow().is_visible(),
             self.sensors.glance_visible(),
             content == PillContent::Meeting,
             (content == PillContent::Event)
-                .then(|| self.upcoming())
+                .then(upcoming_event)
                 .flatten(),
             matches!(
                 content,
@@ -1131,11 +1135,11 @@ impl PillModel {
             && self.compact_shown.get()
         {
             let s = cx.scale();
-            let size = crate::widgets::pill_layout::font_dip(crate::widgets::pill_layout::SECONDARY_DIP);
+            let size = font_dip(SECONDARY_DIP);
             let block = crate::widgets::canvas::text(line, size, theme::ink(), cx);
             cx.text_with(
                 &block,
-                (f32::midpoint(area.left, area.right), crate::widgets::pill_layout::mid_y(area)),
+                (f32::midpoint(area.left, area.right), mid_y(area)),
                 TextOptions {
                     anchor: Anchor::Center,
                     italic: false,

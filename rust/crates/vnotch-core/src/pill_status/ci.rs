@@ -32,7 +32,6 @@ pub struct CiRun {
     pub state: CiState,
 }
 
-/// The state of `commit`'s checks; `None` for a commit without checks.
 fn state_of(commit: &Value) -> Option<CiState> {
     match commit.pointer("/statusCheckRollup/state")?.as_str()? {
         "PENDING" | "EXPECTED" => Some(CiState::Running),

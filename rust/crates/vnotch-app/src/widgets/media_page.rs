@@ -71,11 +71,8 @@ pub struct MediaPage {
     refresh: Cell<bool>,
 }
 
-/// The lyric the folded pill draws.
 pub(crate) struct LyricNow {
-    /// The line sung now; `None` in an instrumental gap.
     pub line: Option<String>,
-    /// Time to the next line's start.
     pub next_in: Duration,
 }
 
@@ -224,7 +221,6 @@ impl MediaPage {
         Some(bg.colors().accent)
     }
 
-    /// The synced lyric line sung now; `None` without synced lyrics.
     pub(crate) fn lyric_now(&self) -> Option<LyricNow> {
         let lines = self.feed.with_state(|st| st.lyrics.lines.clone())?;
         let position = self.feed.progress(crate::ticks::now_ticks())?.position_ticks;

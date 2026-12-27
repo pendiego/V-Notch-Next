@@ -1,14 +1,10 @@
 import { Midnight } from "../../theme/midnight.slint";
 import { MKey, MEmpty } from "../../theme/components.slint";
-// The Teleprompter page (`src/notch_ui/pages/prompter.rs`): four lines of the script, the current one second, and the
-// keys under them; without a script, an `MEmpty` offering to paste one. Rust decides every text; this file draws.
 
 export global PrompterBridge {
     in property <bool> loaded;
-    // The line above the current one, the current one and the four after it.
     in property <[string]> lines;
-    // How far the current line has scrolled up, 0..1 of a line.
-    in property <float> shift;
+    in property <float> line-fraction;
     in property <bool> playing;
     in property <bool> voice-on;
     in property <string> play-label;
@@ -80,7 +76,7 @@ export component PrompterPage {
         clip: true;
         for line[i] in PrompterBridge.lines: Text {
             x: 0px;
-            y: (i - PrompterBridge.shift) * root.line-h;
+            y: (i - PrompterBridge.line-fraction) * root.line-h;
             width: parent.width;
             height: root.line-h;
             text: line;

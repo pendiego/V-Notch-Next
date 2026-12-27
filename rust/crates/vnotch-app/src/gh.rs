@@ -1,21 +1,14 @@
-//! Runs the GitHub CLI (`gh`), which carries the user's GitHub login.
-
 use std::time::Duration;
 
-/// Why a `gh` run gave no output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GhError {
-    /// `gh` is not installed.
     Missing,
-    /// `gh` could not be started for another reason.
     Spawn,
-    /// The run took longer than its limit and was killed.
     TimedOut,
     /// `gh` exited with an error, as it does without a login.
     Exit,
 }
 
-/// How long after the CLI exits its output may still take to arrive.
 #[cfg(windows)]
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
 #[cfg(windows)]
@@ -30,8 +23,7 @@ fn gh_executable() -> std::path::PathBuf {
         .unwrap_or_else(|| "gh".into())
 }
 
-/// Runs `gh` with `args` for at most `limit` and returns what it printed. The output is drained on its own thread,
-/// so a full pipe cannot stall the child.
+/// The output is drained on its own thread, so a full pipe cannot stall the child.
 #[cfg(windows)]
 pub(crate) fn run(args: &[&str], limit: Duration) -> Result<String, GhError> {
     use std::io::Read;
@@ -73,7 +65,6 @@ pub(crate) fn run(args: &[&str], limit: Duration) -> Result<String, GhError> {
     }
 }
 
-/// There is no `gh` run on this platform.
 #[cfg(not(windows))]
 pub(crate) fn run(_args: &[&str], _limit: Duration) -> Result<String, GhError> {
     Err(GhError::Missing)

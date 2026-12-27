@@ -159,7 +159,6 @@ pub(crate) fn placement_display(cfg: &NotchSettings) -> Option<(RECT, u32)> {
     chosen_display(&all, cfg.monitor_index, &cfg.monitor_device_id).map(|d| (d.rect, d.dpi))
 }
 
-/// The bounds and DPI of the display `hwnd` is on, or `None` when it is on none.
 #[cfg(windows)]
 pub(crate) fn display_under(hwnd: HWND) -> Option<(RECT, u32)> {
     // SAFETY: a plain query; a stale handle yields a null monitor.

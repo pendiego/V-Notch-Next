@@ -561,7 +561,6 @@ impl Shell {
         self.pill.meeting_shown() && crate::widgets::meeting_glance::click_mute(x, y, size)
     }
 
-    /// A press on the folded pill's Join button: opens the call's link and stops announcing the event.
     pub(crate) fn click_event(&self, (x, _): (f32, f32)) -> bool {
         let Some(event) = self.pill.event_shown() else {
             return false;

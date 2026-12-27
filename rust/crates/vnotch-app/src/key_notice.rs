@@ -1,34 +1,32 @@
-//! Caps Lock and keyboard layout changes the folded pill announces. The notch thread polls [`poll`] while the setting
-//! is on and reads [`current`].
-
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-/// How long a notice stays on the pill.
 const SHOWN_FOR: Duration = Duration::from_millis(1500);
 
-/// What changed on the keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Notice {
-    /// Caps Lock is now on or off.
     Caps(bool),
-    /// The layout now in use, as its locale tag (`PT-BR`).
     Layout(String),
 }
 
-/// The keyboard as last read: Caps Lock, the focused window's thread and its layout.
+#[derive(Clone, Copy)]
+struct Reading {
+    caps: bool,
+    /// Thread of the focused window, 0 without one.
+    thread: u32,
+    layout: usize,
+}
+
 #[derive(Clone, Copy, Default)]
-struct Watch(Option<(bool, u32, usize)>);
+struct Watch(Option<Reading>);
 
 impl Watch {
-    /// Takes a reading and returns what to announce. The first one is silent, and a layout change only counts within
-    /// one thread: otherwise switching windows would announce.
-    fn step(&mut self, caps: bool, thread: u32, layout: usize) -> Option<Notice> {
-        let (was_caps, was_thread, was_layout) = self.0.replace((caps, thread, layout))?;
-        if caps != was_caps {
-            Some(Notice::Caps(caps))
-        } else if thread == was_thread && layout != was_layout && layout != 0 {
-            Some(Notice::Layout(layout_tag(layout)))
+    fn step(&mut self, now: Reading) -> Option<Notice> {
+        let was = self.0.replace(now)?;
+        if now.caps != was.caps {
+            Some(Notice::Caps(now.caps))
+        } else if now.thread == was.thread && now.layout != was.layout && now.layout != 0 {
+            Some(Notice::Layout(layout_tag(now.layout)))
         } else {
             None
         }
@@ -64,9 +62,8 @@ thread_local! {
     static SHOWN: RefCell<Option<(Notice, Instant)>> = const { RefCell::new(None) };
 }
 
-/// Caps Lock, and the thread and layout of the focused window (0 without one).
 #[cfg(windows)]
-fn read() -> (bool, u32, usize) {
+fn read() -> Reading {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetKeyState, GetKeyboardLayout, VK_CAPITAL,
     };
@@ -84,20 +81,26 @@ fn read() -> (bool, u32, usize) {
         } else {
             GetKeyboardLayout(thread) as usize
         };
-        (caps, thread, layout)
+        Reading {
+            caps,
+            thread,
+            layout,
+        }
     }
 }
 
 #[cfg(not(windows))]
-fn read() -> (bool, u32, usize) {
-    (false, 0, 0)
+fn read() -> Reading {
+    Reading {
+        caps: false,
+        thread: 0,
+        layout: 0,
+    }
 }
 
-/// Reads the keyboard; returns whether there is a new notice to draw.
 pub(crate) fn poll() -> bool {
-    let (caps, thread, layout) = read();
     let mut watch = WATCH.get();
-    let notice = watch.step(caps, thread, layout);
+    let notice = watch.step(read());
     WATCH.set(watch);
     let new = notice.is_some();
     if let Some(notice) = notice {
@@ -106,12 +109,10 @@ pub(crate) fn poll() -> bool {
     new
 }
 
-/// Forgets the last reading, so the first one after the setting comes back on is silent.
 pub(crate) fn reset() {
     WATCH.set(Watch::default());
 }
 
-/// The notice on show, if it has not expired.
 pub(crate) fn current() -> Option<Notice> {
     SHOWN.with_borrow(|shown| {
         shown
@@ -128,21 +129,20 @@ mod tests {
     #[test]
     fn only_changes_the_user_made_are_announced() {
         let mut watch = Watch::default();
+        let mut step = |caps, thread, layout| {
+            watch.step(Reading {
+                caps,
+                thread,
+                layout,
+            })
+        };
+        assert_eq!(step(true, 1, 0x0409), None, "the first reading is silent");
+        assert_eq!(step(false, 1, 0x0409), Some(Notice::Caps(false)));
         assert_eq!(
-            watch.step(true, 1, 0x0409),
-            None,
-            "the first reading is silent"
-        );
-        assert_eq!(watch.step(false, 1, 0x0409), Some(Notice::Caps(false)));
-        assert_eq!(
-            watch.step(false, 1, 0x0416),
+            step(false, 1, 0x0416),
             Some(Notice::Layout(layout_tag(0x0416)))
         );
-        assert_eq!(
-            watch.step(false, 2, 0x0409),
-            None,
-            "another window's layout"
-        );
-        assert_eq!(watch.step(false, 2, 0), None, "no layout to name");
+        assert_eq!(step(false, 2, 0x0409), None, "another window's layout");
+        assert_eq!(step(false, 2, 0), None, "no layout to name");
     }
 }

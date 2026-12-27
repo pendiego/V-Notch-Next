@@ -1,5 +1,3 @@
-//! The collapsed pill's next event: a calendar glyph, the title, the time left and, with a link, the Join button.
-
 use std::cell::Cell;
 
 use super::canvas::shim::{RectF, Result};
@@ -15,11 +13,10 @@ const ICON_DIP: f32 = 14.0;
 const TITLE_MAX_DIP: f32 = 160.0;
 
 thread_local! {
-    /// Left edge of the Join button in pill DIPs, as last drawn; infinite without one.
-    static JOIN_LEFT: Cell<f32> = const { Cell::new(f32::INFINITY) };
+    /// Left edge of the Join button as last drawn, in DIPs; `None` without one.
+    static JOIN_LEFT: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
-/// "5 min" until the event starts, minutes rounded up, then "now".
 fn time_left(starts: i64, now: i64) -> String {
     let secs = starts - now;
     if secs <= 0 {
@@ -36,10 +33,6 @@ fn join_block<'a>(label: &'a str, cx: &dyn Canvas) -> FitText<'a> {
     }
 }
 
-/// Width of the folded pill for `event`, in DIPs.
-///
-/// # Errors
-/// Returns the failing text measurement.
 pub(crate) fn width(cx: &dyn Canvas, event: &Upcoming) -> Result<f32> {
     let s = cx.scale();
     let size = font_dip(SECONDARY_DIP);
@@ -58,10 +51,6 @@ pub(crate) fn width(cx: &dyn Canvas, event: &Upcoming) -> Result<f32> {
     Ok(2.0 * INSET_DIP + content)
 }
 
-/// Draws `event` inside the collapsed notch `area` (window pixels).
-///
-/// # Errors
-/// Returns the failing painter call.
 pub(crate) fn draw(cx: &dyn Canvas, area: RectF, event: &Upcoming) -> Result<()> {
     let s = cx.scale();
     let mid = mid_y(area);
@@ -75,14 +64,14 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, event: &Upcoming) -> Result<()>
     )?;
 
     let mut right = right_edge(area, s);
-    let mut join_left = f32::INFINITY;
+    let mut join_left = None;
     if event.join_url.is_some() {
         let label = i18n::tr("calendar.join");
         let block = join_block(&label, cx);
         let width = cx.text_width(&block)?;
         cx.text_anchored(&block, (right, mid), Anchor::Right)?;
         right -= width;
-        join_left = (right - area.left) / s;
+        join_left = Some((right - area.left) / s);
         right -= GAP_DIP * s;
     }
     JOIN_LEFT.set(join_left);
@@ -112,7 +101,8 @@ pub(crate) fn draw(cx: &dyn Canvas, area: RectF, event: &Upcoming) -> Result<()>
     )
 }
 
-/// Whether pill DIP `x` is on the Join button drawn last.
 pub(crate) fn join_hit(x: f32) -> bool {
-    x >= JOIN_LEFT.get() - GAP_DIP / 2.0
+    JOIN_LEFT
+        .get()
+        .is_some_and(|left| x >= left - GAP_DIP / 2.0)
 }

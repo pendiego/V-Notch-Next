@@ -238,13 +238,10 @@ impl PillStatus {
     }
 }
 
-/// GitHub is asked only once the switch is saved, and never in local-only mode.
 fn configure_ci(cfg: &NotchSettings) {
-    ci::configure(
-        cfg.pill_status_ci
-            && crate::settings_ui::live::baseline().pill_status_ci
-            && !cfg.enable_local_only_mode,
-    );
+    // Nothing is sent to GitHub until the switch is applied in the settings window.
+    let saved_on = || crate::settings_ui::live::baseline().pill_status_ci;
+    ci::configure(cfg.pill_status_ci && saved_on() && !cfg.enable_local_only_mode);
 }
 
 /// Stores `chip` into `slot`, flagging the change only when it differs.

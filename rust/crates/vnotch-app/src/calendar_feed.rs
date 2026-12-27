@@ -1,9 +1,10 @@
 //! Calendar events read from iCal feeds (`https`/`webcal` links and local `.ics` files).
 //!
-//! A worker thread reads the sources named in the settings while the Calendar page is shown (or a browser call needs
-//! the meeting glance, or the folded pill announces the next event), parses them with [`vnotch_core::calendar::occurrences`] and publishes the merged events and
-//! their join windows. A feed link is a secret address, so it is never logged or written down: logs name the host or
-//! the source's index, and the cache files are keyed by a hash.
+//! A worker thread reads the sources named in the settings while the Calendar page is shown, a browser call needs the
+//! meeting glance or the folded pill announces the next event. It parses them with
+//! [`vnotch_core::calendar::occurrences`] and publishes the merged events and their join windows. A feed link is a
+//! secret address, so it is never logged or written down: logs name the host or the source's index, and the cache files
+//! are keyed by a hash.
 
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -50,6 +51,8 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 const RETRY: Duration = Duration::from_secs(60);
 /// How long before an event its meeting Join button becomes active.
 pub const JOIN_LEAD_SECS: i64 = 600;
+/// Fetched even when the page shows one day, so the pill sees an event just after midnight.
+const MIN_FETCH_DAYS: i32 = 2;
 
 /// One event of one source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,16 +63,11 @@ pub struct Event {
     pub source: usize,
 }
 
-/// The event the folded pill announces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Upcoming {
-    /// `UID` of the event.
     pub uid: String,
-    /// Title, or "Busy" with titles hidden.
     pub title: String,
-    /// Start, in Unix seconds.
     pub starts: i64,
-    /// Link of the call, if the event names one.
     pub join_url: Option<String>,
 }
 
@@ -184,7 +182,6 @@ static SHARED: OnceLock<CalendarFeed> = OnceLock::new();
 static PAGE_SHOWN: AtomicBool = AtomicBool::new(false);
 static CALL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static PILL_WANTED: AtomicBool = AtomicBool::new(false);
-/// Events whose Join button was pressed, by `UID` and start: the pill stops announcing them.
 static DISMISSED: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
 
 fn wanted_now() -> bool {
@@ -218,13 +215,12 @@ pub fn set_call_active(active: bool) {
     }
 }
 
-/// The folded pill announces the next event, so the feed stays fresh with the notch closed.
 pub fn set_pill_wanted(on: bool) {
     if PILL_WANTED.swap(on, Ordering::Relaxed) != on {
         update_shared();
     }
     if on {
-        // Creates the worker, and makes it read a source that was just applied.
+        // Starts the worker on first use; the nudge makes a running one reread the sources.
         shared().nudge();
     }
 }
@@ -235,8 +231,6 @@ fn update_shared() {
     }
 }
 
-/// The event the pill announces at `now`: from 5 minutes before it starts until 5 minutes after with a link to join,
-/// one minute without, never past its end.
 fn soonest<'a>(events: &'a [Event], now: i64, dismissed: &[(String, i64)]) -> Option<&'a Event> {
     events
         .iter()
@@ -253,7 +247,6 @@ fn soonest<'a>(events: &'a [Event], now: i64, dismissed: &[(String, i64)]) -> Op
         .min_by_key(|event| event.occ.start)
 }
 
-/// The event to announce at `now`, if the feed runs and has one; `hide_titles` shows it as "Busy".
 #[must_use]
 pub fn upcoming(now: i64, hide_titles: bool) -> Option<Upcoming> {
     let feed = SHARED.get()?;
@@ -271,7 +264,6 @@ pub fn upcoming(now: i64, hide_titles: bool) -> Option<Upcoming> {
     })
 }
 
-/// Stops announcing `event`.
 pub fn dismiss_upcoming(event: &Upcoming) {
     DISMISSED
         .lock()
@@ -670,8 +662,7 @@ fn run(
         }
         let spans = windows(
             Timestamp::now(),
-            // At least two days: the pill announces an event just after midnight; the page filters by its own days.
-            cfg.calendar_days.max(2),
+            cfg.calendar_days.max(MIN_FETCH_DAYS),
             month,
             &TimeZone::system(),
         );

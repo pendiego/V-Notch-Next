@@ -1,11 +1,9 @@
 //! Rest and water reminders: how long the computer has been in use since each was last due.
 
-/// Input older than this means the user is not there, so the time does not count.
 const AWAY_MS: i64 = 120_000;
-/// This long without input counts as a rest.
 const RESTED_MS: i64 = 300_000;
-/// A longer gap between two ticks means the computer slept.
-const MAX_STEP_MS: i64 = 5_000;
+/// A longer gap between two ticks means the PC slept.
+const SLEEP_GAP_MS: i64 = 5_000;
 
 /// The reminders that are on, with their minutes of use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +35,7 @@ impl Breaks {
     /// Counts the time since the last call; `idle_ms` is the time since the last keyboard or mouse input.
     pub fn tick(&mut self, now_ms: i64, idle_ms: i64, plan: Plan) {
         let step = self.last_ms.replace(now_ms).map_or(0, |last| now_ms - last);
-        let used = if idle_ms < AWAY_MS && (0..=MAX_STEP_MS).contains(&step) {
+        let used = if idle_ms < AWAY_MS && (0..=SLEEP_GAP_MS).contains(&step) {
             step
         } else {
             0
@@ -78,7 +76,6 @@ mod tests {
         water_min: Some(20),
     };
 
-    /// Ticks every second for `secs` with the input `idle_ms` old.
     fn run(breaks: &mut Breaks, now: &mut i64, secs: i64, idle_ms: i64) {
         for _ in 0..secs {
             *now += 1_000;

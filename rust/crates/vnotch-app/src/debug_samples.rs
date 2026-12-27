@@ -190,7 +190,6 @@ pub fn pill_time(now: crate::draw::LocalTime) -> crate::draw::LocalTime {
 /// The files the shelf sample counts, as the reference sheet shows.
 pub const PILL_SHELF_COUNT: usize = 3;
 
-/// The event the event sample announces: a meeting with a link, five minutes away.
 #[must_use]
 pub fn pill_event() -> crate::calendar_feed::Upcoming {
     crate::calendar_feed::Upcoming {
@@ -201,13 +200,11 @@ pub fn pill_event() -> crate::calendar_feed::Upcoming {
     }
 }
 
-/// The keyboard notice the key sample shows.
 #[must_use]
 pub(crate) fn pill_key() -> crate::key_notice::Notice {
     crate::key_notice::Notice::Caps(true)
 }
 
-/// The lyric the music sample sings, with `VNOTCH_PILL_LYRICS=1`.
 #[must_use]
 pub(crate) fn pill_lyric() -> Option<crate::widgets::media_page::LyricNow> {
     let wanted = pill_sample() == Some(crate::widgets::pill_width::PillContent::Music)

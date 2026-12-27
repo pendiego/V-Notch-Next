@@ -42,8 +42,8 @@ pub struct LyricsConfig {
     pub subtitle_priority: String,
     /// Auto-generated caption tracks are a fallback (`!IgnoreYouTubeAutoSubtitles`).
     pub allow_auto_generated: bool,
-    /// The folded pill shows the lines, so subtitles are looked up with the Media page closed too.
-    pub pill: bool,
+    /// The folded pill shows lyrics, so subtitle lookups keep running with the Media page closed.
+    pub subtitles_while_closed: bool,
 }
 
 impl LyricsConfig {
@@ -58,7 +58,7 @@ impl LyricsConfig {
             subtitles: cfg.enable_you_tube_subtitles && network_allows(cfg, FEATURE_SUBTITLES),
             subtitle_priority: cfg.subtitle_priority.clone(),
             allow_auto_generated: !cfg.ignore_you_tube_auto_subtitles,
-            pill: cfg.pill_lyrics,
+            subtitles_while_closed: cfg.pill_lyrics,
         }
     }
 }
@@ -152,7 +152,7 @@ impl LyricsCoordinator {
         let subtitles_changed = self.config.subtitles != config.subtitles
             || self.config.subtitle_priority != config.subtitle_priority
             || self.config.allow_auto_generated != config.allow_auto_generated
-            || (config.pill && !self.config.pill);
+            || (config.subtitles_while_closed && !self.config.subtitles_while_closed);
         self.config = config;
         if !subtitles_changed {
             return;
@@ -230,7 +230,7 @@ impl LyricsCoordinator {
     /// Starts the `YouTube` subtitle lookup once for the video on screen, while the Media page is open or the folded
     /// pill shows lyrics (C# `FetchSubtitlesForTrack`, gated by `CanFetchSyncedText`).
     fn request_subtitles(&mut self) {
-        if !self.config.subtitles || (!self.visible && !self.config.pill) {
+        if !self.config.subtitles || (!self.visible && !self.config.subtitles_while_closed) {
             return;
         }
         if self.screen_video == self.subtitle_video {
