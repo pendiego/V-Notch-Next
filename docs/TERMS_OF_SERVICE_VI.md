@@ -1,6 +1,6 @@
 # V-Notch Next - Điều khoản sử dụng
 
-**Ngày hiệu lực:** 26 tháng 12 năm 2026
+**Ngày hiệu lực:** 27 tháng 12 năm 2026
 **Người duy trì:** pendiego
 **Dự án:** https://github.com/pendiego/V-Notch-Next
 **Phạm vi:** các bản V-Notch Next chính thức cho Windows và tài liệu của dự án trong kho mã đó, theo mã nguồn tại ngày hiệu lực (phiên bản 0.5.0 và các thay đổi sau đó). Các giấy phép mã nguồn mở nêu dưới đây luôn được ưu tiên hơn văn bản này.
@@ -41,6 +41,8 @@ Biểu ngữ thông báo có thể hiển thị tên ứng dụng gửi, biểu 
 
 Để nhận biết thông báo mới mà không phải đọc danh sách thông báo mỗi giây, ứng dụng chỉ đọc kích thước và thời điểm ghi cuối của tệp nhật ký ghi trước (WAL) thuộc cơ sở dữ liệu thông báo Windows (`wpndatabase.db-wal`), không bao giờ đọc nội dung tệp. Hai giá trị này chỉ được giữ trong bộ nhớ; việc này không thêm điểm cuối bên ngoài mới và không thêm quyền mới. Áp dụng cho mã nguồn sau phiên bản 0.5.0.
 
+Khi notch thu gọn, ứng dụng còn có thể đọc nguồn lịch của bạn để báo sự kiện sắp tới, chuyển notch sang màn hình của cửa sổ đang được chọn, hiện thay đổi Caps Lock và bố cục bàn phím, đếm thời gian sử dụng từ lần nhập bàn phím hoặc chuột gần nhất cho lời nhắc nghỉ và uống nước, và hỏi GitHub về các kiểm tra của bạn qua GitHub CLI bạn đã đăng nhập. Máy nhắc chữ lưu kịch bản bạn dán dạng văn bản thuần trên thiết bị, có thể dùng micrô để theo giọng nói (không lưu âm thanh và văn bản nhận dạng), và yêu cầu Windows không đưa cửa sổ của nó vào ảnh chụp màn hình, điều này không được bảo đảm.
+
 ## 4. Dịch vụ bên ngoài và nội dung
 
 Một số tính năng kết nối trực tiếp từ thiết bị của bạn tới các dịch vụ do bên khác vận hành. Chính sách quyền riêng tư liệt kê địa chỉ chính xác, dữ liệu được gửi và cài đặt mặc định. Tính khả dụng, quyền và quy tắc của các dịch vụ đó có thể thay đổi mà không báo trước, và dự án không kiểm soát chúng. Các dịch vụ mà mã nguồn hiện tại sử dụng là:
@@ -55,6 +57,7 @@ Một số tính năng kết nối trực tiếp từ thiết bị của bạn t
 - Hugging Face, để tải mô hình Whisper giọng nói mà bạn chọn.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) hoặc GitHub, để tải bộ máy nhập liệu bằng giọng nói cục bộ khi bạn xác nhận cài đặt trong Cài đặt.
 - Các nguồn lịch iCal tại địa chỉ bạn nhập.
+- GitHub, qua GitHub CLI (`gh`), khi Kiểm tra GitHub đang bật.
 
 **Lời bài hát và Canvas của Spotify.** Lời bài hát Spotify tắt theo mặc định với bản cài mới, và tệp cài đặt từ bản cài cũ giữ nguyên giá trị đã có. Spotify Canvas cũng tắt theo mặc định và yêu cầu xác nhận thông báo đồng ý tham gia. Khi bật và Spotify đang phát, ứng dụng lấy một token truy cập ẩn danh của Spotify Web Player mà không cần tài khoản Spotify. Ứng dụng làm vậy bằng cách gọi các điểm cuối web của open.spotify.com, đọc các tập lệnh của trình phát web và tạo mật khẩu dùng một lần theo thời gian từ một bí mật được nhúng trong ứng dụng. Sau đó ứng dụng tìm trong danh mục tại api-partner.spotify.com bằng token đó và chuỗi nhận dạng (user-agent) của trình duyệt (và đối với Canvas, có thể truy vấn Musixmatch và các điểm cuối Spotify Canvas để lấy video lặp). Đây không phải API chính thức hay có tài liệu của Spotify, và Spotify chưa cho phép. Điều khoản đã công bố của Spotify hạn chế truy cập tự động, thu thập dữ liệu và việc vượt qua biện pháp kỹ thuật, và có thể thay đổi bất cứ lúc nào. Giấy phép phần mềm, sự đồng ý của bạn và thông báo này không thay thế sự cho phép của Spotify. Chỉ bật các tính năng này nếu bạn chấp nhận việc sử dụng đó và rủi ro Spotify chặn, hạn chế hoặc có biện pháp đối với việc sử dụng. Các nhà cung cấp lời bài hát khác cũng được truy vấn mà không có thỏa thuận với họ, kèm tên bài hát, nghệ sĩ và, với một số nơi, album và thời lượng.
 
@@ -122,4 +125,4 @@ Nếu một quy định không thể thi hành, chỉ phần đó bị bỏ qua 
 
 Kho chính thức: https://github.com/pendiego/V-Notch-Next
 Liên hệ chung: https://github.com/pendiego/V-Notch-Next/issues (công khai; đừng chia sẻ bí mật).
-Có hiệu lực từ ngày 26 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.
+Có hiệu lực từ ngày 27 tháng 12 năm 2026. Các phiên bản trước nằm trong lịch sử của kho mã. Đây là một ấn phẩm của dự án, không phải tuyên bố rằng luật sư đã phê duyệt hay rằng hành vi của tệp nhị phân đã được kiểm toán.

@@ -1,6 +1,6 @@
 # V-Notch Next - Termos de Uso
 
-**Data de vigência:** 26 de dezembro de 2026
+**Data de vigência:** 27 de dezembro de 2026
 **Mantenedor:** pendiego
 **Projeto:** https://github.com/pendiego/V-Notch-Next
 **Aplica-se a:** versões oficiais do V-Notch Next para Windows e aos materiais do projeto nesse repositório, conforme o código-fonte na data de vigência (versão 0.5.0 e alterações posteriores). As licenças de código aberto citadas abaixo sempre prevalecem sobre este documento.
@@ -41,6 +41,8 @@ Os banners de notificação podem mostrar o aplicativo de origem, o ícone ou as
 
 Para perceber notificações novas sem ler a lista de notificações a cada segundo, o aplicativo lê apenas o tamanho e a data da última gravação do log de escrita antecipada (WAL) do banco de notificações do Windows (`wpndatabase.db-wal`), nunca o conteúdo. Os dois valores ficam somente na memória; isso não acrescenta endpoint externo nem permissão. Vale para o código-fonte posterior à versão 0.5.0.
 
+Com o notch recolhido, o aplicativo também pode ler seus feeds de calendário para anunciar o próximo compromisso, mover o notch para o monitor da janela em foco, mostrar mudanças de Caps Lock e de layout do teclado, contar o tempo de uso a partir da última entrada de teclado ou mouse para os lembretes de pausa e água, e consultar o GitHub sobre suas verificações pelo GitHub CLI no qual você fez login. O teleprompter guarda o roteiro que você cola em texto puro no seu dispositivo, pode usar o microfone para seguir sua voz (o áudio e o texto reconhecido não são salvos) e pede ao Windows para deixar sua janela fora de capturas de tela, o que não é garantido.
+
 ## 4. Serviços externos e conteúdo
 
 Alguns recursos conectam o seu dispositivo diretamente a serviços operados por terceiros. A Política de Privacidade lista os endereços exatos, os dados enviados e as configurações padrão. A disponibilidade, os direitos e as regras desses serviços podem mudar sem aviso, e o projeto não os controla. Os serviços usados pelo código-fonte atual são:
@@ -55,6 +57,7 @@ Alguns recursos conectam o seu dispositivo diretamente a serviços operados por 
 - Hugging Face, para baixar os modelos Whisper de voz que você escolher.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) ou GitHub, para baixar o motor local de digitação por voz quando você confirmar a instalação nas Configurações.
 - Feeds de calendário iCal nos endereços que você informar.
+- GitHub, pelo GitHub CLI (`gh`), quando Verificações do GitHub está ligado.
 
 **Letras e Canvas do Spotify.** As letras do Spotify vêm desativadas por padrão em novas instalações, e um arquivo de configurações de uma instalação antiga mantém o valor que já tinha. O Spotify Canvas também vem desativado por padrão e exige a confirmação de um aviso de adesão. Quando ativados e com o Spotify tocando, o aplicativo obtém um token de acesso anônimo do Spotify Web Player, sem conta do Spotify. Para isso, ele chama endpoints web de open.spotify.com, lê os scripts do web player e gera uma senha de uso único baseada em tempo a partir de um segredo embutido no aplicativo. Depois, pesquisa o catálogo em api-partner.spotify.com com esse token e uma identificação (user-agent) de navegador (e, para o Canvas, pode consultar o Musixmatch e endpoints do Spotify Canvas para obter o vídeo em loop). Esta não é uma API oficial ou documentada do Spotify, e o Spotify não a autorizou. Os termos publicados do Spotify limitam o acesso automatizado, a extração de dados e a contornação de medidas técnicas, e podem mudar a qualquer momento. A licença do software, o seu consentimento e este aviso não dão permissão do Spotify. Ative esses recursos somente se aceitar esse uso e o risco de o Spotify bloqueá-los, limitá-los ou agir contra o uso. Os demais provedores de letras também são consultados sem acordo com eles, com o título da música, o artista e, em alguns casos, o álbum e a duração.
 
@@ -122,4 +125,4 @@ Se uma disposição não puder ser aplicada, somente essa parte é afastada, na 
 
 Repositório oficial: https://github.com/pendiego/V-Notch-Next
 Contato geral: https://github.com/pendiego/V-Notch-Next/issues (público; não compartilhe segredos).
-Em vigor desde 26 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.
+Em vigor desde 27 de dezembro de 2026. Versões anteriores estão no histórico do repositório. Esta é uma publicação do projeto, e não uma declaração de que um advogado a aprovou ou de que o comportamento de um binário foi auditado.

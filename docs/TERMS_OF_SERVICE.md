@@ -1,6 +1,6 @@
 # V-Notch Next - Terms of Use
 
-**Effective date:** December 26, 2026
+**Effective date:** December 27, 2026
 **Maintainer:** pendiego
 **Project:** https://github.com/pendiego/V-Notch-Next
 **Applies to:** the official Windows releases of V-Notch Next and the project materials in that repository, as the source tree stands on the effective date (version 0.5.0 and later changes). The open-source licenses named below always prevail over this document.
@@ -41,6 +41,8 @@ Notification banners can show the sending app, its icon or initials, the title a
 
 To notice new notifications without reading the notification list every second, the app reads only the size and last write time of the Windows notification database's write-ahead log (`wpndatabase.db-wal`), never its contents. Both values are kept in memory only; this adds no new external endpoint and no new permission. It applies to the source tree after version 0.5.0.
 
+With the notch folded, the app can also read your calendar feeds to announce the next event, move the notch to the monitor of the focused window, show Caps Lock and keyboard layout changes, count time of use from the last keyboard or mouse input for break and water reminders, and ask GitHub about your checks through the GitHub CLI you signed in to. The teleprompter keeps the script you paste in plain text on your device, can use the microphone to follow your voice (audio and recognized text are not saved), and asks Windows to leave its window out of screen captures, which is not guaranteed.
+
 ## 4. External services and content
 
 Some features connect directly from your device to services that other parties operate. The Privacy Policy lists the exact addresses, the data sent and the default settings. Their availability, rights and rules can change without notice, and the project has no control over them. The services used by the current source tree are:
@@ -55,6 +57,7 @@ Some features connect directly from your device to services that other parties o
 - Hugging Face, to download the Whisper speech models that you choose.
 - OpenVINO (`storage.openvinotoolkit.org`), NuGet (`api.nuget.org`) or GitHub, to download the local voice-typing engine when you confirm installation in Settings.
 - iCal calendar feeds at the addresses that you enter.
+- GitHub, through the GitHub CLI (`gh`), when GitHub checks is on.
 
 **Spotify lyrics and Canvas.** Spotify lyrics are off by default for new installs, and a settings file from an older install keeps the value it already has. Spotify Canvas is off by default and requires confirming an opt-in notice. When enabled and Spotify is playing, the app gets an anonymous Spotify Web Player access token without a Spotify account. It does this by calling the web endpoints of open.spotify.com, by reading the web player scripts, and by generating a time-based one-time password from a secret that is embedded in the app. It then searches the catalogue at api-partner.spotify.com with that token and a browser user-agent string (and, for Canvas, may query Musixmatch and Spotify Canvas endpoints to retrieve the looping video). This is not an official or documented Spotify API, and Spotify has not authorized it. Spotify's published terms limit automated access, scraping and the circumvention of technical measures, and they can change at any time. The software license, your consent and this notice do not give you permission from Spotify. Turn these features on only if you accept that use and the risk that Spotify blocks or limits it, or acts against the use. The other lyrics providers are also queried without any agreement with them, with the song title, the artist and, for some, the album and duration.
 
@@ -122,4 +125,4 @@ If a provision cannot be enforced, only that part is set aside as far as the law
 
 Official repository: https://github.com/pendiego/V-Notch-Next
 General contact: https://github.com/pendiego/V-Notch-Next/issues (public; do not share secrets).
-Effective December 26, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.
+Effective December 27, 2026. Earlier versions are in the repository history. This is a project publication, not a statement that a lawyer has approved it or that the behavior of a binary was audited.

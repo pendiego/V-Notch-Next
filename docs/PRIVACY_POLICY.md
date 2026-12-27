@@ -1,6 +1,6 @@
 # Privacy Policy - V-Notch Next
 
-**Effective date:** December 26, 2026
+**Effective date:** December 27, 2026
 
 **Scope:** the current source tree of V-Notch Next (version 0.2.3 plus later changes in the repository). Feature availability depends on the build you installed.
 
@@ -46,10 +46,11 @@ V-Notch Next uses its own HTTP client (Windows SChannel TLS, honoring the system
 | `lrclib.net` | Synced lyrics | Title, artist, album, duration | Online lyrics **on** | same |
 | `api.lrcmux.dev` | Synced lyrics | Title, artist, duration | Online lyrics **on** | same |
 | `open.spotify.com`, `open.spotifycdn.com`, `api-partner.spotify.com` | Anonymous Spotify track-ID lookup used by the AMLL lyrics provider (section 5) | One-time-password code and timestamps to obtain an anonymous token; then title and artist as a search query | Spotify lyrics **off** for new installations | Spotify lyrics, Online lyrics, local-only mode |
-| `www.youtube.com` (`/youtubei/v1/player`, `/api/timedtext`) | YouTube subtitles overlay | The YouTube video ID and client context; later the caption track URL YouTube returns | **On**, only while the Media page is open and a YouTube video is detected | Subtitles, YouTube subtitles, Browser URL inspection, local-only mode |
+| `www.youtube.com` (`/youtubei/v1/player`, `/api/timedtext`) | YouTube subtitles overlay | The YouTube video ID and client context; later the caption track URL YouTube returns | **On**, only while the Media page is open and a YouTube video is detected. With **Lyrics on the folded pill** on (default off), also while the Media page is closed | Subtitles, YouTube subtitles, Browser URL inspection, local-only mode |
 | `open.spotify.com`, `api-partner.spotify.com`, `apic-desktop.musixmatch.com`, `spclient.wg.spotify.com`, `canvaz.scdn.co` | Spotify Canvas: the short looping video shown behind the lyrics (section 5) | Anonymous token request as for Spotify lyrics; title, artist and duration to find the Spotify track (Musixmatch is asked when the Spotify search finds nothing); the Spotify track URI to ask for its Canvas; then a plain download of the video file | **Off**; turning it on shows a notice you must accept. Only while the Media page is open, Spotify plays and Spotify lyrics are on | Spotify Canvas (Settings → Media), Spotify lyrics, Online lyrics, local-only mode |
 | `i.ytimg.com`, `www.youtube.com/results`, the active browser tab's site `/favicon.ico`, the page that is playing and the cover image it names | Cover art for browser/YouTube tracks: the YouTube thumbnail takes priority when the video ID is known; otherwise a site favicon replaces the browser icon (or missing cover); on other sites, the cover the page publishes (on Twitch and Kick, the channel picture) | The video ID; if unknown, the track title (and artist) as a YouTube search query; the site host; the page address without query string or fragment, and no cookies | **On** | `enable_online_artwork_lookup` (no Settings row; edit `settings.json`), local-only mode |
-| Hosts you enter (`https://`, `webcal://`, `http://`) | Calendar tab: iCal feeds | `GET` with `If-None-Match` / `If-Modified-Since`; the feed URL itself | No feeds configured | Calendar sources. **Not blocked by local-only mode.** |
+| Hosts you enter (`https://`, `webcal://`, `http://`) | Calendar tab: iCal feeds and, while **Next event on the folded pill** is on (default on), with the notch closed | `GET` with `If-None-Match` / `If-Modified-Since`; the feed URL itself | No feeds configured | Calendar sources. **Not blocked by local-only mode.** |
+| `api.github.com`, through the GitHub CLI (`gh`) you installed and signed in to | **GitHub checks** on the folded pill (section 3.18) | A GraphQL query for your open pull requests and your most recently pushed repositories, sent by `gh` with its own login; V-Notch Next does not read your token | **Off** | Settings → GitHub checks; local-only mode |
 | `storage.openvinotoolkit.org` (Intel NPU PCs), `api.nuget.org` (`Whisper.net.Runtime.Vulkan`, Vulkan GPU PCs) or `github.com` (whisper.cpp, other PCs), plus `huggingface.co` | Voice typing: one-time speech engine and Whisper model download (section 3.7) | `GET` requests; no audio or text from you | Nothing downloaded | You press Install; local-only mode |
 | LAN: multicast `224.0.0.167:53317`, every address of your local /24 on port 53317, phone IP and port | LocalSend (send to and receive from phones and PCs; this PC also accepts inbound TCP connections on port 53317) | See section 7 | On | `clipboard_localsend`; receiving: `localsend_receive`. **Not blocked by local-only mode.** |
 | `127.0.0.1` only | Coding-agent hooks server; OBS WebSocket client | See sections 6 and 8 | Off | `agents_status` / `agents_ask`; `pill_status_obs` or the OBS tab. **Not blocked by local-only mode.** |
@@ -113,6 +114,17 @@ When the Agents page is shown or **agents status** is on, V-Notch Next counts pr
 ### 3.17 System identity
 The computer name is used as your device name in LocalSend (section 7). Environment variables such as `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `CLAUDE_CONFIG_DIR` are read to locate files and programs. Your Windows user's SID is used to name the single-instance lock. Notes and reminders you type are kept locally (section 4).
 
+### 3.18 Folded-pill notices, teleprompter and reminders
+Each item here works on this PC and, unless said otherwise, keeps nothing on disk and sends nothing.
+
+- **Next calendar event** (default on, only with a calendar source configured): the calendar feeds are refreshed with the notch closed, and the pill shows the title (or "Busy" with titles hidden), the time left and the call link. The link opens only when you press Join.
+- **GitHub checks** (default off): while on, V-Notch Next runs `gh api graphql` about once a minute (every 20 seconds while a check runs, less often after an error) and reads the number, title and check status of your open pull requests and the default-branch check status of your most recently pushed repositories. Held in memory; nothing from GitHub is written to disk.
+- **Teleprompter**: the script is the clipboard text you paste with the button, stored in plain text on this PC (section 4). **Voice** following (default off) uses the default microphone while the teleprompter is playing with it on; the audio is transcribed on this PC by the voice-typing engine (section 3.6), and neither the audio nor the recognized text is saved, typed, copied, logged or sent.
+- **Screen-capture exclusion**: while the teleprompter is shown, the notch window asks Windows to leave it out of screen captures and screen sharing. This is best effort, not a guarantee: a camera or some capture tools can still record it.
+- **Follow the focused monitor** (default off): twice a second the app reads which window is focused, its window class and the display it is on, to move the notch there.
+- **Caps Lock and keyboard layout** (default off): four times a second the app reads whether Caps Lock is on and the layout of the focused window. It does not read what you type.
+- **Break and water reminders** (default off): the app reads how long ago the last keyboard or mouse input happened, to count minutes of use. The count is in memory and starts over when the app restarts.
+
 ---
 
 ## 4. Data stored on your device
@@ -125,6 +137,7 @@ Settings are in `%APPDATA%\V-Notch`; everything else is in `%LOCALAPPDATA%\V-Not
 | Clipboard history (`clipboard\`) | Entries, attachments, images, labels, source program name and path | Encrypted with AES-256-GCM; keys are protected with DPAPI. Defaults: up to 500 entries, 2 GiB, 30 days (adjustable: 10–10000 entries, 64–16384 MB, 1–3650 days); pruned hourly. An optional personal vault uses a 6-digit passcode (PBKDF2-HMAC-SHA256, 600,000 iterations), with rate limiting. Delete entries or the folder at any time. |
 | Calendar cache (`calendar\`) | A **plain-text, unencrypted copy** of every iCal feed (event titles, locations, attendees) and its ETag/Last-Modified. File names are a hash of the feed URL; the URL itself is not written. | Kept until you clear caches or delete the folder. |
 | Notes and reminders | `notes.json`, `reminders.json` | **Plain JSON, not encrypted.** |
+| Teleprompter script (`prompter.json`) | The text you pasted into the Teleprompter tab (up to 20,000 characters) | **Plain JSON, not encrypted.** Kept until you paste another script or delete the file. |
 | Runtime log `vnotch-rs.log` (+ `.old`) | Timestamped events and errors: for example host names of calendar feeds (not full URLs), track title and artist of lyrics lookups, file names of failed LocalSend opens | Always on at Info level (no off switch). Rotates when a new session starts and at 5 MiB. Every line passes a scrubber that masks common key, token, bearer, JWT and password patterns. Never uploaded. "Clear log" in Settings deletes it. |
 | Weather cache | City, forecast, and the IP-derived location (latitude, longitude, city) with timestamps | Forecast hidden after 6 h; IP location re-resolved after 2 h. |
 | Update cache | Release feed cache | – |

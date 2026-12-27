@@ -22,6 +22,7 @@ mod wireless_feed;
 #[cfg(windows)]
 mod wireless;
 mod bluetooth_feed;
+mod breaks;
 mod calendar;
 mod calendar_feed;
 mod capture;

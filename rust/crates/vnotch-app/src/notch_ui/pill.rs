@@ -524,7 +524,8 @@ impl PillModel {
         let _ = self;
         match debug_samples::pill_sample() {
             Some(PillContent::Key) => Some(debug_samples::pill_key()),
-            _ => None,
+            Some(_) => None,
+            None => crate::key_notice::current(),
         }
     }
 

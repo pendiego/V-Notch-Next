@@ -73,6 +73,8 @@ const BEHIND_POLL: Duration = Duration::from_millis(50);
 const OFFER_POLL: Duration = Duration::from_millis(500);
 /// Poll period of the focused window's monitor, while the notch follows it.
 const FOLLOW_POLL: Duration = Duration::from_millis(500);
+/// Poll period of Caps Lock and the keyboard layout.
+const KEY_POLL: Duration = Duration::from_millis(250);
 
 /// Whether the notch opens for a LocalSend ask now.
 enum OfferGate {
@@ -228,6 +230,8 @@ struct Host {
     follow_timer: Timer,
     capture: Cell<ScreenCaptureActivityGate>,
     hover_timer: Timer,
+    /// Polls Caps Lock and the keyboard layout for the pill's notices.
+    key_timer: Timer,
     fullscreen_timer: Timer,
     idle_timer: Timer,
     stats: Option<RefCell<Stats>>,
@@ -390,6 +394,7 @@ pub(crate) fn open(measure: Measure) -> Result<(), String> {
         follow_timer: Timer::default(),
         capture: Cell::default(),
         hover_timer: Timer::default(),
+        key_timer: Timer::default(),
         fullscreen_timer: Timer::default(),
         idle_timer: Timer::default(),
         stats: (measure != Measure::Off).then(|| {
@@ -526,6 +531,7 @@ impl Host {
             self.tray.remove(hwnd);
         }
         self.hover_timer.stop();
+        self.key_timer.stop();
         self.fullscreen_timer.stop();
         self.idle_timer.stop();
         self.offer_timer.stop();
@@ -766,6 +772,20 @@ impl Host {
             }
         } else {
             self.hover_timer.stop();
+        }
+        if cfg.pill_key_notices {
+            if !self.key_timer.running() {
+                self.key_timer.start(TimerMode::Repeated, KEY_POLL, || {
+                    with_host(|h| {
+                        if crate::key_notice::poll() {
+                            h.pacer.request();
+                        }
+                    });
+                });
+            }
+        } else if self.key_timer.running() {
+            self.key_timer.stop();
+            crate::key_notice::reset();
         }
         if autohide::fullscreen_wanted(cfg) {
             if !self.fullscreen_timer.running() {

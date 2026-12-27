@@ -1,6 +1,6 @@
 # Chính Sách Bảo Mật - V-Notch Next
 
-**Ngày hiệu lực:** 26 tháng 12, 2026
+**Ngày hiệu lực:** 27 tháng 12, 2026
 
 **Phạm vi:** cây mã nguồn hiện tại của V-Notch Next (phiên bản 0.2.3 cùng các thay đổi về sau trong kho mã). Tính năng khả dụng phụ thuộc vào bản bạn đã cài đặt.
 
@@ -48,9 +48,10 @@ V-Notch Next dùng trình khách HTTP riêng (TLS SChannel của Windows, tuân 
 | `lrclib.net` | Lời bài hát đồng bộ | Tên bài hát, nghệ sĩ, album, thời lượng | Lời bài hát trực tuyến **bật** | như trên |
 | `api.lrcmux.dev` | Lời bài hát đồng bộ | Tên bài hát, nghệ sĩ, thời lượng | Lời bài hát trực tuyến **bật** | như trên |
 | `open.spotify.com`, `open.spotifycdn.com`, `api-partner.spotify.com` | Tra cứu ID bài hát Spotify ẩn danh do nhà cung cấp lời bài hát AMLL sử dụng (mục 5) | Mã mật khẩu dùng một lần và dấu thời gian để lấy token ẩn danh; sau đó là tên bài hát và nghệ sĩ làm truy vấn tìm kiếm | Lời bài hát Spotify **tắt** với bản cài mới | Lời bài hát Spotify, lời bài hát trực tuyến, chế độ chỉ cục bộ |
-| `www.youtube.com` (`/youtubei/v1/player`, `/api/timedtext`) | Lớp phủ phụ đề YouTube | ID video YouTube và ngữ cảnh máy khách; sau đó là URL rãnh phụ đề mà YouTube trả về | **Bật**, chỉ khi trang Media đang mở và phát hiện có video YouTube | Phụ đề, phụ đề YouTube, kiểm tra URL trình duyệt, chế độ chỉ cục bộ |
+| `www.youtube.com` (`/youtubei/v1/player`, `/api/timedtext`) | Lớp phủ phụ đề YouTube | ID video YouTube và ngữ cảnh máy khách; sau đó là URL rãnh phụ đề mà YouTube trả về | **Bật**, chỉ khi trang Media đang mở và phát hiện có video YouTube. Khi **Lời bài hát trên pill thu gọn** bật (mặc định tắt), cả khi trang Media đóng | Phụ đề, phụ đề YouTube, kiểm tra URL trình duyệt, chế độ chỉ cục bộ |
 | `i.ytimg.com`, `www.youtube.com/results`, `/favicon.ico` của trang đang hoạt động trong trình duyệt, trang đang phát và ảnh bìa mà trang đó chỉ định | Ảnh bìa cho bài hát từ trình duyệt/YouTube: ảnh thu nhỏ YouTube được ưu tiên khi biết ID video; nếu không, favicon của trang thay thế biểu tượng trình duyệt (hoặc ảnh bìa bị thiếu); trên các trang khác, ảnh bìa do trang công bố (trên Twitch và Kick là ảnh kênh) | ID video; nếu không biết, dùng tên bài hát (và nghệ sĩ) làm truy vấn tìm kiếm YouTube; tên máy chủ của trang; địa chỉ trang không có query string hay fragment, và không có cookie | **Bật** | `enable_online_artwork_lookup` (không có dòng trong Settings; chỉnh sửa `settings.json`), chế độ chỉ cục bộ |
-| Máy chủ bạn nhập (`https://`, `webcal://`, `http://`) | Tab Calendar: nguồn cấp iCal | `GET` với `If-None-Match` / `If-Modified-Since`; chính URL của nguồn cấp | Chưa cấu hình nguồn cấp nào | Nguồn lịch. **Không bị chế độ chỉ cục bộ chặn.** |
+| Máy chủ bạn nhập (`https://`, `webcal://`, `http://`) | Tab Calendar: nguồn cấp iCal và, khi **Sự kiện tiếp theo trên pill thu gọn** đang bật (mặc định bật), cả khi notch đóng | `GET` với `If-None-Match` / `If-Modified-Since`; chính URL của nguồn cấp | Chưa cấu hình nguồn cấp nào | Nguồn lịch. **Không bị chế độ chỉ cục bộ chặn.** |
+| `api.github.com`, qua GitHub CLI (`gh`) bạn đã cài và đăng nhập | **Kiểm tra GitHub** trên pill thu gọn (mục 3.18) | Một truy vấn GraphQL về các pull request đang mở và các kho được đẩy gần nhất, do `gh` gửi bằng phiên đăng nhập của nó; V-Notch Next không đọc token của bạn | **Tắt** | Cài đặt → Kiểm tra GitHub; chế độ chỉ cục bộ |
 | LAN: multicast `224.0.0.167:53317`, mọi địa chỉ trong mạng /24 cục bộ của bạn trên cổng 53317, IP và cổng của điện thoại | LocalSend (gửi tới và nhận từ điện thoại và PC; PC này cũng chấp nhận kết nối TCP đến trên cổng 53317) | Xem mục 7 | Bật | `clipboard_localsend`; nhận: `localsend_receive`. **Không bị chế độ chỉ cục bộ chặn.** |
 | Chỉ `127.0.0.1` | Máy chủ hook cho coding agent; máy khách OBS WebSocket | Xem mục 6 và 8 | Tắt | `agents_status` / `agents_ask`; `pill_status_obs` hoặc thẻ OBS. **Không bị chế độ chỉ cục bộ chặn.** |
 | Trình duyệt mặc định của bạn | Liên kết bạn bấm (trang mô hình Hugging Face, trang mức sử dụng của nhà cung cấp, trang dự án, tìm kiếm web Spotlight) | Trình duyệt, không phải V-Notch Next, liên hệ với trang web. Với tìm kiếm web Spotlight, truy vấn bạn gõ được đặt trong URL tìm kiếm (mặc định `https://www.google.com/search?q=%s`). | Chỉ khi bấm | Chế độ chỉ cục bộ chặn V-Notch Next mở URL |
@@ -111,6 +112,17 @@ Khi trang Agents đang hiển thị hoặc **agents status** bật, V-Notch Next
 ### 3.17 Danh tính hệ thống
 Tên máy tính được dùng làm tên thiết bị của bạn trong LocalSend (mục 7). Các biến môi trường như `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `PATH`, `CLAUDE_CONFIG_DIR` được đọc để xác định vị trí tệp và chương trình. SID của người dùng Windows được dùng để đặt tên khóa phiên bản đơn. Ghi chú và lời nhắc bạn gõ được giữ cục bộ (mục 4).
 
+### 3.18 Thông báo trên pill thu gọn, máy nhắc chữ và lời nhắc
+Mỗi mục dưới đây chạy trên máy này và, trừ khi nói khác, không lưu gì xuống đĩa và không gửi gì đi.
+
+- **Sự kiện lịch sắp tới** (mặc định bật, chỉ khi đã cấu hình nguồn lịch): nguồn lịch được làm mới khi notch đang đóng, và pill hiện tiêu đề (hoặc "Bận" khi ẩn tiêu đề), thời gian còn lại và liên kết cuộc gọi. Liên kết chỉ mở khi bạn bấm nút tham gia.
+- **Kiểm tra GitHub** (mặc định tắt): khi bật, V-Notch Next chạy `gh api graphql` khoảng mỗi phút một lần (mỗi 20 giây khi có kiểm tra đang chạy, thưa hơn sau lỗi) và đọc số, tiêu đề, trạng thái kiểm tra của các pull request đang mở cùng trạng thái kiểm tra nhánh mặc định của các kho bạn đẩy gần nhất. Chỉ giữ trong bộ nhớ; không ghi dữ liệu GitHub xuống đĩa.
+- **Máy nhắc chữ**: kịch bản là văn bản clipboard bạn dán bằng nút, lưu dạng văn bản thuần trên máy này (mục 4). **Theo giọng nói** (mặc định tắt) dùng micrô mặc định khi máy nhắc chữ đang chạy và tùy chọn này bật; âm thanh được chép lời trên máy này bằng công cụ gõ bằng giọng nói (mục 3.6), và cả âm thanh lẫn văn bản nhận dạng đều không được lưu, gõ, sao chép, ghi log hay gửi đi.
+- **Loại khỏi ảnh chụp màn hình**: khi máy nhắc chữ đang hiện, cửa sổ notch yêu cầu Windows không đưa nó vào ảnh chụp và chia sẻ màn hình. Đây là nỗ lực, không phải bảo đảm: máy ảnh hoặc một số công cụ chụp vẫn có thể ghi lại.
+- **Theo màn hình đang được chọn** (mặc định tắt): hai lần mỗi giây, ứng dụng đọc cửa sổ đang được chọn, lớp cửa sổ và màn hình chứa nó, để chuyển notch đến đó.
+- **Caps Lock và bố cục bàn phím** (mặc định tắt): bốn lần mỗi giây, ứng dụng đọc Caps Lock có bật không và bố cục của cửa sổ đang được chọn. Ứng dụng không đọc những gì bạn gõ.
+- **Lời nhắc nghỉ và uống nước** (mặc định tắt): ứng dụng đọc lần nhập bàn phím hoặc chuột gần nhất cách đây bao lâu, để đếm số phút sử dụng. Số đếm nằm trong bộ nhớ và bắt đầu lại khi ứng dụng khởi động lại.
+
 ---
 
 ## 4. Dữ liệu lưu trên thiết bị của bạn
@@ -123,6 +135,7 @@ Cài đặt nằm trong `%APPDATA%\V-Notch`; mọi thứ khác nằm trong `%LOC
 | Lịch sử clipboard (`clipboard\`) | Các mục, tệp đính kèm, hình ảnh, nhãn, tên và đường dẫn chương trình nguồn | Mã hóa bằng AES-256-GCM; khóa được bảo vệ bằng DPAPI. Mặc định: tối đa 500 mục, 2 GiB, 30 ngày (điều chỉnh được: 10–10000 mục, 64–16384 MB, 1–3650 ngày); dọn mỗi giờ. Kho cá nhân tùy chọn dùng mật mã 6 chữ số (PBKDF2-HMAC-SHA256, 600.000 vòng lặp), có giới hạn tốc độ thử. Bạn có thể xóa các mục hoặc thư mục bất cứ lúc nào. |
 | Bộ nhớ đệm lịch (`calendar\`) | Một **bản sao văn bản thuần, không mã hóa** của mọi nguồn cấp iCal (tiêu đề sự kiện, địa điểm, người tham dự) và ETag/Last-Modified của nó. Tên tệp là hàm băm của URL nguồn cấp; bản thân URL không được ghi. | Giữ cho đến khi bạn xóa bộ nhớ đệm hoặc xóa thư mục. |
 | Ghi chú và lời nhắc | `notes.json`, `reminders.json` | **JSON thuần, không mã hóa.** |
+| Kịch bản máy nhắc chữ (`prompter.json`) | Văn bản bạn dán vào thẻ Teleprompter (tối đa 20.000 ký tự) | **JSON thuần, không mã hóa.** Giữ đến khi bạn dán kịch bản khác hoặc xóa tệp. |
 | Nhật ký chạy `vnotch-rs.log` (+ `.old`) | Sự kiện và lỗi có dấu thời gian: ví dụ tên máy chủ của nguồn cấp lịch (không phải URL đầy đủ), tên bài hát và nghệ sĩ của các lần tra cứu lời bài hát, tên tệp của các lần mở LocalSend thất bại | Luôn bật ở mức Info (không có công tắc tắt). Xoay vòng khi bắt đầu phiên mới và ở mức 5 MiB. Mỗi dòng đi qua bộ lọc che các mẫu khóa, token, bearer, JWT và mật khẩu thông dụng. Không bao giờ được tải lên. "Clear log" trong Settings sẽ xóa nó. |
 | Bộ nhớ đệm thời tiết | Thành phố, dự báo và vị trí suy ra từ IP (vĩ độ, kinh độ, thành phố) kèm dấu thời gian | Dự báo bị ẩn sau 6 giờ; vị trí IP được phân giải lại sau 2 giờ. |
 | Bộ nhớ đệm cập nhật | Bộ nhớ đệm nguồn cấp bản phát hành | – |
