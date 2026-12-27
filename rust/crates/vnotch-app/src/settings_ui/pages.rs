@@ -118,6 +118,12 @@ fn obs_used(s: &NotchSettings) -> bool {
 fn spotlight(s: &NotchSettings) -> bool {
     s.spotlight_enabled
 }
+fn break_on(s: &NotchSettings) -> bool {
+    s.break_reminder
+}
+fn water_on(s: &NotchSettings) -> bool {
+    s.water_reminder
+}
 fn any_capture(s: &NotchSettings) -> bool {
     s.clipboard_capture_mode != "off"
 }
@@ -422,6 +428,8 @@ const PILL: &[Row] = &[
     Row::toggle("settings.pillMeeting", |s| &mut s.pill_meeting)
         .when(|s| s.enable_privacy_indicators)
         .why_off("settings.why.privacy"),
+    Row::toggle("settings.pillStatusCi", |s| &mut s.pill_status_ci),
+    Row::toggle("settings.pillKeyNotices", |s| &mut s.pill_key_notices),
     Row::section("settings.secPillStatus"),
     Row::toggle("settings.pillStatusSteam", |s| &mut s.pill_status_steam),
     Row::toggle("settings.pillStatusHydra", |s| &mut s.pill_status_hydra),
@@ -517,6 +525,10 @@ const BEHAVIOR: &[Row] = &[
     }),
     Row::section("settings.behavior.position"),
     devices::MONITOR,
+    Row::toggle("settings.followFocusedMonitor", |s| {
+        &mut s.follow_focused_monitor
+    })
+    .child(),
     Row::toggle("settings.allowNotchDragging", |s| {
         &mut s.allow_notch_dragging
     }),
@@ -554,6 +566,22 @@ const BEHAVIOR: &[Row] = &[
     .when(auto_dismiss)
     .child(),
     Row::toggle("settings.remindersEnabled", |s| &mut s.reminders_enabled),
+    Row::toggle("settings.breakReminder", |s| &mut s.break_reminder),
+    Row::slider(
+        "settings.breakMinutes",
+        Num::Int(|s| &mut s.break_minutes),
+        whole(10.0, 120.0, 5.0),
+    )
+    .when(break_on)
+    .child(),
+    Row::toggle("settings.waterReminder", |s| &mut s.water_reminder),
+    Row::slider(
+        "settings.waterMinutes",
+        Num::Int(|s| &mut s.water_minutes),
+        whole(15.0, 240.0, 5.0),
+    )
+    .when(water_on)
+    .child(),
 ];
 
 // ---- Screenshots --------------------------------------------------------------------------------
@@ -656,6 +684,7 @@ const CALENDAR: &[Row] = &[
     Row::toggle("settings.calendar.hideTitles", |s| {
         &mut s.calendar_hide_titles
     }),
+    Row::toggle("settings.pillNextEvent", |s| &mut s.pill_next_event),
     Row::section("settings.widget.weather"),
     Row::toggle("settings.enableWeather", |s| &mut s.enable_weather),
     Row::text(
@@ -983,6 +1012,9 @@ const MEDIA: &[Row] = &[
     .when(lyrics_online)
     .why_off("settings.why.onlineLyrics"),
     Row::custom("settings.lyrics.providers", Control::Order(LYRICS_ORDER))
+        .when(lyrics)
+        .child(),
+    Row::toggle("settings.pillLyrics", |s| &mut s.pill_lyrics)
         .when(lyrics)
         .child(),
     Row::section("settings.secSubtitles"),
