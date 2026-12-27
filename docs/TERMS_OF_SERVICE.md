@@ -19,7 +19,7 @@ V-Notch Next is derived from V-Notch by w0otdev and contributors (https://github
 
 Apache-2.0 §6 gives no general trademark license, except for reasonable and customary use to describe the origin of the work. Do not claim to be the maintainer, to be an official build or to be endorsed by the maintainer. Say clearly when a build is modified. This does not stop descriptive references or any use the law permits.
 
-V-Notch Next is not affiliated with, sponsored by or endorsed by Apple, Microsoft, Spotify, Google or YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO or any other company or project named in the app or in the project documents. Their names, logos and brand marks belong to their owners and are used only to identify a service, a tool or an interoperability feature.
+V-Notch Next is not affiliated with, sponsored by or endorsed by Apple, Microsoft, Spotify, Google or YouTube, OpenAI, Anthropic, LocalSend, Slint, GitHub, Hugging Face, Intel, OpenVINO, the OBS Project or any other company or project named in the app or in the project documents. Their names, logos and brand marks belong to their owners and are used only to identify a service, a tool or an interoperability feature.
 
 The project does not claim ownership of software, trademarks, album art, lyrics, videos, subtitles, icons, fonts or model weights that belong to others. Third-party components keep their own licenses; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). The Slint user-interface toolkit is used under the Slint Royalty-free Desktop, Mobile, and Web Applications License 2.0, and the project README carries the "Made with Slint" badge that this license asks for.
 
