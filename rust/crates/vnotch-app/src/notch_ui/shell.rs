@@ -561,6 +561,22 @@ impl Shell {
         self.pill.meeting_shown() && crate::widgets::meeting_glance::click_mute(x, y, size)
     }
 
+    /// A press on the folded pill's Join button: opens the call's link and stops announcing the event.
+    pub(crate) fn click_event(&self, (x, _): (f32, f32)) -> bool {
+        let Some(event) = self.pill.event_shown() else {
+            return false;
+        };
+        let Some(url) = event.join_url.as_deref() else {
+            return false;
+        };
+        if !crate::widgets::event_glance::join_hit(x) {
+            return false;
+        }
+        crate::settings_ui::open_url(url);
+        crate::calendar_feed::dismiss_upcoming(&event);
+        true
+    }
+
     /// Whether a press on the compact artwork keeps the notch folded: gesture controls on and media playing.
     pub(crate) fn artwork_keeps_folded(
         &self,

@@ -1,7 +1,7 @@
 //! Calendar events read from iCal feeds (`https`/`webcal` links and local `.ics` files).
 //!
 //! A worker thread reads the sources named in the settings while the Calendar page is shown (or a browser call needs
-//! the meeting glance), parses them with [`vnotch_core::calendar::occurrences`] and publishes the merged events and
+//! the meeting glance, or the folded pill announces the next event), parses them with [`vnotch_core::calendar::occurrences`] and publishes the merged events and
 //! their join windows. A feed link is a secret address, so it is never logged or written down: logs name the host or
 //! the source's index, and the cache files are keyed by a hash.
 
@@ -19,7 +19,7 @@ use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
-use vnotch_core::calendar::{Occurrence, occurrences};
+use vnotch_core::calendar::{EntryKind, Occurrence, occurrences};
 use vnotch_core::settings::model::NotchSettings;
 
 use crate::log;
@@ -183,16 +183,23 @@ impl CalendarFeed {
 static SHARED: OnceLock<CalendarFeed> = OnceLock::new();
 static PAGE_SHOWN: AtomicBool = AtomicBool::new(false);
 static CALL_ACTIVE: AtomicBool = AtomicBool::new(false);
+static PILL_WANTED: AtomicBool = AtomicBool::new(false);
+/// Events whose Join button was pressed, by `UID` and start: the pill stops announcing them.
+static DISMISSED: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
 
-/// The process-wide feed. Paused until the Calendar page is shown or a browser call needs it.
+fn wanted_now() -> bool {
+    PAGE_SHOWN.load(Ordering::Relaxed)
+        || CALL_ACTIVE.load(Ordering::Relaxed)
+        || PILL_WANTED.load(Ordering::Relaxed)
+}
+
+/// The process-wide feed. Paused until the Calendar page is shown, a browser call or the folded pill needs it.
 #[must_use]
 pub fn shared() -> CalendarFeed {
     SHARED
         .get_or_init(|| {
             let feed = CalendarFeed::start(false);
-            feed.set_wanted(
-                PAGE_SHOWN.load(Ordering::Relaxed) || CALL_ACTIVE.load(Ordering::Relaxed),
-            );
+            feed.set_wanted(wanted_now());
             feed
         })
         .clone()
@@ -211,10 +218,65 @@ pub fn set_call_active(active: bool) {
     }
 }
 
+/// The folded pill announces the next event, so the feed stays fresh with the notch closed.
+pub fn set_pill_wanted(on: bool) {
+    if PILL_WANTED.swap(on, Ordering::Relaxed) != on {
+        update_shared();
+    }
+    if on {
+        // Creates the worker, and makes it read a source that was just applied.
+        shared().nudge();
+    }
+}
+
 fn update_shared() {
     if let Some(feed) = SHARED.get() {
-        feed.set_wanted(PAGE_SHOWN.load(Ordering::Relaxed) || CALL_ACTIVE.load(Ordering::Relaxed));
+        feed.set_wanted(wanted_now());
     }
+}
+
+/// The event the pill announces at `now`: from 5 minutes before it starts until 5 minutes after with a link to join,
+/// one minute without, never past its end.
+fn soonest<'a>(events: &'a [Event], now: i64, dismissed: &[(String, i64)]) -> Option<&'a Event> {
+    events
+        .iter()
+        .filter(|event| {
+            let occ = &event.occ;
+            let start = occ.start.as_second();
+            let linger = if occ.join_url.is_some() { 300 } else { 60 };
+            occ.kind == EntryKind::Event
+                && !occ.all_day
+                && now >= start - 300
+                && now < (start + linger).min(occ.end.as_second())
+                && !dismissed.iter().any(|(uid, at)| *at == start && *uid == occ.uid)
+        })
+        .min_by_key(|event| event.occ.start)
+}
+
+/// The event to announce at `now`, if the feed runs and has one; `hide_titles` shows it as "Busy".
+#[must_use]
+pub fn upcoming(now: i64, hide_titles: bool) -> Option<Upcoming> {
+    let feed = SHARED.get()?;
+    let snapshot = feed.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+    let dismissed = DISMISSED.lock().unwrap_or_else(|e| e.into_inner());
+    soonest(&snapshot.events, now, &dismissed).map(|event| Upcoming {
+        uid: event.occ.uid.clone(),
+        title: if hide_titles {
+            crate::i18n::tr("calendar.busy")
+        } else {
+            event.occ.title.clone()
+        },
+        starts: event.occ.start.as_second(),
+        join_url: event.occ.join_url.clone(),
+    })
+}
+
+/// Stops announcing `event`.
+pub fn dismiss_upcoming(event: &Upcoming) {
+    DISMISSED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((event.uid.clone(), event.starts));
 }
 
 fn join_windows(events: &[Event]) -> Vec<(i64, i64)> {
@@ -608,7 +670,8 @@ fn run(
         }
         let spans = windows(
             Timestamp::now(),
-            cfg.calendar_days,
+            // At least two days: the pill announces an event just after midnight; the page filters by its own days.
+            cfg.calendar_days.max(2),
             month,
             &TimeZone::system(),
         );
@@ -814,6 +877,33 @@ mod tests {
             },
         ];
         assert_eq!(join_windows(&events), [(10_000 - JOIN_LEAD_SECS, 10_000)]);
+    }
+
+    #[test]
+    fn soonest_announces_timed_events_around_their_start() {
+        const START: i64 = 10_000;
+        let event = |title: &str, join: bool| {
+            let mut occ = occ(title, START);
+            occ.end = Timestamp::from_second(START + 3600).unwrap();
+            occ.join_url = join.then(|| "https://meet.example/abc".to_owned());
+            Event { occ, source: 0 }
+        };
+        let at = |events: &[Event], now| soonest(events, now, &[]).is_some();
+
+        let linked = [event("call", true)];
+        assert!(!at(&linked, START - 301));
+        assert!(at(&linked, START - 300));
+        assert!(at(&linked, START + 299));
+        assert!(!at(&linked, START + 300));
+        assert!(!at(&[event("plain", false)], START + 60));
+
+        let mut all_day = event("all day", false);
+        all_day.occ.all_day = true;
+        let mut task = event("task", false);
+        task.occ.kind = EntryKind::Task;
+        assert!(!at(&[all_day, task], START));
+
+        assert!(soonest(&linked, START, &[("call".to_owned(), START)]).is_none());
     }
 
     #[test]

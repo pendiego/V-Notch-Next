@@ -310,6 +310,16 @@ fn takeover_choice(
     download.map(Takeover::Download)
 }
 
+/// Keeps the calendar feed fresh for the pill. Only an applied source counts: a link being typed is not fetched.
+fn want_events(cfg: &NotchSettings) {
+    let has_source = || {
+        crate::settings_ui::live::baseline()
+            .calendar_sources
+            .is_some_and(|s| !s.trim().is_empty())
+    };
+    crate::calendar_feed::set_pill_wanted(cfg.pill_next_event && has_source());
+}
+
 fn card_area_for_privacy_dot(area: RectF, dot_dip: f32, scale: f32, compact: bool) -> RectF {
     RectF {
         right: area.right - privacy_dot_extra_dip(dot_dip, compact) * scale,
@@ -334,6 +344,7 @@ fn privacy_dot_extra_dip(dot_dip: f32, compact: bool) -> f32 {
 impl PillModel {
     /// Starts the feeds the settings ask for.
     pub(crate) fn new(cfg: &NotchSettings) -> Self {
+        want_events(cfg);
         Self {
             sensors: Sensors::new(cfg),
             readout: PillReadout::default(),
@@ -357,6 +368,7 @@ impl PillModel {
 
     /// Applies changed settings to the feeds.
     pub(crate) fn apply_settings(&self, cfg: &NotchSettings) {
+        want_events(cfg);
         self.status.sync(cfg);
         self.sensors.apply_settings(cfg);
         self.ai
@@ -516,6 +528,21 @@ impl PillModel {
         let _ = self;
         match debug_samples::pill_sample() {
             Some(PillContent::Event) => Some(debug_samples::pill_event()),
+            Some(_) => None,
+            None => {
+                let cfg = crate::settings_ui::live::current();
+                if !cfg.pill_next_event {
+                    return None;
+                }
+                crate::calendar_feed::upcoming(local_time::now_unix_sec(), cfg.calendar_hide_titles)
+            }
+        }
+    }
+
+    /// The event the folded pill draws now, not a view over it.
+    pub(crate) fn event_shown(&self) -> Option<crate::calendar_feed::Upcoming> {
+        match self.current_takeover() {
+            Some(Takeover::Event(event)) => Some(event),
             _ => None,
         }
     }

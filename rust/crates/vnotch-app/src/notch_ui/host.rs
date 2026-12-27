@@ -1039,17 +1039,19 @@ impl Host {
             let local = ((w.0 - rect.x) as f32, (w.1 - rect.y) as f32);
             let size = (rect.w as f32, rect.h as f32);
             let gestures = live::current().enable_gesture_controls;
-            let (stopped, muted_toggled, keeps) = {
+            let (stopped, muted_toggled, joined, keeps) = {
                 let shell = self.shell.borrow();
                 let stopped = Shell::click_recording(local, size);
                 let muted_toggled = shell.click_meeting(local, size);
+                let joined = shell.click_event(local);
                 (
                     stopped,
                     muted_toggled,
+                    joined,
                     shell.artwork_keeps_folded(local, size, gestures),
                 )
             };
-            if stopped || muted_toggled {
+            if stopped || muted_toggled || joined {
                 self.pacer.request();
             } else if !keeps {
                 self.set_expanded(true);
