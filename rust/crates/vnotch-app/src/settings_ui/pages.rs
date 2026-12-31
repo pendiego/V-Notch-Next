@@ -653,13 +653,9 @@ const CAPTURE: &[Row] = &[
 const OBS: &[Row] = &[
     Row::section("nav.obs"),
     Row::toggle("settings.pillStatusObs", |s| &mut s.pill_status_obs),
-    Row::slider(
-        "settings.obsPort",
-        Num::Int(|s| &mut s.obs_websocket_port),
-        whole(1.0, 65_535.0, 1.0),
-    )
-    .when(obs_used)
-    .why_off("settings.why.obs"),
+    Row::port("settings.obsPort", |s| &mut s.obs_websocket_port)
+        .when(obs_used)
+        .why_off("settings.why.obs"),
     Row::secret("settings.obsPassword", |s| &mut s.obs_websocket_password)
         .when(obs_used)
         .why_off("settings.why.obs"),
@@ -1564,6 +1560,24 @@ mod tests {
         s.clipboard_localsend = false;
         assert!(!enabled("settings.trayLocalSend.receive", &s));
         assert!(dependents.iter().all(|l| !enabled(l, &s)));
+    }
+
+    #[test]
+    fn the_obs_port_row_keeps_the_previous_port_on_bad_input() {
+        use crate::settings_ui::edit::{Refused, set_text, text_value};
+        let port = row("settings.obsPort");
+        let mut s = NotchSettings::default();
+        for (typed, kept) in [(" 1 ", 1), ("65535", 65_535), ("4456", 4456)] {
+            assert_eq!(set_text(port, &mut s, typed), Ok(()), "{typed}");
+            assert_eq!(s.obs_websocket_port, kept);
+        }
+        for bad in ["0", "65536", "-1", "44a5", "44.5"] {
+            assert_eq!(set_text(port, &mut s, bad), Err(Refused::Port), "{bad}");
+        }
+        assert_eq!(text_value(port, &mut s), "4456");
+        assert_eq!(set_text(port, &mut s, "  "), Ok(()));
+        assert_eq!(s.obs_websocket_port, 0);
+        assert_eq!(text_value(port, &mut s), "");
     }
 
     #[test]

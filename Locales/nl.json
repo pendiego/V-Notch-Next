@@ -1324,6 +1324,7 @@
   "reminders.title": "Herinnering",
   "settings.obsPassword": "OBS WebSocket-wachtwoord",
   "settings.obsPort": "OBS WebSocket-poort",
+  "settings.obsPort.error": "Gebruik een getal van 1 tot 65535.",
   "settings.pillStatusDownloads": "Pil: downloads in de browser",
   "settings.pillStatusObs": "Pil: OBS-opname en -streaming",
   "settings.pillStatusSteam": "Pil: Steam-downloads",

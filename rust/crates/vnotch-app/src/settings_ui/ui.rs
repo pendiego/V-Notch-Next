@@ -480,7 +480,9 @@ impl Ui {
                 self.commit_draft();
             }
             (Control::Choice(..), Part::Option(i)) => self.choose(entry, i),
-            (Control::Text(..) | Control::Secret(_), Part::Main) => self.focus_field(entry),
+            (Control::Text(..) | Control::Secret(_) | Control::Port(_), Part::Main) => {
+                self.focus_field(entry);
+            }
             (Control::Secret(_), Part::Reveal) => self.toggle_reveal(entry),
             (Control::Accent, Part::Option(i)) => {
                 edit::set_accent(&mut self.draft, i);
@@ -618,22 +620,25 @@ impl Ui {
         self.research();
     }
 
-    /// Writes the focused field into the draft (every keystroke for plain text, as C# previews
-    /// `TextChanged`; shortcuts and colours only when committed).
+    /// Writes the focused field into the draft: plain text and secrets on every keystroke; shortcuts, colours, PINs
+    /// and ports only when committed.
     pub fn sync_field(&mut self, final_commit: bool) {
         let Focus::Field(entry) = self.focus else {
             return;
         };
-        let kind = match entry.row().control {
-            Control::Text(_, kind) => Some(kind),
-            _ => None,
+        let control = entry.row().control;
+        let live = match control {
+            Control::Text(_, kind) => kind.previews_live(),
+            Control::Port(_) => false,
+            _ => true,
         };
-        let live = kind.is_none_or(super::schema::TextKind::previews_live);
         if !(live || final_commit) {
             return;
         }
         let text = self.field.text().to_owned();
-        if kind == Some(super::schema::TextKind::Hotkey) && super::hotkey::is_preview(&text) {
+        if matches!(control, Control::Text(_, super::schema::TextKind::Hotkey))
+            && super::hotkey::is_preview(&text)
+        {
             return;
         }
         match edit::set_text(entry.row(), &mut self.draft, &text) {

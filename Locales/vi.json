@@ -1324,6 +1324,7 @@
   "reminders.title": "Nhắc nhở",
   "settings.obsPassword": "Mật khẩu OBS WebSocket",
   "settings.obsPort": "Cổng OBS WebSocket",
+  "settings.obsPort.error": "Nhập một số từ 1 đến 65535.",
   "settings.pillStatusDownloads": "Viên thuốc: tải xuống trên trình duyệt",
   "settings.pillStatusObs": "Viên thuốc: ghi và phát trực tiếp OBS",
   "settings.pillStatusSteam": "Viên thuốc: tải xuống Steam",

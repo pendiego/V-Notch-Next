@@ -1324,6 +1324,7 @@
   "reminders.title": "Rappel",
   "settings.obsPassword": "Mot de passe OBS WebSocket",
   "settings.obsPort": "Port OBS WebSocket",
+  "settings.obsPort.error": "Saisissez un nombre de 1 à 65535.",
   "settings.pillStatusDownloads": "Pastille : téléchargements du navigateur",
   "settings.pillStatusObs": "Pastille : enregistrement et diffusion OBS",
   "settings.pillStatusSteam": "Pastille : téléchargements Steam",

@@ -1324,6 +1324,7 @@
   "reminders.title": "Напоминание",
   "settings.obsPassword": "Пароль OBS WebSocket",
   "settings.obsPort": "Порт OBS WebSocket",
+  "settings.obsPort.error": "Введите число от 1 до 65535.",
   "settings.pillStatusDownloads": "Таблетка: загрузки в браузере",
   "settings.pillStatusObs": "Таблетка: запись и трансляция OBS",
   "settings.pillStatusSteam": "Таблетка: загрузки Steam",

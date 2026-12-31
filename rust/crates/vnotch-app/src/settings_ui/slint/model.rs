@@ -347,7 +347,7 @@ fn row_view_in(ui: &Ui, scratch: &mut NotchSettings, entry: Entry) -> RowView {
                 view.previews = previews;
             }
         }
-        Control::Text(..) | Control::Secret(_) => {
+        Control::Text(..) | Control::Secret(_) | Control::Port(_) => {
             view.text = if focused {
                 ui.field.text().to_owned()
             } else {
@@ -498,7 +498,7 @@ fn kind_of(control: Control) -> Kind {
         Control::Slider(..) => Kind::Slider,
         Control::Choice(..) => Kind::Choice,
         Control::Radio(..) => Kind::Radio,
-        Control::Text(_, TextKind::Plain | TextKind::Pin) => Kind::Text,
+        Control::Text(_, TextKind::Plain | TextKind::Pin) | Control::Port(_) => Kind::Text,
         Control::Text(_, TextKind::Hotkey) => Kind::Hotkey,
         Control::Text(_, TextKind::Color) => Kind::Color,
         Control::Secret(_) => Kind::Secret,

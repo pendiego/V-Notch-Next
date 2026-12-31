@@ -1324,6 +1324,7 @@
   "reminders.title": "提醒",
   "settings.obsPassword": "OBS WebSocket 密码",
   "settings.obsPort": "OBS WebSocket 端口",
+  "settings.obsPort.error": "请输入 1 到 65535 之间的数字。",
   "settings.pillStatusDownloads": "胶囊：浏览器下载",
   "settings.pillStatusObs": "胶囊：OBS 录制与推流",
   "settings.pillStatusSteam": "胶囊：Steam 下载",
