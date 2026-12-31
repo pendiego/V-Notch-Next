@@ -179,11 +179,15 @@ pub fn choose(row: &Row, s: &mut NotchSettings, value: &str) {
     finish(row, s);
 }
 
-/// Stored text of a text or secret row.
+/// Unmasked text of a text, secret or port row; empty for any other row.
 pub fn text_value(row: &Row, s: &mut NotchSettings) -> String {
     match row.control {
         Control::Text(f, _) => f(s).clone(),
         Control::Secret(f) => f(s).clone().unwrap_or_default(),
+        Control::Port(f) => match *f(s) {
+            0 => String::new(),
+            port => port.to_string(),
+        },
         _ => String::new(),
     }
 }
@@ -195,6 +199,8 @@ pub enum Refused {
     Color,
     /// Not 1 to 12 letters or digits (`settings.trayLocalSend.pinError`).
     Pin,
+    /// Not a number from 1 to 65535 (`settings.obsPort.error`).
+    Port,
 }
 
 impl Refused {
@@ -204,6 +210,7 @@ impl Refused {
         match self {
             Self::Color => "aiUsage.colorError",
             Self::Pin => "settings.trayLocalSend.pinError",
+            Self::Port => "settings.obsPort.error",
         }
     }
 }
@@ -217,11 +224,11 @@ pub fn is_valid_pin(pin: &str) -> bool {
     pin.len() <= MAX_PIN_LEN && pin.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Writes the typed `text` of a text or secret row: trimmed (C# `.Trim()`), colours normalized
-/// to `#RRGGBB` or refused (the previous colour is kept), PINs checked by [`is_valid_pin`].
+/// Writes the typed `text` of a text, secret or port row, trimmed. Colours must normalize to `#RRGGBB`, PINs must
+/// pass [`is_valid_pin`] and ports must be empty (stored as 0) or 1 to 65535; a refused value changes nothing.
 ///
 /// # Errors
-/// Returns why a colour or PIN was refused.
+/// Returns why a colour, PIN or port was refused.
 pub fn set_text(row: &Row, s: &mut NotchSettings, text: &str) -> Result<(), Refused> {
     let trimmed = text.trim();
     match row.control {
@@ -237,6 +244,11 @@ pub fn set_text(row: &Row, s: &mut NotchSettings, text: &str) -> Result<(), Refu
         }
         Control::Text(f, _) => trimmed.clone_into(f(s)),
         Control::Secret(f) => *f(s) = Some(trimmed.to_owned()),
+        Control::Port(f) if trimmed.is_empty() => *f(s) = 0,
+        Control::Port(f) => {
+            let port: std::num::NonZeroU16 = trimmed.parse().map_err(|_| Refused::Port)?;
+            *f(s) = port.get().into();
+        }
         _ => return Ok(()),
     }
     finish(row, s);

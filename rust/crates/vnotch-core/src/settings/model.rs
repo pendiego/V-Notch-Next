@@ -68,6 +68,9 @@ pub const CURRENT_SETTINGS_VERSION: i32 = 17;
 pub const NAV_TABS_REVISION: i32 = 1;
 /// Bumped when fullscreen hiding became on by default: a file saved at an older revision gets both flags on once.
 pub const FULLSCREEN_HIDE_REVISION: i32 = 1;
+/// Bumped when OBS port 0 (automatic) became the default: an older file holding the old default port is switched
+/// to 0 once.
+pub const OBS_PORT_REVISION: i32 = 1;
 /// Default system battery identifier (`NotchSettings.SystemBatteryDeviceId`).
 pub const SYSTEM_BATTERY_DEVICE_ID: &str = "";
 /// Auto Bluetooth battery identifier (`NotchSettings.AutoBluetoothBatteryDeviceId`).
@@ -694,9 +697,13 @@ pub struct NotchSettings {
     pub pill_status_obs: bool,
     /// Pill chip: a Windows VPN connection is up.
     pub pill_status_vpn: bool,
-    /// obs-websocket port on 127.0.0.1 `[1, 65535]`.
+    /// obs-websocket port on 127.0.0.1 `[1, 65535]`; 0 uses the port saved in OBS.
     pub obs_websocket_port: i32,
-    /// obs-websocket password, DPAPI-sealed on disk; empty when OBS has none.
+    /// The newest OBS port default the file was upgraded to (`OBS_PORT_REVISION`); a file without it has the old
+    /// default port switched to automatic once.
+    #[serde(default)]
+    pub obs_port_revision: i32,
+    /// obs-websocket password, DPAPI-sealed on disk; empty uses the one saved in OBS, if any.
     pub obs_websocket_password: Option<String>,
     /// iCal feed links (`https:`/`webcal:`) and `.ics` file paths for the Calendar tab, one per line. A feed link is
     /// a credential (secret address), so it is DPAPI-sealed on disk.
@@ -944,7 +951,8 @@ impl Default for NotchSettings {
             pill_status_downloads: false,
             pill_status_obs: false,
             pill_status_vpn: false,
-            obs_websocket_port: DEFAULT_OBS_PORT,
+            obs_websocket_port: 0,
+            obs_port_revision: OBS_PORT_REVISION,
             obs_websocket_password: Some(String::new()),
             calendar_sources: Some(String::new()),
             calendar_days: DEFAULT_CALENDAR_DAYS,
@@ -1006,7 +1014,7 @@ impl NotchSettings {
         self.clamp_clipboard_quota();
         self.ai_usage_bar_height = self.ai_usage_bar_height.clamp(3, 10);
         self.ai_usage_motion_intensity = self.ai_usage_motion_intensity.clamp(0, 100);
-        self.obs_websocket_port = self.obs_websocket_port.clamp(1, 65_535);
+        self.obs_websocket_port = self.obs_websocket_port.clamp(0, 65_535);
         self.calendar_days = self.calendar_days.clamp(1, 14);
         self.calendar_refresh_minutes = self.calendar_refresh_minutes.clamp(5, 240);
         self.break_minutes = self.break_minutes.clamp(10, 120);
@@ -1015,6 +1023,7 @@ impl NotchSettings {
         self.calendar_sources.get_or_insert_with(String::new);
         self.adopt_new_nav_tabs();
         self.adopt_fullscreen_hide_default();
+        self.adopt_automatic_obs_port();
         self.ai_usage_codex_color =
             normalize_ai_usage_color(&self.ai_usage_codex_color, DEFAULT_CODEX_COLOR);
         self.ai_usage_claude_color =
@@ -1055,6 +1064,16 @@ impl NotchSettings {
         if !self.hide_on_exclusive_fullscreen && !self.hide_on_windowed_fullscreen {
             self.hide_on_exclusive_fullscreen = true;
             self.hide_on_windowed_fullscreen = true;
+        }
+    }
+
+    fn adopt_automatic_obs_port(&mut self) {
+        if self.obs_port_revision >= OBS_PORT_REVISION {
+            return;
+        }
+        self.obs_port_revision = OBS_PORT_REVISION;
+        if self.obs_websocket_port == DEFAULT_OBS_PORT {
+            self.obs_websocket_port = 0;
         }
     }
 
@@ -1381,6 +1400,7 @@ impl NotchSettings {
             && str_bytes_eq(&self.visible_nav_tabs, &o.visible_nav_tabs)
             && self.nav_tabs_revision == o.nav_tabs_revision
             && self.fullscreen_hide_revision == o.fullscreen_hide_revision
+            && self.obs_port_revision == o.obs_port_revision
             && str_bytes_eq(&self.clock_page_style, &o.clock_page_style)
             && str_bytes_eq(&self.process_priority, &o.process_priority)
             && str_bytes_eq(&self.ai_usage_codex_color, &o.ai_usage_codex_color)
@@ -1900,5 +1920,18 @@ mod tests {
         };
         s.apply_property_constraints();
         assert_eq!(s.speech_to_text_output, "copy");
+    }
+
+    #[test]
+    fn the_old_default_obs_port_becomes_automatic_once() {
+        let port = |json: &str| {
+            NotchSettings::from_plain_json_str(json)
+                .expect("parse settings")
+                .obs_websocket_port
+        };
+        assert_eq!(port("{}"), 0);
+        assert_eq!(port(r#"{"ObsWebsocketPort":4455}"#), 0);
+        assert_eq!(port(r#"{"ObsWebsocketPort":4566}"#), 4566);
+        assert_eq!(port(r#"{"ObsPortRevision":1,"ObsWebsocketPort":4455}"#), 4455);
     }
 }

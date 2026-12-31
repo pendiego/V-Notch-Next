@@ -13,6 +13,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::settings::model::DEFAULT_OBS_PORT;
+
 const CONFIG_SUBSCRIPTION: u32 = 1 << 1;
 const SCENES_SUBSCRIPTION: u32 = 1 << 2;
 /// Event subscription bits: Config, Scenes and Outputs.
@@ -29,7 +31,7 @@ pub const GET_SCENE_LIST: &str = "GetSceneList";
 /// The RPC version this client speaks.
 const RPC_VERSION: u32 = 1;
 /// The port OBS listens on when its config does not say otherwise.
-const DEFAULT_PORT: u16 = 4455;
+const DEFAULT_PORT: u16 = DEFAULT_OBS_PORT as u16;
 
 /// The authentication string for `password`, the server's `salt` and its `challenge`: the base64 SHA-256 of the
 /// base64 SHA-256 of `password + salt`, concatenated with the challenge, hashed and encoded again.
@@ -278,17 +280,20 @@ pub fn enable_server(path: &Path, fresh_password: &str) -> Result<(), String> {
     crate::agents::install::write_atomic(path, &root)
 }
 
-/// Chooses the endpoint: a password typed in the app wins; otherwise the saved OBS config's port and password;
-/// otherwise the typed port with no password.
+/// Chooses the port and password separately: a typed value wins, then the one in `own`, then OBS's default port and
+/// no password. A typed port of 0 or an empty typed password counts as not typed.
 #[must_use]
 pub fn endpoint(typed: (u16, &str), own: Option<&ServerConfig>) -> (u16, String) {
-    if !typed.1.is_empty() {
-        return (typed.0, typed.1.to_owned());
-    }
-    if let Some(config) = own {
-        return (config.port, config.password.clone());
-    }
-    (typed.0, String::new())
+    let (typed_port, typed_password) = typed;
+    let port = match typed_port {
+        0 => own.map_or(DEFAULT_PORT, |config| config.port),
+        port => port,
+    };
+    let password = match own {
+        Some(config) if typed_password.is_empty() => config.password.clone(),
+        _ => typed_password.to_owned(),
+    };
+    (port, password)
 }
 
 /// The identify message, with the authentication string when a password is needed.
@@ -755,21 +760,27 @@ mod tests {
     }
 
     #[test]
-    fn endpoint_prefers_typed_password_then_obs_config_then_defaults() {
+    fn endpoint_prefers_what_was_typed_over_obs_config() {
         let own = ServerConfig {
             enabled: true,
             port: 4456,
             password: "saved".to_owned(),
         };
-        assert_eq!(
-            endpoint((4455, "typed"), Some(&own)),
-            (4455, "typed".to_owned())
-        );
-        assert_eq!(
-            endpoint((4455, ""), Some(&own)),
-            (4456, "saved".to_owned())
-        );
-        assert_eq!(endpoint((4455, ""), None), (4455, String::new()));
+        let cases = [
+            ((4455, "typed"), Some(&own), (4455, "typed")),
+            ((0, "typed"), Some(&own), (4456, "typed")),
+            ((4455, ""), Some(&own), (4455, "saved")),
+            ((0, ""), Some(&own), (4456, "saved")),
+            ((0, ""), None, (4455, "")),
+            ((4566, ""), None, (4566, "")),
+        ];
+        for (typed, own, (port, password)) in cases {
+            assert_eq!(
+                endpoint(typed, own),
+                (port, password.to_owned()),
+                "{typed:?}"
+            );
+        }
     }
 
     #[test]

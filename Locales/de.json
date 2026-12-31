@@ -1324,6 +1324,7 @@
   "reminders.title": "Erinnerung",
   "settings.obsPassword": "OBS-WebSocket-Passwort",
   "settings.obsPort": "OBS-WebSocket-Port",
+  "settings.obsPort.error": "Gib eine Zahl von 1 bis 65535 ein.",
   "settings.pillStatusDownloads": "Pille: Browser-Downloads",
   "settings.pillStatusObs": "Pille: OBS-Aufnahme und Streaming",
   "settings.pillStatusSteam": "Pille: Steam-Downloads",

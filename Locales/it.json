@@ -1324,6 +1324,7 @@
   "reminders.title": "Promemoria",
   "settings.obsPassword": "Password di OBS WebSocket",
   "settings.obsPort": "Porta di OBS WebSocket",
+  "settings.obsPort.error": "Usa un numero da 1 a 65535.",
   "settings.pillStatusDownloads": "Pillola: download del browser",
   "settings.pillStatusObs": "Pillola: registrazione e streaming di OBS",
   "settings.pillStatusSteam": "Pillola: download di Steam",

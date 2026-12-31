@@ -1,6 +1,6 @@
 # Privacy Policy - V-Notch Next
 
-**Effective date:** December 27, 2026
+**Effective date:** December 31, 2026
 
 **Scope:** the current source tree of V-Notch Next (version 0.2.3 plus later changes in the repository). Feature availability depends on the build you installed.
 
@@ -100,7 +100,7 @@ When **System notifications** is on (default on), V-Notch Next uses the Windows 
 To notice new notifications without reading the list every second, the app reads only the size and last write time of the notification database's write-ahead log (`wpndatabase.db-wal`), never its contents. Both values are kept in memory only and are not sent anywhere. It applies to the source tree after version 0.5.0.
 
 ### 3.11 Steam, downloads, OBS (optional pill chips, default off)
-Steam download progress is read from the Steam install location and library manifests (read-only), and from the bytes-written counter Windows keeps for the running `steam.exe` process (a count only; no file contents or memory of Steam are read). Browser download progress is derived from the growth of partial files in your `Downloads` folder (never written). With the **OBS** pill chip or the **OBS** tab on, V-Notch Next connects only to OBS's WebSocket server on `127.0.0.1` (section 8). It reads the port and password from OBS's own `obs-studio\plugin_config\obs-websocket\config.json` (or uses the port and password you typed in Settings), uses them only for that connection and does not copy or log them. The **OBS** tab reads the scene names and sends OBS the commands you click (recording, streaming, scene). **Connect to OBS** changes that config file only when you click it and with OBS closed: it turns the WebSocket server on, requires a password and creates one when none is set; to undo it, turn the server off in OBS under Tools → WebSocket Server Settings.
+Steam download progress is read from the Steam install location and library manifests (read-only), and from the bytes-written counter Windows keeps for the running `steam.exe` process (a count only; no file contents or memory of Steam are read). Browser download progress is derived from the growth of partial files in your `Downloads` folder (never written). With the **OBS** pill chip or the **OBS** tab on, V-Notch Next connects only to OBS's WebSocket server on `127.0.0.1` (section 8). A port and password you type in Settings take priority; each one left empty is read from OBS's own `obs-studio\plugin_config\obs-websocket\config.json`. It uses them only for that connection and does not copy or log them. The **OBS** tab reads the scene names and sends OBS the commands you click (recording, streaming, scene). **Connect to OBS** changes that config file only when you click it and with OBS closed: it turns the WebSocket server on, requires a password and creates one when none is set; to undo it, turn the server off in OBS under Tools → WebSocket Server Settings.
 
 ### 3.12 Files dropped on the pill
 Files you drop on the folded notch ("shelf") are kept as a list of paths in memory only.
@@ -196,7 +196,7 @@ While **LocalSend** is on (`clipboard_localsend`), V-Notch Next implements the L
 ## 8. Local connections
 
 - **Agents server:** `127.0.0.1` random port, only when enabled (section 6).
-- **OBS:** when the **OBS** pill chip or the **OBS** tab is on, V-Notch Next connects only to OBS's WebSocket server on `127.0.0.1` (port 4455 or the port in OBS's config file). It reads the port and password from OBS's own `obs-studio\plugin_config\obs-websocket\config.json` (or uses the port and password you typed in Settings), uses them only for that connection and does not copy or log them. The **OBS** tab reads the scene names and sends OBS the commands you click (recording, streaming, scene). **Connect to OBS** changes that config file only when you click it and with OBS closed: it turns the WebSocket server on, requires a password and creates one when none is set; to undo it, turn the server off in OBS under Tools → WebSocket Server Settings.
+- **OBS:** when the **OBS** pill chip or the **OBS** tab is on, V-Notch Next connects only to OBS's WebSocket server on `127.0.0.1` (the port you typed, else the one in OBS's config file, else 4455). A port and password you type in Settings take priority; each one left empty is read from OBS's own `obs-studio\plugin_config\obs-websocket\config.json`. It uses them only for that connection and does not copy or log them. The **OBS** tab reads the scene names and sends OBS the commands you click (recording, streaming, scene). **Connect to OBS** changes that config file only when you click it and with OBS closed: it turns the WebSocket server on, requires a password and creates one when none is set; to undo it, turn the server off in OBS under Tools → WebSocket Server Settings.
 
 These connections do not leave your PC.
 

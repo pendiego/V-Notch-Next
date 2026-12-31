@@ -1324,6 +1324,7 @@
   "reminders.title": "Hatırlatıcı",
   "settings.obsPassword": "OBS WebSocket parolası",
   "settings.obsPort": "OBS WebSocket bağlantı noktası",
+  "settings.obsPort.error": "1 ile 65535 arasında bir sayı girin.",
   "settings.pillStatusDownloads": "Hap: tarayıcı indirmeleri",
   "settings.pillStatusObs": "Hap: OBS kaydı ve yayını",
   "settings.pillStatusSteam": "Hap: Steam indirmeleri",

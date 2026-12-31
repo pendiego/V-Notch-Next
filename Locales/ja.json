@@ -1324,6 +1324,7 @@
   "reminders.title": "リマインダー",
   "settings.obsPassword": "OBS WebSocket のパスワード",
   "settings.obsPort": "OBS WebSocket のポート",
+  "settings.obsPort.error": "1～65535の数値を入力してください。",
   "settings.pillStatusDownloads": "ピル: ブラウザーのダウンロード",
   "settings.pillStatusObs": "ピル: OBS の録画と配信",
   "settings.pillStatusSteam": "ピル: Steam のダウンロード",

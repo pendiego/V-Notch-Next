@@ -82,7 +82,7 @@ impl State {
     const fn new() -> Self {
         Self {
             enabled: false,
-            port: 4455,
+            port: 0,
             password: String::new(),
             shown: false,
             want_open: false,
@@ -132,7 +132,7 @@ impl Hub {
     pub(crate) fn configure(&self, cfg: &NotchSettings) {
         let enabled = cfg.pill_status_obs
             || crate::widgets::notch_chrome::initial_tabs(cfg).contains(&NotchView::Obs);
-        let port = u16::try_from(cfg.obs_websocket_port).unwrap_or(4455);
+        let port = u16::try_from(cfg.obs_websocket_port).unwrap_or(0);
         let password = cfg.obs_websocket_password.clone().unwrap_or_default();
         let mut phase_changed = false;
         {

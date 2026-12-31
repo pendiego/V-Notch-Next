@@ -1324,6 +1324,7 @@
   "reminders.title": "알림",
   "settings.obsPassword": "OBS WebSocket 비밀번호",
   "settings.obsPort": "OBS WebSocket 포트",
+  "settings.obsPort.error": "1에서 65535 사이의 숫자를 입력하세요.",
   "settings.pillStatusDownloads": "알약: 브라우저 다운로드",
   "settings.pillStatusObs": "알약: OBS 녹화 및 방송",
   "settings.pillStatusSteam": "알약: Steam 다운로드",

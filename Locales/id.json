@@ -1324,6 +1324,7 @@
   "reminders.title": "Pengingat",
   "settings.obsPassword": "Kata sandi OBS WebSocket",
   "settings.obsPort": "Port OBS WebSocket",
+  "settings.obsPort.error": "Gunakan angka dari 1 sampai 65535.",
   "settings.pillStatusDownloads": "Pill: unduhan browser",
   "settings.pillStatusObs": "Pill: rekaman dan siaran OBS",
   "settings.pillStatusSteam": "Pill: unduhan Steam",

@@ -260,6 +260,8 @@ pub enum Control {
     Text(StrField, TextKind),
     /// Masked text box for an API key with a show/hide button.
     Secret(SecretField),
+    /// Text box for a TCP port (1 to 65535, empty for automatic), checked when committed.
+    Port(I32Field),
     /// Accent swatches bound to `AccentColor`.
     Accent,
     /// Navigation tab visibility and order (`NavTabOrder`, `VisibleNavTabs`).
@@ -425,6 +427,12 @@ impl Row {
     #[must_use]
     pub const fn secret(label: &'static str, field: SecretField) -> Self {
         Self::of(label, Control::Secret(field))
+    }
+
+    /// Port number box over `field`.
+    #[must_use]
+    pub const fn port(label: &'static str, field: I32Field) -> Self {
+        Self::of(label, Control::Port(field))
     }
 
     /// Row with any control.

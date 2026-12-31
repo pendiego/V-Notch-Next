@@ -1324,6 +1324,7 @@
   "reminders.title": "تذكير",
   "settings.obsPassword": "كلمة مرور OBS WebSocket",
   "settings.obsPort": "منفذ OBS WebSocket",
+  "settings.obsPort.error": "استخدم رقمًا من 1 إلى 65535.",
   "settings.pillStatusDownloads": "الكبسولة: تنزيلات المتصفح",
   "settings.pillStatusObs": "الكبسولة: تسجيل OBS والبث",
   "settings.pillStatusSteam": "الكبسولة: تنزيلات Steam",

@@ -1324,6 +1324,7 @@
   "reminders.title": "रिमाइंडर",
   "settings.obsPassword": "OBS WebSocket पासवर्ड",
   "settings.obsPort": "OBS WebSocket पोर्ट",
+  "settings.obsPort.error": "1 से 65535 तक की संख्या डालें।",
   "settings.pillStatusDownloads": "पिल: ब्राउज़र डाउनलोड",
   "settings.pillStatusObs": "पिल: OBS रिकॉर्डिंग और स्ट्रीमिंग",
   "settings.pillStatusSteam": "पिल: Steam डाउनलोड",
